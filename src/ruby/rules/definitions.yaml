@@ -1,0 +1,34 @@
+id: ruby-definitions
+language: ruby
+# This rule captures definitions.
+
+rule:
+  any:
+    # Class definition: capture class name
+    - kind: class
+      has:
+        field: name
+        kind: constant
+        pattern: $CLASS_DEF_NAME
+
+    # Module definition: capture module name
+    - kind: module
+      has:
+        field: name
+        kind: constant
+        pattern: $MODULE_DEF_NAME
+
+    # Method definition (handles standard and potentially nested ones)
+    - kind: method
+      has:
+        field: name
+        kind: identifier
+        pattern: $METHOD_DEF_NAME
+
+    # Singleton Method definition (handles standard and potentially nested ones)
+    - kind: singleton_method
+      has:
+        field: name
+        kind: identifier
+        pattern: $SINGLETON_METHOD_DEF_NAME
+      # Receiver captured implicitly by FQN extraction
