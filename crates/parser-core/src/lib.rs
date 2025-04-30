@@ -52,6 +52,17 @@ pub enum Error {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use crate::{
+        parser::SupportedLang,
+        ruby::{
+            analyzer::{self, RubyAnalyzer},
+            ruby_ast::RULES_CONFIG,
+        },
+        rules::run_rules,
+    };
+
     use super::*;
     use crate::{
         parser::{detect_language_from_path, GenericParser},

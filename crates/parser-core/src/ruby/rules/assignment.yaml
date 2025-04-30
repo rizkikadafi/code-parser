@@ -1,0 +1,22 @@
+id: ruby-assignment
+language: ruby
+# This rule captures variable assignments.
+rule:
+  any:
+    - all:
+        - kind: assignment
+        - has:
+            field: left
+            # Explicitly match identifier, constant, instance_variable, or global_variable
+            any:
+              - kind: identifier
+                pattern: $ASSIGN_TARGET
+              - kind: constant
+                pattern: $ASSIGN_TARGET
+              - kind: instance_variable
+                pattern: $ASSIGN_TARGET
+              - kind: global_variable
+                pattern: $ASSIGN_TARGET
+        - has:
+            field: right
+            pattern: $ASSIGN_VALUE
