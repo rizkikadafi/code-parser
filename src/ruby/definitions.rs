@@ -4,6 +4,7 @@ use crate::rules::MatchInfo;
 use ast_grep_core::{AstGrep, Node, StrDoc};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::ruby::assignment_tracer::Fqn;
 
@@ -13,25 +14,13 @@ pub struct DefinitionMatch<'a> {
     pub name_node: Option<Node<'a, StrDoc<SupportLang>>>,
 }
 
-// Manual Debug implementation
-impl<'a> std::fmt::Debug for DefinitionMatch<'a> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DefinitionMatch")
-         .field("match_info", &self.match_info)
-         .field("fqn", &self.fqn)
-         // Skip name_node as it doesn't implement Debug
-         // .field("name_node", &self.name_node)
-         .finish()
-    }
-}
-
 /// Helper function for recursive DFS to compute FQNs.
-/// Correctly handles scope push/pop.
+/// Correctly handles scope push/pop and uses Arc for FQN parts.
 fn compute_fqns_recursive<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut Vec<String>, // Mutable scope stack
-    // Map: (start_byte, end_byte) -> (Cloned Node, FQN parts Vec<String>)
-    node_fqn_map: &mut HashMap<(usize, usize), (Node<'a, StrDoc<SupportLang>>, Vec<String>)>,
+    // Map: (start_byte, end_byte) -> (Cloned Node, Arc<Vec<String>>)
+    node_fqn_map: &mut HashMap<(usize, usize), (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)>,
 ) {
     let node_kind = node.kind();
     let mut is_new_scope = false;
@@ -48,7 +37,7 @@ fn compute_fqns_recursive<'a>(
             let mut fqn_parts = current_scope.clone(); // FQN is based on scope *before* pushing own name
             fqn_parts.push(name.clone());
             let range = name_node.range();
-            node_fqn_map.insert((range.start, range.end), (name_node.clone(), fqn_parts));
+            node_fqn_map.insert((range.start, range.end), (name_node.clone(), Arc::new(fqn_parts))); // Store Arc
             // --- End Store FQN for class/module name ---
         }
     }
@@ -88,7 +77,7 @@ fn compute_fqns_recursive<'a>(
             fqn_parts.push(method_name); // Add method name itself
 
             let range = node.range();
-            node_fqn_map.insert((range.start, range.end), (node.clone(), fqn_parts));
+            node_fqn_map.insert((range.start, range.end), (node.clone(), Arc::new(fqn_parts))); // Store Arc
         }
     }
 
@@ -121,8 +110,8 @@ pub fn find_definitions<'a>(
     let mut definition_results = Vec::new();
 
     // --- Optimization: Precompute Node & FQN Map ---
-    // Map: (start_byte, end_byte) -> (Cloned Node, FQN parts Vec<String>)
-    let mut node_fqn_map: HashMap<(usize, usize), (Node<'a, StrDoc<SupportLang>>, Vec<String>)> = HashMap::new();
+    // Map: (start_byte, end_byte) -> (Cloned Node, Arc<Vec<String>>)
+    let mut node_fqn_map: HashMap<(usize, usize), (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)> = HashMap::new();
     let mut initial_scope: Vec<String> = Vec::new(); // Start with an empty mutable scope
     compute_fqns_recursive(ast.root(), &mut initial_scope, &mut node_fqn_map); // Pass mutable scope
     // --- End Optimization ---
@@ -142,9 +131,10 @@ pub fn find_definitions<'a>(
                 let byte_range = name_info.byte_offset; // (start, end) tuple
 
                 // --- Optimization: Use the map for O(1) lookup of Node & FQN ---
-                if let Some((name_node, fqn_parts)) = node_fqn_map.get(&byte_range) {
-                    // FQN is already computed
-                    let fqn = Some(Fqn { parts: fqn_parts.clone() }); // Clone Vec<String>
+                if let Some((name_node, fqn_parts_arc)) = node_fqn_map.get(&byte_range) {
+                    // FQN Arc is retrieved. Clone the Arc (O(1)).
+                    // We need to adapt this to the real Fqn struct eventually.
+                    let fqn = Some(Fqn { parts: Arc::clone(fqn_parts_arc) }); // Clone Arc
 
                     definition_results.push(DefinitionMatch {
                         match_info: m,

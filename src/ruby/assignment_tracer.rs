@@ -7,6 +7,7 @@ use ast_grep_core::{AstGrep, StrDoc};
 use ast_grep_language::SupportLang;
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TraceReason {
@@ -39,7 +40,7 @@ pub type TraceResult = Vec<TraceStep>;
 /// Represents a fully qualified name (FQN) for a variable or method in Ruby.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Fqn {
-    pub parts: Vec<String>,
+    pub parts: Arc<Vec<String>>,
 }
 
 impl Fqn {
@@ -494,7 +495,7 @@ pub fn get_assignment_value_origin_fqn<'a>(
     // Try to extract FQN assuming the value is a method call
     if let Some(call_fqn_parts) = extract_fqn_from_call_node(&value_node) {
         return Some(Fqn {
-            parts: call_fqn_parts,
+            parts: Arc::new(call_fqn_parts),
         });
     }
 
@@ -507,12 +508,12 @@ pub fn get_assignment_value_origin_fqn<'a>(
                 let fqn_nodes = extract_enclosing_module_or_class_fqn(&object_node);
                 if !fqn_nodes.is_empty() {
                     return Some(Fqn {
-                        parts: fqn_nodes.iter().map(|n| n.text().to_string()).collect(),
+                        parts: Arc::new(fqn_nodes.iter().map(|n| n.text().to_string()).collect()),
                     });
                 } else {
                     // Fallback if scope extraction fails: just use the object's name
                     return Some(Fqn {
-                        parts: vec![object_node.text().to_string()],
+                        parts: Arc::new(vec![object_node.text().to_string()]),
                     });
                 }
             }
@@ -536,14 +537,14 @@ pub fn get_assignment_value_origin_fqn<'a>(
     if target_fqn_nodes.is_empty() {
         // Further fallback: just use the variable name text from the match environment
         Some(Fqn {
-            parts: vec![target_info.text.clone()],
+            parts: Arc::new(vec![target_info.text.clone()]),
         })
     } else {
         Some(Fqn {
-            parts: target_fqn_nodes
+            parts: Arc::new(target_fqn_nodes
                 .iter()
                 .map(|n| n.text().to_string())
-                .collect(),
+                .collect()),
         })
     }
 }

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::ruby::assignment_tracer::{
     build_assignment_map, get_assignment_value_origin_fqn, trace_single_reference, TraceReason,
 };
@@ -60,7 +62,12 @@ pub fn find_references<'a>(
                                 if let Some(ref mut fqn) = resolved_fqn {
                                      // Check if the last part isn't already the method name (e.g., if origin was already a call)
                                     if fqn.parts.last().map(|s| s.as_str()) != Some(&method_name) {
-                                        fqn.parts.push(method_name);
+                                        // fqn.parts.push(method_name); // Error: cannot mutate Arc directly
+                                        // Create a new Vec, clone parts, push method name, create new Arc
+                                        let mut new_parts = (*fqn.parts).clone(); // Deref Arc and clone Vec
+                                        new_parts.push(method_name);
+                                        // Update resolved_fqn with a new Fqn containing the new Arc
+                                        *fqn = Fqn { parts: Arc::new(new_parts) }; 
                                     }
                                 }
                             }
@@ -79,14 +86,14 @@ pub fn find_references<'a>(
 
                 if let Some(reference_node) = reference_node_opt {
                     // Try extracting as a call node first
-                    resolved_fqn = extract_fqn_from_call_node(&reference_node).map(|parts| Fqn { parts });
+                    resolved_fqn = extract_fqn_from_call_node(&reference_node).map(|parts| Fqn { parts: Arc::new(parts) });
 
                     // If not a call or call extraction failed, try general FQN extraction
                     if resolved_fqn.is_none() {
                         let fqn_nodes = extract_ruby_fqn(&reference_node);
                          if !fqn_nodes.is_empty() {
                              resolved_fqn = Some(Fqn {
-                                parts: fqn_nodes.iter().map(|n| n.text().to_string()).collect(),
+                                parts: Arc::new(fqn_nodes.iter().map(|n| n.text().to_string()).collect()),
                              });
                          }
                     }
@@ -96,7 +103,7 @@ pub fn find_references<'a>(
              // Fallback 3: If still no FQN, maybe just use the matched text if it looks like a constant path?
             // This is less reliable.
             if resolved_fqn.is_none() && m.matched.contains("::") {
-                 resolved_fqn = Some(Fqn { parts: m.matched.split("::").map(String::from).collect() });
+                 resolved_fqn = Some(Fqn { parts: Arc::new(m.matched.split("::").map(String::from).collect()) });
             }
 
 
