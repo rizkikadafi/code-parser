@@ -3,6 +3,7 @@ use crate::ruby::ruby_ast::RubyMatchKind;
 use crate::rules::MatchInfo;
 use ast_grep_core::{AstGrep, Node, StrDoc};
 use ast_grep_language::SupportLang;
+use std::collections::HashMap;
 
 use crate::ruby::assignment_tracer::Fqn; // Correct import path
 
@@ -25,11 +26,26 @@ impl<'a> std::fmt::Debug for DefinitionMatch<'a> {
 }
 
 /// Finds all definition matches (class, module, method) and extracts their FQNs.
+/// Optimized by pre-calculating a map from byte range to Node reference.
 pub fn find_definitions<'a>(
     matches: &'a [MatchInfo],
     ast: &'a AstGrep<StrDoc<SupportLang>>,
 ) -> Vec<DefinitionMatch<'a>> {
     let mut definition_results = Vec::new();
+
+    // --- Optimization: Precompute Node Map ---
+    // Map from byte range (start, end) to an owned Node.
+    let mut node_map: HashMap<(usize, usize), Node<'a, StrDoc<SupportLang>>> = HashMap::new(); // Store owned Node
+    for node in ast.root().dfs() {
+        // Consider only storing nodes that can be definition names
+        let kind = node.kind();
+        if kind == "identifier" || kind == "constant" {
+             let range = node.range();
+             node_map.insert((range.start, range.end), node.clone()); // Clone the node
+        }
+        // Add other kinds if necessary based on rule patterns (e.g., maybe instance_variable for attrs?)
+    }
+    // --- End Optimization ---
 
     for m in matches {
         if RubyMatchKind::from_rule_id(&m.rule_id) == RubyMatchKind::Definition {
@@ -42,13 +58,12 @@ pub fn find_definitions<'a>(
 
             if let Some(name_info) = name_var {
                 let (start_byte, end_byte) = name_info.byte_offset;
-                let name_node_opt = ast
-                    .root()
-                    .dfs()
-                    .find(|node| node.range() == (start_byte..end_byte));
+                // --- Optimization: Use the map for O(1) lookup ---
+                // Get a reference to the Node stored in the map.
+                let name_node_opt = node_map.get(&(start_byte, end_byte));
 
-                if let Some(name_node) = name_node_opt {
-                    let fqn_nodes = extract_ruby_fqn(&name_node);
+                if let Some(name_node) = name_node_opt { // name_node is now &Node
+                    let fqn_nodes = extract_ruby_fqn(name_node); // Pass the reference
                     let fqn = if fqn_nodes.is_empty() {
                         // Fallback to just the name if FQN extraction fails (should be rare for definitions)
                         Some(Fqn {
@@ -63,10 +78,11 @@ pub fn find_definitions<'a>(
                     definition_results.push(DefinitionMatch {
                         match_info: m,
                         fqn,
-                        name_node: Some(name_node), // Store the actual node
+                        name_node: Some(name_node.clone()), // Clone the node if we need to store it owned
                     });
                 } else {
-                    // Node not found, store match without FQN/Node
+                    // Node not found in map (Could happen if the map filtering was too strict or rule captured something unexpected)
+                    // Log this potentially?
                     definition_results.push(DefinitionMatch {
                         match_info: m,
                         fqn: None,
