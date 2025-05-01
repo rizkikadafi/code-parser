@@ -6,6 +6,8 @@ use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+// Import ByteRange type alias
+use crate::ruby::index::ByteRange;
 use crate::ruby::assignment_tracer::Fqn;
 
 pub struct DefinitionMatch<'a> {
@@ -14,14 +16,21 @@ pub struct DefinitionMatch<'a> {
     pub name_node: Option<Node<'a, StrDoc<SupportLang>>>,
 }
 
-/// Helper function for recursive DFS to compute FQNs.
+/// Helper function for recursive DFS to compute FQNs and populate NodeIndex map.
 /// Correctly handles scope push/pop and uses Arc for FQN parts.
-fn compute_fqns_recursive<'a>(
+fn compute_fqns_and_index_recursive<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut Vec<String>, // Mutable scope stack
-    // Map: (start_byte, end_byte) -> (Cloned Node, Arc<Vec<String>>)
-    node_fqn_map: &mut HashMap<(usize, usize), (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)>,
+    // Map: (start_byte, end_byte) -> (Cloned Node, Arc<Vec<String>>) for FQNs
+    node_fqn_map: &mut HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)>,
+    // Map: (start_byte, end_byte) -> Cloned Node for NodeIndex
+    node_index_map: &mut HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>,
 ) {
+    let node_range = (node.range().start, node.range().end);
+    // General node indexing log (can be noisy, keep commented for now)
+    // println!("Indexing Node: kind={}, range=({},{}), text=\"{}\"", node.kind(), node_range.0, node_range.1, node.text().chars().take(20).collect::<String>());
+    node_index_map.insert(node_range, node.clone());
+
     let node_kind = node.kind();
     let mut is_new_scope = false;
     let mut name_for_scope: Option<String> = None;
@@ -33,54 +42,41 @@ fn compute_fqns_recursive<'a>(
             name_for_scope = Some(name.clone());
             is_new_scope = true;
 
-            // --- Store FQN for the class/module name node itself ---
-            let mut fqn_parts = current_scope.clone(); // FQN is based on scope *before* pushing own name
+            let mut fqn_parts = current_scope.clone();
             fqn_parts.push(name.clone());
-            let range = name_node.range();
-            node_fqn_map.insert((range.start, range.end), (name_node.clone(), Arc::new(fqn_parts))); // Store Arc
-            // --- End Store FQN for class/module name ---
+            let name_range = (name_node.range().start, name_node.range().end);
+            // Log class/module name node range specifically
+            node_index_map.entry(name_range).or_insert_with(|| name_node.clone());
+            node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
         }
     }
 
     // --- 2. Check if this node is a method definition name ---
-    // This logic needs to be separate because the scope is determined by the parent class/module
     let parent_opt = node.parent();
     if let Some(parent) = parent_opt {
         let parent_kind = parent.kind();
         if (parent_kind == "method" || parent_kind == "singleton_method")
             && parent.field("name").map_or(false, |n| n.node_id() == node.node_id())
         {
-            // This node is a method name identifier/constant
             let method_name = node.text().to_string();
-            let mut fqn_parts = current_scope.clone(); // Use the current scope passed down
+            // Log method name node range specifically
 
-            // Handle singleton method receiver (like ClassName.method_name)
+            let mut fqn_parts = current_scope.clone();
             if parent_kind == "singleton_method" {
                 if let Some(object_node) = parent.field("object") {
-                    // Prepend receiver name unless it's 'self'
                     if object_node.kind() != "self" {
-                        // Check if the object is a simple identifier or constant
                          if object_node.kind() == "identifier" || object_node.kind() == "constant" {
-                            // Add the receiver's name directly. FQN resolution for complex receivers is harder.
                             fqn_parts.push(object_node.text().to_string());
                          } else {
-                             // For complex receivers (like calls `foo.bar.define_method`), just use text for now.
-                             // A more robust solution might involve resolving the receiver's type.
                              fqn_parts.push(object_node.text().to_string());
                          }
                     }
-                    // If receiver is 'self', the method belongs to the current lexical scope (class/module)
-                    // so we don't add 'self' explicitly.
                 }
             }
-
-            fqn_parts.push(method_name); // Add method name itself
-
-            let range = node.range();
-            node_fqn_map.insert((range.start, range.end), (node.clone(), Arc::new(fqn_parts))); // Store Arc
+            fqn_parts.push(method_name.clone()); // Add method name itself
+            node_fqn_map.insert(node_range, (node.clone(), Arc::new(fqn_parts)));
         }
     }
-
 
     // --- 3. Push scope name *before* recursing children if this node is a class/module ---
     if is_new_scope {
@@ -91,7 +87,8 @@ fn compute_fqns_recursive<'a>(
 
     // --- 4. Recurse ---
     for child in node.children() {
-        compute_fqns_recursive(child, current_scope, node_fqn_map);
+        // Pass both maps down
+        compute_fqns_and_index_recursive(child, current_scope, node_fqn_map, node_index_map);
     }
 
     // --- 5. Pop scope name *after* recursing children if this node defined a new scope ---
@@ -101,21 +98,29 @@ fn compute_fqns_recursive<'a>(
 }
 
 
-/// Finds all definition matches (class, module, method) and extracts their FQNs.
-/// Optimized by pre-calculating FQNs during a single initial DFS pass.
-pub fn find_definitions<'a>(
+/// Finds all definition matches (class, module, method), extracts their FQNs,
+/// and builds the NodeIndex map in a single pass.
+pub fn find_definitions_and_build_index<'a>(
     matches: &'a [MatchInfo],
     ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> Vec<DefinitionMatch<'a>> {
+) -> (
+    Vec<DefinitionMatch<'a>>,
+    HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>,
+) {
     let mut definition_results = Vec::new();
-
-    // --- Optimization: Precompute Node & FQN Map ---
-    // Map: (start_byte, end_byte) -> (Cloned Node, Arc<Vec<String>>)
-    let mut node_fqn_map: HashMap<(usize, usize), (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)> = HashMap::new();
+    let mut node_fqn_map: HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)> = HashMap::new();
+    let mut node_index_map: HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>> = HashMap::new();
     let mut initial_scope: Vec<String> = Vec::new(); // Start with an empty mutable scope
-    compute_fqns_recursive(ast.root(), &mut initial_scope, &mut node_fqn_map); // Pass mutable scope
-    // --- End Optimization ---
 
+    // Perform the combined DFS pass
+    compute_fqns_and_index_recursive(
+        ast.root(),
+        &mut initial_scope,
+        &mut node_fqn_map,
+        &mut node_index_map,
+    );
+
+    // Process matches to create DefinitionMatch results using the precomputed FQN map
     for m in matches {
         // We still need to check the rule ID to know *if* it's a definition match
         if RubyMatchKind::from_rule_id(&m.rule_id) == RubyMatchKind::Definition {
@@ -130,42 +135,36 @@ pub fn find_definitions<'a>(
             if let Some(name_info) = name_var {
                 let byte_range = name_info.byte_offset; // (start, end) tuple
 
-                // --- Optimization: Use the map for O(1) lookup of Node & FQN ---
+                // --- Use the FQN map for lookup ---
                 if let Some((name_node, fqn_parts_arc)) = node_fqn_map.get(&byte_range) {
-                    // FQN Arc is retrieved. Clone the Arc (O(1)).
-                    // We need to adapt this to the real Fqn struct eventually.
                     let fqn = Some(Fqn { parts: Arc::clone(fqn_parts_arc) }); // Clone Arc
 
                     definition_results.push(DefinitionMatch {
                         match_info: m,
                         fqn,
-                        // Clone the node again if we need to store it owned in DefinitionMatch
                         name_node: Some(name_node.clone()),
                     });
                 } else {
-                    // Node/FQN not found in map for this specific definition match's name range.
-                    // This might indicate an issue with the initial DFS FQN computation
-                    // or that the rule matched something not captured by our DFS logic.
-                    // Log this potentially?
+                    println!("WARN: FQN not found in map for definition match at range {:?}", byte_range);
                     definition_results.push(DefinitionMatch {
                         match_info: m,
                         fqn: None,
-                        name_node: None,
+                        name_node: node_index_map.get(&byte_range).cloned(), // Try getting node from index map
                     });
                 }
             } else {
-                // Name variable not found in env (rule matched but didn't capture name?),
-                // store match without FQN/Node
+                // This case might indicate a definition rule matched but didn't capture the name correctly.
+                println!("WARN: Definition rule '{}' matched but no name variable found.", m.rule_id);
                  definition_results.push(DefinitionMatch {
                     match_info: m,
                     fqn: None,
-                    name_node: None,
+                    name_node: None, // Cannot determine name node
                 });
             }
         }
     }
 
-    definition_results
+    (definition_results, node_index_map)
 }
 
 
@@ -178,6 +177,8 @@ mod tests {
     use ast_grep_config::RuleConfig;
     use std::fs;
     use std::collections::HashSet;
+    // Import NodeIndex for the test helper
+    use crate::ruby::index::NodeIndex;
 
     // Helper to create the fixture directory if it doesn't exist
     fn ensure_fixture_dir() {
@@ -185,6 +186,32 @@ mod tests {
             fs::create_dir_all("src/fixtures/ruby").expect("Failed to create fixture directory");
         }
     }
+
+    // Helper to run analysis for tests
+    fn run_test_analysis(fixture_code: &str, fixture_path: &str) -> (Vec<DefinitionMatch<'static>>, NodeIndex<'static>) {
+        let lang = SupportedLang::Ruby;
+        let rules: Vec<RuleConfig<SupportLang>> = load_rules_from_yaml(&RUBY_RULES, lang);
+        let leaked_rules: &'static Vec<RuleConfig<SupportLang>> = Box::leak(Box::new(rules));
+        let rule_refs: Vec<&RuleConfig<SupportLang>> = leaked_rules.iter().collect();
+        let grep = parse_code(fixture_code, lang);
+        let leaked_grep: &'static AstGrep<StrDoc<SupportLang>> = Box::leak(Box::new(grep));
+        let all_matches = run_rules(leaked_grep, &rule_refs, Some(fixture_path));
+        let leaked_matches: &'static Vec<MatchInfo> = Box::leak(Box::new(all_matches));
+
+        // Call the modified function
+        let (definitions, node_index_map) = find_definitions_and_build_index(leaked_matches, leaked_grep);
+
+        // Log the keys found in the map before creating NodeIndex
+        let mut sorted_keys: Vec<_> = node_index_map.keys().collect();
+        sorted_keys.sort();
+
+        // Leak the map itself to provide a stable reference for NodeIndex::new_ref
+        let leaked_map: &'static HashMap<ByteRange, Node<'static, _>> = Box::leak(Box::new(node_index_map));
+        let node_index = crate::ruby::index::NodeIndex::new_ref(leaked_map);
+
+        (definitions, node_index)
+    }
+
 
     #[test]
     fn test_find_definitions_basic() {
@@ -217,15 +244,18 @@ end
         let fixture_path = "src/fixtures/ruby/definitions_test_basic.rb";
         fs::write(fixture_path, fixture_code).expect("Unable to write fixture file");
 
-        let lang = SupportedLang::Ruby;
-        let rules: Vec<RuleConfig<SupportLang>> = load_rules_from_yaml(&RUBY_RULES, lang);
-        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
-        let grep = parse_code(fixture_code, lang);
-        let all_matches = run_rules(&grep, &rule_refs, Some(fixture_path));
+        // Use the helper
+        let (definitions, node_index) = run_test_analysis(fixture_code, fixture_path);
 
-        let definitions = find_definitions(&all_matches, &grep);
+        // --- Assertions about node_index (using correct ranges) ---
+        assert!(node_index.get((8, 16)).is_some(), "NodeIndex should contain MyModule range (8, 16)");
+        assert!(node_index.get((25, 32)).is_some(), "NodeIndex should contain MyClass range (25, 32)");
+        assert!(node_index.get((41, 51)).is_some(), "NodeIndex should contain initialize range (41, 51)");
+        assert!(node_index.get((265, 279)).is_some(), "NodeIndex should contain another_method range (265, 279)");
+        let module_node = node_index.get((8, 16)).unwrap();
+        assert_eq!(module_node.text(), "MyModule");
+        // --- End assertions about node_index ---
 
-        println!("Found {} definitions:", definitions.len());
         let mut found_fqns = std::collections::HashSet::new();
         for def in &definitions {
              if let Some(fqn) = &def.fqn {
@@ -237,7 +267,6 @@ end
              }
         }
 
-        // Check specific FQNs - NOW EXPECTING CORRECT FULLY QUALIFIED NAMES
         let expected_fqns: HashSet<String> = [
             "MyModule",
             "MyModule::MyClass",
@@ -254,21 +283,15 @@ end
             "top_level_method", // Top level methods have no scope prefix
         ].iter().map(|s| s.to_string()).collect();
 
-        for expected in expected_fqns.iter() { // Iterate over expected FQNs
+        for expected in expected_fqns.iter() {
             assert!(found_fqns.contains(expected), "Missing FQN: {}", expected);
         }
-         // Also check the reverse - no unexpected FQNs found
          for found in found_fqns.iter() {
              assert!(expected_fqns.contains(found), "Unexpected FQN found: {}", found);
          }
 
-        // Assert count after checking individual FQNs might be more robust
         assert_eq!(found_fqns.len(), expected_fqns.len(), "Mismatch between found ({}) and expected ({}) FQN counts", found_fqns.len(), expected_fqns.len());
-        // Original count check (might be redundant now):
-        // assert_eq!(definitions.len(), 8, "Expected exactly 8 definitions, found {}", definitions.len());
 
-
-        // Clean up fixture file
         // fs::remove_file(fixture_path).expect("Unable to remove fixture file");
     }
 
@@ -278,13 +301,7 @@ end
         let ruby_code = fs::read_to_string(fixture_path)
             .expect("Should have been able to read the sample file");
 
-        let lang = SupportedLang::Ruby;
-        let rules: Vec<RuleConfig<SupportLang>> = load_rules_from_yaml(&RUBY_RULES, lang);
-        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
-        let grep = parse_code(&ruby_code, lang);
-        let all_matches = run_rules(&grep, &rule_refs, Some(fixture_path));
-
-        let definitions = find_definitions(&all_matches, &grep);
+        let (definitions, _node_index) = run_test_analysis(&ruby_code, fixture_path);
 
         println!("Found {} definitions in {}:", definitions.len(), fixture_path);
         let mut found_fqns = std::collections::HashSet::new();
@@ -298,7 +315,6 @@ end
              }
         }
 
-        // Expected definitions in sample.rb
         let expected_fqns: HashSet<String> = [
              "AuthenticationService",
              "AuthenticationService::CredentialsChecker",
@@ -319,8 +335,6 @@ end
             assert!(expected_fqns.contains(found), "Unexpected FQN found in sample.rb: {}", found);
         }
          assert_eq!(found_fqns.len(), expected_fqns.len(), "Mismatch between found ({}) and expected ({}) FQN counts in sample.rb", found_fqns.len(), expected_fqns.len());
-         // Original assertion:
-         // assert_eq!(definitions.len(), 8, "Expected exactly 8 definitions in sample.rb, found {}", definitions.len());
     }
 
     #[test]
@@ -329,13 +343,7 @@ end
         let ruby_code = fs::read_to_string(fixture_path)
             .expect("Should have been able to read the monolith_sample_1 file");
 
-        let lang = SupportedLang::Ruby;
-        let rules: Vec<RuleConfig<SupportLang>> = load_rules_from_yaml(&RUBY_RULES, lang);
-        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
-        let grep = parse_code(&ruby_code, lang);
-        let all_matches = run_rules(&grep, &rule_refs, Some(fixture_path));
-
-        let definitions = find_definitions(&all_matches, &grep);
+        let (definitions, _node_index) = run_test_analysis(&ruby_code, fixture_path);
 
         println!("Found {} definitions in {}:", definitions.len(), fixture_path);
         let mut found_fqns = std::collections::HashSet::new();
@@ -372,8 +380,6 @@ end
             assert!(expected_fqns.contains(found), "Unexpected FQN found in monolith_sample_1.rb: {}", found);
         }
          assert_eq!(found_fqns.len(), expected_fqns.len(), "Mismatch between found ({}) and expected ({}) FQN counts in monolith_sample_1.rb", found_fqns.len(), expected_fqns.len());
-         // Original assertion:
-         // assert_eq!(definitions.len(), 10, "Expected exactly 10 definitions in monolith_sample_1.rb, found {}", definitions.len());
     }
 
 } 

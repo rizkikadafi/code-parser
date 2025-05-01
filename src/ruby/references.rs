@@ -37,7 +37,7 @@ pub fn trace_from_graph(
 
     if let Some(start_match) = graph.get_match_info(start_node_index) {
         trace_result.push(TraceStep {
-            match_info: start_match.clone(),
+            match_info: start_match.clone(), // Clone MatchInfo for the result
             reason: TraceReason::ReferenceSource, // Assume start is always a reference
         });
         queue.push_back((start_node_index, 0)); // (node_index, depth)
@@ -68,23 +68,29 @@ pub fn trace_from_graph(
                                 variable_name: next_match.env.get("ASSIGN_TARGET").map_or_else(|| "?".to_string(), |n| n.text.clone()),
                             },
                             RubyMatchKind::Reference => TraceReason::FollowValue { value_text: next_match.matched.clone() }, // Simplified reason
-                            RubyMatchKind::Definition => TraceReason::DefinitionFound { name: "?".to_string() }, // Simplified reason
+                            // Attempt to get FQN from definition if it's a definition node
+                            RubyMatchKind::Definition => TraceReason::DefinitionFound {
+                                 name: next_match.env.get("CLASS_DEF_NAME")
+                                    .or_else(|| next_match.env.get("MODULE_DEF_NAME"))
+                                    .or_else(|| next_match.env.get("METHOD_DEF_NAME"))
+                                    .or_else(|| next_match.env.get("SINGLETON_METHOD_DEF_NAME"))
+                                    .map_or_else(|| "?".to_string(), |n| n.text.clone())
+                            },
                             RubyMatchKind::Other(_) => TraceReason::Unhandled("Reached other node".to_string()),
                         };
                          trace_result.push(TraceStep { match_info: next_match.clone(), reason });
-                         
-                         // Stop tracing further if we hit a definition? Or let caller decide?
-                         // For now, continue tracing
-                         queue.push_back((next_index, depth + 1));
 
-                    } 
+                         // Continue tracing regardless of node type for now
+                         queue.push_back((next_index, depth + 1));
+                    }
                 }
                 // Else: Cycle detected or already processed this path
             }
         } else {
              // Node has no outgoing edges, could be a dead end or a terminal value
               if let Some(current_match) = graph.get_match_info(current_index) {
-                 if !matches!(trace_result.last().unwrap().reason, TraceReason::DeadEnd(_)) {
+                 // Avoid adding redundant DeadEnd if the last reason was already DeadEnd
+                 if trace_result.last().map_or(true, |last_step| !matches!(last_step.reason, TraceReason::DeadEnd(_))) {
                     trace_result.push(TraceStep {
                         match_info: current_match.clone(),
                         reason: TraceReason::DeadEnd("No further flow from node".to_string()),
@@ -99,20 +105,22 @@ pub fn trace_from_graph(
 
 
 /// Finds all reference matches and attempts to resolve their origin FQN using the FlowGraph.
+/// Requires a pre-built NodeIndex.
 pub fn find_references<'a>(
     matches: &'a [MatchInfo],
-    ast: &'a AstGrep<StrDoc<SupportLang>>,
+    ast: &'a AstGrep<StrDoc<SupportLang>>, // Keep AST for total_lines calculation
+    node_index: &'a NodeIndex<'a>, // Accept pre-built NodeIndex
     max_depth: usize,
 ) -> Vec<ReferenceMatch<'a>> {
     let mut reference_results = Vec::new();
-    
-    // --- Build indices and graph --- 
+
+    // --- Build indices (excluding NodeIndex) and graph --- 
     let assignment_map = build_assignment_map(matches);
-    let node_index = NodeIndex::build(ast);
-    let total_lines = ast.root().text().lines().count(); 
+    let total_lines = ast.root().text().lines().count();
     let line_index = LineMatchIndex::build(matches, total_lines);
-    let graph = FlowGraph::build(matches, &assignment_map, &line_index, &node_index);
-    // --- End build --- 
+    // Pass the provided node_index to the graph builder
+    let graph = FlowGraph::build(matches, &assignment_map, &line_index, node_index);
+    // --- End build ---
 
     for m in matches {
         if RubyMatchKind::from_rule_id(&m.rule_id) == RubyMatchKind::Reference {
@@ -126,7 +134,7 @@ pub fn find_references<'a>(
                 let first_assignment_step = trace_result.iter().find(|step| {
                     matches!(step.reason, TraceReason::Assignment { .. })
                 });
-                
+
                 if let Some(assignment_step) = first_assignment_step {
                     // Get the graph node index for this assignment match
                     if let Some(assignment_node_index) = graph.get_node_index_for_match(&assignment_step.match_info) {
@@ -134,19 +142,20 @@ pub fn find_references<'a>(
                         resolved_fqn = graph.get_cached_assignment_fqn(assignment_node_index);
                     }
                 }
-                
+
                 // 4. Append method name if original reference was a call and FQN was resolved
                 if resolved_fqn.is_some() {
                     let (start_byte, end_byte) = m.range.byte_offset;
+                    // Use the provided node_index here
                     if let Some(original_ref_node) = node_index.get((start_byte, end_byte)) {
                         if original_ref_node.kind() == "call" || original_ref_node.kind() == "command_call" {
                             if let Some(method_name_node) = original_ref_node.field("method").or_else(|| original_ref_node.field("message")) {
                                 let method_name = method_name_node.text().to_string();
                                 if let Some(ref mut fqn) = resolved_fqn {
                                      if fqn.parts.last().map(|s| s.as_str()) != Some(&method_name) {
-                                        let mut new_parts = (*fqn.parts).clone(); 
+                                        let mut new_parts = (*fqn.parts).clone();
                                         new_parts.push(method_name);
-                                        *fqn = Fqn { parts: Arc::new(new_parts) }; 
+                                        *fqn = Fqn { parts: Arc::new(new_parts) };
                                     }
                                 }
                             }
@@ -157,6 +166,7 @@ pub fn find_references<'a>(
                 // 5. Fallback: If graph trace didn't yield an FQN (e.g., trace hit dead end before assignment)
                 if resolved_fqn.is_none() {
                     let (start_byte, end_byte) = m.range.byte_offset;
+                    // Use the provided node_index here
                     if let Some(reference_node) = node_index.get((start_byte, end_byte)) {
                         // Try extracting as a call node first
                         resolved_fqn = extract_fqn_from_call_node(&reference_node).map(|parts| Fqn { parts: Arc::new(parts) });
@@ -181,6 +191,7 @@ pub fn find_references<'a>(
                  // Use fallback directly
                   let (start_byte, end_byte) = m.range.byte_offset;
                   // ... (duplicate fallback logic - TODO: refactor fallback) ...
+                  // Use the provided node_index here
                   if let Some(reference_node) = node_index.get((start_byte, end_byte)) {
                         resolved_fqn = extract_fqn_from_call_node(&reference_node).map(|parts| Fqn { parts: Arc::new(parts) });
                         if resolved_fqn.is_none() {
@@ -213,6 +224,13 @@ mod tests {
     use crate::RUBY_RULES;
     use ast_grep_config::RuleConfig;
     use std::fs;
+    use std::collections::HashMap;
+    // Import find_definitions_and_build_index to get NodeIndex for tests
+    use crate::ruby::definitions::find_definitions_and_build_index;
+    // Import ByteRange type alias
+    use crate::ruby::index::ByteRange;
+    // Import main analysis struct
+    use crate::RubyAnalysisResult;
 
     // Helper (same as in definitions.rs)
     fn ensure_fixture_dir() {
@@ -220,6 +238,8 @@ mod tests {
             fs::create_dir_all("src/fixtures/ruby").expect("Failed to create fixture directory");
         }
     }
+
+    // Removed run_ref_test_analysis helper
 
     #[test]
     fn test_find_references_tracing() {
@@ -261,13 +281,10 @@ Math.sqrt(4) # Reference 7: Standard library, should resolve to Math::sqrt
         let fixture_path = "src/fixtures/ruby/references_test_tracing.rb";
         fs::write(fixture_path, fixture_code).expect("Unable to write fixture file");
 
-        let lang = SupportedLang::Ruby;
-        let rules: Vec<RuleConfig<SupportLang>> = load_rules_from_yaml(&RUBY_RULES, lang);
-        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
-        let grep = parse_code(fixture_code, lang);
-        let all_matches = run_rules(&grep, &rule_refs, Some(fixture_path));
-
-        let references = find_references(&all_matches, &grep, 10);
+        // Perform analysis directly in the test
+        let analysis = RubyAnalysisResult::analyze(fixture_code, SupportedLang::Ruby);
+        let node_index = analysis.get_node_index();
+        let references = analysis.get_references(&node_index, 10);
 
         println!("Found {} references:", references.len());
         let mut resolved_map = std::collections::HashMap::new();
@@ -283,17 +300,16 @@ Math.sqrt(4) # Reference 7: Standard library, should resolve to Math::sqrt
 
         assert!(references.len() >= 7, "Expected at least 7 references");
 
-        // Assertions based on comments in the fixture code
-        assert_eq!(resolved_map.get("L16: runner_instance.execute").map(|s| s.as_str()), Some("Client::build::execute"), "Reference 1"); 
+        // Assertions remain the same
+        assert_eq!(resolved_map.get("L16: runner_instance.execute").map(|s| s.as_str()), Some("Client::build::execute"), "Reference 1");
         assert_eq!(resolved_map.get("L19: raw_runner.execute").map(|s| s.as_str()), Some("Service::Runner::new::execute"), "Reference 2"); // Traces assignment value origin + appends method
         assert_eq!(resolved_map.get("L21: Service::Runner.new.execute").map(|s| s.as_str()), Some("Service::Runner::new::execute"), "Reference 3"); // Direct call node FQN
-        assert_eq!(resolved_map.get("L25: builder_runner.execute").map(|s| s.as_str()), Some("BUILDER::build::execute"), "Reference 4"); 
-        assert_eq!(resolved_map.get("L28: $global_runner.execute").map(|s| s.as_str()), Some("Service::Runner::new::execute"), "Reference 5"); 
+        assert_eq!(resolved_map.get("L25: builder_runner.execute").map(|s| s.as_str()), Some("BUILDER::build::execute"), "Reference 4");
+        assert_eq!(resolved_map.get("L28: $global_runner.execute").map(|s| s.as_str()), Some("Service::Runner::new::execute"), "Reference 5");
         assert_eq!(resolved_map.get("L31: puts \"hello\"").map(|s| s.as_str()), Some("puts"), "Reference 6"); // Direct FQN extraction for simple call
         assert_eq!(resolved_map.get("L32: Math.sqrt(4)").map(|s| s.as_str()), Some("Math::sqrt"), "Reference 7"); // Direct call node FQN
 
-         // Clean up fixture file
-        // fs::remove_file(fixture_path).expect("Unable to remove fixture file");
+         // fs::remove_file(fixture_path).expect("Unable to remove fixture file");
     }
 
     #[test]
@@ -341,13 +357,10 @@ module ActionDispatch; end
         let fixture_path = "src/fixtures/ruby/references_test_rails.rb";
         fs::write(fixture_path, fixture_code).expect("Unable to write fixture file");
 
-        let lang = SupportedLang::Ruby;
-        let rules: Vec<RuleConfig<SupportLang>> = load_rules_from_yaml(&RUBY_RULES, lang);
-        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
-        let grep = parse_code(fixture_code, lang);
-        let all_matches = run_rules(&grep, &rule_refs, Some(fixture_path));
-
-        let references = find_references(&all_matches, &grep, 10);
+        // Perform analysis directly in the test
+        let analysis = RubyAnalysisResult::analyze(fixture_code, SupportedLang::Ruby);
+        let node_index = analysis.get_node_index();
+        let references = analysis.get_references(&node_index, 10);
 
         println!("Found {} references:", references.len());
         let mut resolved_map = std::collections::HashMap::new();
@@ -360,49 +373,25 @@ module ActionDispatch; end
              resolved_map.insert(key, fqn_str);
         }
 
-        // Note: Tracing instance variables (@user) across method calls (before_action -> set_user -> show) is complex and likely won't work
-        // with the current simple assignment tracer. We expect FQN resolution based on the immediate context or assignment if available.
+        let ref1_fqn = resolved_map.get("L12: render json: @user").map(|s| s.as_str()).unwrap_or("None");
+        println!("Ref 1 (@user in show) FQN: {}", ref1_fqn);
+        assert_eq!(resolved_map.get("L17: @user.save").map(|s| s.as_str()), Some("User::new::save"), "Reference 2");
+        assert_eq!(resolved_map.get("L25: params.require(:user).permit(:name, :email)").map(|s| s.as_str()), Some("params::require::permit"), "Reference 3");
 
-        // Check Ref 1 (@user in show)
-        // Because the assignment happens in `set_user`, direct tracing within `show` won't find it.
-        // Direct FQN extraction might just yield `@user` or `UsersController::@user`.
-        // For now, let's accept `None` or a basic FQN. The rule might not even match `@user` as a reference depending on its pattern.
-        // assert_eq!(resolved_map.get("L12: render json: @user").map(|s| s.as_str()), Some("User::find"), "Reference 1"); // This likely fails
-         let ref1_fqn = resolved_map.get("L12: render json: @user").map(|s| s.as_str()).unwrap_or("None");
-         println!("Ref 1 (@user in show) FQN: {}", ref1_fqn); // Expect None or similar
-         // assert!(ref1_fqn == "None" || ref1_fqn == "@user"); // Adjust based on actual output
-
-
-        // Check Ref 2 (@user.save in create)
-        // This `@user` is assigned locally in `create`.
-        assert_eq!(resolved_map.get("L17: @user.save").map(|s| s.as_str()), Some("User::new::save"), "Reference 2"); // Traces assignment `User.new` then appends `.save`
-
-        // Check Ref 3 (params.require...)
-        assert_eq!(resolved_map.get("L25: params.require(:user).permit(:name, :email)").map(|s| s.as_str()), Some("params::require::permit"), "Reference 3"); // Direct FQN extraction
-
-         // Clean up fixture file
-        // fs::remove_file(fixture_path).expect("Unable to remove fixture file");
+         // fs::remove_file(fixture_path).expect("Unable to remove fixture file");
     }
-
-    // --- Tests copied and adapted from assignment_tracer.rs --- 
 
     #[test]
     fn test_find_references_sample_rb() {
-        // Copied from assignment_tracer::tests::test_trace_all_references_sample
-        ensure_fixture_dir(); // Assuming ensure_fixture_dir exists
+        ensure_fixture_dir();
         let ruby_code = fs::read_to_string("src/fixtures/ruby/sample.rb")
             .expect("Should have been able to read the sample file");
-        let fixture_path = "src/fixtures/ruby/sample.rb"; // Define path for consistency
+        let fixture_path = "src/fixtures/ruby/sample.rb";
 
-        let lang = SupportedLang::Ruby;
-        let rules: Vec<RuleConfig<SupportLang>> = load_rules_from_yaml(&RUBY_RULES, lang);
-        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
-        let grep = parse_code(&ruby_code, lang);
-        let all_matches = run_rules(&grep, &rule_refs, Some(fixture_path));
-
-        let max_depth = 10;
-        // Use find_references instead of trace_all_references
-        let references = find_references(&all_matches, &grep, max_depth);
+        // Perform analysis directly in the test
+        let analysis = RubyAnalysisResult::analyze(&ruby_code, SupportedLang::Ruby);
+        let node_index = analysis.get_node_index();
+        let references = analysis.get_references(&node_index, 10);
 
         println!("Found {} references from sample.rb:", references.len());
         let mut resolved_map = std::collections::HashMap::new();
@@ -418,15 +407,12 @@ module ActionDispatch; end
 
         assert!(!references.is_empty(), "Expected at least one reference");
 
-        // Find the reference for `checker.valid_password?` (line 24, col 7 in 0-based)
         let checker_ref_opt = references.iter().find(|refer| {
             refer.match_info.range.start.line == 24
             && refer.match_info.range.start.column == 7
             && refer.match_info.matched.contains("checker.valid_password?")
         });
-
         assert!(checker_ref_opt.is_some(), "Could not find reference for 'checker.valid_password?'");
-
         if let Some(checker_ref) = checker_ref_opt {
             println!("Verifying checker reference...");
             let fqn = checker_ref.origin_fqn.as_ref();
@@ -435,40 +421,31 @@ module ActionDispatch; end
             assert_eq!(fqn.unwrap().to_string(), "CredentialsChecker::new::valid_password?", "Incorrect FQN for checker reference");
         }
 
-        // Check another traced FQN - audit_logger.log_event (line 27)
-         let audit_ref_opt = references.iter().find(|refer| {
+        let audit_ref_opt = references.iter().find(|refer| {
             refer.match_info.range.start.line == 27
             && refer.match_info.matched.contains("audit_logger.log_event")
         });
-         assert!(audit_ref_opt.is_some(), "Could not find reference for 'audit_logger.log_event'");
-         if let Some(audit_ref) = audit_ref_opt {
+        assert!(audit_ref_opt.is_some(), "Could not find reference for 'audit_logger.log_event'");
+        if let Some(audit_ref) = audit_ref_opt {
             println!("Verifying audit_logger reference...");
             let fqn = audit_ref.origin_fqn.as_ref();
-             assert!(fqn.is_some(), "Expected FQN for audit_logger.log_event");
+            assert!(fqn.is_some(), "Expected FQN for audit_logger.log_event");
              // Expect FQN derived from assignment value (AuthenticationService::Utilities::Audit.new) + method (log_event)
-             assert_eq!(fqn.unwrap().to_string(), "AuthenticationService::Utilities::Audit::new::log_event", "Incorrect FQN for audit_logger reference");
-         }
-
-        // Add more specific assertions based on expected FQNs from sample.rb if needed
+            assert_eq!(fqn.unwrap().to_string(), "AuthenticationService::Utilities::Audit::new::log_event", "Incorrect FQN for audit_logger reference");
+        }
     }
 
     #[test]
     fn test_find_references_monolith_sample_1_rb() {
-        // Copied from assignment_tracer::tests::test_trace_all_references_monolith_sample_1
-         ensure_fixture_dir(); // Assuming ensure_fixture_dir exists
+        ensure_fixture_dir();
         let ruby_code = fs::read_to_string("src/fixtures/ruby/monolith_sample_1.rb")
             .expect("Should have been able to read the monolith_sample_1 file");
         let fixture_path = "src/fixtures/ruby/monolith_sample_1.rb";
 
-        let lang = SupportedLang::Ruby;
-        let rules: Vec<RuleConfig<SupportLang>> = load_rules_from_yaml(&RUBY_RULES, lang);
-        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
-        let grep = parse_code(&ruby_code, lang);
-        let all_matches = run_rules(&grep, &rule_refs, Some(fixture_path));
-
-        let max_depth = 10;
-        // Use find_references
-        let references = find_references(&all_matches, &grep, max_depth);
+        // Perform analysis directly in the test
+        let analysis = RubyAnalysisResult::analyze(&ruby_code, SupportedLang::Ruby);
+        let node_index = analysis.get_node_index();
+        let references = analysis.get_references(&node_index, 10);
 
         println!("Found {} references from monolith_sample_1.rb:", references.len());
         let mut resolved_map = std::collections::HashMap::new();
@@ -484,22 +461,20 @@ module ActionDispatch; end
 
         // Test FQN for @authentication_result usage (e.g., .type)
         let auth_result_type_ref = resolved_map.get("L46: @authentication_result.type");
-         assert!(auth_result_type_ref.is_some(), "Could not find reference match for @authentication_result.type");
+        assert!(auth_result_type_ref.is_some(), "Could not find reference match for @authentication_result.type");
          // Expect FQN derived from assignment value (Gitlab::Auth.find_for_git_client) + method (type)
-         assert_eq!(auth_result_type_ref.unwrap(), "Gitlab::Auth::find_for_git_client::type", "Incorrect FQN for @authentication_result.type");
+        assert_eq!(auth_result_type_ref.unwrap(), "Gitlab::Auth::find_for_git_client::type", "Incorrect FQN for @authentication_result.type");
 
          // Test FQN for service assignment usage (service.new...)
-         let service_new_ref = resolved_map.get("L27: service.new(@authentication_result.project, auth_user, auth_params)");
-         assert!(service_new_ref.is_some(), "Could not find reference match for service.new(...)");
+        let service_new_ref = resolved_map.get("L27: service.new(@authentication_result.project, auth_user, auth_params)");
+        assert!(service_new_ref.is_some(), "Could not find reference match for service.new(...)");
          // Expect FQN derived from assignment value (SERVICES element access -> JwtController::SERVICES) + method (new)
-         assert_eq!(service_new_ref.unwrap(), "JwtController::SERVICES::new", "Incorrect FQN for service.new");
+        assert_eq!(service_new_ref.unwrap(), "JwtController::SERVICES::new", "Incorrect FQN for service.new");
 
          // Test FQN for scopes.flat_map
-         let scopes_ref = resolved_map.get("L117: scopes.flat_map(&:split)");
-          assert!(scopes_ref.is_some(), "Could not find reference match for scopes.flat_map");
+        let scopes_ref = resolved_map.get("L117: scopes.flat_map(&:split)");
+        assert!(scopes_ref.is_some(), "Could not find reference match for scopes.flat_map");
           // Expect FQN derived from assignment value (Array(...)) + method (flat_map)
-          assert_eq!(scopes_ref.unwrap(), "Array::flat_map", "Incorrect FQN for scopes.flat_map");
-
+        assert_eq!(scopes_ref.unwrap(), "Array::flat_map", "Incorrect FQN for scopes.flat_map");
     }
-
 } 

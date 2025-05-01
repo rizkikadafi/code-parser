@@ -28,21 +28,20 @@ fn is_pos_in_range(pos: &Position, range: &Range) -> bool {
 pub type ByteRange = (usize, usize);
 
 /// Provides fast O(1) lookup of AST nodes by their byte range.
-pub struct NodeIndex<'a>(HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>);
+/// Constructed from a reference to a pre-built HashMap.
+#[derive(Clone, Copy)]
+pub struct NodeIndex<'a>(pub &'a HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>);
 
 impl<'a> NodeIndex<'a> {
-    /// Builds the index by performing a single DFS traversal of the AST.
-    pub fn build(ast: &'a AstGrep<StrDoc<SupportLang>>) -> Self {
-        let mut map = HashMap::new();
-        for node in ast.root().dfs() {
-            map.insert((node.range().start, node.range().end), node);
-        }
+    /// Creates a new NodeIndex view over a pre-populated map reference.
+    pub fn new_ref(map: &'a HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>) -> Self {
         Self(map)
     }
 
     /// Gets a node by its exact byte range.
     #[inline]
     pub fn get(&self, range: ByteRange) -> Option<Node<'a, StrDoc<SupportLang>>> {
+        // Access map via self.0
         self.0.get(&range).cloned()
     }
 }
@@ -144,7 +143,7 @@ impl<'a> FlowGraph<'a> {
         matches: &'a [MatchInfo],
         assignment_map: &HashMap<String, Vec<&'a MatchInfo>>,
         line_index: &'a LineMatchIndex<'a>,
-        node_index: &'a NodeIndex<'a>,
+        node_index: &'a NodeIndex<'a>, // Takes the pre-built NodeIndex
     ) -> Self {
         let num_nodes = matches.len();
         let mut graph = Self {
@@ -152,7 +151,7 @@ impl<'a> FlowGraph<'a> {
             node_data: Vec::with_capacity(num_nodes),
             edges: vec![vec![]; num_nodes],
             fqn_cache: RefCell::new(vec![None; num_nodes]),
-            node_index,
+            node_index, // Store the reference
         };
 
         // First pass: Populate node_data and the location map
@@ -170,15 +169,22 @@ impl<'a> FlowGraph<'a> {
             match kind {
                 RubyMatchKind::Reference => {
                     // Edge: Reference -> Assignment
-                    let (var_name_opt, before_pos) = 
+                    let (var_name_opt, before_pos) =
                         if let Some(receiver_node) = current_match.env.get("RECEIVER") {
                             (Some(receiver_node.text.clone()), &current_match.range.start)
                         } else if let Some(var_node) = current_match.env.get("VAR_REF") {
                             (Some(var_node.text.clone()), &current_match.range.start)
                         } else {
-                            (None, &current_match.range.start)
+                            // Attempt to infer from matched text if specific captures fail
+                            // This handles simple identifiers matched directly by the rule
+                            let matched_text = &current_match.matched;
+                            if matched_text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                                (Some(matched_text.clone()), &current_match.range.start)
+                            } else {
+                                (None, &current_match.range.start)
+                            }
                         };
-                    
+
                     if let Some(var_name) = var_name_opt {
                          if let Some(assignment_match) = find_assignment_before_pos(assignment_map, &var_name, before_pos) {
                              if let Some(&target_node_index) = graph.match_location_to_node_index.get(&assignment_match.range.byte_offset) {
@@ -186,18 +192,29 @@ impl<'a> FlowGraph<'a> {
                              }
                          }
                     }
-                    // TODO: Handle edge for Call -> Receiver Assignment ?
                 }
                 RubyMatchKind::Assignment => {
                     // Edge: Assignment -> Value Match
                     if let Some(value_info) = current_match.env.get("ASSIGN_VALUE") {
-                        let value_start_pos = Position {
-                            line: value_info.range.0,
-                            column: value_info.range.1,
-                        };
-                        if let Some(value_match) = line_index.find_most_specific(&value_start_pos) {
-                            if let Some(&target_node_index) = graph.match_location_to_node_index.get(&value_match.range.byte_offset) {
-                                graph.edges[i].push(target_node_index);
+                        // Try direct lookup first based on the value's exact range
+                        if let Some(&target_node_index) = graph.match_location_to_node_index.get(&value_info.byte_offset) {
+                             graph.edges[i].push(target_node_index);
+                        } else {
+                            // Fallback to LineMatchIndex if direct lookup fails
+                            let value_start_pos = Position {
+                                line: value_info.range.0,
+                                column: value_info.range.1,
+                            };
+                            if let Some(value_match) = line_index.find_most_specific(&value_start_pos) {
+                                // Check if the found match's range actually corresponds to the value range
+                                // This check might be too strict or not quite right, needs validation.
+                                if value_match.range.byte_offset == value_info.byte_offset ||
+                                   (value_match.range.start.line == value_info.range.0 && value_match.range.start.column == value_info.range.1)
+                                {
+                                    if let Some(&target_node_index) = graph.match_location_to_node_index.get(&value_match.range.byte_offset) {
+                                        graph.edges[i].push(target_node_index);
+                                    }
+                                }
                             }
                         }
                     }
@@ -215,7 +232,7 @@ impl<'a> FlowGraph<'a> {
     pub fn get_match_info(&self, index: GraphNodeIndex) -> Option<&'a MatchInfo> {
         self.node_data.get(index).copied()
     }
-    
+
     /// Gets the graph node index corresponding to a match's byte range.
     #[inline]
     pub fn get_node_index_for_match(&self, match_info: &MatchInfo) -> Option<GraphNodeIndex> {
@@ -227,7 +244,7 @@ impl<'a> FlowGraph<'a> {
     pub fn get_edges(&self, index: GraphNodeIndex) -> Option<&[GraphNodeIndex]> {
         self.edges.get(index).map(|v| v.as_slice())
     }
-    
+
     /// Computes or retrieves the cached FQN for an assignment node.
     pub fn get_cached_assignment_fqn(&self, assignment_node_index: GraphNodeIndex) -> Option<Fqn> {
         let mut cache = self.fqn_cache.borrow_mut();
@@ -248,7 +265,7 @@ impl<'a> FlowGraph<'a> {
                 *cache_slot = Some(fqn_ref.clone());
             }
         }
-        
+
         fqn
     }
 }
@@ -256,4 +273,6 @@ impl<'a> FlowGraph<'a> {
 // Need to move get_assignment_value_origin_fqn and find_assignment_before_pos
 // potentially out of assignment_tracer.rs if they are only needed for graph building
 // Or make them public temporarily.
-use crate::ruby::assignment_tracer::{get_assignment_value_origin_fqn, find_assignment_before_pos}; 
+// --- Let's move them here for better encapsulation --- //
+use crate::ruby::assignment_tracer::{get_assignment_value_origin_fqn, find_assignment_before_pos};
+// No need to import find_assignment_before_pos as it's already defined above. 
