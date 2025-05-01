@@ -1,19 +1,9 @@
-#![deny(clippy::pedantic)]
-#![deny(clippy::implicit_return)]
 use crate::ruby::definitions::DefinitionMatch;
-use crate::ruby::indexing::{ByteRange, NodeIndex};
-use crate::ruby::references::compute_references::ReferenceMatch;
-use crate::ruby::references::compute_references::find_references;
-use crate::ruby::ruby_ast::RULES_CONFIG;
+use crate::ruby::indexing::ByteRange;
 use crate::ruby::ruby_ast::RubyMatchKind;
-use ast_grep_config::RuleConfig;
-use ast_grep_core::{AstGrep, Node, StrDoc};
+use ast_grep_core::{Node, StrDoc};
 use ast_grep_language::SupportLang;
-use once_cell::sync::Lazy;
-use once_cell::sync::OnceCell;
-use parser::{SupportedLang, load_rules_from_yaml, parse_code};
-use ruby::definitions::find_definitions;
-use rules::{MatchInfo, run_rules};
+use rules::MatchInfo;
 use std::collections::HashMap;
 
 pub mod parser;
@@ -37,7 +27,7 @@ pub fn filter_matches_by_kind<'a>(
     matches: &'a [MatchInfo],
     kind: RubyMatchKind,
 ) -> Vec<&'a MatchInfo> {
-    matches
+    return matches
         .iter()
         .filter(|m| RubyMatchKind::from_rule_id(&m.rule_id) == kind)
         .collect()

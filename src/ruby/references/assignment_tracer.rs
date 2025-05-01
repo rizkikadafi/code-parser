@@ -4,7 +4,7 @@ use crate::ruby::fqn::{
 use crate::ruby::indexing::{compare_positions, NodeIndex};
 use crate::ruby::ruby_ast::RubyMatchKind;
 use crate::rules::{MatchInfo};
-use crate::utils::{Position, Range};
+use crate::utils::Position;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::Arc;

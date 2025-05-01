@@ -1,7 +1,6 @@
-use crate::ruby::fqn::extract_ruby_fqn;
 use crate::ruby::ruby_ast::RubyMatchKind;
 use crate::rules::MatchInfo;
-use ast_grep_core::{AstGrep, Node, StrDoc};
+use ast_grep_core::{Node, StrDoc};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -79,15 +78,16 @@ pub fn find_definitions<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::{SupportedLang, load_rules_from_yaml, parse_code};
+    use crate::parser::{SupportedLang, parse_code};
     use crate::ruby::indexing::build_fqn_and_node_indices;
     use crate::rules::run_rules;
     use crate::ruby::ruby_ast::RULES_CONFIG;
     use ast_grep_config::RuleConfig;
+    use ast_grep_core::AstGrep;
     use std::fs;
     use std::collections::HashSet;
     // Import NodeIndex for the test helper
-    use crate::ruby::indexing::NodeIndex;
+    
 
     // Helper to create the fixture directory if it doesn't exist
     fn ensure_fixture_dir() {

@@ -1,14 +1,13 @@
-use crate::{parser::{load_rules_from_yaml, SupportedLang}, rules::MatchInfo};
+use crate::parser::{load_rules_from_yaml, SupportedLang};
 use ast_grep_config::RuleConfig;
 use ast_grep_language::SupportLang;
-use once_cell::sync::Lazy;
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::LazyLock};
 
 pub const ASSIGNMENT_YAML: &str = include_str!("./rules/assignment.yaml");
 pub const DEFINITIONS_YAML: &str = include_str!("./rules/definitions.yaml");
 pub const REFERENCES_YAML: &str = include_str!("./rules/references.yaml");
 
-pub static RUBY_RULES: Lazy<String> = Lazy::new(|| {
+pub static RUBY_RULES: LazyLock<String> = LazyLock::new(|| {
     format!(
         "{}\n---\n{}\n---\n{}",
         ASSIGNMENT_YAML,
@@ -17,7 +16,7 @@ pub static RUBY_RULES: Lazy<String> = Lazy::new(|| {
     )
 });
 
-pub static RULES_CONFIG: Lazy<Vec<RuleConfig<SupportLang>>> = Lazy::new(|| {
+pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> = LazyLock::new(|| {
     load_rules_from_yaml(&RUBY_RULES, SupportedLang::Ruby)
 });
 
@@ -29,7 +28,7 @@ pub enum RubyMatchKind {
     Other(String),
 }
 
-pub static RULE_ID_KIND_MAP: Lazy<HashMap<&'static str, RubyMatchKind>> = Lazy::new(|| {
+pub static RULE_ID_KIND_MAP: LazyLock<HashMap<&'static str, RubyMatchKind>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert("ruby-assignment", RubyMatchKind::Assignment);
     m.insert("ruby-definitions", RubyMatchKind::Definition);

@@ -14,7 +14,7 @@ use crate::ruby::indexing::NodeIndex;
 use crate::ruby::references::flow_graph::{FlowGraph, GraphNodeIndex, LineMatchIndex};
 use crate::ruby::ruby_ast::RubyMatchKind;
 use crate::rules::MatchInfo;
-use ast_grep_core::{AstGrep, Node, StrDoc};
+use ast_grep_core::{AstGrep, StrDoc};
 use ast_grep_language::SupportLang;
 
 // Removed direct import of get_assignment_value_origin_fqn, trace_single_reference
@@ -260,16 +260,16 @@ pub fn find_references<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::{SupportedLang, load_rules_from_yaml, parse_code};
+    use crate::parser::{SupportedLang, parse_code};
     use crate::ruby::indexing::build_fqn_and_node_indices;
     use crate::ruby::ruby_ast::RULES_CONFIG;
     use crate::rules::run_rules;
     use ast_grep_config::RuleConfig;
-    use std::collections::HashMap;
+    
     use std::fs;
     // Import find_definitions_and_build_index to get NodeIndex for tests
     // Import ByteRange type alias
-    use crate::ruby::indexing::ByteRange;
+    
     // Import main analysis struct
 
     // Helper (same as in definitions.rs)

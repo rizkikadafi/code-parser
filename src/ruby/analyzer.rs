@@ -1,20 +1,13 @@
 // In lib.rs or a new analyzer.rs
 
 use ast_grep_config::RuleConfig;
-use ast_grep_core::source::TSParseError;
-use ast_grep_core::{AstGrep, Node, StrDoc};
+use ast_grep_core::{AstGrep, StrDoc};
 use ast_grep_language::SupportLang;
-use once_cell::sync::OnceCell;
-use std::collections::HashMap;
-use std::sync::Arc;
 
-use crate::parser::{SupportedLang, load_rules_from_yaml};
-use crate::ruby::ruby_ast::RULES_CONFIG;
 use crate::rules::{MatchInfo, run_rules};
 
-use super::definitions::{self, find_definitions};
+use super::definitions::find_definitions;
 use super::indexing::{NodeIndex, build_fqn_and_node_indices};
-use super::references::assignment_tracer::build_assignment_map;
 use super::references::compute_references::find_references;
 
 pub struct DefinitionInfo {
