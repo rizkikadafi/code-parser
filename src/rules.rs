@@ -33,18 +33,18 @@ pub fn run_rules(
             let start_pos = m.start_pos();
             let end_pos = m.end_pos();
             let node = m.get_node();
-            let env = env_to_map(&m.get_env());
+            let env = env_to_map(m.get_env());
             results.push(MatchInfo {
                 env,
                 rule_id: rule.id.clone(),
                 range: Range {
                     start: Position {
                         line: start_pos.line(),
-                        column: start_pos.column(&node),
+                        column: start_pos.column(node),
                     },
                     end: Position {
                         line: end_pos.line(),
-                        column: end_pos.column(&node),
+                        column: end_pos.column(node),
                     },
                     byte_offset: (range.start, range.end),
                 },
@@ -74,9 +74,9 @@ fn env_to_map(env: &MetaVarEnv<StrDoc<SupportLang>>) -> HashMap<String, EnvNode>
                     let node_range = node.range();
                     let range = (
                         node.start_pos().line(),
-                        node.start_pos().column(&node),
+                        node.start_pos().column(node),
                         node.end_pos().line(),
-                        node.end_pos().column(&node),
+                        node.end_pos().column(node),
                     );
                     map.insert(
                         name.clone(),

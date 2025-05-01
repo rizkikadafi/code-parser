@@ -106,7 +106,7 @@ pub fn trace_from_graph(
             // Node has no outgoing edges, could be a dead end or a terminal value
             if let Some(current_match) = graph.get_match_info(current_index) {
                 // Avoid adding redundant DeadEnd if the last reason was already DeadEnd
-                if trace_result.last().map_or(true, |last_step| {
+                if trace_result.last().is_none_or(|last_step| {
                     !matches!(last_step.reason, TraceReason::DeadEnd(_))
                 }) {
                     trace_result.push(TraceStep {

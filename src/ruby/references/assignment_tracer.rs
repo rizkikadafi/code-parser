@@ -51,7 +51,7 @@ impl Fqn {
 }
 
 /// Builds a map from variable name to a list of assignment matches, sorted by end position.
-pub fn build_assignment_map<'a>(matches: &'a [MatchInfo]) -> HashMap<String, Vec<&'a MatchInfo>> {
+pub fn build_assignment_map(matches: &[MatchInfo]) -> HashMap<String, Vec<&MatchInfo>> {
     let mut assignment_map: HashMap<String, Vec<&MatchInfo>> = HashMap::new();
     for m in matches {
         if RubyMatchKind::from_rule_id(&m.rule_id) == RubyMatchKind::Assignment {

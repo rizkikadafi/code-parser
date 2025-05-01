@@ -18,6 +18,7 @@ pub struct DefinitionInfo {
 pub struct ReferenceInfo {
     pub fqn: String,
     pub match_info: MatchInfo,
+    pub origin_fqn: Option<String>,
 }
 
 pub struct AnalysisResult {
@@ -60,12 +61,12 @@ impl<'a> RubyAnalyzer<'a> {
     /// Returns the raw ast-grep matches found by running the rules
     pub fn matches(&self) -> Vec<MatchInfo> {
         let rule_refs: Vec<&RuleConfig<SupportLang>> = self.rules.iter().collect();
-        return run_rules(&self.ast, &rule_refs, Some(&self.file_path));
+        run_rules(&self.ast, &rule_refs, Some(&self.file_path))
     }
 
     /// Returns the full analysis results (definitions and references) (computed lazily).
     pub fn analyze(&self, matches: &Vec<MatchInfo>) -> AnalysisResult {
-        return self.compute_analysis(matches);
+        self.compute_analysis(matches)
     }
 
     // --- Internal Computation Logic ---
@@ -74,8 +75,8 @@ impl<'a> RubyAnalyzer<'a> {
     fn compute_analysis(&self, matches: &Vec<MatchInfo>) -> AnalysisResult {
         let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(&self.ast);
         let node_index = NodeIndex::new_ref(&node_index_map);
-        let definitions = find_definitions(&matches, &node_fqn_map, &node_index);
-        let references = find_references(&matches, &self.ast, &node_index, 10);
+        let definitions = find_definitions(matches, &node_fqn_map, &node_index);
+        let references = find_references(matches, &self.ast, &node_index, 10);
 
         let definitions = definitions
             .iter()
@@ -92,6 +93,7 @@ impl<'a> RubyAnalyzer<'a> {
                     .as_ref()
                     .map_or("".to_string(), |fqn| fqn.to_string()),
                 match_info: r.match_info.clone(),
+                origin_fqn: r.origin_fqn.as_ref().map(|fqn| fqn.to_string()),
             })
             .collect();
 

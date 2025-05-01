@@ -108,7 +108,7 @@ fn compute_fqns_and_index_recursive<'a>(
   if let Some(parent) = parent_opt {
       let parent_kind = parent.kind();
       if (parent_kind == "method" || parent_kind == "singleton_method")
-          && parent.field("name").map_or(false, |n| n.node_id() == node.node_id())
+          && parent.field("name").is_some_and(|n| n.node_id() == node.node_id())
       {
           let method_name = node.text().to_string();
           // Log method name node range specifically
