@@ -1,16 +1,20 @@
 use std::sync::Arc;
+use std::collections::HashSet; // For tracking visited nodes during trace
 
 use crate::ruby::assignment_tracer::{
-    build_assignment_map, get_assignment_value_origin_fqn, trace_single_reference, TraceReason,
+    build_assignment_map, Fqn, TraceReason, TraceStep, TraceResult // Import necessary types
 };
-use crate::ruby::index::{LineMatchIndex, NodeIndex};
+// Import index types including FlowGraph
+use crate::ruby::index::{LineMatchIndex, NodeIndex, FlowGraph, GraphNodeIndex};
 use crate::ruby::fqn::{extract_fqn_from_call_node, extract_ruby_fqn};
 use crate::ruby::ruby_ast::RubyMatchKind;
 use crate::rules::MatchInfo;
 use ast_grep_core::{AstGrep, Node, StrDoc};
 use ast_grep_language::SupportLang;
 
-use crate::ruby::assignment_tracer::Fqn;
+// Removed direct import of get_assignment_value_origin_fqn, trace_single_reference
+// We will use graph methods instead.
+
 
 #[derive(Debug, Clone)]
 pub struct ReferenceMatch<'a> {
@@ -20,59 +24,128 @@ pub struct ReferenceMatch<'a> {
     // pub trace: Option<TraceResult>,
 }
 
-/// Finds all reference matches and attempts to resolve their origin FQN.
-/// It prioritizes tracing assignments but falls back to direct FQN extraction.
+
+/// Performs data flow tracing using the pre-built FlowGraph.
+pub fn trace_from_graph(
+    start_node_index: GraphNodeIndex,
+    graph: &FlowGraph, // Pass the graph
+    max_depth: usize,
+) -> TraceResult {
+    let mut trace_result = Vec::new();
+    let mut visited = HashSet::new();
+    let mut queue = std::collections::VecDeque::new();
+
+    if let Some(start_match) = graph.get_match_info(start_node_index) {
+        trace_result.push(TraceStep {
+            match_info: start_match.clone(),
+            reason: TraceReason::ReferenceSource, // Assume start is always a reference
+        });
+        queue.push_back((start_node_index, 0)); // (node_index, depth)
+        visited.insert(start_node_index);
+    } else {
+        return trace_result; // Invalid start index
+    }
+
+    while let Some((current_index, depth)) = queue.pop_front() {
+        if depth >= max_depth {
+            if let Some(current_match) = graph.get_match_info(current_index) {
+                 trace_result.push(TraceStep {
+                    match_info: current_match.clone(),
+                    reason: TraceReason::DeadEnd("Max trace depth reached".to_string()),
+                });
+            }
+            continue;
+        }
+
+        if let Some(edges) = graph.get_edges(current_index) {
+            for &next_index in edges {
+                if visited.insert(next_index) { // If not already visited
+                    if let Some(next_match) = graph.get_match_info(next_index) {
+                        let next_kind = RubyMatchKind::from_rule_id(&next_match.rule_id);
+                        let reason = match next_kind {
+                            RubyMatchKind::Assignment => TraceReason::Assignment {
+                                // Extract variable name from the assignment match env if needed
+                                variable_name: next_match.env.get("ASSIGN_TARGET").map_or_else(|| "?".to_string(), |n| n.text.clone()),
+                            },
+                            RubyMatchKind::Reference => TraceReason::FollowValue { value_text: next_match.matched.clone() }, // Simplified reason
+                            RubyMatchKind::Definition => TraceReason::DefinitionFound { name: "?".to_string() }, // Simplified reason
+                            RubyMatchKind::Other(_) => TraceReason::Unhandled("Reached other node".to_string()),
+                        };
+                         trace_result.push(TraceStep { match_info: next_match.clone(), reason });
+                         
+                         // Stop tracing further if we hit a definition? Or let caller decide?
+                         // For now, continue tracing
+                         queue.push_back((next_index, depth + 1));
+
+                    } 
+                }
+                // Else: Cycle detected or already processed this path
+            }
+        } else {
+             // Node has no outgoing edges, could be a dead end or a terminal value
+              if let Some(current_match) = graph.get_match_info(current_index) {
+                 if !matches!(trace_result.last().unwrap().reason, TraceReason::DeadEnd(_)) {
+                    trace_result.push(TraceStep {
+                        match_info: current_match.clone(),
+                        reason: TraceReason::DeadEnd("No further flow from node".to_string()),
+                     });
+                 }
+             }
+        }
+    }
+
+    trace_result
+}
+
+
+/// Finds all reference matches and attempts to resolve their origin FQN using the FlowGraph.
 pub fn find_references<'a>(
     matches: &'a [MatchInfo],
     ast: &'a AstGrep<StrDoc<SupportLang>>,
     max_depth: usize,
 ) -> Vec<ReferenceMatch<'a>> {
     let mut reference_results = Vec::new();
+    
+    // --- Build indices and graph --- 
     let assignment_map = build_assignment_map(matches);
-
-    // Build indices once
     let node_index = NodeIndex::build(ast);
-    let total_lines = ast.root().text().lines().count(); // Use the fixed calculation
+    let total_lines = ast.root().text().lines().count(); 
     let line_index = LineMatchIndex::build(matches, total_lines);
+    let graph = FlowGraph::build(matches, &assignment_map, &line_index, &node_index);
+    // --- End build --- 
 
     for m in matches {
         if RubyMatchKind::from_rule_id(&m.rule_id) == RubyMatchKind::Reference {
             let mut resolved_fqn: Option<Fqn> = None;
 
-            // 1. Attempt to trace the reference back to an assignment
-            // Pass the line_index to the tracer
-            let trace_result = trace_single_reference(m, &line_index, &assignment_map, max_depth);
+            if let Some(start_node_index) = graph.get_node_index_for_match(m) {
+                // 1. Trace using the graph
+                let trace_result = trace_from_graph(start_node_index, &graph, max_depth);
 
-            // Find the first assignment step in the trace (closest assignment)
-            let assignment_step = trace_result.iter().find(|step| {
-                matches!(step.reason, TraceReason::Assignment { .. })
-            });
-
-            if let Some(step) = assignment_step {
-                // If assignment found, get the FQN of the *value* being assigned
-                // Pass the node_index here
-                resolved_fqn = get_assignment_value_origin_fqn(&node_index, &step.match_info);
-
-                 // If FQN resolved via trace AND the original match `m` is a call,
-                // try to append the called method to the resolved FQN.
+                // 2. Find the first assignment node in the trace result
+                let first_assignment_step = trace_result.iter().find(|step| {
+                    matches!(step.reason, TraceReason::Assignment { .. })
+                });
+                
+                if let Some(assignment_step) = first_assignment_step {
+                    // Get the graph node index for this assignment match
+                    if let Some(assignment_node_index) = graph.get_node_index_for_match(&assignment_step.match_info) {
+                         // 3. Get the cached/computed FQN for the assignment's value origin
+                        resolved_fqn = graph.get_cached_assignment_fqn(assignment_node_index);
+                    }
+                }
+                
+                // 4. Append method name if original reference was a call and FQN was resolved
                 if resolved_fqn.is_some() {
                     let (start_byte, end_byte) = m.range.byte_offset;
-                    // Use NodeIndex for lookup
-                    let original_ref_node_opt = node_index.get((start_byte, end_byte));
-
-                    if let Some(original_ref_node) = original_ref_node_opt {
+                    if let Some(original_ref_node) = node_index.get((start_byte, end_byte)) {
                         if original_ref_node.kind() == "call" || original_ref_node.kind() == "command_call" {
                             if let Some(method_name_node) = original_ref_node.field("method").or_else(|| original_ref_node.field("message")) {
                                 let method_name = method_name_node.text().to_string();
-                                // Append the method name to the existing FQN parts
                                 if let Some(ref mut fqn) = resolved_fqn {
-                                     // Check if the last part isn't already the method name (e.g., if origin was already a call)
-                                    if fqn.parts.last().map(|s| s.as_str()) != Some(&method_name) {
-                                        // fqn.parts.push(method_name); // Error: cannot mutate Arc directly
-                                        // Create a new Vec, clone parts, push method name, create new Arc
-                                        let mut new_parts = (*fqn.parts).clone(); // Deref Arc and clone Vec
+                                     if fqn.parts.last().map(|s| s.as_str()) != Some(&method_name) {
+                                        let mut new_parts = (*fqn.parts).clone(); 
                                         new_parts.push(method_name);
-                                        // Update resolved_fqn with a new Fqn containing the new Arc
                                         *fqn = Fqn { parts: Arc::new(new_parts) }; 
                                     }
                                 }
@@ -80,41 +153,51 @@ pub fn find_references<'a>(
                         }
                     }
                 }
-            }
 
-            // 2. Fallback: If tracing didn't yield an FQN, try direct extraction from the reference node
-            if resolved_fqn.is_none() {
-                let (start_byte, end_byte) = m.range.byte_offset;
-                 // Use NodeIndex for lookup
-                let reference_node_opt = node_index.get((start_byte, end_byte));
+                // 5. Fallback: If graph trace didn't yield an FQN (e.g., trace hit dead end before assignment)
+                if resolved_fqn.is_none() {
+                    let (start_byte, end_byte) = m.range.byte_offset;
+                    if let Some(reference_node) = node_index.get((start_byte, end_byte)) {
+                        // Try extracting as a call node first
+                        resolved_fqn = extract_fqn_from_call_node(&reference_node).map(|parts| Fqn { parts: Arc::new(parts) });
 
-                if let Some(reference_node) = reference_node_opt {
-                    // Try extracting as a call node first
-                    resolved_fqn = extract_fqn_from_call_node(&reference_node).map(|parts| Fqn { parts: Arc::new(parts) });
-
-                    // If not a call or call extraction failed, try general FQN extraction
-                    if resolved_fqn.is_none() {
-                        let fqn_nodes = extract_ruby_fqn(&reference_node);
-                         if !fqn_nodes.is_empty() {
-                             resolved_fqn = Some(Fqn {
-                                parts: Arc::new(fqn_nodes.iter().map(|n| n.text().to_string()).collect()),
-                             });
-                         }
+                        // If not a call or call extraction failed, try general FQN extraction
+                        if resolved_fqn.is_none() {
+                            let fqn_nodes = extract_ruby_fqn(&reference_node);
+                             if !fqn_nodes.is_empty() {
+                                 resolved_fqn = Some(Fqn {
+                                    parts: Arc::new(fqn_nodes.iter().map(|n| n.text().to_string()).collect()),
+                                 });
+                             }
+                        }
                     }
                 }
+                // Fallback 6: Constant path
+                if resolved_fqn.is_none() && m.matched.contains("::") {
+                     resolved_fqn = Some(Fqn { parts: Arc::new(m.matched.split("::").map(String::from).collect()) });
+                }
+            } else {
+                 // Reference match `m` not found in graph's location map? Should not happen.
+                 // Use fallback directly
+                  let (start_byte, end_byte) = m.range.byte_offset;
+                  // ... (duplicate fallback logic - TODO: refactor fallback) ...
+                  if let Some(reference_node) = node_index.get((start_byte, end_byte)) {
+                        resolved_fqn = extract_fqn_from_call_node(&reference_node).map(|parts| Fqn { parts: Arc::new(parts) });
+                        if resolved_fqn.is_none() {
+                             let fqn_nodes = extract_ruby_fqn(&reference_node);
+                             if !fqn_nodes.is_empty() {
+                                 resolved_fqn = Some(Fqn { parts: Arc::new(fqn_nodes.iter().map(|n| n.text().to_string()).collect())});
+                             }
+                        }
+                  }
+                   if resolved_fqn.is_none() && m.matched.contains("::") {
+                     resolved_fqn = Some(Fqn { parts: Arc::new(m.matched.split("::").map(String::from).collect()) });
+                   }
             }
-
-             // Fallback 3: If still no FQN, maybe just use the matched text if it looks like a constant path?
-            // This is less reliable.
-            if resolved_fqn.is_none() && m.matched.contains("::") {
-                 resolved_fqn = Some(Fqn { parts: Arc::new(m.matched.split("::").map(String::from).collect()) });
-            }
-
 
             reference_results.push(ReferenceMatch {
                 match_info: m,
                 origin_fqn: resolved_fqn,
-                // trace: Some(trace_result), // Uncomment to store trace
             });
         }
     }
