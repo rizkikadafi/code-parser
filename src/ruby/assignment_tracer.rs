@@ -1,6 +1,7 @@
 use crate::ruby::fqn::{
     extract_enclosing_module_or_class_fqn, extract_fqn_from_call_node, extract_ruby_fqn,
 };
+use crate::ruby::index::{binary_search_assignment, compare_positions, LineMatchIndex, NodeIndex};
 use crate::ruby::ruby_ast::RubyMatchKind;
 use crate::rules::{MatchInfo, Position, Range};
 use ast_grep_core::{AstGrep, StrDoc};
@@ -50,36 +51,6 @@ impl Fqn {
     }
 }
 
-/// Helper function to compare two Positions.
-fn compare_positions(p1: &Position, p2: &Position) -> Ordering {
-    p1.line
-        .cmp(&p2.line)
-        .then_with(|| p1.column.cmp(&p2.column))
-}
-
-/// Checks if a Position is within a Range.
-fn is_pos_in_range(pos: &Position, range: &Range) -> bool {
-    let starts_before_or_eq = compare_positions(&range.start, pos) != Ordering::Greater;
-    let ends_after_or_eq = compare_positions(&range.end, pos) != Ordering::Less;
-    starts_before_or_eq && ends_after_or_eq
-}
-
-/// Finds the most specific MatchInfo containing the target position.
-fn find_match_at_pos<'a>(matches: &'a [MatchInfo], target_pos: &Position) -> Option<&'a MatchInfo> {
-    matches
-        .iter()
-        .filter(|m| is_pos_in_range(target_pos, &m.range))
-        .min_by_key(|m| {
-            let line_diff = m.range.end.line - m.range.start.line;
-            let col_diff = if line_diff == 0 {
-                m.range.end.column - m.range.start.column
-            } else {
-                usize::MAX
-            };
-            (line_diff, col_diff)
-        })
-}
-
 /// Builds a map from variable name to a list of assignment matches, sorted by end position.
 pub fn build_assignment_map<'a>(matches: &'a [MatchInfo]) -> HashMap<String, Vec<&'a MatchInfo>> {
     let mut assignment_map: HashMap<String, Vec<&MatchInfo>> = HashMap::new();
@@ -97,27 +68,23 @@ pub fn build_assignment_map<'a>(matches: &'a [MatchInfo]) -> HashMap<String, Vec
     assignment_map
 }
 
-/// Finds the most recent assignment for a variable from the pre-built map
-/// that occurs *before* the given position.
+/// Finds the most recent assignment for a variable using binary search.
+/// Assumes the map's vectors are sorted by end position.
 fn find_assignment_before_pos<'a>(
     assignment_map: &'a HashMap<String, Vec<&'a MatchInfo>>,
     variable_name: &str,
     before_pos: &Position,
 ) -> Option<&'a MatchInfo> {
-    assignment_map.get(variable_name).and_then(|assignments| {
-        assignments
-            .iter()
-            .rev()
-            .find(|m| compare_positions(&m.range.end, before_pos) == Ordering::Less)
-            .copied()
-    })
+    assignment_map
+        .get(variable_name)
+        .and_then(|assignments| binary_search_assignment(assignments, before_pos))
 }
 
 /// Traces data flow backwards from a specific starting Reference MatchInfo.
 /// It assumes the caller has already determined this reference is traceable (e.g., has a known assignment).
 pub fn trace_single_reference<'a>(
     start_match: &'a MatchInfo, // Must be a Reference match
-    all_matches: &'a [MatchInfo],
+    line_index: &'a LineMatchIndex<'a>,
     assignment_map: &'a HashMap<String, Vec<&'a MatchInfo>>,
     max_depth: usize,
 ) -> TraceResult {
@@ -199,7 +166,7 @@ pub fn trace_single_reference<'a>(
                 line: value_node.range.0,
                 column: value_node.range.1,
             };
-            if let Some(value_match) = find_match_at_pos(all_matches, &value_start_pos) {
+            if let Some(value_match) = line_index.find_most_specific(&value_start_pos) {
                 current_match = value_match; // Set current_match to the value's match to start the loop
                 depth += 1;
             } else {
@@ -355,7 +322,7 @@ pub fn trace_single_reference<'a>(
                         line: value_node.range.0,
                         column: value_node.range.1,
                     };
-                    if let Some(value_match) = find_match_at_pos(all_matches, &value_start_pos) {
+                    if let Some(value_match) = line_index.find_most_specific(&value_start_pos) {
                         current_match = value_match; // Continue tracing from the value
                         depth += 1;
                         continue;
@@ -422,13 +389,17 @@ pub fn trace_single_reference<'a>(
 }
 
 /// Finds all traceable references (those with preceding assignments) and performs data flow tracing for each.
-pub fn trace_all_references(
-    all_matches: &[MatchInfo],
-    // _ast: &AstGrep<StrDoc<SupportLang>>, // Keep AST potentially needed later
+pub fn trace_all_references<'a>(
+    all_matches: &'a [MatchInfo],
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
     max_depth: usize,
 ) -> Vec<TraceResult> {
     let mut all_traces = Vec::new();
     let assignment_map = build_assignment_map(all_matches);
+
+    // Build LineMatchIndex once
+    let total_lines = ast.root().text().lines().count();
+    let line_index = LineMatchIndex::build(all_matches, total_lines);
 
     for potential_ref_match in all_matches {
         if RubyMatchKind::from_rule_id(&potential_ref_match.rule_id) == RubyMatchKind::Reference {
@@ -454,7 +425,7 @@ pub fn trace_all_references(
                     // If an assignment exists, perform the trace starting from this reference
                     let single_trace = trace_single_reference(
                         potential_ref_match,
-                        all_matches,
+                        &line_index,
                         &assignment_map,
                         max_depth,
                     );
@@ -473,22 +444,16 @@ pub fn trace_all_references(
 }
 
 /// Extracts the fully qualified name (FQN) for the *origin* of the value being assigned
-/// in an assignment MatchInfo. If the value is a method call, it attempts to get the FQN
-/// of the called method. Otherwise, it falls back to the FQN of the variable being assigned.
-/// Returns None if the node cannot be found or FQN extraction fails.
+/// in an assignment MatchInfo. Uses NodeIndex for faster lookups.
 pub fn get_assignment_value_origin_fqn<'a>(
-    ast: &'a AstGrep<StrDoc<SupportLang>>,
+    node_index: &'a NodeIndex<'a>,
     assignment: &MatchInfo,
 ) -> Option<Fqn> {
     let value_info = assignment.env.get("ASSIGN_VALUE")?;
-    let (start_byte, end_byte) = value_info.byte_offset;
+    let value_byte_range = value_info.byte_offset;
 
-    // Find the specific ast-grep node for the value by iterating through descendants
-    // and matching the exact byte range.
-    let value_node_opt = ast
-        .root()
-        .dfs()
-        .find(|node| node.range() == (start_byte..end_byte));
+    // Use NodeIndex for O(1) lookup
+    let value_node_opt = node_index.get(value_byte_range);
 
     let value_node = value_node_opt?;
 
@@ -525,11 +490,8 @@ pub fn get_assignment_value_origin_fqn<'a>(
     // Fallback: If value is not a direct call node or recognized element reference,
     // try getting the FQN of the variable being assigned *to* using the original logic.
     let target_info = assignment.env.get("ASSIGN_TARGET")?;
-    let (target_start_byte, target_end_byte) = target_info.byte_offset;
-    let target_node_opt = ast
-        .root()
-        .dfs()
-        .find(|node| node.range() == (target_start_byte..target_end_byte));
+    let target_byte_range = target_info.byte_offset;
+    let target_node_opt = node_index.get(target_byte_range);
 
     let target_node = target_node_opt?;
     let target_fqn_nodes = extract_ruby_fqn(&target_node);
@@ -550,11 +512,11 @@ pub fn get_assignment_value_origin_fqn<'a>(
 }
 
 impl TraceStep {
-    /// If this TraceStep is an assignment, attempt to extract the FQN of the assigned value's origin using the AST.
-    pub fn get_assignment_fqn(&self, ast: &AstGrep<StrDoc<SupportLang>>) -> Option<Fqn> {
+    /// If this TraceStep is an assignment, attempt to extract the FQN of the assigned value's origin using the NodeIndex.
+    pub fn get_assignment_fqn(&self, node_index: &NodeIndex) -> Option<Fqn> {
         match &self.reason {
             TraceReason::Assignment { .. } => {
-                get_assignment_value_origin_fqn(ast, &self.match_info)
+                get_assignment_value_origin_fqn(node_index, &self.match_info)
             }
             _ => None,
         }
@@ -564,6 +526,7 @@ impl TraceStep {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ruby::index::NodeIndex;
     use crate::RUBY_RULES; // Import the combined rules
     use crate::parser::{SupportedLang, load_rules_from_yaml, parse_code};
     use crate::rules::run_rules;
@@ -590,8 +553,11 @@ mod tests {
         let run_rules_duration = run_rules_performance_end.duration_since(parsing_performance_end);
         println!("Run Rules Performance: {:?}", run_rules_duration);
 
+        // Build NodeIndex for tests needing FQN extraction
+        let node_index = NodeIndex::build(&grep);
+
         let max_depth = 10;
-        let traces = trace_all_references(&all_matches, max_depth);
+        let traces = trace_all_references(&all_matches, &grep, max_depth);
         let trace_performance_end = Instant::now();
         let trace_duration = trace_performance_end.duration_since(run_rules_performance_end);
         println!("Trace Performance: {:?}", trace_duration);
@@ -611,9 +577,9 @@ mod tests {
                     step.match_info.range.start.column                           // 0-based col
                 );
 
-                // Demo the FQN extraction for assignment steps
+                // Demo the FQN extraction for assignment steps - pass node_index
                 if let TraceReason::Assignment { variable_name } = &step.reason {
-                    if let Some(fqn) = step.get_assignment_fqn(&grep) {
+                    if let Some(fqn) = step.get_assignment_fqn(&node_index) {
                         println!("    FQN for {}: {}", variable_name, fqn.to_string());
                     }
                 }
@@ -684,8 +650,8 @@ mod tests {
             );
             assert_eq!(trace[1].match_info.range.start.line, 22); // Line of assignment
 
-            // Test FQN extraction for the assignment
-            let assignment_fqn = trace[1].get_assignment_fqn(&grep);
+            // Test FQN extraction for the assignment - pass node_index
+            let assignment_fqn = trace[1].get_assignment_fqn(&node_index);
             assert!(
                 assignment_fqn.is_some(),
                 "Should be able to extract FQN for checker assignment"
@@ -736,12 +702,12 @@ mod tests {
             }
         }
 
-        // Test FQN extraction for all assignments in all traces
+        // Test FQN extraction for all assignments in all traces - pass node_index
         println!("\nAll extracted FQNs:");
         for trace in &traces {
             for step in trace {
                 if let TraceReason::Assignment { variable_name } = &step.reason {
-                    if let Some(fqn) = step.get_assignment_fqn(&grep) {
+                    if let Some(fqn) = step.get_assignment_fqn(&node_index) {
                         println!("  Variable '{}': FQN = {}", variable_name, fqn.to_string());
                     }
                 }
@@ -767,8 +733,11 @@ mod tests {
         let run_rules_duration = run_rules_performance_end.duration_since(parsing_performance_end);
         println!("Run Rules Performance: {:?}", run_rules_duration);
 
+        // Build NodeIndex
+        let node_index = NodeIndex::build(&grep);
+
         let max_depth = 10;
-        let traces = trace_all_references(&all_matches, max_depth);
+        let traces = trace_all_references(&all_matches, &grep, max_depth);
         let trace_performance_end = Instant::now();
         let trace_duration = trace_performance_end.duration_since(run_rules_performance_end);
         println!("Trace Performance: {:?}", trace_duration);
@@ -801,7 +770,8 @@ mod tests {
                 .iter()
                 .find(|step| matches!(step.reason, TraceReason::Assignment { .. }))
                 .unwrap();
-            let assignment_fqn = assignment_step.get_assignment_fqn(&grep);
+            // Pass node_index
+            let assignment_fqn = assignment_step.get_assignment_fqn(&node_index);
             assert!(
                 assignment_fqn.is_some(),
                 "Should extract FQN for @authentication_result assignment"
@@ -841,7 +811,8 @@ mod tests {
                 .iter()
                 .find(|step| matches!(step.reason, TraceReason::Assignment { .. }))
                 .unwrap();
-            let assignment_fqn = assignment_step.get_assignment_fqn(&grep);
+            // Pass node_index
+            let assignment_fqn = assignment_step.get_assignment_fqn(&node_index);
             assert!(
                 assignment_fqn.is_some(),
                 "Should extract FQN for service assignment"
@@ -864,12 +835,12 @@ mod tests {
         // Original loop for printing all traces (can keep or remove)
         for (i, trace) in traces.iter().enumerate() {
             println!("\nTrace {}:", i + 1);
-            // if has assignment, print the FQN
+            // if has assignment, print the FQN - pass node_index
             if let Some(step) = trace
                 .iter()
                 .find(|step| matches!(step.reason, TraceReason::Assignment { .. }))
             {
-                if let Some(fqn) = step.get_assignment_fqn(&grep) {
+                if let Some(fqn) = step.get_assignment_fqn(&node_index) {
                     println!("  FQN: {}", fqn.to_string());
                 }
             }

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use ast_grep_config::{CombinedScan, RuleConfig};
 use ast_grep_core::{
@@ -28,7 +28,7 @@ pub struct MatchInfo {
     pub matched: String,
     pub file: Option<String>,
     pub language: Option<String>,
-    pub env: BTreeMap<String, EnvNode>,
+    pub env: HashMap<String, EnvNode>,
 }
 
 pub fn run_rules(
@@ -77,8 +77,8 @@ pub struct EnvNode {
 }
 
 // This function is used to extract the matched variables from the AST and return a map of the variable name to the node.
-fn env_to_map(env: &MetaVarEnv<StrDoc<SupportLang>>) -> BTreeMap<String, EnvNode> {
-    let mut map = BTreeMap::new();
+fn env_to_map(env: &MetaVarEnv<StrDoc<SupportLang>>) -> HashMap<String, EnvNode> {
+    let mut map = HashMap::new();
     for id in env.get_matched_variables() {
         match id {
             MetaVariable::Capture(name, _) => {

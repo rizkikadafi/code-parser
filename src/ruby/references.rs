@@ -3,6 +3,7 @@ use std::sync::Arc;
 use crate::ruby::assignment_tracer::{
     build_assignment_map, get_assignment_value_origin_fqn, trace_single_reference, TraceReason,
 };
+use crate::ruby::index::{LineMatchIndex, NodeIndex};
 use crate::ruby::fqn::{extract_fqn_from_call_node, extract_ruby_fqn};
 use crate::ruby::ruby_ast::RubyMatchKind;
 use crate::rules::MatchInfo;
@@ -29,12 +30,18 @@ pub fn find_references<'a>(
     let mut reference_results = Vec::new();
     let assignment_map = build_assignment_map(matches);
 
+    // Build indices once
+    let node_index = NodeIndex::build(ast);
+    let total_lines = ast.root().text().lines().count(); // Use the fixed calculation
+    let line_index = LineMatchIndex::build(matches, total_lines);
+
     for m in matches {
         if RubyMatchKind::from_rule_id(&m.rule_id) == RubyMatchKind::Reference {
             let mut resolved_fqn: Option<Fqn> = None;
 
             // 1. Attempt to trace the reference back to an assignment
-            let trace_result = trace_single_reference(m, matches, &assignment_map, max_depth);
+            // Pass the line_index to the tracer
+            let trace_result = trace_single_reference(m, &line_index, &assignment_map, max_depth);
 
             // Find the first assignment step in the trace (closest assignment)
             let assignment_step = trace_result.iter().find(|step| {
@@ -43,16 +50,15 @@ pub fn find_references<'a>(
 
             if let Some(step) = assignment_step {
                 // If assignment found, get the FQN of the *value* being assigned
-                resolved_fqn = get_assignment_value_origin_fqn(ast, &step.match_info);
+                // Pass the node_index here
+                resolved_fqn = get_assignment_value_origin_fqn(&node_index, &step.match_info);
 
                  // If FQN resolved via trace AND the original match `m` is a call,
                 // try to append the called method to the resolved FQN.
                 if resolved_fqn.is_some() {
                     let (start_byte, end_byte) = m.range.byte_offset;
-                    let original_ref_node_opt = ast
-                        .root()
-                        .dfs()
-                        .find(|node| node.range() == (start_byte..end_byte));
+                    // Use NodeIndex for lookup
+                    let original_ref_node_opt = node_index.get((start_byte, end_byte));
 
                     if let Some(original_ref_node) = original_ref_node_opt {
                         if original_ref_node.kind() == "call" || original_ref_node.kind() == "command_call" {
@@ -79,10 +85,8 @@ pub fn find_references<'a>(
             // 2. Fallback: If tracing didn't yield an FQN, try direct extraction from the reference node
             if resolved_fqn.is_none() {
                 let (start_byte, end_byte) = m.range.byte_offset;
-                let reference_node_opt = ast
-                    .root()
-                    .dfs()
-                    .find(|node| node.range() == (start_byte..end_byte));
+                 // Use NodeIndex for lookup
+                let reference_node_opt = node_index.get((start_byte, end_byte));
 
                 if let Some(reference_node) = reference_node_opt {
                     // Try extracting as a call node first
