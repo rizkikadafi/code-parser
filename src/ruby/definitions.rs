@@ -7,8 +7,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 // Import ByteRange type alias
-use crate::ruby::index::ByteRange;
-use crate::ruby::assignment_tracer::Fqn;
+use crate::ruby::indexing::ByteRange;
+use crate::ruby::references::assignment_tracer::Fqn;
+
+// Import NodeIndex for use in the public function return type and tests
+use crate::ruby::indexing::NodeIndex;
 
 pub struct DefinitionMatch<'a> {
     pub match_info: &'a MatchInfo,
@@ -16,109 +19,13 @@ pub struct DefinitionMatch<'a> {
     pub name_node: Option<Node<'a, StrDoc<SupportLang>>>,
 }
 
-/// Helper function for recursive DFS to compute FQNs and populate NodeIndex map.
-/// Correctly handles scope push/pop and uses Arc for FQN parts.
-fn compute_fqns_and_index_recursive<'a>(
-    node: Node<'a, StrDoc<SupportLang>>,
-    current_scope: &mut Vec<String>, // Mutable scope stack
-    // Map: (start_byte, end_byte) -> (Cloned Node, Arc<Vec<String>>) for FQNs
-    node_fqn_map: &mut HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)>,
-    // Map: (start_byte, end_byte) -> Cloned Node for NodeIndex
-    node_index_map: &mut HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>,
-) {
-    let node_range = (node.range().start, node.range().end);
-    // General node indexing log (can be noisy, keep commented for now)
-    // println!("Indexing Node: kind={}, range=({},{}), text=\"{}\"", node.kind(), node_range.0, node_range.1, node.text().chars().take(20).collect::<String>());
-    node_index_map.insert(node_range, node.clone());
-
-    let node_kind = node.kind();
-    let mut is_new_scope = false;
-    let mut name_for_scope: Option<String> = None;
-
-    // --- 1. Check if this node defines a new scope (class or module) ---
-    if node_kind == "class" || node_kind == "module" {
-        if let Some(name_node) = node.field("name") {
-            let name = name_node.text().to_string();
-            name_for_scope = Some(name.clone());
-            is_new_scope = true;
-
-            let mut fqn_parts = current_scope.clone();
-            fqn_parts.push(name.clone());
-            let name_range = (name_node.range().start, name_node.range().end);
-            // Log class/module name node range specifically
-            node_index_map.entry(name_range).or_insert_with(|| name_node.clone());
-            node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
-        }
-    }
-
-    // --- 2. Check if this node is a method definition name ---
-    let parent_opt = node.parent();
-    if let Some(parent) = parent_opt {
-        let parent_kind = parent.kind();
-        if (parent_kind == "method" || parent_kind == "singleton_method")
-            && parent.field("name").map_or(false, |n| n.node_id() == node.node_id())
-        {
-            let method_name = node.text().to_string();
-            // Log method name node range specifically
-
-            let mut fqn_parts = current_scope.clone();
-            if parent_kind == "singleton_method" {
-                if let Some(object_node) = parent.field("object") {
-                    if object_node.kind() != "self" {
-                         if object_node.kind() == "identifier" || object_node.kind() == "constant" {
-                            fqn_parts.push(object_node.text().to_string());
-                         } else {
-                             fqn_parts.push(object_node.text().to_string());
-                         }
-                    }
-                }
-            }
-            fqn_parts.push(method_name.clone()); // Add method name itself
-            node_fqn_map.insert(node_range, (node.clone(), Arc::new(fqn_parts)));
-        }
-    }
-
-    // --- 3. Push scope name *before* recursing children if this node is a class/module ---
-    if is_new_scope {
-        if let Some(name) = name_for_scope {
-            current_scope.push(name);
-        }
-    }
-
-    // --- 4. Recurse ---
-    for child in node.children() {
-        // Pass both maps down
-        compute_fqns_and_index_recursive(child, current_scope, node_fqn_map, node_index_map);
-    }
-
-    // --- 5. Pop scope name *after* recursing children if this node defined a new scope ---
-    if is_new_scope {
-        current_scope.pop();
-    }
-}
-
-
-/// Finds all definition matches (class, module, method), extracts their FQNs,
-/// and builds the NodeIndex map in a single pass.
-pub fn find_definitions_and_build_index<'a>(
+/// Finds definition matches using precomputed FQN and NodeIndex maps.
+pub fn find_definitions<'a>(
     matches: &'a [MatchInfo],
-    ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> (
-    Vec<DefinitionMatch<'a>>,
-    HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>,
-) {
+    node_fqn_map: &'a HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)>,
+    node_index: &'a NodeIndex<'a>, // Accept NodeIndex struct
+) -> Vec<DefinitionMatch<'a>> {
     let mut definition_results = Vec::new();
-    let mut node_fqn_map: HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)> = HashMap::new();
-    let mut node_index_map: HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>> = HashMap::new();
-    let mut initial_scope: Vec<String> = Vec::new(); // Start with an empty mutable scope
-
-    // Perform the combined DFS pass
-    compute_fqns_and_index_recursive(
-        ast.root(),
-        &mut initial_scope,
-        &mut node_fqn_map,
-        &mut node_index_map,
-    );
 
     // Process matches to create DefinitionMatch results using the precomputed FQN map
     for m in matches {
@@ -146,10 +53,12 @@ pub fn find_definitions_and_build_index<'a>(
                     });
                 } else {
                     println!("WARN: FQN not found in map for definition match at range {:?}", byte_range);
+                    // Try getting node from the passed NodeIndex struct
+                    let node_from_index = node_index.get(byte_range);
                     definition_results.push(DefinitionMatch {
                         match_info: m,
                         fqn: None,
-                        name_node: node_index_map.get(&byte_range).cloned(), // Try getting node from index map
+                        name_node: node_from_index,
                     });
                 }
             } else {
@@ -164,21 +73,21 @@ pub fn find_definitions_and_build_index<'a>(
         }
     }
 
-    (definition_results, node_index_map)
+    definition_results
 }
-
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::parser::{SupportedLang, load_rules_from_yaml, parse_code};
+    use crate::ruby::indexing::build_fqn_and_node_indices;
     use crate::rules::run_rules;
     use crate::ruby::ruby_ast::RULES_CONFIG;
     use ast_grep_config::RuleConfig;
     use std::fs;
     use std::collections::HashSet;
     // Import NodeIndex for the test helper
-    use crate::ruby::index::NodeIndex;
+    use crate::ruby::indexing::NodeIndex;
 
     // Helper to create the fixture directory if it doesn't exist
     fn ensure_fixture_dir() {
@@ -188,29 +97,32 @@ mod tests {
     }
 
     // Helper to run analysis for tests
-    fn run_test_analysis(fixture_code: &str, fixture_path: &str) -> (Vec<DefinitionMatch<'static>>, NodeIndex<'static>) {
+    // Returns owned data derived from a leaked AST ('static lifetime)
+    fn run_test_analysis(fixture_code: &str, fixture_path: &str) -> (
+        Vec<MatchInfo>, // Contains Node<'static> implicitly
+        HashMap<ByteRange, (Node<'static, StrDoc<SupportLang>>, Arc<Vec<String>>)>,
+        HashMap<ByteRange, Node<'static, StrDoc<SupportLang>>>,
+    ) {
         let lang = SupportedLang::Ruby;
         let rules: &'static Vec<RuleConfig<SupportLang>> = &*RULES_CONFIG;
         let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
         let grep = parse_code(fixture_code, lang);
         let leaked_grep: &'static AstGrep<StrDoc<SupportLang>> = Box::leak(Box::new(grep));
+
+        // 1. Build indices first using the leaked grep ('static nodes)
+        let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(leaked_grep);
+
+        // 2. Run rules using the leaked grep ('static matches)
         let all_matches = run_rules(leaked_grep, &rule_refs, Some(fixture_path));
-        let leaked_matches: &'static Vec<MatchInfo> = Box::leak(Box::new(all_matches));
 
-        // Call the modified function
-        let (definitions, node_index_map) = find_definitions_and_build_index(leaked_matches, leaked_grep);
+        // Log the keys found in the map before returning (optional debug)
+        // let mut sorted_keys: Vec<_> = node_index_map.keys().collect();
+        // sorted_keys.sort();
+        // println!("NodeIndex Map Keys (Sorted): {:?}", sorted_keys);
 
-        // Log the keys found in the map before creating NodeIndex
-        let mut sorted_keys: Vec<_> = node_index_map.keys().collect();
-        sorted_keys.sort();
-
-        // Leak the map itself to provide a stable reference for NodeIndex::new_ref
-        let leaked_map: &'static HashMap<ByteRange, Node<'static, _>> = Box::leak(Box::new(node_index_map));
-        let node_index = crate::ruby::index::NodeIndex::new_ref(leaked_map);
-
-        (definitions, node_index)
+        // Return the owned maps and matches
+        (all_matches, node_fqn_map, node_index_map)
     }
-
 
     #[test]
     fn test_find_definitions_basic() {
@@ -243,13 +155,33 @@ end
         let fixture_path = "src/fixtures/ruby/definitions_test_basic.rb";
         fs::write(fixture_path, fixture_code).expect("Unable to write fixture file");
 
-        // Use the helper
-        let (definitions, node_index) = run_test_analysis(fixture_code, fixture_path);
+        // Use the helper to get owned data
+        let (all_matches, node_fqn_map, node_index_map) = run_test_analysis(fixture_code, fixture_path);
 
-        // --- Assertions about node_index (using correct ranges) ---
+        // Leak the owned data to get 'static references
+        let leaked_matches: &'static Vec<MatchInfo> = Box::leak(Box::new(all_matches));
+        let leaked_fqn_map: &'static HashMap<_, _> = Box::leak(Box::new(node_fqn_map));
+        let leaked_node_index_map: &'static HashMap<_, _> = Box::leak(Box::new(node_index_map));
+
+        // Create NodeIndex struct from the leaked map
+        let node_index = crate::ruby::indexing::NodeIndex::new_ref(leaked_node_index_map);
+
+        // Call the modified find_definitions function
+        let definitions = find_definitions(leaked_matches, leaked_fqn_map, &node_index);
+
+
+        // --- Assertions about node_index (now using the locally created one) ---
         assert!(node_index.get((8, 16)).is_some(), "NodeIndex should contain MyModule range (8, 16)");
         assert!(node_index.get((25, 32)).is_some(), "NodeIndex should contain MyClass range (25, 32)");
         assert!(node_index.get((41, 51)).is_some(), "NodeIndex should contain initialize range (41, 51)");
+        // Add check for the method name node itself within initialize
+        // Assuming initialize name node range is (41, 51) based on prior log/structure
+        let init_name_node = node_index.get((41, 51));
+        assert!(init_name_node.is_some(), "NodeIndex should contain the node for 'initialize' name");
+        if let Some(node) = init_name_node {
+             assert_eq!(node.text(), "initialize", "Text of node at (41, 51) should be 'initialize'");
+             assert!(node.kind() == "identifier" || node.kind() == "method_name", "Kind should be identifier or method_name");
+        }
         assert!(node_index.get((265, 279)).is_some(), "NodeIndex should contain another_method range (265, 279)");
         let module_node = node_index.get((8, 16)).unwrap();
         assert_eq!(module_node.text(), "MyModule");
@@ -300,7 +232,19 @@ end
         let ruby_code = fs::read_to_string(fixture_path)
             .expect("Should have been able to read the sample file");
 
-        let (definitions, _node_index) = run_test_analysis(&ruby_code, fixture_path);
+        // Use the helper to get owned data
+        let (all_matches, node_fqn_map, node_index_map) = run_test_analysis(&ruby_code, fixture_path);
+
+        // Leak the owned data to get 'static references
+        let leaked_matches: &'static Vec<MatchInfo> = Box::leak(Box::new(all_matches));
+        let leaked_fqn_map: &'static HashMap<_, _> = Box::leak(Box::new(node_fqn_map));
+        let leaked_node_index_map: &'static HashMap<_, _> = Box::leak(Box::new(node_index_map));
+
+        // Create NodeIndex struct from the leaked map
+        let node_index = crate::ruby::indexing::NodeIndex::new_ref(leaked_node_index_map);
+
+        // Call find_definitions
+        let definitions = find_definitions(leaked_matches, leaked_fqn_map, &node_index);
 
         println!("Found {} definitions in {}:", definitions.len(), fixture_path);
         let mut found_fqns = std::collections::HashSet::new();
@@ -342,7 +286,20 @@ end
         let ruby_code = fs::read_to_string(fixture_path)
             .expect("Should have been able to read the monolith_sample_1 file");
 
-        let (definitions, _node_index) = run_test_analysis(&ruby_code, fixture_path);
+        // Use the helper to get owned data
+        let (all_matches, node_fqn_map, node_index_map) = run_test_analysis(&ruby_code, fixture_path);
+
+        // Leak the owned data to get 'static references
+        let leaked_matches: &'static Vec<MatchInfo> = Box::leak(Box::new(all_matches));
+        let leaked_fqn_map: &'static HashMap<_, _> = Box::leak(Box::new(node_fqn_map));
+        let leaked_node_index_map: &'static HashMap<_, _> = Box::leak(Box::new(node_index_map));
+
+        // Create NodeIndex struct from the leaked map
+        let node_index = crate::ruby::indexing::NodeIndex::new_ref(leaked_node_index_map);
+
+        // Call find_definitions
+        let definitions = find_definitions(leaked_matches, leaked_fqn_map, &node_index);
+
 
         println!("Found {} definitions in {}:", definitions.len(), fixture_path);
         let mut found_fqns = std::collections::HashSet::new();

@@ -7,19 +7,7 @@ use ast_grep_core::{
 };
 use ast_grep_language::SupportLang;
 use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Serialize, Clone)]
-pub struct Position {
-    pub line: usize,
-    pub column: usize,
-}
-
-#[derive(Debug, Serialize, Clone)]
-pub struct Range {
-    pub start: Position,
-    pub end: Position,
-    pub byte_offset: (usize, usize),
-}
+use crate::utils::{Position, Range};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct MatchInfo {
