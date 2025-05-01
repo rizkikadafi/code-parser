@@ -173,7 +173,7 @@ mod tests {
     use super::*;
     use crate::parser::{SupportedLang, load_rules_from_yaml, parse_code};
     use crate::rules::run_rules;
-    use crate::RUBY_RULES;
+    use crate::ruby::ruby_ast::RULES_CONFIG;
     use ast_grep_config::RuleConfig;
     use std::fs;
     use std::collections::HashSet;
@@ -190,9 +190,8 @@ mod tests {
     // Helper to run analysis for tests
     fn run_test_analysis(fixture_code: &str, fixture_path: &str) -> (Vec<DefinitionMatch<'static>>, NodeIndex<'static>) {
         let lang = SupportedLang::Ruby;
-        let rules: Vec<RuleConfig<SupportLang>> = load_rules_from_yaml(&RUBY_RULES, lang);
-        let leaked_rules: &'static Vec<RuleConfig<SupportLang>> = Box::leak(Box::new(rules));
-        let rule_refs: Vec<&RuleConfig<SupportLang>> = leaked_rules.iter().collect();
+        let rules: &'static Vec<RuleConfig<SupportLang>> = &*RULES_CONFIG;
+        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
         let grep = parse_code(fixture_code, lang);
         let leaked_grep: &'static AstGrep<StrDoc<SupportLang>> = Box::leak(Box::new(grep));
         let all_matches = run_rules(leaked_grep, &rule_refs, Some(fixture_path));

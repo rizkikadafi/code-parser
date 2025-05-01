@@ -1,3 +1,5 @@
+#![deny(clippy::pedantic)]
+#![deny(clippy::implicit_return)]
 use ast_grep_config::RuleConfig;
 use ast_grep_core::{AstGrep, Node, StrDoc};
 use ast_grep_language::SupportLang;
@@ -11,23 +13,12 @@ use crate::ruby::index::{ByteRange, NodeIndex};
 use crate::ruby::references::{find_references, ReferenceMatch};
 use crate::ruby::ruby_ast::RubyMatchKind;
 use std::collections::HashMap;
+use crate::ruby::ruby_ast::RULES_CONFIG;
 
 pub mod parser;
 pub mod ruby;
 pub mod rules;
 
-pub const ASSIGNMENT_YAML: &str = include_str!("./ruby/rules/assignment.yaml");
-pub const DEFINITIONS_YAML: &str = include_str!("./ruby/rules/definitions.yaml");
-pub const REFERENCES_YAML: &str = include_str!("./ruby/rules/references.yaml");
-
-pub static RUBY_RULES: Lazy<String> = Lazy::new(|| {
-    format!(
-        "{}\n---\n{}\n---\n{}",
-        ASSIGNMENT_YAML,
-        DEFINITIONS_YAML,
-        REFERENCES_YAML
-    )
-});
 
 type StaticNodeMap = HashMap<ByteRange, Node<'static, StrDoc<SupportLang>>>;
 type StaticDefVec = Vec<DefinitionMatch<'static>>;
@@ -40,7 +31,7 @@ pub struct RubyAnalysisResult {
 
 impl RubyAnalysisResult {
     pub fn analyze(code: &str, lang: SupportedLang) -> Self {
-        let rules = load_rules_from_yaml(&RUBY_RULES, lang);
+        let rules = &*RULES_CONFIG;
         let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
         let ast = parse_code(code, lang);
         let matches = run_rules(&ast, &rule_refs, None);

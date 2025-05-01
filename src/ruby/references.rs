@@ -221,7 +221,7 @@ mod tests {
     use super::*;
     use crate::parser::{SupportedLang, load_rules_from_yaml, parse_code};
     use crate::rules::run_rules;
-    use crate::RUBY_RULES;
+    use crate::ruby::ruby_ast::RULES_CONFIG;
     use ast_grep_config::RuleConfig;
     use std::fs;
     use std::collections::HashMap;
