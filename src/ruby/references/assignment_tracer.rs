@@ -1,11 +1,10 @@
 use crate::ruby::fqn::{
     extract_enclosing_module_or_class_fqn, extract_fqn_from_call_node, extract_ruby_fqn,
 };
-use crate::ruby::index::{binary_search_assignment, compare_positions, LineMatchIndex, NodeIndex};
+use crate::ruby::indexing::{compare_positions, NodeIndex};
 use crate::ruby::ruby_ast::RubyMatchKind;
-use crate::rules::{MatchInfo, Position, Range};
-use ast_grep_core::{AstGrep, StrDoc};
-use ast_grep_language::SupportLang;
+use crate::rules::{MatchInfo};
+use crate::utils::Position;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -52,7 +51,7 @@ impl Fqn {
 }
 
 /// Builds a map from variable name to a list of assignment matches, sorted by end position.
-pub fn build_assignment_map<'a>(matches: &'a [MatchInfo]) -> HashMap<String, Vec<&'a MatchInfo>> {
+pub fn build_assignment_map(matches: &[MatchInfo]) -> HashMap<String, Vec<&MatchInfo>> {
     let mut assignment_map: HashMap<String, Vec<&MatchInfo>> = HashMap::new();
     for m in matches {
         if RubyMatchKind::from_rule_id(&m.rule_id) == RubyMatchKind::Assignment {
@@ -67,6 +66,29 @@ pub fn build_assignment_map<'a>(matches: &'a [MatchInfo]) -> HashMap<String, Vec
     }
     assignment_map
 }
+
+// --- Assignment Binary Search --- ///
+
+/// Finds the assignment whose end position is the latest one *before* `before_pos`.
+/// Assumes `assignments` is sorted by `range.end`.
+pub fn binary_search_assignment<'a>(
+  assignments: &'a [&'a MatchInfo],
+  before_pos: &Position,
+) -> Option<&'a MatchInfo> {
+  // Find the index of the first assignment whose end is NOT before `before_pos`.
+  let partition_index = assignments.partition_point(|m| {
+      compare_positions(&m.range.end, before_pos) == Ordering::Less
+  });
+
+  // If partition_index is 0, no assignment ends before `before_pos`.
+  // Otherwise, the assignment we want is at partition_index - 1.
+  if partition_index > 0 {
+      assignments.get(partition_index - 1).copied()
+  } else {
+      None
+  }
+}
+
 
 /// Finds the most recent assignment for a variable using binary search.
 /// Assumes the map's vectors are sorted by end position.

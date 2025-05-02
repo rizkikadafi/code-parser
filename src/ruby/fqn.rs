@@ -60,7 +60,7 @@ pub fn extract_ruby_fqn<'a>(
         current = Some(n);
     }
     fqn_parts.reverse();
-    return fqn_parts;
+    fqn_parts
 }
 
 /// Extracts the FQN containing only the enclosing module/class names and the node itself if it's an identifier/constant.
@@ -107,7 +107,7 @@ pub fn extract_fqn_from_call_node<'a>(
         if node.is_named_leaf()
             && node
                 .parent()
-                .map_or(false, |p| ["call", "command_call"].contains(&&*p.kind()))
+                .is_some_and(|p| ["call", "command_call"].contains(&&*p.kind()))
         {
             // If it's just the method identifier leaf, we can't get the receiver easily here.
             // Let the caller handle this or return None. For now, return None.

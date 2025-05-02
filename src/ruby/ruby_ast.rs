@@ -1,6 +1,24 @@
-use crate::rules::MatchInfo;
-use once_cell::sync::Lazy;
-use std::collections::HashMap;
+use crate::parser::{load_rules_from_yaml, SupportedLang};
+use ast_grep_config::RuleConfig;
+use ast_grep_language::SupportLang;
+use std::{collections::HashMap, sync::LazyLock};
+
+pub const ASSIGNMENT_YAML: &str = include_str!("./rules/assignment.yaml");
+pub const DEFINITIONS_YAML: &str = include_str!("./rules/definitions.yaml");
+pub const REFERENCES_YAML: &str = include_str!("./rules/references.yaml");
+
+pub static RUBY_RULES: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "{}\n---\n{}\n---\n{}",
+        ASSIGNMENT_YAML,
+        DEFINITIONS_YAML,
+        REFERENCES_YAML
+    )
+});
+
+pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> = LazyLock::new(|| {
+    load_rules_from_yaml(&RUBY_RULES, SupportedLang::Ruby)
+});
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum RubyMatchKind {
@@ -10,7 +28,7 @@ pub enum RubyMatchKind {
     Other(String),
 }
 
-pub static RULE_ID_KIND_MAP: Lazy<HashMap<&'static str, RubyMatchKind>> = Lazy::new(|| {
+pub static RULE_ID_KIND_MAP: LazyLock<HashMap<&'static str, RubyMatchKind>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert("ruby-assignment", RubyMatchKind::Assignment);
     m.insert("ruby-definitions", RubyMatchKind::Definition);
@@ -27,34 +45,3 @@ impl RubyMatchKind {
     }
 }
 
-pub struct RubyMatchSet<'a> {
-    matches: &'a [MatchInfo],
-}
-
-impl<'a> RubyMatchSet<'a> {
-    pub fn new(matches: &'a [MatchInfo]) -> Self {
-        Self { matches }
-    }
-
-    pub fn filter_by_kind(&self, kind: RubyMatchKind) -> Vec<&'a MatchInfo> {
-        self.matches
-            .iter()
-            .filter(|m| RubyMatchKind::from_rule_id(&m.rule_id) == kind)
-            .collect()
-    }
-
-    /// Extracts all variable matches (variable name and matched text) from the set.
-    pub fn extract_all_variable_matches(&self) -> Vec<(String, String)> {
-        let mut vars = Vec::new();
-        for m in self.matches {
-            for (var, env_node) in &m.env {
-                vars.push((var.clone(), env_node.text.clone()));
-            }
-        }
-        vars
-    }
-
-    pub fn iter(&self) -> std::slice::Iter<'a, MatchInfo> {
-        self.matches.iter()
-    }
-}
