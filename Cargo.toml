@@ -1,9 +1,9 @@
-[workspace]
-members = [
-    "crates/parser-core"
-]
+[package]
+name = "gitlab-code-parser"
+version = "0.1.0"
+edition = "2024"
 
-[workspace.dependencies]
+[dependencies]
 ast-grep-core = "0.37"
 ast-grep-config = "0.37"
 ast-grep-language = "0.37"
