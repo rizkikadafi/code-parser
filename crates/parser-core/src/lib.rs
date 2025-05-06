@@ -7,7 +7,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_works() {
+    fn test_add_postitive_integers() {
         let result = add(2, 2);
         assert_eq!(result, 4);
     }
