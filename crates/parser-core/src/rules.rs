@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::utils::{Position, Range};
-use ast_grep_config::{CombinedScan, RuleConfig};
+pub use ast_grep_config::{CombinedScan, RuleConfig};
 use ast_grep_core::{
     meta_var::{MetaVarEnv, MetaVariable},
     AstGrep, StrDoc,

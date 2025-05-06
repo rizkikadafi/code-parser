@@ -1,6 +1,6 @@
 use ast_grep_config::{from_yaml_string, GlobalRules, RuleConfig};
 use ast_grep_core::{AstGrep, Language, StrDoc};
-use ast_grep_language::SupportLang;
+pub use ast_grep_language::SupportLang;
 
 /// SupportedLang is only for user-facing logic and conversions. All ast-grep APIs use SupportLang.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
