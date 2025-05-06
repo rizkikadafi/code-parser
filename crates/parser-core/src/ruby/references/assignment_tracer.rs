@@ -3,7 +3,7 @@ use crate::ruby::fqn::{
 };
 use crate::ruby::indexing::{compare_positions, NodeIndex};
 use crate::ruby::ruby_ast::RubyMatchKind;
-use crate::rules::{MatchInfo};
+use crate::rules::MatchInfo;
 use crate::utils::Position;
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -72,23 +72,21 @@ pub fn build_assignment_map(matches: &[MatchInfo]) -> HashMap<String, Vec<&Match
 /// Finds the assignment whose end position is the latest one *before* `before_pos`.
 /// Assumes `assignments` is sorted by `range.end`.
 pub fn binary_search_assignment<'a>(
-  assignments: &'a [&'a MatchInfo],
-  before_pos: &Position,
+    assignments: &'a [&'a MatchInfo],
+    before_pos: &Position,
 ) -> Option<&'a MatchInfo> {
-  // Find the index of the first assignment whose end is NOT before `before_pos`.
-  let partition_index = assignments.partition_point(|m| {
-      compare_positions(&m.range.end, before_pos) == Ordering::Less
-  });
+    // Find the index of the first assignment whose end is NOT before `before_pos`.
+    let partition_index = assignments
+        .partition_point(|m| compare_positions(&m.range.end, before_pos) == Ordering::Less);
 
-  // If partition_index is 0, no assignment ends before `before_pos`.
-  // Otherwise, the assignment we want is at partition_index - 1.
-  if partition_index > 0 {
-      assignments.get(partition_index - 1).copied()
-  } else {
-      None
-  }
+    // If partition_index is 0, no assignment ends before `before_pos`.
+    // Otherwise, the assignment we want is at partition_index - 1.
+    if partition_index > 0 {
+        assignments.get(partition_index - 1).copied()
+    } else {
+        None
+    }
 }
-
 
 /// Finds the most recent assignment for a variable using binary search.
 /// Assumes the map's vectors are sorted by end position.
@@ -160,10 +158,12 @@ pub fn get_assignment_value_origin_fqn<'a>(
         })
     } else {
         Some(Fqn {
-            parts: Arc::new(target_fqn_nodes
-                .iter()
-                .map(|n| n.text().to_string())
-                .collect()),
+            parts: Arc::new(
+                target_fqn_nodes
+                    .iter()
+                    .map(|n| n.text().to_string())
+                    .collect(),
+            ),
         })
     }
 }

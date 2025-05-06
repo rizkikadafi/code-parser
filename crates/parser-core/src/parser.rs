@@ -1,4 +1,4 @@
-use ast_grep_config::{GlobalRules, RuleConfig, from_yaml_string};
+use ast_grep_config::{from_yaml_string, GlobalRules, RuleConfig};
 use ast_grep_core::{AstGrep, Language, StrDoc};
 use ast_grep_language::SupportLang;
 

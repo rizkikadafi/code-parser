@@ -10,15 +10,12 @@ pub const REFERENCES_YAML: &str = include_str!("./rules/references.yaml");
 pub static RUBY_RULES: LazyLock<String> = LazyLock::new(|| {
     format!(
         "{}\n---\n{}\n---\n{}",
-        ASSIGNMENT_YAML,
-        DEFINITIONS_YAML,
-        REFERENCES_YAML
+        ASSIGNMENT_YAML, DEFINITIONS_YAML, REFERENCES_YAML
     )
 });
 
-pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> = LazyLock::new(|| {
-    load_rules_from_yaml(&RUBY_RULES, SupportedLang::Ruby)
-});
+pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> =
+    LazyLock::new(|| load_rules_from_yaml(&RUBY_RULES, SupportedLang::Ruby));
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum RubyMatchKind {
@@ -44,4 +41,3 @@ impl RubyMatchKind {
             .unwrap_or_else(|| RubyMatchKind::Other(rule_id.to_string()))
     }
 }
-

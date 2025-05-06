@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 
+use crate::utils::{Position, Range};
 use ast_grep_config::{CombinedScan, RuleConfig};
 use ast_grep_core::{
-    AstGrep, StrDoc,
     meta_var::{MetaVarEnv, MetaVariable},
+    AstGrep, StrDoc,
 };
 use ast_grep_language::SupportLang;
 use serde::{Deserialize, Serialize};
-use crate::utils::{Position, Range};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct MatchInfo {

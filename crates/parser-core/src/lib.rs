@@ -29,11 +29,7 @@ mod tests {
 
     use crate::{
         parser::SupportedLang,
-        ruby::{
-            analyzer::{self, RubyAnalyzer},
-            ruby_ast::RULES_CONFIG,
-        },
-        rules::run_rules,
+        ruby::{analyzer::RubyAnalyzer, ruby_ast::RULES_CONFIG},
     };
 
     use super::*;

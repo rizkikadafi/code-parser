@@ -2,11 +2,11 @@ use std::collections::HashSet;
 use std::sync::Arc; // For tracking visited nodes during trace
 
 use crate::ruby::references::assignment_tracer::{
+    build_assignment_map,
     Fqn,
     TraceReason,
     TraceResult, // Import necessary types
     TraceStep,
-    build_assignment_map,
 };
 // Import index types including FlowGraph
 use crate::ruby::fqn::{extract_fqn_from_call_node, extract_ruby_fqn};
@@ -106,9 +106,10 @@ pub fn trace_from_graph(
             // Node has no outgoing edges, could be a dead end or a terminal value
             if let Some(current_match) = graph.get_match_info(current_index) {
                 // Avoid adding redundant DeadEnd if the last reason was already DeadEnd
-                if trace_result.last().is_none_or(|last_step| {
-                    !matches!(last_step.reason, TraceReason::DeadEnd(_))
-                }) {
+                if trace_result
+                    .last()
+                    .is_none_or(|last_step| !matches!(last_step.reason, TraceReason::DeadEnd(_)))
+                {
                     trace_result.push(TraceStep {
                         match_info: current_match.clone(),
                         reason: TraceReason::DeadEnd("No further flow from node".to_string()),
@@ -260,16 +261,16 @@ pub fn find_references<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::{SupportedLang, parse_code};
+    use crate::parser::{parse_code, SupportedLang};
     use crate::ruby::indexing::build_fqn_and_node_indices;
     use crate::ruby::ruby_ast::RULES_CONFIG;
     use crate::rules::run_rules;
     use ast_grep_config::RuleConfig;
-    
+
     use std::fs;
     // Import find_definitions_and_build_index to get NodeIndex for tests
     // Import ByteRange type alias
-    
+
     // Import main analysis struct
 
     // Helper (same as in definitions.rs)

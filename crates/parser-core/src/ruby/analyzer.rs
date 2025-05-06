@@ -4,10 +4,10 @@ use ast_grep_config::RuleConfig;
 use ast_grep_core::{AstGrep, StrDoc};
 use ast_grep_language::SupportLang;
 
-use crate::rules::{MatchInfo, run_rules};
+use crate::rules::{run_rules, MatchInfo};
 
 use super::definitions::find_definitions;
-use super::indexing::{NodeIndex, build_fqn_and_node_indices};
+use super::indexing::{build_fqn_and_node_indices, NodeIndex};
 use super::references::compute_references::find_references;
 
 pub struct DefinitionInfo {

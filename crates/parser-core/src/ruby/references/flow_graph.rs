@@ -1,8 +1,10 @@
+use crate::ruby::indexing::{is_pos_in_range, ByteRange, NodeIndex};
 use crate::ruby::references::assignment_tracer::Fqn;
-use crate::ruby::references::assignment_tracer::{find_assignment_before_pos, get_assignment_value_origin_fqn };
-use crate::ruby::indexing::{ByteRange, NodeIndex, is_pos_in_range};
+use crate::ruby::references::assignment_tracer::{
+    find_assignment_before_pos, get_assignment_value_origin_fqn,
+};
 use crate::ruby::ruby_ast::RubyMatchKind;
-use crate::rules::{MatchInfo};
+use crate::rules::MatchInfo;
 use crate::utils::Position;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -231,4 +233,3 @@ impl<'a> FlowGraph<'a> {
         fqn
     }
 }
-
