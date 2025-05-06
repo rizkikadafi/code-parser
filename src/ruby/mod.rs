@@ -1,4 +1,4 @@
-pub mod definitions;
+pub mod compute_definitions;
 pub mod fqn;
 pub mod references;
 pub mod ruby_ast;

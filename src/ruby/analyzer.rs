@@ -6,7 +6,7 @@ use ast_grep_language::SupportLang;
 
 use crate::rules::{MatchInfo, run_rules};
 
-use super::definitions::find_definitions;
+use super::compute_definitions::find_definitions;
 use super::indexing::{NodeIndex, build_fqn_and_node_indices};
 use super::references::compute_references::find_references;
 
