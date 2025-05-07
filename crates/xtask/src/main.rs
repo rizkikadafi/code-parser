@@ -1,10 +1,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+extern crate anyhow;
+extern crate clap;
+extern crate ignore;
+extern crate toml;
 
 use anyhow::{anyhow, Context};
 use clap::Parser;
+use ignore::WalkBuilder;
+use std::sync::Mutex;
 use toml::Value;
-use walkdir::WalkDir;
 
 /// A utility for performing repository tasks.
 #[derive(Parser, Debug)]
@@ -48,56 +53,86 @@ fn check_versions() -> anyhow::Result<()> {
 
     println!("Expected version: {}", expected_version);
 
-    let mut mismatches = false;
+    let mismatches = Mutex::new(false);
+    let errors = Mutex::new(Vec::new());
 
     let crates_dir = root_dir.join("crates");
 
-    for entry in WalkDir::new(crates_dir)
-        .into_iter()
-        .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy() == "Cargo.toml")
-    {
-        let cargo_toml_path = entry.path();
+    WalkBuilder::new(crates_dir).build_parallel().run(|| {
+        Box::new(|entry_result| {
+            match entry_result {
+                Ok(entry) => {
+                    if entry.file_type().is_some_and(|ft| ft.is_file())
+                        && entry.file_name().to_string_lossy() == "Cargo.toml"
+                    {
+                        let cargo_toml_path = entry.path();
+                        println!("Checking {}", cargo_toml_path.display());
 
-        println!("Checking {}", cargo_toml_path.display());
+                        let cargo_toml_content = match fs::read_to_string(cargo_toml_path) {
+                            Ok(content) => content,
+                            Err(e) => {
+                                errors.lock().unwrap().push(anyhow!(e).context(format!(
+                                    "Failed to read {}",
+                                    cargo_toml_path.display()
+                                )));
+                                return ignore::WalkState::Continue;
+                            }
+                        };
 
-        let cargo_toml_content = fs::read_to_string(cargo_toml_path)
-            .with_context(|| format!("Failed to read {}", cargo_toml_path.display()))?;
+                        let toml_value = match cargo_toml_content.parse::<Value>() {
+                            Ok(value) => value,
+                            Err(e) => {
+                                errors.lock().unwrap().push(anyhow!(e).context(format!(
+                                    "Failed to parse {}",
+                                    cargo_toml_path.display()
+                                )));
+                                return ignore::WalkState::Continue;
+                            }
+                        };
 
-        let toml_value = cargo_toml_content
-            .parse::<Value>()
-            .with_context(|| format!("Failed to parse {}", cargo_toml_path.display()))?;
-
-        if let Some(package) = toml_value.get("package") {
-            if let Some(version_value) = package.get("version") {
-                if let Some(version_str) = version_value.as_str() {
-                    if version_str != expected_version {
-                        eprintln!(
-                            "Version mismatch in {}: expected {}, found {}",
-                            cargo_toml_path.display(),
-                            expected_version,
-                            version_str
-                        );
-                        mismatches = true;
+                        if let Some(package) = toml_value.get("package") {
+                            if let Some(version_value) = package.get("version") {
+                                if let Some(version_str) = version_value.as_str() {
+                                    if version_str != expected_version {
+                                        eprintln!(
+                                            "Version mismatch in {}: expected {}, found {}",
+                                            cargo_toml_path.display(),
+                                            expected_version,
+                                            version_str
+                                        );
+                                        *mismatches.lock().unwrap() = true;
+                                    }
+                                } else {
+                                    eprintln!(
+                                        "Version is not a string in {}",
+                                        cargo_toml_path.display()
+                                    );
+                                    *mismatches.lock().unwrap() = true;
+                                }
+                            }
+                        }
                     }
-                } else {
-                    eprintln!("Version is not a string in {}", cargo_toml_path.display());
-                    mismatches = true;
                 }
-            } // If no package.version, it might be a workspace root Cargo.toml or similar.
-        } else if cargo_toml_path.ends_with("Cargo.toml")
-            && cargo_toml_path
-                .strip_prefix(root_dir)
-                .is_ok_and(|p| p.components().count() <= 1)
-        {
-            println!(
-                "Skipping potential workspace root Cargo.toml: {}",
-                cargo_toml_path.display()
-            );
+                Err(err) => {
+                    errors
+                        .lock()
+                        .unwrap()
+                        .push(anyhow!(err).context("Error walking directory"));
+                }
+            }
+            ignore::WalkState::Continue
+        })
+    });
+
+    let collected_errors = errors.into_inner().unwrap();
+    if !collected_errors.is_empty() {
+        for err in collected_errors {
+            eprintln!("{:?}", err);
         }
+        return Err(anyhow!("Errors occurred during version check"));
     }
 
-    if mismatches {
+    if *mismatches.lock().unwrap() {
         Err(anyhow!("Version mismatches found"))
     } else {
         println!("All Cargo.toml versions match the VERSION file.");
