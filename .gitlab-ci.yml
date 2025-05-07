@@ -2,11 +2,72 @@ stages:
   - test
   - tag
   
+include:
+  - template: Security/Dependency-Scanning.gitlab-ci.yml
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/Secret-Detection.gitlab-ci.yml
+  - component: ${CI_SERVER_FQDN}/gitlab-org/components/danger-review/danger-review@2.1.0
+
+workflow:
+  rules: &workflow_rules
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $GITLAB_USER_LOGIN =~ /project_\d+_bot\d*/'
+      variables:
+        GITLAB_DEPENDENCY_PROXY: ""
+    # For merge requests, create a pipeline.
+    - if: '$CI_MERGE_REQUEST_IID'
+    # For `main` branch, create a pipeline (this includes on schedules, pushes, merges, etc.).
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    # For tags, create a pipeline.
+    - if: '$CI_COMMIT_TAG'
+    # Allow manual pipeline runs from the web UI
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
 variables:
   GLAB_VERSION: "1.55.0"
 
+default:
+  image: ${GITLAB_DEPENDENCY_PROXY}alpine:3.21
+
+semgrep-sast:
+  rules: *workflow_rules
+
+gemnasium-dependency_scanning:
+  rules: *workflow_rules
+
+secret_detection:
+  rules: *workflow_rules
+
+danger-review:
+  stage: test
+  needs: []
+  before_script:
+    - bundle init
+    - bundle add gitlab-dangerfiles
+
+lint:commitlint:
+  image: ${GITLAB_DEPENDENCY_PROXY}node:lts-alpine
+  stage: test
+  before_script:
+    - apk add --no-cache git
+    - npm install -g @commitlint/cli @commitlint/config-conventional
+  script:
+    - npx commitlint --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --verbose
+  rules:
+    - if: "$CI_MERGE_REQUEST_EVENT_TYPE != 'merge_train' && $CI_MERGE_REQUEST_DIFF_BASE_SHA"
+
+lint:mr-title:
+  image: ${GITLAB_DEPENDENCY_PROXY}node:lts-alpine
+  stage: test
+  needs: []
+  before_script:
+    - npm install -g @commitlint/cli @commitlint/config-conventional
+  script:
+    - ./scripts/check-mr-title.sh
+  rules:
+    - if: "$CI_MERGE_REQUEST_IID"
+
 .rust-job-template:
-  image: rust:latest
+  image: ${GITLAB_DEPENDENCY_PROXY}rust:latest
   needs: []
   before_script:
     - rustc --version && cargo --version
@@ -35,20 +96,20 @@ rust-unit-tests:
     - cargo test -- --nocapture
   extends: .rust-job-template
 
-rust-fmt-check:
+lint:rust-fmt-check:
   stage: test
   script:
     - cargo fmt --check
   extends: .rust-job-template
 
-rust-lint-check:
+lint:rust-lint-check:
   stage: test
   script:
     - rustup component add clippy
     - cargo clippy --all-targets --all-features -- -D warnings  
   extends: .rust-job-template
 
-xtask-version-check:
+lint:xtask-version-check:
   stage: test
   script:
     - cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- check-versions
