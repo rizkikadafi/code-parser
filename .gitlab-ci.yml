@@ -48,6 +48,12 @@ rust-lint-check:
     - cargo clippy --all-targets --all-features -- -D warnings  
   extends: .rust-job-template
 
+xtask-version-check:
+  stage: test
+  script:
+    - cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- check-versions
+  extends: .rust-job-template
+
 version_tag:
   stage: tag
   image: registry.gitlab.com/gitlab-org/cli:v${GLAB_VERSION}
