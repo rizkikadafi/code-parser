@@ -46,11 +46,6 @@ struct GraphQLPayload<'a> {
 }
 
 #[derive(Serialize)]
-struct UpdateMRPayload {
-    milestone_id: u64,
-}
-
-#[derive(Serialize)]
 struct NotePayload<'a> {
     body: &'a str,
 }
@@ -301,103 +296,6 @@ pub async fn fetch_active_milestones(
         println!("Could not determine earliest milestone from non-expired candidates for group '{}'. This might happen if all candidates had unparseable due dates.", group_full_path);
         Ok(None)
     }
-}
-
-pub async fn update_mr_details(
-    project_id: &str,
-    mr_iid: &str,
-    target_milestone: &Milestone,
-    token: &str,
-    client: &Client,
-) -> anyhow::Result<()> {
-    println!(
-        "Attempting to update MR {} in project {} with milestone \"{}\" (IID: {}, GID: {})",
-        mr_iid, project_id, target_milestone.title, target_milestone.iid, target_milestone.id
-    );
-
-    let numeric_milestone_id = get_numeric_id_from_gid(&target_milestone.id)?;
-    println!("Numeric milestone ID for update: {}", numeric_milestone_id);
-
-    // 1. Update MR with new milestone
-    let update_url = format!(
-        "https://gitlab.com/api/v4/projects/{}/merge_requests/{}",
-        project_id, mr_iid
-    );
-    let update_payload = UpdateMRPayload {
-        milestone_id: numeric_milestone_id,
-    };
-
-    let update_resp = client
-        .put(&update_url)
-        .header("PRIVATE-TOKEN", token) // Standard for GitLab REST
-        .json(&update_payload)
-        .send()
-        .await
-        .context(format!(
-            "Failed to send MR update request to {}",
-            update_url
-        ))?;
-
-    if update_resp.status().is_success() {
-        println!(
-            "Successfully updated MR {} with milestone ID {}.",
-            mr_iid, numeric_milestone_id
-        );
-    } else {
-        let status = update_resp.status();
-        let error_text = update_resp
-            .text()
-            .await
-            .unwrap_or_else(|_| "Failed to read error text from MR update response".to_string());
-        return Err(anyhow!(
-            "Failed to update MR milestone. Status: {}. URL: {}. Details: {}",
-            status,
-            update_url,
-            error_text
-        ));
-    }
-
-    // 2. Add comment to MR
-    let note_url = format!(
-        "https://gitlab.com/api/v4/projects/{}/merge_requests/{}/notes",
-        project_id, mr_iid
-    );
-    let comment_body = format!(
-        "Milestone updated to: **{}** (IID: {}, Due: {})",
-        target_milestone.title,
-        target_milestone.iid,
-        target_milestone.due_date.as_deref().unwrap_or("N/A")
-    );
-    let note_payload = NotePayload {
-        body: &comment_body,
-    };
-
-    let note_resp = client
-        .post(&note_url)
-        .header("PRIVATE-TOKEN", token)
-        .json(&note_payload)
-        .send()
-        .await
-        .context(format!("Failed to send MR note request to {}", note_url))?;
-
-    if note_resp.status().is_success() {
-        println!(
-            "Successfully added comment to MR {}: '{}'",
-            mr_iid, comment_body
-        );
-    } else {
-        let status = note_resp.status();
-        let error_text = note_resp
-            .text()
-            .await
-            .unwrap_or_else(|_| "Failed to read error text from MR note response".to_string());
-        eprintln!(
-            "Failed to add comment to MR. Status: {}. URL: {}. Details: {}",
-            status, note_url, error_text
-        );
-    }
-
-    Ok(())
 }
 
 pub async fn add_comment_to_mr(
