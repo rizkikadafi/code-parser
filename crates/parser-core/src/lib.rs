@@ -10,6 +10,7 @@ mod tests {
     #[test]
     fn test_add_postitive_integers() {
         let result = add(2, 2);
+        println!("result: {}", result);
         assert_eq!(result, 4);
     }
 }
