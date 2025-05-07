@@ -1,0 +1,9 @@
+pre-push:
+  parallel: true
+  commands:
+    check_versions:
+      files: git diff --name-only $(git merge-base origin/main HEAD)..HEAD
+      run: cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- check-versions 
+  scripts:
+    "commitlint":
+      runner: bash
