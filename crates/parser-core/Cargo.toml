@@ -12,3 +12,30 @@ ast-grep-config = { workspace = true }
 ast-grep-language = { workspace = true }
 serde = { workspace = true }
 once_cell = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+flamegraph = { workspace = true }
+
+# Criterion benchmarks
+[[bench]]
+name = "parser_benchmark_1"
+path = "benches/criterion/parser_benchmark_1.rs"
+harness = false
+
+[[bench]]
+name = "parser_benchmark_2"
+path = "benches/criterion/parser_benchmark_2.rs"
+harness = false
+
+# Flamegraph benchmarks
+[[bench]]
+name = "parser_flamegraph_1"
+path = "benches/flamegraph/parser_flamegraph_1.rs"
+harness = false
+
+[[bench]]
+name = "parser_flamegraph_2"
+path = "benches/flamegraph/parser_flamegraph_2.rs"
+harness = false
