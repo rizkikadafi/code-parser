@@ -1,5 +1,6 @@
 stages:
   - test
+  - automation
   - tag
   
 include:
@@ -128,6 +129,17 @@ lint:xtask-version-check:
   script:
     - cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- check-versions
   extends: .rust-job-template
+
+auto_update_mr_milestone:
+  stage: automation
+  extends: .rust-job-template
+  variables:
+    GITLAB_TOKEN: $AUTOMATION_TOKEN
+  only:
+    - merge_requests
+  script:
+    - echo "Attempting to automatically update MR milestone..."
+    - cargo run --package xtask -- update-mr-milestone --project-id $CI_PROJECT_ID --mr-iid $CI_MERGE_REQUEST_IID --group-full-path gitlab-org
 
 version_tag:
   stage: tag
