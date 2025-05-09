@@ -1,17 +1,17 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-extern crate anyhow;
-extern crate clap;
-extern crate ignore;
-extern crate toml;
-
+mod criterion;
+mod flamegraph;
 use anyhow::{anyhow, Context};
 use clap::Parser;
+use criterion::run_criterion;
 use ignore::WalkBuilder;
 use std::sync::Mutex;
 use toml::Value;
+use tracing::{error, info};
+mod utils;
+use flamegraph::run_flamegraph;
 
-/// A utility for performing repository tasks.
 #[derive(Parser, Debug)]
 #[clap(author, version, about, long_about = None)]
 struct Cli {
@@ -23,13 +23,46 @@ struct Cli {
 enum Commands {
     /// Checks that all Cargo.toml versions match the VERSION file.
     CheckVersions,
+    /// Runs the benchmark suite.
+    RunCriterion {
+        /// The name of the package to benchmark.
+        #[clap(long)]
+        package_name: String,
+        /// The current commit branch.
+        #[clap(long)]
+        commit_branch: Option<String>,
+        /// The default branch of the repository.
+        #[clap(long)]
+        default_branch: Option<String>,
+    },
+    RunFlamegraph {
+        /// The name of the package to benchmark.
+        #[clap(long)]
+        package_name: String,
+        /// Whether to use debug symbols.
+        #[clap(long)]
+        use_debug_symbols: bool,
+    },
 }
 
+// Entrypoint for the xtask CLI - A utility for performing project tasks.
+// Usage: cargo run --package xtask -- <command>
+// For help: cargo run --package xtask -- --help
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    tracing_subscriber::fmt::init();
 
     match cli.command {
         Commands::CheckVersions => check_versions(),
+        Commands::RunCriterion {
+            package_name,
+            commit_branch,
+            default_branch,
+        } => run_criterion(&package_name, &commit_branch, &default_branch),
+        Commands::RunFlamegraph {
+            package_name,
+            use_debug_symbols,
+        } => run_flamegraph(&package_name, use_debug_symbols),
     }
 }
 
@@ -51,7 +84,7 @@ fn check_versions() -> anyhow::Result<()> {
         .trim()
         .to_string();
 
-    println!("Expected version: {}", expected_version);
+    info!("Expected version: {}", expected_version);
 
     let mismatches = Mutex::new(false);
     let errors = Mutex::new(Vec::new());
@@ -66,7 +99,7 @@ fn check_versions() -> anyhow::Result<()> {
                         && entry.file_name().to_string_lossy() == "Cargo.toml"
                     {
                         let cargo_toml_path = entry.path();
-                        println!("Checking {}", cargo_toml_path.display());
+                        info!("Checking {}", cargo_toml_path.display());
 
                         let cargo_toml_content = match fs::read_to_string(cargo_toml_path) {
                             Ok(content) => content,
@@ -94,7 +127,7 @@ fn check_versions() -> anyhow::Result<()> {
                             if let Some(version_value) = package.get("version") {
                                 if let Some(version_str) = version_value.as_str() {
                                     if version_str != expected_version {
-                                        eprintln!(
+                                        error!(
                                             "Version mismatch in {}: expected {}, found {}",
                                             cargo_toml_path.display(),
                                             expected_version,
@@ -103,7 +136,7 @@ fn check_versions() -> anyhow::Result<()> {
                                         *mismatches.lock().unwrap() = true;
                                     }
                                 } else {
-                                    eprintln!(
+                                    error!(
                                         "Version is not a string in {}",
                                         cargo_toml_path.display()
                                     );
@@ -127,7 +160,7 @@ fn check_versions() -> anyhow::Result<()> {
     let collected_errors = errors.into_inner().unwrap();
     if !collected_errors.is_empty() {
         for err in collected_errors {
-            eprintln!("{:?}", err);
+            error!("{:?}", err);
         }
         return Err(anyhow!("Errors occurred during version check"));
     }
@@ -135,7 +168,7 @@ fn check_versions() -> anyhow::Result<()> {
     if *mismatches.lock().unwrap() {
         Err(anyhow!("Version mismatches found"))
     } else {
-        println!("All Cargo.toml versions match the VERSION file.");
+        info!("All Cargo.toml versions match the VERSION file.");
         Ok(())
     }
 }

@@ -1,6 +1,8 @@
 stages:
   - test
+  - bench
   - tag
+  - deploy
   
 include:
   - template: Security/Dependency-Scanning.gitlab-ci.yml
@@ -150,3 +152,74 @@ version_tag:
         echo "Creating tag v${VERSION}"
         glab api /projects/$CI_PROJECT_ID/repository/tags -X POST -f "tag_name=v${VERSION}" -f "ref=$CI_COMMIT_SHA" -f "message=Release version ${VERSION}"
       fi
+
+rust-criterion-benchmarks:
+  stage: bench
+  script:
+    # Note: the xtask cli will detect if the branch is `main` and save the benchmark results to `target/criterion/main`
+    # This will allow subsequent benchmark jobs on other branches to compare against the main branch as a baseline.
+    - cargo run --package xtask -- run-criterion --package-name parser-core --commit-branch "$CI_COMMIT_BRANCH" --default-branch "$CI_DEFAULT_BRANCH"
+  extends: .rust-job-template
+  artifacts:
+    paths:
+      - target/criterion
+      
+rust-flamegraph-benchmarks:
+  stage: bench
+  before_script:
+    - apt-get update && apt-get install -y linux-perf
+    - cargo install flamegraph --force
+  script:
+    - cargo run --package xtask -- run-flamegraph --package-name parser-core --use-debug-symbols
+  extends: .rust-job-template
+  artifacts:
+    paths:
+      - target/flamegraphs
+
+pages:
+  stage: deploy
+  script:
+    # GitLab Pages expects content in a directory named 'public'
+    # We'll copy the benchmark reports into public/BRANCH_NAME/criterion/
+    - echo "Deploying benchmark reports to GitLab Pages..."
+    - mkdir -p public/$CI_COMMIT_REF_SLUG
+    # The rust-benchmarks job saves target/criterion/ as an artifact.
+    # This will be available here. We copy its contents into public/$CI_COMMIT_REF_SLUG/criterion
+    - cp -r target/criterion public/$CI_COMMIT_REF_SLUG/
+    # The rust-flamegraph-benchmarks job saves target/flamegraphs/ as an artifact.
+    # This will be available here. We copy its contents into public/$CI_COMMIT_REF_SLUG/flamegraphs
+    - cp -r target/flamegraphs public/$CI_COMMIT_REF_SLUG/
+    - echo "Criterion reports prepared at public/$CI_COMMIT_REF_SLUG/criterion"
+    - echo "Flamegraph reports prepared at public/$CI_COMMIT_REF_SLUG/flamegraphs"
+    - echo "Access Criterion reports at https://gitlab-org.gitlab.io/rust/gitlab-code-parser/$CI_COMMIT_REF_SLUG/criterion/report/index.html"
+    - echo "Access Flamegraph reports at https://gitlab-org.gitlab.io/rust/gitlab-code-parser/$CI_COMMIT_REF_SLUG/flamegraphs/index.html"
+  artifacts:
+    paths:
+      - public
+  needs:
+    # Ensure this job runs after rust-benchmarks and gets its artifacts
+    - job: rust-criterion-benchmarks
+      artifacts: true
+    - job: rust-flamegraph-benchmarks
+      artifacts: true
+
+comment-benchmark-reports:
+  stage: deploy
+  image: registry.gitlab.com/gitlab-org/cli:v${GLAB_VERSION} # Use an image with glab and jq
+  needs:
+    - job: rust-criterion-benchmarks
+      artifacts: false # We don't need artifacts from this job, just that it succeeded
+    - job: rust-flamegraph-benchmarks
+      artifacts: false # We don't need artifacts from this job, just that it succeeded
+    - job: pages
+      artifacts: false # We don't need artifacts from this job, just that it succeeded
+  rules:
+    - if: '$CI_MERGE_REQUEST_IID && $GITLAB_TOKEN' # Run only on MRs and if GITLAB_TOKEN is set
+  before_script:
+    # alpine image for glab doesn't have bash or jq by default.
+    # Ensure sh is used and install jq.
+    # The glab image uses /bin/sh, so that's fine.
+    - apk add --no-cache jq
+  script:
+    - echo "Commenting on MR !${CI_MERGE_REQUEST_IID} that benchmark reports are ready..."
+    - ./scripts/comment-benchmark-reports.sh
