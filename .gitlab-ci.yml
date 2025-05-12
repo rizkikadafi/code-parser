@@ -61,12 +61,14 @@ lint:mr-title:
   image: ${GITLAB_DEPENDENCY_PROXY}node:lts-alpine
   stage: test
   needs: []
+  rules:
+    - if: $CI_MERGE_REQUEST_EVENT_TYPE == 'merge_train'
+      when: always
+      allow_failure: false
   before_script:
     - npm install -g @commitlint/cli @commitlint/config-conventional
   script:
     - ./scripts/check-mr-title.sh
-  rules:
-    - if: "$CI_MERGE_REQUEST_IID"
 
 .rust-job-template:
   image: ${GITLAB_DEPENDENCY_PROXY}rust:latest
@@ -122,7 +124,7 @@ lint:rust-lint-check:
   stage: test
   script:
     - rustup component add clippy
-    - cargo clippy --all-targets --all-features -- -D warnings  
+    - cargo clippy --all-targets --all-features -- -D warnings
   extends: .rust-job-template
 
 lint:xtask-version-check:
@@ -223,3 +225,16 @@ comment-benchmark-reports:
   script:
     - echo "Commenting on MR !${CI_MERGE_REQUEST_IID} that benchmark reports are ready..."
     - ./scripts/comment-benchmark-reports.sh
+
+set_milestone:
+  stage: test
+  image: registry.gitlab.com/gitlab-org/cli:v${GLAB_VERSION}
+  rules:
+    # Run on merge requests only
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  before_script:
+    - apk add --no-cache jq
+  script:
+    - echo "Setting current milestone for merge request $CI_MERGE_REQUEST_IID"
+    - glab auth login --hostname $CI_SERVER_HOST --token $GITLAB_TOKEN
+    - ./scripts/set-milestone.sh
