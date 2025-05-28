@@ -87,7 +87,8 @@ fn compute_fqns_and_index_recursive<'a>(
     let mut name_for_scope: Option<String> = None;
 
     // --- 1. Check if this node defines a new scope (class or module) ---
-    if node_kind == "class" || node_kind == "module" {
+    // node_kind == "class" || node_kind == "module"
+    if node_kind == "class_declaration" {
         if let Some(name_node) = node.field("name") {
             let name = name_node.text().to_string();
             name_for_scope = Some(name.clone());
@@ -108,7 +109,7 @@ fn compute_fqns_and_index_recursive<'a>(
     let parent_opt = node.parent();
     if let Some(parent) = parent_opt {
         let parent_kind = parent.kind();
-        if (parent_kind == "method" || parent_kind == "singleton_method")
+        if (parent_kind == "function_declaration" || parent_kind == "method_definition" || parent_kind == "variable_declarator")
             && parent
                 .field("name")
                 .is_some_and(|n| n.node_id() == node.node_id())
@@ -117,17 +118,17 @@ fn compute_fqns_and_index_recursive<'a>(
             // Log method name node range specifically
 
             let mut fqn_parts = current_scope.clone();
-            if parent_kind == "singleton_method" {
-                if let Some(object_node) = parent.field("object") {
-                    if object_node.kind() != "self" {
-                        if object_node.kind() == "identifier" || object_node.kind() == "constant" {
-                            fqn_parts.push(object_node.text().to_string());
-                        } else {
-                            fqn_parts.push(object_node.text().to_string());
-                        }
-                    }
-                }
-            }
+            // if parent_kind == "singleton_method" {
+            //     if let Some(object_node) = parent.field("object") {
+            //         if object_node.kind() != "self" {
+            //             if object_node.kind() == "identifier" || object_node.kind() == "constant" {
+            //                 fqn_parts.push(object_node.text().to_string());
+            //             } else {
+            //                 fqn_parts.push(object_node.text().to_string());
+            //             }
+            //         }
+            //     }
+            // }
             fqn_parts.push(method_name.clone()); // Add method name itself
             node_fqn_map.insert(node_range, (node.clone(), Arc::new(fqn_parts)));
         }

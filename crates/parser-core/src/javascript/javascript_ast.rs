@@ -25,7 +25,7 @@ pub enum JavaScriptMatchKind {
     Other(String),
 }
 
-pub static RULE_ID_KIND_MAP: LazyLock<HashMap<&'static str, RubyMatchKind>> = LazyLock::new(|| {
+pub static RULE_ID_KIND_MAP: LazyLock<HashMap<&'static str, JavaScriptMatchKind>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert("javascript-assignment", JavaScriptMatchKind::Assignment);
     m.insert("javascript-definitions", JavaScriptMatchKind::Definition);

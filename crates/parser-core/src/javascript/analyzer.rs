@@ -3,6 +3,7 @@
 use ast_grep_config::RuleConfig;
 use ast_grep_core::{AstGrep, StrDoc};
 use ast_grep_language::SupportLang;
+use std::sync::Arc;
 
 use crate::rules::{run_rules, MatchInfo};
 
@@ -24,6 +25,17 @@ pub struct ReferenceInfo {
 pub struct AnalysisResult {
     pub definitions: Vec<DefinitionInfo>,
     pub references: Vec<ReferenceInfo>,
+}
+
+pub struct Fqn {
+    pub parts: Arc<Vec<String>>,
+}
+
+impl Fqn {
+    /// Returns the FQN as a string, joined by '::'.
+    pub fn to_string(&self) -> String {
+        self.parts.join("::")
+    }
 }
 
 pub struct JavaScriptAnalyzer<'a> {
