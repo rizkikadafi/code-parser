@@ -14,9 +14,6 @@ rule:
             pattern: $ASSIGN_TARGET
           - kind: subscript_expression
             pattern: $ASSIGN_TARGET
-      has:
-        field: right
-        pattern: $ASSIGN_VALUE
 
     # Variable declaration: const/let/var x = value
     - kind: variable_declarator
@@ -24,9 +21,6 @@ rule:
         field: name
         kind: identifier
         pattern: $ASSIGN_TARGET
-      has:
-        field: value
-        pattern: $ASSIGN_VALUE
 
     # Destructuring assignment: const {a, b} = obj or [a, b] = arr
     - kind: variable_declarator
@@ -37,9 +31,6 @@ rule:
             pattern: $ASSIGN_TARGET
           - kind: array_pattern
             pattern: $ASSIGN_TARGET
-      has:
-        field: value
-        pattern: $ASSIGN_VALUE
 
     # Assignment to object property: obj.prop = value
     - kind: assignment_expression
@@ -47,9 +38,7 @@ rule:
         field: left
         kind: member_expression
         pattern: $ASSIGN_TARGET
-      has:
-        field: right
-        pattern: $ASSIGN_VALUE
+
 
     # Assignment to array element: arr[0] = value
     - kind: assignment_expression
@@ -57,6 +46,3 @@ rule:
         field: left
         kind: subscript_expression
         pattern: $ASSIGN_TARGET
-      has:
-        field: right
-        pattern: $ASSIGN_VALUE

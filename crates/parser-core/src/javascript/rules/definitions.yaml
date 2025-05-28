@@ -10,13 +10,6 @@ rule:
         field: name
         kind: identifier
         pattern: $CLASS_DEF_NAME
-      # Optionally capture superclass if present
-      any:
-        - has:
-            field: superClass
-            kind: identifier
-            pattern: $SUPERCLASS_DEF_NAME
-        - all: []  # Match classes without superclass
 
     # Function declaration: capture function name and parameters
     - kind: function_declaration
@@ -24,25 +17,13 @@ rule:
         field: name
         kind: identifier
         pattern: $FUNCTION_DEF_NAME
-      any:
-        - has:
-            field: parameters
-            kind: formal_parameters
-            pattern: $PARAMS
-        - all: []  # Match functions without parameters
 
     # Method definition in class: capture method name and parameters
     - kind: method_definition
       has:
         field: key
-        kind: property_name
+        kind: identifier
         pattern: $METHOD_DEF_NAME
-      any:
-        - has:
-            field: parameters
-            kind: formal_parameters
-            pattern: $PARAMS
-        - all: []  # Match methods without parameters
 
     # Arrow function assigned to variable: const func = () => {}
     - kind: variable_declarator
@@ -50,15 +31,6 @@ rule:
         field: name
         kind: identifier
         pattern: $ARROW_FUNC_DEF_NAME
-      has:
-        field: value
-        kind: arrow_function
-        any:
-          - has:
-              field: parameters
-              kind: formal_parameters
-              pattern: $PARAMS
-          - all: []
 
     # Function expression assigned to variable: const func = function() {}
     - kind: variable_declarator
@@ -66,28 +38,3 @@ rule:
         field: name
         kind: identifier
         pattern: $VARIABLE_FUNC_DEF_NAME
-      has:
-        field: value
-        kind: function_expression
-        any:
-          - has:
-              field: parameters
-              kind: formal_parameters
-              pattern: $PARAMS
-          - all: []
-
-    # Object method shorthand: { methodName() {} }
-    - kind: pair
-      has:
-        field: key
-        kind: property_name
-        pattern: $OBJ_METHOD_DEF_NAME
-      has:
-        field: value
-        kind: function_expression
-        any:
-          - has:
-              field: parameters
-              kind: formal_parameters
-              pattern: $PARAMS
-          - all: []
