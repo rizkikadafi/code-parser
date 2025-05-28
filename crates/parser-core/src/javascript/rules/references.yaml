@@ -1,0 +1,87 @@
+id: javascript-references
+language: javascript
+# This rule captures method calls, including their receiver chains and ancestor modules/classes.
+
+utils:
+
+  receiver-chain:
+    any:
+      - kind: constant
+        pattern: $RECEIVER_CONST
+      - kind: scope_resolution
+        pattern: $RECEIVER_CHAIN
+      - kind: identifier
+        pattern: $RECEIVER_VAR
+
+rule:
+  any:
+
+    - all:
+          - kind: call
+          - has:
+              field: method
+              kind: identifier
+          - has:
+              field: arguments
+              # Look specifically for simple symbols in the arguments
+              kind: argument_list # Might be needed depending on tree structure variations
+              has:
+                kind: simple_symbol
+                pattern: $ATTR_SYMBOL_NAME # Renamed variable for clarity
+          - inside: # Find the enclosing class (Corrected from ancestor)
+              kind: class
+              has:
+                field: name
+                kind: constant
+                pattern: $CLASS_NAME_FOR_ATTR # Capture the class name
+              stopBy: end
+
+    # Method call: capture method name and receiver chain (including scope resolution)
+    - all:
+        - kind: call
+        - has:
+            field: method
+            kind: identifier
+            pattern: $METHOD_CALL
+        - has:
+            field: receiver
+            pattern: $RECEIVER # Capture the entire receiver node
+            # Optionally, still use matches for finer-grained checks if needed later
+            # matches: receiver-chain
+
+    # require/require_relative calls (Imports)
+    - all:
+        - kind: call
+        - has:
+            field: method
+            kind: identifier
+            # Match either require or require_relative
+            regex: '^(require|require_relative)$'
+            # Optionally capture the method name if needed later
+            # pattern: $IMPORT_METHOD
+        - has:
+            field: arguments
+            # Capture the path argument (typically a string)
+            pattern: $IMPORT_PATH
+
+    - all:
+        - kind: call
+        - has:
+            field: method
+            kind: identifier
+            pattern: $METHOD_CALL
+
+    # Constant assignment within a module
+    - all:
+        - kind: assignment
+        - has:
+            field: left
+            kind: constant
+            pattern: $MODULE_CONST_ASSIGN_NAME
+        # Optional: Capture the value if needed later
+        # - has:
+        #     field: right
+        #     pattern: $MODULE_CONST_ASSIGN_VALUE
+        - inside:
+            kind: body_statement
+            stopBy: end
