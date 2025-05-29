@@ -46,6 +46,7 @@ pub fn find_definitions<'a>(
             let name_var = m
                 .env
                 .get("CLASS_DEF_NAME")
+                .or_else(|| m.env.get("SUPERCLASS_NAME"))
                 .or_else(|| m.env.get("FUNCTION_DEF_NAME"))
                 .or_else(|| m.env.get("METHOD_DEF_NAME"))
                 .or_else(|| m.env.get("VARIABLE_FUNC_DEF_NAME"));
@@ -681,9 +682,9 @@ mod js_tests {
         let definitions = find_definitions(leaked_matches, leaked_fqn_map, &node_index);
         println!("defns len {:?}", definitions.len());
 
-        // for de in definitions {
-        //     println!("Found definition: {:?}", de.fqn.map(|f| f.to_string()));
-        // }
+        for de in definitions {
+            println!("Found JS definition: {:?}", de.fqn.map(|f| f.to_string()));
+        }
 
         // // --- Assertions about node_index (now using the locally created one) ---
         // assert!(

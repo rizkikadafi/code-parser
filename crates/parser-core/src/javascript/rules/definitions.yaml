@@ -5,11 +5,21 @@ language: javascript
 rule:
   any:
     # Class definition: capture class name and optional superclass
-    - kind: class_declaration
-      has:
-        field: name
-        kind: identifier
-        pattern: $CLASS_DEF_NAME
+    - all:
+        - kind: class_declaration
+        - has:
+            field: name
+            kind: identifier
+            pattern: $CLASS_DEF_NAME
+        - any:
+            - has:
+                kind: class_heritage
+                has:
+                  kind: identifier
+                  pattern: $SUPERCLASS_NAME
+            - not:
+                has:
+                  kind: class_heritage
 
     # Function declaration: capture function name and parameters
     - kind: function_declaration
