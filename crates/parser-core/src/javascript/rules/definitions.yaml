@@ -25,14 +25,7 @@ rule:
         kind: identifier
         pattern: $METHOD_DEF_NAME
 
-    # Arrow function assigned to variable: const func = () => {}
-    - kind: variable_declarator
-      has:
-        field: name
-        kind: identifier
-        pattern: $ARROW_FUNC_DEF_NAME
-
-    # Function expression assigned to variable: const func = function() {}
+    # Arrow function assigned to variable: const func = () => {} or const func = function() {}
     - kind: variable_declarator
       has:
         field: name

@@ -45,10 +45,10 @@ pub fn find_definitions<'a>(
             // Find the variable holding the name in the match environment
             let name_var = m
                 .env
-                .get("METHOD_DEF_NAME")
-                .or_else(|| m.env.get("SINGLETON_METHOD_DEF_NAME"))
-                .or_else(|| m.env.get("CLASS_DEF_NAME"))
-                .or_else(|| m.env.get("MODULE_DEF_NAME"));
+                .get("CLASS_DEF_NAME")
+                .or_else(|| m.env.get("FUNCTION_DEF_NAME"))
+                .or_else(|| m.env.get("METHOD_DEF_NAME"))
+                .or_else(|| m.env.get("VARIABLE_FUNC_DEF_NAME"));
 
             if let Some(name_info) = name_var {
                 let byte_range = name_info.byte_offset; // (start, end) tuple
@@ -661,7 +661,7 @@ mod js_tests {
         });
 
         Object.assign(module.exports, dynamicExports);
-            "#;
+        "#;
         let fixture_path = "src/fixtures/javascript/sample.js";
         fs::write(fixture_path, fixture_code).expect("Unable to write fixture file");
 
@@ -679,6 +679,11 @@ mod js_tests {
 
         // Call the modified find_definitions function
         let definitions = find_definitions(leaked_matches, leaked_fqn_map, &node_index);
+        println!("defns len {:?}", definitions.len());
+
+        // for de in definitions {
+        //     println!("Found definition: {:?}", de.fqn.map(|f| f.to_string()));
+        // }
 
         // // --- Assertions about node_index (now using the locally created one) ---
         // assert!(
