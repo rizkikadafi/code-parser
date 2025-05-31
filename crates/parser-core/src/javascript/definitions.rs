@@ -49,7 +49,7 @@ pub fn find_definitions<'a>(
                 .or_else(|| m.env.get("SUPERCLASS_NAME"))
                 .or_else(|| m.env.get("FUNCTION_DEF_NAME"))
                 .or_else(|| m.env.get("METHOD_DEF_NAME"))
-                .or_else(|| m.env.get("VARIABLE_FUNC_DEF_NAME"));
+                .or_else(|| m.env.get("ARROW_FUNC_DEF_NAME"));
 
             if let Some(name_info) = name_var {
                 let byte_range = name_info.byte_offset; // (start, end) tuple
@@ -664,7 +664,7 @@ mod js_tests {
         Object.assign(module.exports, dynamicExports);
         "#;
         let fixture_path = "src/fixtures/javascript/sample.js";
-        fs::write(fixture_path, fixture_code).expect("Unable to write fixture file");
+        // fs::write(fixture_path, fixture_code).expect("Unable to write fixture file");
 
         // Use the helper to get owned data
         let (all_matches, node_fqn_map, node_index_map) =

@@ -31,13 +31,12 @@ rule:
     # Method definition in class: capture method name and parameters
     - kind: method_definition
       has:
-        field: key
-        kind: identifier
+        field: name  
+        kind: property_identifier
         pattern: $METHOD_DEF_NAME
 
-    # Arrow function assigned to variable: const func = () => {} or const func = function() {}
-    - kind: variable_declarator
-      has:
-        field: name
-        kind: identifier
-        pattern: $VARIABLE_FUNC_DEF_NAME
+    # # Arrow function assigned to variable: const func = () => {} or const func = function() {}
+    - kind: arrow_function
+      pattern: $ARROW_FUNC_DEF_NAME
+
+    # TODO: const func = function() {}

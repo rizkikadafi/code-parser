@@ -109,30 +109,35 @@ fn compute_fqns_and_index_recursive<'a>(
     let parent_opt = node.parent();
     if let Some(parent) = parent_opt {
         let parent_kind = parent.kind();
-        if (parent_kind == "function_declaration" || parent_kind == "method_definition" || parent_kind == "variable_declarator")
+        // TODO: Add arrow function back later
+        if (parent_kind == "function_declaration" || parent_kind == "method_definition")
             && parent
                 .field("name")
                 .is_some_and(|n| n.node_id() == node.node_id())
         {
             let method_name = node.text().to_string();
-            // Log method name node range specifically
+            // Log func/method name node range specifically
 
             let mut fqn_parts = current_scope.clone();
-            // if parent_kind == "singleton_method" {
-            //     if let Some(object_node) = parent.field("object") {
-            //         if object_node.kind() != "self" {
-            //             if object_node.kind() == "identifier" || object_node.kind() == "constant" {
-            //                 fqn_parts.push(object_node.text().to_string());
-            //             } else {
-            //                 fqn_parts.push(object_node.text().to_string());
-            //             }
-            //         }
-            //     }
-            // }
             fqn_parts.push(method_name.clone()); // Add method name itself
             node_fqn_map.insert(node_range, (node.clone(), Arc::new(fqn_parts)));
         }
+        // Handle arrow function: curr_node == "arrow_function" + parent in (field_definition, pair)
+        if node_kind == "arrow_function" {
+            if parent_kind == "field_definition" {
+                // Will the field defn always be higher in the tree?
+                if let Some(field_name_node) = parent.child(0) {
+                    let field_name = field_name_node.text().to_string();
+                    println!("arrow_function -> field_definition {:?}", field_name)
+                }
+            } else if parent_kind == "pair" {
+
+            }
+        }
     }
+
+    // Also check if current node is arrow function, 
+
 
     // --- 3. Push scope name *before* recursing children if this node is a class/module ---
     if is_new_scope {
