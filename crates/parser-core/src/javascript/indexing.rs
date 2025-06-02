@@ -109,7 +109,8 @@ fn compute_fqns_and_index_recursive<'a>(
     let parent_opt = node.parent();
     if let Some(parent) = parent_opt {
         let parent_kind = parent.kind();
-        // TODO: Add arrow function back later
+        
+        // Handle standard functions or methods
         if (parent_kind == "function_declaration" || parent_kind == "method_definition")
             && parent
                 .field("name")
@@ -117,27 +118,36 @@ fn compute_fqns_and_index_recursive<'a>(
         {
             let method_name = node.text().to_string();
             // Log func/method name node range specifically
-
-            let mut fqn_parts = current_scope.clone();
+            let mut fqn_parts: Vec<String> = current_scope.clone();
             fqn_parts.push(method_name.clone()); // Add method name itself
             node_fqn_map.insert(node_range, (node.clone(), Arc::new(fqn_parts)));
         }
+
         // Handle arrow function: curr_node == "arrow_function" + parent in (field_definition, pair)
         if node_kind == "arrow_function" {
             if parent_kind == "field_definition" {
-                // Will the field defn always be higher in the tree?
+                // Q: Will the name node position always be the 0th child of the parent?
                 if let Some(field_name_node) = parent.child(0) {
-                    let field_name = field_name_node.text().to_string();
-                    println!("arrow_function -> field_definition {:?}", field_name)
+                    // Note: this is the "property_identifier" node
+                    let property_identifier_name = field_name_node.text().to_string();
+                    let mut fqn_parts: Vec<String> = current_scope.clone();
+                    fqn_parts.push(property_identifier_name.clone()); // Add method name itself
+                    node_fqn_map.insert(node_range, (node.clone(), Arc::new(fqn_parts)));
+                    // println!("arrow_function -> field_definition {:?}", field_name)
                 }
             } else if parent_kind == "pair" {
-
+                // TODO: need to walk back up to variable_declarator, but this might conflict the current_scope
+                if let Some(field_name_node) = parent.child(0) {
+                    // Note: this is the "property_identifier" node
+                    let property_identifier_name = field_name_node.text().to_string();
+                    let mut fqn_parts: Vec<String> = current_scope.clone();
+                    fqn_parts.push(property_identifier_name.clone()); // Add method name itself
+                    node_fqn_map.insert(node_range, (node.clone(), Arc::new(fqn_parts)));
+                    // println!("pair -> arrow_function -> field_definition {:?}", property_identifier_name)
+                }
             }
         }
     }
-
-    // Also check if current node is arrow function, 
-
 
     // --- 3. Push scope name *before* recursing children if this node is a class/module ---
     if is_new_scope {
