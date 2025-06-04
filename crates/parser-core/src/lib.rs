@@ -117,6 +117,9 @@ pub enum Error {
 mod tests {
     use std::fs;
 
+    use ast_grep_config::RuleConfig;
+    use ast_grep_language::SupportLang;
+
     use crate::{
         parser::SupportedLang,
         javascript::{analyzer::JavaScriptAnalyzer, javascript_ast::RULES_CONFIG},
