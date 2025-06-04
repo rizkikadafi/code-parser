@@ -27,9 +27,13 @@ pub fn filter_matches_by_kind(matches: &[MatchInfo], kind: RubyMatchKind) -> Vec
 mod tests {
     use std::fs;
 
+    use ast_grep_config::RuleConfig;
+    use ast_grep_language::SupportLang;
+
     use crate::{
         parser::SupportedLang,
         ruby::{analyzer::RubyAnalyzer, ruby_ast::RULES_CONFIG},
+        rules::run_rules,
     };
 
     use super::*;
@@ -39,9 +43,10 @@ mod tests {
         let ruby_code = fs::read_to_string("src/fixtures/ruby/sample.rb").unwrap();
         let parsed_code = parser::parse_code(&ruby_code, SupportedLang::Ruby);
         let rules = &RULES_CONFIG;
-        let analyzer = RubyAnalyzer::new(&ruby_code, "sample.rb".to_string(), parsed_code, &rules);
-        let matches = analyzer.matches();
-        let analysis = analyzer.analyze(&matches);
+        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
+        let matches = run_rules(&parsed_code, &rule_refs, Some("sample.rb"));
+        let analyzer = RubyAnalyzer::new(parsed_code, &matches);
+        let analysis = analyzer.analyze();
 
         let definitions = analysis.definitions;
         let references = analysis.references;
@@ -77,10 +82,9 @@ mod tests {
             "CredentialsChecker::new::valid_password?"
         );
 
-        let all_matches = analyzer.matches();
-        let assignment_matches = filter_matches_by_kind(&all_matches, RubyMatchKind::Assignment);
+        let assignment_matches = filter_matches_by_kind(&matches, RubyMatchKind::Assignment);
         println!("Assignment matches: {}", assignment_matches.len());
-        let variables = extract_all_variable_matches(&all_matches);
+        let variables = extract_all_variable_matches(&matches);
         println!("Variables extracted: {}", variables.len());
     }
 }

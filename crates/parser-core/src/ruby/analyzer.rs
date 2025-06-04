@@ -1,10 +1,9 @@
 // In lib.rs or a new analyzer.rs
 
-use ast_grep_config::RuleConfig;
 use ast_grep_core::{AstGrep, StrDoc};
 use ast_grep_language::SupportLang;
 
-use crate::rules::{run_rules, MatchInfo};
+use crate::rules::MatchInfo;
 
 use super::definitions::find_definitions;
 use super::indexing::{build_fqn_and_node_indices, NodeIndex};
@@ -27,29 +26,18 @@ pub struct AnalysisResult {
 }
 
 pub struct RubyAnalyzer<'a> {
-    // Original Source Code
-    code: &'a str,
-    // file path
-    file_path: String,
     // AstGrep instance
     ast: AstGrep<StrDoc<SupportLang>>,
-    // Store loaded rules (can be shared)
-    rules: &'static Vec<RuleConfig<SupportLang>>,
+    // Matches
+    matches: &'a Vec<MatchInfo>,
 }
 
 impl<'a> RubyAnalyzer<'a> {
     /// Creates a new analyzer by parsing the code.
-    pub fn new(
-        code: &'a str,
-        file_path: String,
-        ast: AstGrep<StrDoc<SupportLang>>,
-        rules: &'static Vec<RuleConfig<SupportLang>>,
-    ) -> Self {
+    pub fn new(ast: AstGrep<StrDoc<SupportLang>>, matches: &'a Vec<MatchInfo>) -> Self {
         Self {
-            code,
-            file_path,
             ast,
-            rules,
+            matches,
         }
     }
 
@@ -58,21 +46,15 @@ impl<'a> RubyAnalyzer<'a> {
         &self.ast
     }
 
-    /// Returns the raw ast-grep matches found by running the rules
-    pub fn matches(&self) -> Vec<MatchInfo> {
-        let rule_refs: Vec<&RuleConfig<SupportLang>> = self.rules.iter().collect();
-        run_rules(&self.ast, &rule_refs, Some(&self.file_path))
-    }
-
     /// Returns the full analysis results (definitions and references) (computed lazily).
-    pub fn analyze(&self, matches: &Vec<MatchInfo>) -> AnalysisResult {
-        self.compute_analysis(matches)
+    pub fn analyze(&self) -> AnalysisResult {
+        self.compute_analysis(&self.matches)
     }
 
     // --- Internal Computation Logic ---
 
     /// Computes the full AnalysisResult. This is where the core logic resides.
-    fn compute_analysis(&self, matches: &Vec<MatchInfo>) -> AnalysisResult {
+    fn compute_analysis(&self, matches: &'a Vec<MatchInfo>) -> AnalysisResult {
         let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(&self.ast);
         let node_index = NodeIndex::new_ref(&node_index_map);
         let definitions = find_definitions(matches, &node_fqn_map, &node_index);
