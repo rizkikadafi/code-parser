@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/parser-core",
+    "crates/chunker",
     "crates/xtask"
 ]
 
