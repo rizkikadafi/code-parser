@@ -8,8 +8,14 @@ use std::sync::Arc;
 use crate::rules::{run_rules, MatchInfo};
 
 use super::definitions::find_definitions;
+use super::imports::find_imports;
 use super::indexing::{build_fqn_and_node_indices, NodeIndex};
 // use super::references::compute_references::find_references;
+
+pub struct ImportInfo { 
+    pub fqn: String,
+    pub match_info: MatchInfo,
+}
 
 pub struct DefinitionInfo {
     pub fqn: String,
@@ -25,6 +31,7 @@ pub struct ReferenceInfo {
 pub struct AnalysisResult {
     pub definitions: Vec<DefinitionInfo>,
     pub references: Vec<ReferenceInfo>,
+    pub imports: Vec<ImportInfo>,
 }
 
 pub struct Fqn {
@@ -87,9 +94,20 @@ impl<'a> JavaScriptAnalyzer<'a> {
     fn compute_analysis(&self, matches: &Vec<MatchInfo>) -> AnalysisResult {
         let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(&self.ast);
         let node_index = NodeIndex::new_ref(&node_index_map);
+        let imports = find_imports(matches, &node_fqn_map, &node_index);
         let definitions = find_definitions(matches, &node_fqn_map, &node_index);
         // let references = find_references(matches, &self.ast, &node_index, 10);
         let references = Vec::new();
+        // let imports = Vec::new();
+
+        // Convert ImportMatch to ImportInfo (same pattern as definitions)
+        let imports = imports
+            .iter()
+            .map(|i| ImportInfo {
+                fqn: i.fqn.as_ref().map_or("".to_string(), |fqn| fqn.to_string()),
+                match_info: i.match_info.clone(),
+            })
+            .collect();
 
         let definitions = definitions
             .iter()
@@ -98,21 +116,11 @@ impl<'a> JavaScriptAnalyzer<'a> {
                 match_info: d.match_info.clone(),
             })
             .collect();
-        // let references = references
-        //     .iter()
-        //     .map(|r| ReferenceInfo {
-        //         fqn: r
-        //             .origin_fqn
-        //             .as_ref()
-        //             .map_or("".to_string(), |fqn| fqn.to_string()),
-        //         match_info: r.match_info.clone(),
-        //         origin_fqn: r.origin_fqn.as_ref().map(|fqn| fqn.to_string()),
-        //     })
-        //     .collect();
 
         AnalysisResult {
             definitions,
             references,
+            imports
         }
     }
 }

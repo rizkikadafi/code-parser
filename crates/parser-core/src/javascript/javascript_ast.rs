@@ -6,11 +6,12 @@ use std::{collections::HashMap, sync::LazyLock};
 pub const ASSIGNMENT_YAML: &str = include_str!("./rules/assignment.yaml");
 pub const DEFINITIONS_YAML: &str = include_str!("./rules/definitions.yaml");
 pub const REFERENCES_YAML: &str = include_str!("./rules/references.yaml");
+pub const IMPORTS_YAML: &str = include_str!("./rules/imports.yaml");
 
 pub static JAVASCRIPT_RULES: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "{}\n---\n{}\n---\n{}",
-        ASSIGNMENT_YAML, DEFINITIONS_YAML, REFERENCES_YAML
+        "{}\n---\n{}\n---\n{}\n---\n{}",
+        ASSIGNMENT_YAML, DEFINITIONS_YAML, REFERENCES_YAML, IMPORTS_YAML
     )
 });
 
@@ -22,6 +23,7 @@ pub enum JavaScriptMatchKind {
     Assignment,
     Definition,
     Reference,
+    Import,
     Other(String),
 }
 
@@ -30,6 +32,7 @@ pub static RULE_ID_KIND_MAP: LazyLock<HashMap<&'static str, JavaScriptMatchKind>
     m.insert("javascript-assignment", JavaScriptMatchKind::Assignment);
     m.insert("javascript-definitions", JavaScriptMatchKind::Definition);
     m.insert("javascript-references", JavaScriptMatchKind::Reference);
+    m.insert("javascript-imports", JavaScriptMatchKind::Import);
     m
 });
 
