@@ -86,17 +86,32 @@ fn compute_fqns_and_index_recursive<'a>(
     let mut is_new_scope = false;
     let mut name_for_scope: Option<String> = None;
 
-    // --- 1. Check if this node defines a new scope (class or module) ---
-    if node_kind == "class" || node_kind == "module" {
+    // --- 1. Check if node is a definition and compute its FQN ---
+    // Handles class, module, method, and singleton_method
+    if ["class", "module", "method", "singleton_method"].contains(&&*node_kind) {
         if let Some(name_node) = node.field("name") {
             let name = name_node.text().to_string();
-            name_for_scope = Some(name.clone());
-            is_new_scope = true;
-
             let mut fqn_parts = current_scope.clone();
-            fqn_parts.push(name.clone());
+
+            // Handle scope for class/module
+            if node_kind == "class" || node_kind == "module" {
+                is_new_scope = true;
+                name_for_scope = Some(name.clone());
+            }
+
+            // Handle receiver for singleton_method
+            if node_kind == "singleton_method" {
+                if let Some(object_node) = node.field("object") {
+                    if object_node.kind() != "self" {
+                        fqn_parts.push(object_node.text().to_string());
+                    }
+                }
+            }
+
+            fqn_parts.push(name); // Add the definition's own name
+
+            // Store the FQN keyed by the name node's range
             let name_range = (name_node.range().start, name_node.range().end);
-            // Log class/module name node range specifically
             node_index_map
                 .entry(name_range)
                 .or_insert_with(|| name_node.clone());
@@ -104,49 +119,20 @@ fn compute_fqns_and_index_recursive<'a>(
         }
     }
 
-    // --- 2. Check if this node is a method definition name ---
-    let parent_opt = node.parent();
-    if let Some(parent) = parent_opt {
-        let parent_kind = parent.kind();
-        if (parent_kind == "method" || parent_kind == "singleton_method")
-            && parent
-                .field("name")
-                .is_some_and(|n| n.node_id() == node.node_id())
-        {
-            let method_name = node.text().to_string();
-            // Log method name node range specifically
-
-            let mut fqn_parts = current_scope.clone();
-            if parent_kind == "singleton_method" {
-                if let Some(object_node) = parent.field("object") {
-                    if object_node.kind() != "self" {
-                        if object_node.kind() == "identifier" || object_node.kind() == "constant" {
-                            fqn_parts.push(object_node.text().to_string());
-                        } else {
-                            fqn_parts.push(object_node.text().to_string());
-                        }
-                    }
-                }
-            }
-            fqn_parts.push(method_name.clone()); // Add method name itself
-            node_fqn_map.insert(node_range, (node.clone(), Arc::new(fqn_parts)));
-        }
-    }
-
-    // --- 3. Push scope name *before* recursing children if this node is a class/module ---
+    // --- 2. Push new scope name *before* recursing children ---
     if is_new_scope {
         if let Some(name) = name_for_scope {
             current_scope.push(name);
         }
     }
 
-    // --- 4. Recurse ---
+    // --- 3. Recurse into children ---
     for child in node.children() {
         // Pass both maps down
         compute_fqns_and_index_recursive(child, current_scope, node_fqn_map, node_index_map);
     }
 
-    // --- 5. Pop scope name *after* recursing children if this node defined a new scope ---
+    // --- 4. Pop scope name *after* recursing children ---
     if is_new_scope {
         current_scope.pop();
     }
