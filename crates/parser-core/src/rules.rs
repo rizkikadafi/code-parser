@@ -8,12 +8,23 @@ use ast_grep_config::{CombinedScan, RuleConfig};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{
     meta_var::{MetaVarEnv, MetaVariable},
-    AstGrep,
+    AstGrep, Node,
 };
 use ast_grep_language::SupportLang;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+/// Type of metavariable capture
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CaptureType {
+    /// Single capture like $A
+    Single,
+    /// Multi capture like $$$A (captures sequences)
+    Multi,
+    /// Transformed variable (result of transformations)
+    Transformed,
+}
 
 /// Information about a single AST node captured in a rule match
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,6 +37,9 @@ pub struct EnvNode {
 
     /// Byte offset range of the node
     pub byte_offset: (usize, usize),
+
+    /// Type of capture (single, multi, transformed)
+    pub capture_type: CaptureType,
 }
 
 /// Information about a match found by a rule
@@ -48,6 +62,21 @@ pub struct MatchInfo {
 
     /// Variables captured by the rule
     pub env: HashMap<String, EnvNode>,
+}
+
+/// Raw node information that can be returned alongside MatchInfo
+pub struct MatchWithNodes<'t> {
+    /// The match information (serializable)
+    pub match_info: MatchInfo,
+    
+    /// The raw AST node for the main match
+    pub raw_node: Node<'t, StrDoc<SupportLang>>,
+    
+    /// Raw AST nodes for captured variables (single captures)
+    pub env_nodes: HashMap<String, Node<'t, StrDoc<SupportLang>>>,
+    
+    /// Raw AST nodes for multi-captured variables (sequences)
+    pub multi_env_nodes: HashMap<String, Vec<Node<'t, StrDoc<SupportLang>>>>,
 }
 
 impl MatchInfo {
@@ -134,6 +163,16 @@ impl RuleManager {
         ast: &AstGrep<StrDoc<SupportLang>>,
         file_path: Option<&str>,
     ) -> Result<Vec<MatchInfo>> {
+        let matches_with_nodes = self.execute_rules_with_nodes(ast, file_path)?;
+        Ok(matches_with_nodes.into_iter().map(|m| m.match_info).collect())
+    }
+
+    /// Execute rules against an AST and return matches with raw nodes
+    pub fn execute_rules_with_nodes<'t>(
+        &self,
+        ast: &'t AstGrep<StrDoc<SupportLang>>,
+        file_path: Option<&str>,
+    ) -> Result<Vec<MatchWithNodes<'t>>> {
         // Execute the scan
         let scan_result = self.combined_scan.scan(ast, false);
         let mut results = Vec::new();
@@ -144,9 +183,9 @@ impl RuleManager {
                 let start_pos = m.start_pos();
                 let end_pos = m.end_pos();
                 let node = m.get_node();
-                let env = env_to_map(m.get_env());
+                let (env, env_nodes, multi_env_nodes) = env_to_map_with_nodes(m.get_env());
 
-                results.push(MatchInfo {
+                let match_info = MatchInfo {
                     rule_id: rule.id.clone(),
                     range: Range::new(
                         Position::new(start_pos.line(), start_pos.column(node)),
@@ -157,6 +196,13 @@ impl RuleManager {
                     file: file_path.map(String::from),
                     language: Some(format!("{:?}", m.lang())),
                     env,
+                };
+
+                results.push(MatchWithNodes {
+                    match_info,
+                    raw_node: node.clone(),
+                    env_nodes,
+                    multi_env_nodes,
                 });
             }
         }
@@ -177,9 +223,11 @@ pub fn run_rules(
     })
 }
 
-/// Convert ast-grep's MetaVarEnv to our HashMap format
-fn env_to_map(env: &MetaVarEnv<StrDoc<SupportLang>>) -> HashMap<String, EnvNode> {
+/// Convert ast-grep's MetaVarEnv to our HashMap format, also returning raw nodes
+fn env_to_map_with_nodes<'t>(env: &MetaVarEnv<'t, StrDoc<SupportLang>>) -> (HashMap<String, EnvNode>, HashMap<String, Node<'t, StrDoc<SupportLang>>>, HashMap<String, Vec<Node<'t, StrDoc<SupportLang>>>>) {
     let mut map = HashMap::new();
+    let mut node_map = HashMap::new();
+    let mut multi_node_map = HashMap::new();
 
     for id in env.get_matched_variables() {
         match id {
@@ -198,8 +246,10 @@ fn env_to_map(env: &MetaVarEnv<StrDoc<SupportLang>>) -> HashMap<String, EnvNode>
                             text: node.text().to_string(),
                             range,
                             byte_offset: (node_range.start, node_range.end),
+                            capture_type: CaptureType::Single,
                         },
                     );
+                    node_map.insert(name.clone(), node.clone());
                 } else if let Some(bytes) = env.get_transformed(&name) {
                     map.insert(
                         name.clone(),
@@ -207,8 +257,10 @@ fn env_to_map(env: &MetaVarEnv<StrDoc<SupportLang>>) -> HashMap<String, EnvNode>
                             text: bytes.iter().map(|b| *b as char).collect(),
                             range: (0, 0, 0, 0),
                             byte_offset: (0, 0),
+                            capture_type: CaptureType::Transformed,
                         },
                     );
+                    // No raw node for transformed variables
                 }
             }
             MetaVariable::MultiCapture(name) => {
@@ -233,15 +285,18 @@ fn env_to_map(env: &MetaVarEnv<StrDoc<SupportLang>>) -> HashMap<String, EnvNode>
                             end.column(last),
                         ),
                         byte_offset: (start_byte, end_byte),
+                        capture_type: CaptureType::Multi,
                     },
                 );
+                // For MultiCapture, store all nodes in the sequence
+                multi_node_map.insert(name.clone(), nodes);
             }
             // Ignore anonymous variables
             _ => continue,
         }
     }
 
-    map
+    (map, node_map, multi_node_map)
 }
 
 /// Filter matches by rule ID
@@ -286,6 +341,7 @@ mod tests {
             text: "test".to_string(),
             range: (1, 0, 1, 4),
             byte_offset: (0, 4),
+            capture_type: CaptureType::Single,
         };
         assert_eq!(env_node.text, "test");
     }
@@ -361,6 +417,34 @@ mod tests {
         for m in &matches {
             println!("  Rule: {}, Match: {}", m.rule_id, m.matched.trim());
         }
+
+        // Test rule execution with raw nodes
+        let matches_with_nodes = manager.execute_rules_with_nodes(&ast, Some("test.rb")).unwrap();
+        assert!(!matches_with_nodes.is_empty());
+        
+        for match_with_nodes in &matches_with_nodes {
+            let raw_node = &match_with_nodes.raw_node;
+            println!("Raw node kind: {}", raw_node.kind());
+            println!("Raw node text: {}", raw_node.text());
+            
+            // Test access to environment variables' raw nodes (single captures)
+            for (var_name, env_node) in &match_with_nodes.env_nodes {
+                println!("Single capture '{}' raw node kind: {}", var_name, env_node.kind());
+            }
+            
+            // Test access to multi-captured variables' raw nodes (sequences)
+            for (var_name, env_nodes) in &match_with_nodes.multi_env_nodes {
+                println!("Multi capture '{}' has {} nodes:", var_name, env_nodes.len());
+                for (i, node) in env_nodes.iter().enumerate() {
+                    println!("  [{}] kind: {}, text: {}", i, node.kind(), node.text().trim());
+                }
+            }
+            
+            // Test access to capture type information from match_info
+            for (var_name, env_node) in &match_with_nodes.match_info.env {
+                println!("Variable '{}' capture type: {:?}", var_name, env_node.capture_type);
+            }
+        }
     }
 
     #[test]
@@ -370,5 +454,39 @@ mod tests {
         // Verify rule IDs
         let rule_ids: Vec<_> = manager.rules().iter().map(|r| &r.id).collect();
         assert!(rule_ids.contains(&&"ruby-definitions".to_string()));
+    }
+
+    #[test]
+    fn test_capture_types() {
+        let manager = RuleManager::new(SupportedLanguage::Ruby);
+        
+        // Test Ruby code with class and method definitions
+        let ruby_code = "class TestClass\n  def test_method\n    puts 'hello'\n  end\nend";
+        let ast = SupportedLanguage::Ruby.to_support_lang().ast_grep(ruby_code);
+        
+        let matches_with_nodes = manager.execute_rules_with_nodes(&ast, Some("test.rb")).unwrap();
+        assert!(!matches_with_nodes.is_empty());
+        
+        // Verify capture types are correctly identified
+        for match_with_nodes in &matches_with_nodes {
+            for (var_name, env_node) in &match_with_nodes.match_info.env {
+                match env_node.capture_type {
+                    CaptureType::Single => {
+                        println!("Single capture '{}': {}", var_name, env_node.text);
+                        // Verify we have corresponding raw node
+                        assert!(match_with_nodes.env_nodes.contains_key(var_name));
+                    }
+                    CaptureType::Multi => {
+                        println!("Multi capture '{}': {}", var_name, env_node.text);
+                        // Verify we have corresponding multi raw nodes
+                        assert!(match_with_nodes.multi_env_nodes.contains_key(var_name));
+                    }
+                    CaptureType::Transformed => {
+                        println!("Transformed capture '{}': {}", var_name, env_node.text);
+                        // Transformed captures might not have raw nodes
+                    }
+                }
+            }
+        }
     }
 }
