@@ -11,31 +11,26 @@ ast-grep-core = { workspace = true }
 ast-grep-config = { workspace = true }
 ast-grep-language = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 once_cell = { workspace = true }
 tracing = { workspace = true }
+toml = { workspace = true }
+thiserror = { workspace = true }
+paste = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
 flamegraph = { workspace = true }
+tempfile = { workspace = true }
 
 # Criterion benchmarks
 [[bench]]
-name = "parser_benchmark_1"
-path = "benches/criterion/parser_benchmark_1.rs"
-harness = false
-
-[[bench]]
-name = "parser_benchmark_2"
-path = "benches/criterion/parser_benchmark_2.rs"
+name = "parser_benchmark_ruby_e2e"
+path = "benches/criterion/parser_benchmark_ruby_e2e.rs"
 harness = false
 
 # Flamegraph benchmarks
 [[bench]]
-name = "parser_flamegraph_1"
-path = "benches/flamegraph/parser_flamegraph_1.rs"
-harness = false
-
-[[bench]]
-name = "parser_flamegraph_2"
-path = "benches/flamegraph/parser_flamegraph_2.rs"
+name = "parser_flamegraph_ruby"
+path = "benches/flamegraph/parser_flamegraph_ruby.rs"
 harness = false
