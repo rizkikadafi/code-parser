@@ -32,3 +32,58 @@ rule:
         kind: identifier
         pattern: $SINGLETON_METHOD_DEF_NAME
       # Receiver captured implicitly by FQN extraction 
+
+    # Constant assignment: capture constant names
+    - all:
+        - kind: assignment
+        - has:
+            field: left
+            kind: constant
+            pattern: $CONSTANT_NAME
+        - has:
+            field: right
+            pattern: $CONSTANT_VALUE
+
+    # Lambda definitions: capture lambda expressions
+    - all:
+        - kind: lambda
+        - pattern: $LAMBDA_DEF
+
+    # Block definitions with parameters: capture do/end blocks with parameters
+    - all:
+        - kind: do_block
+        - has:
+            field: parameters
+            pattern: $BLOCK_PARAMS
+        - pattern: $BLOCK_DEF
+
+    # Proc.new definitions
+    - all:
+        - kind: call
+        - has:
+            field: receiver
+            kind: constant
+            pattern: "Proc"
+        - has:
+            field: method
+            kind: identifier
+            pattern: "new"
+        - pattern: $PROC_DEF
+
+    # attr_* declarations: capture attr_reader, attr_writer, attr_accessor
+    - all:
+        - kind: call
+        - has:
+            field: method
+            kind: identifier
+            regex: '^attr_(reader|writer|accessor)$'
+            pattern: $ATTR_METHOD
+        - has:
+            field: arguments
+            kind: argument_list
+            has:
+              any:
+                - kind: simple_symbol
+                  pattern: $ATTR_SYMBOL
+                - kind: string
+                  pattern: $ATTR_STRING

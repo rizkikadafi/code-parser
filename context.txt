@@ -1,0 +1,3073 @@
+<original_mr_diff>
+diff --git a/Cargo.lock b/Cargo.lock
+index fc57b2f22ee296492bd4483bbc7b92d2a9735834..3eaeb75908cd928b5c96ce8293bc9d4d4425066b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -162,9 +162,9 @@ checksum = "1628fb46dfa0b37568d12e5edd512553eccf6a22a78e8bde00bb4aed84d5bdbf"
+ 
+ [[package]]
+ name = "cc"
+-version = "1.2.21"
++version = "1.2.20"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8691782945451c1c383942c4874dbe63814f61cb57ef773cda2972682b7bb3c0"
++checksum = "04da6a0d40b948dfc4fa8f5bbf402b0fc1a64a28dbf7d12ffd683550f2c1b63a"
+ dependencies = [
+  "shlex",
+ ]
+@@ -273,9 +273,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "hashbrown"
+-version = "0.15.3"
++version = "0.15.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "84b26c544d002229e640969970a2e74021aadf6e2f96372b9c58eff97de08eb3"
++checksum = "bf151400ff0baff5465007dd2f3e717f3fe502074ca563069ce3a6629d07b289"
+ 
+ [[package]]
+ name = "heck"
+diff --git a/Cargo.toml b/Cargo.toml
+index 6682f30338bca0ff88873ac10790220cf3f95859..3c6af8a070837446b5032724e521acdbca22bd63 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,5 +1,4 @@
+ [workspace]
+-resolver = "2"
+ members = [
+     "crates/parser-core",
+     "crates/xtask"
+diff --git a/crates/parser-core/src/fixtures/ruby/definitions_test_basic.rb b/crates/parser-core/src/fixtures/ruby/definitions_test_basic.rb
+new file mode 100644
+index 0000000000000000000000000000000000000000..8e4713deeec151e068263a1988167d678789072a
+--- /dev/null
++++ b/crates/parser-core/src/fixtures/ruby/definitions_test_basic.rb
+@@ -0,0 +1,24 @@
++
++module MyModule
++  class MyClass
++    def initialize(name)
++      @name = name
++    end
++
++    def self.class_method
++      puts "Class method"
++    end
++
++    def instance_method
++      puts "Instance method for #{@name}"
++    end
++  end
++
++  module NestedModule
++      def self.another_method; end
++  end
++end
++
++def top_level_method(arg)
++    puts arg
++end
+diff --git a/crates/parser-core/src/fixtures/ruby/monolith_sample_1.rb b/crates/parser-core/src/fixtures/ruby/monolith_sample_1.rb
+new file mode 100644
+index 0000000000000000000000000000000000000000..c8ccdfc3136d5b382918e135404ef9e49a9998bd
+--- /dev/null
++++ b/crates/parser-core/src/fixtures/ruby/monolith_sample_1.rb
+@@ -0,0 +1,132 @@
++# frozen_string_literal: true
++
++class JwtController < ApplicationController
++  skip_around_action :set_session_storage
++  skip_before_action :authenticate_user!
++  skip_before_action :verify_authenticity_token
++
++  # Add this before other actions, since we want to have the user or project
++  prepend_before_action :auth_user, :authenticate_project_or_user
++  around_action :bypass_admin_mode!, if: :auth_user
++
++  feature_category :container_registry
++  # https://gitlab.com/gitlab-org/gitlab/-/issues/357037
++  urgency :low
++
++  SERVICES = {
++    ::Auth::ContainerRegistryAuthenticationService::AUDIENCE => ::Auth::ContainerRegistryAuthenticationService,
++    ::Auth::DependencyProxyAuthenticationService::AUDIENCE => ::Auth::DependencyProxyAuthenticationService
++  }.freeze
++
++  # Currently POST requests for this route return a 404 by default and are allowed through in our readonly middleware -
++  # ee/lib/ee/gitlab/middleware/read_only/controller.rb
++  # If the action here changes to allow POST requests then a check for maintenance mode should be added
++  def auth
++    service = SERVICES[params[:service]]
++    return head :not_found unless service
++
++    result = service.new(@authentication_result.project, auth_user, auth_params)
++      .execute(authentication_abilities: @authentication_result.authentication_abilities)
++
++    render json: result, status: result[:http_status]
++  end
++
++  private
++
++  def authenticate_project_or_user
++    @authentication_result = Gitlab::Auth::Result.new(
++      nil,
++      nil,
++      :none,
++      Gitlab::Auth.read_only_authentication_abilities
++    )
++
++    authenticate_with_http_basic do |login, password|
++      @authentication_result = Gitlab::Auth.find_for_git_client(login, password, project: nil, request: request)
++
++      @raw_token = password if @authentication_result.type == :personal_access_token
++
++      if @authentication_result.failed?
++        log_authentication_failed(login, @authentication_result)
++        render_access_denied
++      end
++    end
++  rescue Gitlab::Auth::MissingPersonalAccessTokenError
++    render_access_denied
++  end
++
++  def log_authentication_failed(login, result)
++    log_info = {
++      message: 'JWT authentication failed',
++      http_user: login,
++      remote_ip: request.ip,
++      auth_service: params[:service],
++      'auth_result.type': result.type,
++      'auth_result.actor_type': result.actor&.class
++    }.merge(::Gitlab::ApplicationContext.current)
++
++    Gitlab::AuthLogger.warn(log_info)
++  end
++
++  def render_access_denied
++    help_page = help_page_url(
++      'user/profile/account/two_factor_authentication_troubleshooting.md',
++      anchor: 'error-http-basic-access-denied-if-a-password-was-provided-for-git-authentication-'
++    )
++
++    render(
++      json: {
++        errors: [{
++          code: 'UNAUTHORIZED',
++          message: format(_("HTTP Basic: Access denied. If a password was provided for Git authentication, the " \
++            "password was incorrect or you're required to use a token instead of a password. If a " \
++            "token was provided, it was either incorrect, expired, or improperly scoped. See " \
++            "%{help_page_url}"), help_page_url: help_page)
++        }]
++      },
++      status: :unauthorized
++    )
++  end
++
++  def auth_params
++    params.permit(:service, :account, :client_id)
++          .merge(additional_params)
++  end
++
++  def additional_params
++    {
++      scopes: scopes_param,
++      raw_token: @raw_token,
++      deploy_token: @authentication_result.deploy_token,
++      auth_type: @authentication_result.type
++    }.compact
++  end
++
++  # We have to parse scope here, because Docker Client does not send an array of scopes,
++  # but rather a flat list and we loose second scope when being processed by Rails:
++  # scope=scopeA&scope=scopeB.
++  #
++  # Additionally, according to RFC6749 (https://datatracker.ietf.org/doc/html/rfc6749#section-3.3), some clients may use
++  # a scope parameter expressed as a list of space-delimited elements. Therefore, we must account for this and split the
++  # scope parameter value(s) appropriately.
++  #
++  # This method makes to always return an array of scopes
++  def scopes_param
++    return unless params[:scope].present?
++
++    scopes = Array(Rack::Utils.parse_query(request.query_string)['scope'])
++    scopes.flat_map(&:split)
++  end
++
++  def auth_user
++    strong_memoize(:auth_user) do
++      @authentication_result.auth_user
++    end
++  end
++
++  def bypass_admin_mode!(&)
++    return yield unless Gitlab::CurrentSettings.admin_mode
++
++    Gitlab::Auth::CurrentUserMode.bypass_session!(auth_user.id, &)
++  end
++end
+diff --git a/crates/parser-core/src/fixtures/ruby/references_test_rails.rb b/crates/parser-core/src/fixtures/ruby/references_test_rails.rb
+new file mode 100644
+index 0000000000000000000000000000000000000000..f1ae3f501fa6f56d1ad6e5834afd5e8f381f12dc
+--- /dev/null
++++ b/crates/parser-core/src/fixtures/ruby/references_test_rails.rb
+@@ -0,0 +1,38 @@
++
++class ApplicationController < ActionController::Base
++  def set_user
++    @user = User.find(params[:id])
++  end
++end
++
++class UsersController < ApplicationController
++  before_action :set_user, only: [:show, :edit]
++
++  def show
++    # @user is set by before_action calling set_user
++    render json: @user # Ref 1: @user usage - tracing assignment might be complex
++  end
++
++  def create
++    @user = User.new(user_params) # Assignment
++    if @user.save # Ref 2: @user usage - should trace to User.new
++       # ...
++    end
++  end
++
++  private
++
++def user_params
++    params.require(:user).permit(:name, :email) # Ref 3: Direct call
++  end
++end
++
++# Simulate model
++module User
++  def self.find(id); end
++  def self.new(params); end
++  def save; end
++end
++
++module ActionController; class Base; end; end
++module ActionDispatch; end
+diff --git a/crates/parser-core/src/fixtures/ruby/references_test_tracing.rb b/crates/parser-core/src/fixtures/ruby/references_test_tracing.rb
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef0d172175640594707723b129b5cc682e911c8a
+--- /dev/null
++++ b/crates/parser-core/src/fixtures/ruby/references_test_tracing.rb
+@@ -0,0 +1,33 @@
++
++module Service
++  class Runner
++    def execute
++      puts "Executing..."
++    end
++  end
++end
++
++module Client
++    def self.build
++        Service::Runner.new
++    end
++end
++
++runner_instance = Client.build
++runner_instance.execute # Reference 1: Should trace to Service::Runner#execute
++
++raw_runner = Service::Runner.new
++raw_runner.execute      # Reference 2: Should trace to Service::Runner#execute
++
++Service::Runner.new.execute # Reference 3: Direct call, should resolve to Service::Runner#execute
++
++BUILDER = Client
++builder_runner = BUILDER.build
++builder_runner.execute # Reference 4: Should trace through constant to Service::Runner#execute
++
++$global_runner = Service::Runner.new
++$global_runner.execute # Reference 5: Should trace global var to Service::Runner#execute
++
++# Untraceable / Direct
++puts "hello" # Reference 6: Built-in, likely no FQN or just 'puts'
++Math.sqrt(4) # Reference 7: Standard library, should resolve to Math::sqrt
+diff --git a/crates/parser-core/src/fixtures/ruby/sample.rb b/crates/parser-core/src/fixtures/ruby/sample.rb
+new file mode 100644
+index 0000000000000000000000000000000000000000..efc2655c3174dad53fb65125c565f61f0525f524
+--- /dev/null
++++ b/crates/parser-core/src/fixtures/ruby/sample.rb
+@@ -0,0 +1,45 @@
++require_relative '../models/user'
++
++module AuthenticationService
++  class CredentialsChecker
++    def initialize(user, password)
++      @user = user
++      @password = password
++    end
++
++    # Instance method within nested class
++    def valid_password?
++      # Real check would go here
++      puts "Checking password for user: #{@user.email}"
++      @password == "password123"
++    end
++  end
++
++  # Module function (like a class method on the module)
++  def self.authenticate(email, password)
++    user = User.find_by_email(email) # Qualified call to User class method
++    return nil unless user
++
++    checker = CredentialsChecker.new(user, password) # Instantiation of nested class
++
++    if checker.valid_password? # Call to instance method on checker
++      puts "Authentication successful for #{user.email}"
++      audit_logger = AuthenticationService::Utilities::Audit.new(user)
++      audit_logger.log_event("Authentication successful for #{user.email}")
++      user
++    else
++      puts "Authentication failed for #{user.email}"
++      nil
++    end
++  end
++
++  # Nested Module
++  module Utilities
++    # Nested Class within Nested Module
++    class Audit
++      def self.log_event(message)
++        puts "[AUDIT][#{Time.now}] #{message}"
++      end
++    end
++  end
++end 
+\ No newline at end of file
+diff --git a/crates/parser-core/src/lib.rs b/crates/parser-core/src/lib.rs
+index d2f25be24ff01416795e1dc46f3580bc3d946f4d..5659d077a7b502b9316867af65ea17a2b27b27d3 100644
+--- a/crates/parser-core/src/lib.rs
++++ b/crates/parser-core/src/lib.rs
+@@ -1,16 +1,90 @@
+-// NOTE: this is a placeholder for the actual parser code
+-pub fn add(a: i32, b: i32) -> i32 {
+-    a + b
++use crate::ruby::ruby_ast::RubyMatchKind;
++use rules::MatchInfo;
++
++pub mod parser;
++pub mod ruby;
++pub mod rules;
++pub mod utils;
++
++pub fn extract_all_variable_matches(matches: &[MatchInfo]) -> Vec<(String, String)> {
++    let mut vars = Vec::new();
++    for m in matches {
++        for (var, env_node) in &m.env {
++            vars.push((var.clone(), env_node.text.clone()));
++        }
++    }
++    vars
++}
++
++pub fn filter_matches_by_kind(matches: &[MatchInfo], kind: RubyMatchKind) -> Vec<&MatchInfo> {
++    matches
++        .iter()
++        .filter(|m| RubyMatchKind::from_rule_id(&m.rule_id) == kind)
++        .collect()
+ }
+ 
+ #[cfg(test)]
+ mod tests {
++    use std::fs;
++
++    use ast_grep_config::RuleConfig;
++    use ast_grep_language::SupportLang;
++
++    use crate::{
++        parser::SupportedLang,
++        ruby::{analyzer::RubyAnalyzer, ruby_ast::RULES_CONFIG},
++        rules::run_rules,
++    };
++
+     use super::*;
+ 
+     #[test]
+-    fn test_add_postitive_integers() {
+-        let result = add(2, 2);
+-        println!("result: {}", result);
+-        assert_eq!(result, 4);
++    fn it_works() {
++        let ruby_code = fs::read_to_string("src/fixtures/ruby/sample.rb").unwrap();
++        let parsed_code = parser::parse_code(&ruby_code, SupportedLang::Ruby);
++        let rules = &RULES_CONFIG;
++        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
++        let matches = run_rules(&parsed_code, &rule_refs, Some("sample.rb"));
++        let analyzer = RubyAnalyzer::new(parsed_code, &matches);
++        let analysis = analyzer.analyze();
++
++        let definitions = analysis.definitions;
++        let references = analysis.references;
++
++        assert!(!definitions.is_empty(), "Should find definitions");
++        assert!(!references.is_empty(), "Should find references");
++
++        println!("Found {} definitions", definitions.len());
++        println!("Found {} references", references.len());
++
++        let auth_def = definitions
++            .iter()
++            .find(|d| d.fqn.clone() == "AuthenticationService");
++        assert!(
++            auth_def.is_some(),
++            "Should find AuthenticationService definition"
++        );
++
++        let checker_ref = references
++            .iter()
++            .find(|r| r.match_info.matched.contains("checker.valid_password?"));
++        assert!(
++            checker_ref.is_some(),
++            "Should find checker.valid_password? reference"
++        );
++        assert_eq!(
++            checker_ref
++                .unwrap()
++                .origin_fqn
++                .as_ref()
++                .unwrap()
++                .to_string(),
++            "CredentialsChecker::new::valid_password?"
++        );
++
++        let assignment_matches = filter_matches_by_kind(&matches, RubyMatchKind::Assignment);
++        println!("Assignment matches: {}", assignment_matches.len());
++        let variables = extract_all_variable_matches(&matches);
++        println!("Variables extracted: {}", variables.len());
+     }
+ }
+diff --git a/crates/parser-core/src/parser.rs b/crates/parser-core/src/parser.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..089e325dcebbe6d51a1d360542482564ae1d6a13
+--- /dev/null
++++ b/crates/parser-core/src/parser.rs
+@@ -0,0 +1,38 @@
++use ast_grep_config::{from_yaml_string, GlobalRules, RuleConfig};
++use ast_grep_core::{AstGrep, Language, StrDoc};
++pub use ast_grep_language::SupportLang;
++
++/// SupportedLang is only for user-facing logic and conversions. All ast-grep APIs use SupportLang.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum SupportedLang {
++    Ruby,
++}
++
++impl SupportedLang {
++    pub fn to_support_lang(&self) -> SupportLang {
++        match self {
++            SupportedLang::Ruby => SupportLang::Ruby,
++        }
++    }
++}
++
++impl std::fmt::Display for SupportedLang {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        match self {
++            SupportedLang::Ruby => write!(f, "Ruby"),
++        }
++    }
++}
++
++pub fn load_rules_from_yaml(yaml: &str, lang: SupportedLang) -> Vec<RuleConfig<SupportLang>> {
++    let globals = GlobalRules::default();
++    from_yaml_string::<SupportLang>(yaml, &globals)
++        .expect("Failed to parse YAML rules")
++        .into_iter()
++        .filter(|rule| rule.language == lang.to_support_lang())
++        .collect()
++}
++
++pub fn parse_code(code: &str, lang: SupportedLang) -> AstGrep<StrDoc<SupportLang>> {
++    lang.to_support_lang().ast_grep(code)
++}
+diff --git a/crates/parser-core/src/ruby/analyzer.rs b/crates/parser-core/src/ruby/analyzer.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..b4819a4dbfe5a69b95abdffd3998d056b395f8f7
+--- /dev/null
++++ b/crates/parser-core/src/ruby/analyzer.rs
+@@ -0,0 +1,87 @@
++// In lib.rs or a new analyzer.rs
++
++use ast_grep_core::{AstGrep, StrDoc};
++use ast_grep_language::SupportLang;
++
++use crate::rules::MatchInfo;
++
++use super::definitions::find_definitions;
++use super::indexing::{build_fqn_and_node_indices, NodeIndex};
++use super::references::compute_references::find_references;
++
++pub struct DefinitionInfo {
++    pub fqn: String,
++    pub match_info: MatchInfo,
++}
++
++pub struct ReferenceInfo {
++    pub fqn: String,
++    pub match_info: MatchInfo,
++    pub origin_fqn: Option<String>,
++}
++
++pub struct AnalysisResult {
++    pub definitions: Vec<DefinitionInfo>,
++    pub references: Vec<ReferenceInfo>,
++}
++
++pub struct RubyAnalyzer<'a> {
++    // AstGrep instance
++    ast: AstGrep<StrDoc<SupportLang>>,
++    // Matches
++    matches: &'a Vec<MatchInfo>,
++}
++
++impl<'a> RubyAnalyzer<'a> {
++    /// Creates a new analyzer by parsing the code.
++    pub fn new(ast: AstGrep<StrDoc<SupportLang>>, matches: &'a Vec<MatchInfo>) -> Self {
++        Self {
++            ast,
++            matches,
++        }
++    }
++
++    /// Provides access to the underlying AstGrep instance.
++    pub fn ast(&self) -> &AstGrep<StrDoc<SupportLang>> {
++        &self.ast
++    }
++
++    /// Returns the full analysis results (definitions and references) (computed lazily).
++    pub fn analyze(&self) -> AnalysisResult {
++        self.compute_analysis(&self.matches)
++    }
++
++    // --- Internal Computation Logic ---
++
++    /// Computes the full AnalysisResult. This is where the core logic resides.
++    fn compute_analysis(&self, matches: &'a Vec<MatchInfo>) -> AnalysisResult {
++        let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(&self.ast);
++        let node_index = NodeIndex::new_ref(&node_index_map);
++        let definitions = find_definitions(matches, &node_fqn_map, &node_index);
++        let references = find_references(matches, &self.ast, &node_index, 10);
++
++        let definitions = definitions
++            .iter()
++            .map(|d| DefinitionInfo {
++                fqn: d.fqn.as_ref().map_or("".to_string(), |fqn| fqn.to_string()),
++                match_info: d.match_info.clone(),
++            })
++            .collect();
++        let references = references
++            .iter()
++            .map(|r| ReferenceInfo {
++                fqn: r
++                    .origin_fqn
++                    .as_ref()
++                    .map_or("".to_string(), |fqn| fqn.to_string()),
++                match_info: r.match_info.clone(),
++                origin_fqn: r.origin_fqn.as_ref().map(|fqn| fqn.to_string()),
++            })
++            .collect();
++
++        AnalysisResult {
++            definitions,
++            references,
++        }
++    }
++}
+diff --git a/crates/parser-core/src/ruby/definitions.rs b/crates/parser-core/src/ruby/definitions.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c63532f3fba33c044ea26aa26d2cbf5d8e72c04a
+--- /dev/null
++++ b/crates/parser-core/src/ruby/definitions.rs
+@@ -0,0 +1,444 @@
++use crate::ruby::ruby_ast::RubyMatchKind;
++use crate::rules::MatchInfo;
++use ast_grep_core::{Node, StrDoc};
++use ast_grep_language::SupportLang;
++use std::collections::HashMap;
++use std::sync::Arc;
++
++// Import ByteRange type alias
++use crate::ruby::indexing::ByteRange;
++use crate::ruby::references::assignment_tracer::Fqn;
++
++// Import NodeIndex for use in the public function return type and tests
++use crate::ruby::indexing::NodeIndex;
++
++pub struct DefinitionMatch<'a> {
++    pub match_info: &'a MatchInfo,
++    pub fqn: Option<Fqn>,
++    pub name_node: Option<Node<'a, StrDoc<SupportLang>>>,
++}
++
++/// Finds definition matches using precomputed FQN and NodeIndex maps.
++pub fn find_definitions<'a>(
++    matches: &'a [MatchInfo],
++    node_fqn_map: &'a HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)>,
++    node_index: &'a NodeIndex<'a>, // Accept NodeIndex struct
++) -> Vec<DefinitionMatch<'a>> {
++    let mut definition_results = Vec::new();
++
++    // Process matches to create DefinitionMatch results using the precomputed FQN map
++    for m in matches {
++        // We still need to check the rule ID to know *if* it's a definition match
++        if RubyMatchKind::from_rule_id(&m.rule_id) == RubyMatchKind::Definition {
++            // Find the variable holding the name in the match environment
++            let name_var = m
++                .env
++                .get("METHOD_DEF_NAME")
++                .or_else(|| m.env.get("SINGLETON_METHOD_DEF_NAME"))
++                .or_else(|| m.env.get("CLASS_DEF_NAME"))
++                .or_else(|| m.env.get("MODULE_DEF_NAME"));
++
++            if let Some(name_info) = name_var {
++                let byte_range = name_info.byte_offset; // (start, end) tuple
++
++                // --- Use the FQN map for lookup ---
++                if let Some((name_node, fqn_parts_arc)) = node_fqn_map.get(&byte_range) {
++                    let fqn = Some(Fqn {
++                        parts: Arc::clone(fqn_parts_arc),
++                    }); // Clone Arc
++
++                    definition_results.push(DefinitionMatch {
++                        match_info: m,
++                        fqn,
++                        name_node: Some(name_node.clone()),
++                    });
++                } else {
++                    println!(
++                        "WARN: FQN not found in map for definition match at range {:?}",
++                        byte_range
++                    );
++                    // Try getting node from the passed NodeIndex struct
++                    let node_from_index = node_index.get(byte_range);
++                    definition_results.push(DefinitionMatch {
++                        match_info: m,
++                        fqn: None,
++                        name_node: node_from_index,
++                    });
++                }
++            } else {
++                // This case might indicate a definition rule matched but didn't capture the name correctly.
++                println!(
++                    "WARN: Definition rule '{}' matched but no name variable found.",
++                    m.rule_id
++                );
++                definition_results.push(DefinitionMatch {
++                    match_info: m,
++                    fqn: None,
++                    name_node: None, // Cannot determine name node
++                });
++            }
++        }
++    }
++
++    definition_results
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::parser::{parse_code, SupportedLang};
++    use crate::ruby::indexing::build_fqn_and_node_indices;
++    use crate::ruby::ruby_ast::RULES_CONFIG;
++    use crate::rules::run_rules;
++    use ast_grep_config::RuleConfig;
++    use ast_grep_core::AstGrep;
++    use std::collections::HashSet;
++    use std::fs;
++    // Import NodeIndex for the test helper
++
++    // Helper to create the fixture directory if it doesn't exist
++    fn ensure_fixture_dir() {
++        if !fs::metadata("src/fixtures/ruby").is_ok() {
++            fs::create_dir_all("src/fixtures/ruby").expect("Failed to create fixture directory");
++        }
++    }
++
++    // Helper to run analysis for tests
++    // Returns owned data derived from a leaked AST ('static lifetime)
++    fn run_test_analysis(
++        fixture_code: &str,
++        fixture_path: &str,
++    ) -> (
++        Vec<MatchInfo>, // Contains Node<'static> implicitly
++        HashMap<ByteRange, (Node<'static, StrDoc<SupportLang>>, Arc<Vec<String>>)>,
++        HashMap<ByteRange, Node<'static, StrDoc<SupportLang>>>,
++    ) {
++        let lang = SupportedLang::Ruby;
++        let rules: &'static Vec<RuleConfig<SupportLang>> = &*RULES_CONFIG;
++        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
++        let grep = parse_code(fixture_code, lang);
++        let leaked_grep: &'static AstGrep<StrDoc<SupportLang>> = Box::leak(Box::new(grep));
++
++        // 1. Build indices first using the leaked grep ('static nodes)
++        let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(leaked_grep);
++
++        // 2. Run rules using the leaked grep ('static matches)
++        let all_matches = run_rules(leaked_grep, &rule_refs, Some(fixture_path));
++
++        // Log the keys found in the map before returning (optional debug)
++        // let mut sorted_keys: Vec<_> = node_index_map.keys().collect();
++        // sorted_keys.sort();
++        // println!("NodeIndex Map Keys (Sorted): {:?}", sorted_keys);
++
++        // Return the owned maps and matches
++        (all_matches, node_fqn_map, node_index_map)
++    }
++
++    #[test]
++    fn test_find_definitions_basic() {
++        ensure_fixture_dir();
++        let fixture_code = r#"
++module MyModule
++  class MyClass
++    def initialize(name)
++      @name = name
++    end
++
++    def self.class_method
++      puts "Class method"
++    end
++
++    def instance_method
++      puts "Instance method for #{@name}"
++    end
++  end
++
++  module NestedModule
++      def self.another_method; end
++  end
++end
++
++def top_level_method(arg)
++    puts arg
++end
++"#;
++        let fixture_path = "src/fixtures/ruby/definitions_test_basic.rb";
++        fs::write(fixture_path, fixture_code).expect("Unable to write fixture file");
++
++        // Use the helper to get owned data
++        let (all_matches, node_fqn_map, node_index_map) =
++            run_test_analysis(fixture_code, fixture_path);
++
++        // Leak the owned data to get 'static references
++        let leaked_matches: &'static Vec<MatchInfo> = Box::leak(Box::new(all_matches));
++        let leaked_fqn_map: &'static HashMap<_, _> = Box::leak(Box::new(node_fqn_map));
++        let leaked_node_index_map: &'static HashMap<_, _> = Box::leak(Box::new(node_index_map));
++
++        // Create NodeIndex struct from the leaked map
++        let node_index = crate::ruby::indexing::NodeIndex::new_ref(leaked_node_index_map);
++
++        // Call the modified find_definitions function
++        let definitions = find_definitions(leaked_matches, leaked_fqn_map, &node_index);
++
++        // --- Assertions about node_index (now using the locally created one) ---
++        assert!(
++            node_index.get((8, 16)).is_some(),
++            "NodeIndex should contain MyModule range (8, 16)"
++        );
++        assert!(
++            node_index.get((25, 32)).is_some(),
++            "NodeIndex should contain MyClass range (25, 32)"
++        );
++        assert!(
++            node_index.get((41, 51)).is_some(),
++            "NodeIndex should contain initialize range (41, 51)"
++        );
++        // Add check for the method name node itself within initialize
++        // Assuming initialize name node range is (41, 51) based on prior log/structure
++        let init_name_node = node_index.get((41, 51));
++        assert!(
++            init_name_node.is_some(),
++            "NodeIndex should contain the node for 'initialize' name"
++        );
++        if let Some(node) = init_name_node {
++            assert_eq!(
++                node.text(),
++                "initialize",
++                "Text of node at (41, 51) should be 'initialize'"
++            );
++            assert!(
++                node.kind() == "identifier" || node.kind() == "method_name",
++                "Kind should be identifier or method_name"
++            );
++        }
++        assert!(
++            node_index.get((265, 279)).is_some(),
++            "NodeIndex should contain another_method range (265, 279)"
++        );
++        let module_node = node_index.get((8, 16)).unwrap();
++        assert_eq!(module_node.text(), "MyModule");
++        // --- End assertions about node_index ---
++
++        let mut found_fqns = std::collections::HashSet::new();
++        for def in &definitions {
++            if let Some(fqn) = &def.fqn {
++                let fqn_str = fqn.to_string();
++                println!(
++                    "  - FQN: {}, Matched: '{}'",
++                    fqn_str,
++                    def.match_info.matched.lines().next().unwrap_or("").trim()
++                );
++                found_fqns.insert(fqn_str);
++            } else {
++                println!(
++                    "  - FQN: None, Matched: '{}' (Rule: {})",
++                    def.match_info.matched.lines().next().unwrap_or("").trim(),
++                    def.match_info.rule_id
++                );
++            }
++        }
++
++        let expected_fqns: HashSet<String> = [
++            "MyModule",
++            "MyModule::MyClass",
++            "MyModule::MyClass::initialize",
++            // For singleton methods defined with `def self.method_name` or `def ClassName.method_name`
++            // within a scope, the FQN should ideally reflect that.
++            // If the receiver is `self`, it belongs to the current scope.
++            // If the receiver is explicit (e.g., `def MyClass.class_method`), include it.
++            // Our current logic adds the *lexical* scope first, then the receiver if not `self`, then the method.
++            "MyModule::MyClass::class_method", // Expecting lexical scope + method for `def self.class_method`
++            "MyModule::MyClass::instance_method",
++            "MyModule::NestedModule",
++            "MyModule::NestedModule::another_method", // Expecting lexical scope + method for `def self.another_method`
++            "top_level_method",                       // Top level methods have no scope prefix
++        ]
++        .iter()
++        .map(|s| s.to_string())
++        .collect();
++
++        for expected in expected_fqns.iter() {
++            assert!(found_fqns.contains(expected), "Missing FQN: {}", expected);
++        }
++        for found in found_fqns.iter() {
++            assert!(
++                expected_fqns.contains(found),
++                "Unexpected FQN found: {}",
++                found
++            );
++        }
++
++        assert_eq!(
++            found_fqns.len(),
++            expected_fqns.len(),
++            "Mismatch between found ({}) and expected ({}) FQN counts",
++            found_fqns.len(),
++            expected_fqns.len()
++        );
++
++        // fs::remove_file(fixture_path).expect("Unable to remove fixture file");
++    }
++
++    #[test]
++    fn test_find_definitions_sample_rb() {
++        let fixture_path = "src/fixtures/ruby/sample.rb";
++        let ruby_code = fs::read_to_string(fixture_path)
++            .expect("Should have been able to read the sample file");
++
++        // Use the helper to get owned data
++        let (all_matches, node_fqn_map, node_index_map) =
++            run_test_analysis(&ruby_code, fixture_path);
++
++        // Leak the owned data to get 'static references
++        let leaked_matches: &'static Vec<MatchInfo> = Box::leak(Box::new(all_matches));
++        let leaked_fqn_map: &'static HashMap<_, _> = Box::leak(Box::new(node_fqn_map));
++        let leaked_node_index_map: &'static HashMap<_, _> = Box::leak(Box::new(node_index_map));
++
++        // Create NodeIndex struct from the leaked map
++        let node_index = crate::ruby::indexing::NodeIndex::new_ref(leaked_node_index_map);
++
++        // Call find_definitions
++        let definitions = find_definitions(leaked_matches, leaked_fqn_map, &node_index);
++
++        println!(
++            "Found {} definitions in {}:",
++            definitions.len(),
++            fixture_path
++        );
++        let mut found_fqns = std::collections::HashSet::new();
++        for def in &definitions {
++            if let Some(fqn) = &def.fqn {
++                let fqn_str = fqn.to_string();
++                println!(
++                    "  - FQN: {}, Matched: '{}'",
++                    fqn_str,
++                    def.match_info.matched.lines().next().unwrap_or("").trim()
++                );
++                found_fqns.insert(fqn_str);
++            } else {
++                println!(
++                    "  - FQN: None, Matched: '{}' (Rule: {})",
++                    def.match_info.matched.lines().next().unwrap_or("").trim(),
++                    def.match_info.rule_id
++                );
++            }
++        }
++
++        let expected_fqns: HashSet<String> = [
++            "AuthenticationService",
++            "AuthenticationService::CredentialsChecker",
++            "AuthenticationService::CredentialsChecker::initialize",
++            "AuthenticationService::CredentialsChecker::valid_password?",
++            // Singleton method `def self.authenticate` within `AuthenticationService`
++            "AuthenticationService::authenticate",
++            "AuthenticationService::Utilities",
++            "AuthenticationService::Utilities::Audit",
++            // Singleton method `def self.log_event` within `Audit`
++            "AuthenticationService::Utilities::Audit::log_event",
++        ]
++        .iter()
++        .map(|s| s.to_string())
++        .collect();
++
++        for expected in expected_fqns.iter() {
++            assert!(found_fqns.contains(expected), "Missing FQN: {}", expected);
++        }
++        for found in found_fqns.iter() {
++            assert!(
++                expected_fqns.contains(found),
++                "Unexpected FQN found in sample.rb: {}",
++                found
++            );
++        }
++        assert_eq!(
++            found_fqns.len(),
++            expected_fqns.len(),
++            "Mismatch between found ({}) and expected ({}) FQN counts in sample.rb",
++            found_fqns.len(),
++            expected_fqns.len()
++        );
++    }
++
++    #[test]
++    fn test_find_definitions_monolith_sample_1_rb() {
++        let fixture_path = "src/fixtures/ruby/monolith_sample_1.rb";
++        let ruby_code = fs::read_to_string(fixture_path)
++            .expect("Should have been able to read the monolith_sample_1 file");
++
++        // Use the helper to get owned data
++        let (all_matches, node_fqn_map, node_index_map) =
++            run_test_analysis(&ruby_code, fixture_path);
++
++        // Leak the owned data to get 'static references
++        let leaked_matches: &'static Vec<MatchInfo> = Box::leak(Box::new(all_matches));
++        let leaked_fqn_map: &'static HashMap<_, _> = Box::leak(Box::new(node_fqn_map));
++        let leaked_node_index_map: &'static HashMap<_, _> = Box::leak(Box::new(node_index_map));
++
++        // Create NodeIndex struct from the leaked map
++        let node_index = crate::ruby::indexing::NodeIndex::new_ref(leaked_node_index_map);
++
++        // Call find_definitions
++        let definitions = find_definitions(leaked_matches, leaked_fqn_map, &node_index);
++
++        println!(
++            "Found {} definitions in {}:",
++            definitions.len(),
++            fixture_path
++        );
++        let mut found_fqns = std::collections::HashSet::new();
++        for def in &definitions {
++            if let Some(fqn) = &def.fqn {
++                let fqn_str = fqn.to_string();
++                println!(
++                    "  - FQN: {}, Matched: '{}'",
++                    fqn_str,
++                    def.match_info.matched.lines().next().unwrap_or("").trim()
++                );
++                found_fqns.insert(fqn_str);
++            } else {
++                println!(
++                    "  - FQN: None, Matched: '{}' (Rule: {})",
++                    def.match_info.matched.lines().next().unwrap_or("").trim(),
++                    def.match_info.rule_id
++                );
++            }
++        }
++
++        // Expected definitions in monolith_sample_1.rb
++        // Note: `private`/`protected` are keywords, not definition names.
++        // `attr_reader`, `delegate` etc. aren't standard defs captured by our rules yet.
++        let expected_fqns: HashSet<String> = [
++            "JwtController",
++            "JwtController::auth",
++            "JwtController::authenticate_project_or_user", // No `private` in FQN
++            "JwtController::log_authentication_failed",    // No `private` in FQN
++            "JwtController::render_access_denied",         // Implicitly private due to position
++            "JwtController::auth_params",                  // Implicitly private
++            "JwtController::additional_params",            // Implicitly private
++            "JwtController::scopes_param",                 // Implicitly private
++            "JwtController::auth_user",                    // Implicitly private
++            "JwtController::bypass_admin_mode!",           // Implicitly private (block arg `&`)
++        ]
++        .iter()
++        .map(|s| s.to_string())
++        .collect();
++
++        for expected in expected_fqns.iter() {
++            assert!(found_fqns.contains(expected), "Missing FQN: {}", expected);
++        }
++        for found in found_fqns.iter() {
++            assert!(
++                expected_fqns.contains(found),
++                "Unexpected FQN found in monolith_sample_1.rb: {}",
++                found
++            );
++        }
++        assert_eq!(
++            found_fqns.len(),
++            expected_fqns.len(),
++            "Mismatch between found ({}) and expected ({}) FQN counts in monolith_sample_1.rb",
++            found_fqns.len(),
++            expected_fqns.len()
++        );
++    }
++}
+diff --git a/crates/parser-core/src/ruby/fqn.rs b/crates/parser-core/src/ruby/fqn.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..763b51aeebfba0b053ed8b3952b485494ea17227
+--- /dev/null
++++ b/crates/parser-core/src/ruby/fqn.rs
+@@ -0,0 +1,202 @@
++use ast_grep_core::{Node, StrDoc};
++use ast_grep_language::SupportLang;
++
++/// Extracts the fully qualified name (FQN) for a Ruby node by walking up the AST and collecting ancestor names.
++pub fn extract_ruby_fqn<'a>(
++    node: &'a Node<'a, StrDoc<SupportLang>>,
++) -> Vec<Node<'a, StrDoc<SupportLang>>> {
++    let mut fqn_parts = Vec::new();
++    let mut current = Some(node.clone());
++
++    // Add the node itself if it's a relevant name (identifier/constant)
++    // This ensures CONSTANTS or variable identifiers passed directly are included.
++    if node.is_named() && node.kind() != "block" && node.kind() != "body_statement" {
++        fqn_parts.push(node.clone());
++    }
++
++    // Walk parents
++    while let Some(n) = current.and_then(|c| c.parent()) {
++        // Start from parent
++        match &*n.kind() {
++            // Ruby class/module names
++            "class" | "module" => {
++                if let Some(name_node) = n.field("name") {
++                    // Avoid adding the same node twice if the input was the name node
++                    if name_node.node_id() != node.node_id() {
++                        fqn_parts.push(name_node);
++                    }
++                }
++            }
++            // Singleton method (e.g., def self.foo)
++            "singleton_method" => {
++                if let Some(name_node) = n.field("name") {
++                    // Avoid adding the same node twice
++                    if name_node.node_id() != node.node_id() {
++                        fqn_parts.push(name_node);
++                    }
++                }
++                // Always add the receiver (e.g., self or class/module)
++                if let Some(object_node) = n.field("object") {
++                    // Avoid adding 'self' directly to the FQN parts
++                    if object_node.kind() != "self" {
++                        // Check receiver is not the input node itself (e.g. if input was ClassName in def ClassName.method)
++                        if object_node.node_id() != node.node_id() {
++                            fqn_parts.push(object_node);
++                        }
++                    }
++                }
++            }
++            // Instance method
++            "method" => {
++                if let Some(name_node) = n.field("name") {
++                    // Avoid adding the same node twice
++                    if name_node.node_id() != node.node_id() {
++                        fqn_parts.push(name_node);
++                    }
++                }
++            }
++            _ => {}
++        }
++        current = Some(n);
++    }
++    fqn_parts.reverse();
++    fqn_parts
++}
++
++/// Extracts the FQN containing only the enclosing module/class names and the node itself if it's an identifier/constant.
++/// Walks up the AST collecting module/class ancestors.
++pub fn extract_enclosing_module_or_class_fqn<'a>(
++    node: &'a Node<'a, StrDoc<SupportLang>>,
++) -> Vec<Node<'a, StrDoc<SupportLang>>> {
++    let mut fqn_parts = Vec::new();
++    let mut current = Some(node.clone());
++    let is_ident_or_const = node.kind() == "identifier" || node.kind() == "constant";
++
++    // Add the node itself if it's the identifier/constant we care about
++    if is_ident_or_const {
++        fqn_parts.push(node.clone());
++    }
++
++    // Walk parents
++    while let Some(n) = current.and_then(|c| c.parent()) {
++        match &*n.kind() {
++            // Only collect class/module names
++            "class" | "module" => {
++                if let Some(name_node) = n.field("name") {
++                    fqn_parts.push(name_node);
++                }
++            }
++            // Explicitly ignore methods here
++            // "singleton_method" | "method" => { }
++            _ => {}
++        }
++        current = Some(n);
++    }
++    fqn_parts.reverse();
++    fqn_parts
++}
++
++/// Extracts the FQN from a Ruby method call node (e.g., receiver.method or Class::method).
++/// It tries to resolve the receiver chain and appends the method name.
++pub fn extract_fqn_from_call_node<'a>(
++    node: &'a Node<'a, StrDoc<SupportLang>>,
++) -> Option<Vec<String>> {
++    // Ensure the node is a 'call' or 'command_call' (common for calls without explicit parens)
++    if !["call", "command_call"].contains(&&*node.kind()) {
++        // It might also be a bare method call identified by a rule, check for method identifier
++        if node.is_named_leaf()
++            && node
++                .parent()
++                .is_some_and(|p| ["call", "command_call"].contains(&&*p.kind()))
++        {
++            // If it's just the method identifier leaf, we can't get the receiver easily here.
++            // Let the caller handle this or return None. For now, return None.
++            return None;
++        } else if node.kind() == "identifier" || node.kind() == "constant" {
++            // It could be a simple method call like `method_name(...)` matched by a rule.
++            // FQN is just the method name in the current scope (which extract_ruby_fqn handles better).
++            // Or it could be a Class/Module name.
++            // Let's return None here and rely on the caller/definition lookup later.
++            return None;
++        }
++        // If not a call node or related, return None
++        return None;
++    }
++
++    let mut fqn_parts = Vec::new();
++
++    // Extract method name
++    let method_name_node = node.field("method").or_else(|| node.field("message")); // tree-sitter-ruby uses 'message' sometimes
++    let method_name = match method_name_node {
++        Some(m) => m.text().to_string(),
++        None => return None, // Cannot determine method name
++    };
++
++    // Flag to track if scope resolution handled the entire receiver base
++    let mut receiver_handled_by_scope_res = false;
++
++    // Extract receiver parts
++    let mut current_receiver = node.field("receiver").or_else(|| node.field("object")); // tree-sitter-ruby uses 'object' for `.` calls
++
++    while let Some(receiver_node) = current_receiver {
++        match &*receiver_node.kind() {
++            "scope_resolution" => {
++                // Handles ::
++                let mut scope_parts = Vec::new();
++                let mut current_scope = Some(receiver_node);
++                while let Some(scope_node) = current_scope {
++                    if scope_node.kind() == "scope_resolution" {
++                        if let Some(name) = scope_node.field("name") {
++                            scope_parts.push(name.text().to_string());
++                        }
++                        current_scope = scope_node.field("scope");
++                    } else {
++                        // Reached the base of the scope (e.g., the leftmost constant)
++                        scope_parts.push(scope_node.text().to_string());
++                        break;
++                    }
++                }
++                scope_parts.reverse();
++                fqn_parts.extend(scope_parts);
++                current_receiver = None; // Stop receiver traversal
++                receiver_handled_by_scope_res = true; // Mark receiver as handled
++            }
++            "call" | "command_call" => {
++                // Nested calls like a.b.c
++                // Recursively extract FQN for the nested receiver call
++                if let Some(mut nested_fqn) = extract_fqn_from_call_node(&receiver_node) {
++                    // Prepend the receiver's FQN parts instead of extending and reversing later
++                    nested_fqn.reverse(); // Reverse the nested FQN parts first to get correct order
++                    fqn_parts.extend(nested_fqn);
++                    current_receiver = None; // Stop receiver traversal
++                } else {
++                    // Could not resolve nested call, maybe just take its text?
++                    // This might be overly simplistic - consider just stopping or logging
++                    fqn_parts.push(receiver_node.text().to_string());
++                    current_receiver = None; // Stop
++                }
++            }
++            "identifier" | "constant" | "self" => {
++                fqn_parts.push(receiver_node.text().to_string());
++                current_receiver = None; // Stop at simple identifier/constant/self
++            }
++            // Add other node kinds as necessary (e.g., array access, complex expressions?)
++            _ => {
++                // Fallback: use the text of the receiver node if its kind is unhandled
++                fqn_parts.push(receiver_node.text().to_string());
++                current_receiver = None;
++            }
++        }
++    }
++
++    // If fqn_parts is empty, it might be an implicit self call.
++    // We could try adding 'self' or resolving via extract_ruby_fqn, but let's keep it simple for now.
++
++    // Only reverse if the receiver wasn't fully handled by scope_resolution
++    if !receiver_handled_by_scope_res {
++        fqn_parts.reverse(); // Reverse the receiver parts collected so far (e.g., from nested calls)
++    }
++    fqn_parts.push(method_name); // Add the actual method name at the end
++
++    Some(fqn_parts)
++}
+diff --git a/crates/parser-core/src/ruby/indexing.rs b/crates/parser-core/src/ruby/indexing.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..abb4b8922d3c5ed503225c4064036857850b6cf9
+--- /dev/null
++++ b/crates/parser-core/src/ruby/indexing.rs
+@@ -0,0 +1,139 @@
++use crate::utils::{Position, Range};
++use ast_grep_core::{AstGrep, Node, StrDoc};
++use ast_grep_language::SupportLang;
++use std::cmp::Ordering;
++use std::collections::HashMap;
++use std::sync::Arc;
++
++// Import ByteRange type alias
++
++/// Helper function to compare two Positions.
++/// Copied from assignment_tracer.rs - consider centralizing or re-exporting.
++pub fn compare_positions(p1: &Position, p2: &Position) -> Ordering {
++    p1.line
++        .cmp(&p2.line)
++        .then_with(|| p1.column.cmp(&p2.column))
++}
++
++/// Checks if a Position is within a Range.
++/// Copied from assignment_tracer.rs - consider centralizing.
++pub fn is_pos_in_range(pos: &Position, range: &Range) -> bool {
++    let starts_before_or_eq = compare_positions(&range.start, pos) != Ordering::Greater;
++    let ends_after_or_eq = compare_positions(&range.end, pos) != Ordering::Less;
++    starts_before_or_eq && ends_after_or_eq
++}
++
++// --- AST Node Index --- ///
++
++pub type ByteRange = (usize, usize);
++
++/// Provides fast O(1) lookup of AST nodes by their byte range.
++/// Constructed from a reference to a pre-built HashMap.
++#[derive(Clone, Copy)]
++pub struct NodeIndex<'a>(pub &'a HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>);
++
++impl<'a> NodeIndex<'a> {
++    /// Creates a new NodeIndex view over a pre-populated map reference.
++    pub fn new_ref(map: &'a HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>) -> Self {
++        Self(map)
++    }
++
++    /// Gets a node by its exact byte range.
++    #[inline]
++    pub fn get(&self, range: ByteRange) -> Option<Node<'a, StrDoc<SupportLang>>> {
++        // Access map via self.0
++        self.0.get(&range).cloned()
++    }
++}
++
++/// Builds the NodeIndex map and the FQN map by traversing the AST.
++pub fn build_fqn_and_node_indices<'a>(
++    ast: &'a AstGrep<StrDoc<SupportLang>>,
++) -> (
++    HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)>, // node_fqn_map
++    HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>, // node_index_map (raw map)
++) {
++    let mut node_fqn_map: HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)> =
++        HashMap::new();
++    let mut node_index_map: HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>> = HashMap::new();
++    let mut initial_scope: Vec<String> = Vec::new(); // Start with an empty mutable scope
++
++    // Perform the combined DFS pass using the helper
++    compute_fqns_and_index_recursive(
++        ast.root(),
++        &mut initial_scope,
++        &mut node_fqn_map,
++        &mut node_index_map,
++    );
++
++    (node_fqn_map, node_index_map)
++}
++
++/// Helper function for recursive DFS to compute FQNs and populate NodeIndex map.
++/// Correctly handles scope push/pop and uses Arc for FQN parts.
++fn compute_fqns_and_index_recursive<'a>(
++    node: Node<'a, StrDoc<SupportLang>>,
++    current_scope: &mut Vec<String>, // Mutable scope stack
++    // Map: (start_byte, end_byte) -> (Cloned Node, Arc<Vec<String>>) for FQNs
++    node_fqn_map: &mut HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)>,
++    // Map: (start_byte, end_byte) -> Cloned Node for NodeIndex
++    node_index_map: &mut HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>,
++) {
++    let node_range = (node.range().start, node.range().end);
++    node_index_map.insert(node_range, node.clone());
++
++    let node_kind = node.kind();
++    let mut is_new_scope = false;
++    let mut name_for_scope: Option<String> = None;
++
++    // --- 1. Check if node is a definition and compute its FQN ---
++    // Handles class, module, method, and singleton_method
++    if ["class", "module", "method", "singleton_method"].contains(&&*node_kind) {
++        if let Some(name_node) = node.field("name") {
++            let name = name_node.text().to_string();
++            let mut fqn_parts = current_scope.clone();
++
++            // Handle scope for class/module
++            if node_kind == "class" || node_kind == "module" {
++                is_new_scope = true;
++                name_for_scope = Some(name.clone());
++            }
++
++            // Handle receiver for singleton_method
++            if node_kind == "singleton_method" {
++                if let Some(object_node) = node.field("object") {
++                    if object_node.kind() != "self" {
++                        fqn_parts.push(object_node.text().to_string());
++                    }
++                }
++            }
++
++            fqn_parts.push(name); // Add the definition's own name
++
++            // Store the FQN keyed by the name node's range
++            let name_range = (name_node.range().start, name_node.range().end);
++            node_index_map
++                .entry(name_range)
++                .or_insert_with(|| name_node.clone());
++            node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
++        }
++    }
++
++    // --- 2. Push new scope name *before* recursing children ---
++    if is_new_scope {
++        if let Some(name) = name_for_scope {
++            current_scope.push(name);
++        }
++    }
++
++    // --- 3. Recurse into children ---
++    for child in node.children() {
++        // Pass both maps down
++        compute_fqns_and_index_recursive(child, current_scope, node_fqn_map, node_index_map);
++    }
++
++    // --- 4. Pop scope name *after* recursing children ---
++    if is_new_scope {
++        current_scope.pop();
++    }
++}
+diff --git a/crates/parser-core/src/ruby/mod.rs b/crates/parser-core/src/ruby/mod.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..7326bdc9d7f74362854126ab33de4e47d60fec27
+--- /dev/null
++++ b/crates/parser-core/src/ruby/mod.rs
+@@ -0,0 +1,6 @@
++pub mod analyzer;
++pub mod definitions;
++pub mod fqn;
++pub mod indexing;
++pub mod references;
++pub mod ruby_ast;
+diff --git a/crates/parser-core/src/ruby/references/assignment_tracer.rs b/crates/parser-core/src/ruby/references/assignment_tracer.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf1e52608b11fe3d033c298c29b03d25c4825603
+--- /dev/null
++++ b/crates/parser-core/src/ruby/references/assignment_tracer.rs
+@@ -0,0 +1,181 @@
++use crate::ruby::fqn::{
++    extract_enclosing_module_or_class_fqn, extract_fqn_from_call_node, extract_ruby_fqn,
++};
++use crate::ruby::indexing::{compare_positions, NodeIndex};
++use crate::ruby::ruby_ast::RubyMatchKind;
++use crate::rules::MatchInfo;
++use crate::utils::Position;
++use std::cmp::Ordering;
++use std::collections::HashMap;
++use std::sync::Arc;
++
++#[derive(Debug, Clone, PartialEq)]
++pub enum TraceReason {
++    ReferenceSource,
++    Assignment {
++        variable_name: String,
++    },
++    FollowValue {
++        value_text: String,
++    },
++    MethodCall {
++        receiver: Option<String>,
++        method_name: String,
++    },
++    DefinitionFound {
++        name: String,
++    },
++    DeadEnd(String),
++    Unhandled(String),
++}
++
++#[derive(Debug, Clone)]
++pub struct TraceStep {
++    pub match_info: MatchInfo, // The match relevant to this step
++    pub reason: TraceReason,
++}
++
++pub type TraceResult = Vec<TraceStep>;
++
++/// Represents a fully qualified name (FQN) for a variable or method in Ruby.
++#[derive(Debug, Clone, PartialEq, Eq, Hash)]
++pub struct Fqn {
++    pub parts: Arc<Vec<String>>,
++}
++
++impl Fqn {
++    /// Returns the FQN as a string, joined by '::'.
++    pub fn to_string(&self) -> String {
++        self.parts.join("::")
++    }
++}
++
++/// Builds a map from variable name to a list of assignment matches, sorted by end position.
++pub fn build_assignment_map(matches: &[MatchInfo]) -> HashMap<String, Vec<&MatchInfo>> {
++    let mut assignment_map: HashMap<String, Vec<&MatchInfo>> = HashMap::new();
++    for m in matches {
++        if RubyMatchKind::from_rule_id(&m.rule_id) == RubyMatchKind::Assignment {
++            if let Some(target_node) = m.env.get("ASSIGN_TARGET") {
++                let var_name = target_node.text.clone();
++                assignment_map.entry(var_name).or_default().push(m);
++            }
++        }
++    }
++    for assignments in assignment_map.values_mut() {
++        assignments.sort_by(|a, b| compare_positions(&a.range.end, &b.range.end));
++    }
++    assignment_map
++}
++
++// --- Assignment Binary Search --- ///
++
++/// Finds the assignment whose end position is the latest one *before* `before_pos`.
++/// Assumes `assignments` is sorted by `range.end`.
++pub fn binary_search_assignment<'a>(
++    assignments: &'a [&'a MatchInfo],
++    before_pos: &Position,
++) -> Option<&'a MatchInfo> {
++    // Find the index of the first assignment whose end is NOT before `before_pos`.
++    let partition_index = assignments
++        .partition_point(|m| compare_positions(&m.range.end, before_pos) == Ordering::Less);
++
++    // If partition_index is 0, no assignment ends before `before_pos`.
++    // Otherwise, the assignment we want is at partition_index - 1.
++    if partition_index > 0 {
++        assignments.get(partition_index - 1).copied()
++    } else {
++        None
++    }
++}
++
++/// Finds the most recent assignment for a variable using binary search.
++/// Assumes the map's vectors are sorted by end position.
++pub fn find_assignment_before_pos<'a>(
++    assignment_map: &'a HashMap<String, Vec<&'a MatchInfo>>,
++    variable_name: &str,
++    before_pos: &Position,
++) -> Option<&'a MatchInfo> {
++    assignment_map
++        .get(variable_name)
++        .and_then(|assignments| binary_search_assignment(assignments, before_pos))
++}
++
++/// Extracts the fully qualified name (FQN) for the *origin* of the value being assigned
++/// in an assignment MatchInfo. Uses NodeIndex for faster lookups.
++pub fn get_assignment_value_origin_fqn<'a>(
++    node_index: &'a NodeIndex<'a>,
++    assignment: &MatchInfo,
++) -> Option<Fqn> {
++    let value_info = assignment.env.get("ASSIGN_VALUE")?;
++    let value_byte_range = value_info.byte_offset;
++
++    let value_node_opt = node_index.get(value_byte_range);
++    let value_node = value_node_opt?;
++
++    // Try to extract FQN assuming the value is a method call
++    if let Some(call_fqn_parts) = extract_fqn_from_call_node(&value_node) {
++        return Some(Fqn {
++            parts: Arc::new(call_fqn_parts),
++        });
++    }
++
++    // --- New Check: Handle Element Reference (e.g., hash/array access) ---
++    if value_node.kind() == "element_reference" {
++        if let Some(object_node) = value_node.field("object") {
++            // If the base of the access is a simple identifier or constant (like `SERVICES`)
++            if object_node.kind() == "identifier" || object_node.kind() == "constant" {
++                // Use the new helper to get only the module/class scope
++                let fqn_nodes = extract_enclosing_module_or_class_fqn(&object_node);
++                if !fqn_nodes.is_empty() {
++                    return Some(Fqn {
++                        parts: Arc::new(fqn_nodes.iter().map(|n| n.text().to_string()).collect()),
++                    });
++                } else {
++                    // Fallback if scope extraction fails: just use the object's name
++                    return Some(Fqn {
++                        parts: Arc::new(vec![object_node.text().to_string()]),
++                    });
++                }
++            }
++            // Potentially handle more complex objects later (e.g., nested calls `foo.bar[:baz]`)
++        }
++    }
++    // --- End New Check ---
++
++    // Fallback: If value is not a direct call node or recognized element reference,
++    // try getting the FQN of the variable being assigned *to* using the original logic.
++    let target_info = assignment.env.get("ASSIGN_TARGET")?;
++    let target_byte_range = target_info.byte_offset;
++    let target_node_opt = node_index.get(target_byte_range);
++
++    let target_node = target_node_opt?;
++    let target_fqn_nodes = extract_ruby_fqn(&target_node);
++
++    if target_fqn_nodes.is_empty() {
++        // Further fallback: just use the variable name text from the match environment
++        Some(Fqn {
++            parts: Arc::new(vec![target_info.text.clone()]),
++        })
++    } else {
++        Some(Fqn {
++            parts: Arc::new(
++                target_fqn_nodes
++                    .iter()
++                    .map(|n| n.text().to_string())
++                    .collect(),
++            ),
++        })
++    }
++}
++
++impl TraceStep {
++    /// If this TraceStep is an assignment, attempt to extract the FQN of the assigned value's origin using the NodeIndex.
++    pub fn get_assignment_fqn(&self, node_index: &NodeIndex) -> Option<Fqn> {
++        match &self.reason {
++            TraceReason::Assignment { .. } => {
++                get_assignment_value_origin_fqn(node_index, &self.match_info)
++            }
++            _ => None,
++        }
++    }
++}
+diff --git a/crates/parser-core/src/ruby/references/compute_references.rs b/crates/parser-core/src/ruby/references/compute_references.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..21bad71f09456223802085d337c379f1933fdbf6
+--- /dev/null
++++ b/crates/parser-core/src/ruby/references/compute_references.rs
+@@ -0,0 +1,663 @@
++use std::collections::HashSet;
++use std::sync::Arc; // For tracking visited nodes during trace
++
++use crate::ruby::references::assignment_tracer::{
++    build_assignment_map,
++    Fqn,
++    TraceReason,
++    TraceResult, // Import necessary types
++    TraceStep,
++};
++// Import index types including FlowGraph
++use crate::ruby::fqn::{extract_fqn_from_call_node, extract_ruby_fqn};
++use crate::ruby::indexing::NodeIndex;
++use crate::ruby::references::flow_graph::{FlowGraph, GraphNodeIndex, LineMatchIndex};
++use crate::ruby::ruby_ast::RubyMatchKind;
++use crate::rules::MatchInfo;
++use ast_grep_core::{AstGrep, StrDoc};
++use ast_grep_language::SupportLang;
++
++// Removed direct import of get_assignment_value_origin_fqn, trace_single_reference
++// We will use graph methods instead.
++
++#[derive(Debug, Clone)]
++pub struct ReferenceMatch<'a> {
++    pub match_info: &'a MatchInfo,
++    pub origin_fqn: Option<Fqn>,
++    // Optionally store the trace result if needed for debugging or further analysis
++    // pub trace: Option<TraceResult>,
++}
++
++/// Performs data flow tracing using the pre-built FlowGraph.
++pub fn trace_from_graph(
++    start_node_index: GraphNodeIndex,
++    graph: &FlowGraph, // Pass the graph
++    max_depth: usize,
++) -> TraceResult {
++    let mut trace_result = Vec::new();
++    let mut visited = HashSet::new();
++    let mut queue = std::collections::VecDeque::new();
++
++    if let Some(start_match) = graph.get_match_info(start_node_index) {
++        trace_result.push(TraceStep {
++            match_info: start_match.clone(), // Clone MatchInfo for the result
++            reason: TraceReason::ReferenceSource, // Assume start is always a reference
++        });
++        queue.push_back((start_node_index, 0)); // (node_index, depth)
++        visited.insert(start_node_index);
++    } else {
++        return trace_result; // Invalid start index
++    }
++
++    while let Some((current_index, depth)) = queue.pop_front() {
++        if depth >= max_depth {
++            if let Some(current_match) = graph.get_match_info(current_index) {
++                trace_result.push(TraceStep {
++                    match_info: current_match.clone(),
++                    reason: TraceReason::DeadEnd("Max trace depth reached".to_string()),
++                });
++            }
++            continue;
++        }
++
++        if let Some(edges) = graph.get_edges(current_index) {
++            for &next_index in edges {
++                if visited.insert(next_index) {
++                    // If not already visited
++                    if let Some(next_match) = graph.get_match_info(next_index) {
++                        let next_kind = RubyMatchKind::from_rule_id(&next_match.rule_id);
++                        let reason = match next_kind {
++                            RubyMatchKind::Assignment => TraceReason::Assignment {
++                                // Extract variable name from the assignment match env if needed
++                                variable_name: next_match
++                                    .env
++                                    .get("ASSIGN_TARGET")
++                                    .map_or_else(|| "?".to_string(), |n| n.text.clone()),
++                            },
++                            RubyMatchKind::Reference => TraceReason::FollowValue {
++                                value_text: next_match.matched.clone(),
++                            }, // Simplified reason
++                            // Attempt to get FQN from definition if it's a definition node
++                            RubyMatchKind::Definition => TraceReason::DefinitionFound {
++                                name: next_match
++                                    .env
++                                    .get("CLASS_DEF_NAME")
++                                    .or_else(|| next_match.env.get("MODULE_DEF_NAME"))
++                                    .or_else(|| next_match.env.get("METHOD_DEF_NAME"))
++                                    .or_else(|| next_match.env.get("SINGLETON_METHOD_DEF_NAME"))
++                                    .map_or_else(|| "?".to_string(), |n| n.text.clone()),
++                            },
++                            RubyMatchKind::Other(_) => {
++                                TraceReason::Unhandled("Reached other node".to_string())
++                            }
++                        };
++                        trace_result.push(TraceStep {
++                            match_info: next_match.clone(),
++                            reason,
++                        });
++
++                        // Continue tracing regardless of node type for now
++                        queue.push_back((next_index, depth + 1));
++                    }
++                }
++                // Else: Cycle detected or already processed this path
++            }
++        } else {
++            // Node has no outgoing edges, could be a dead end or a terminal value
++            if let Some(current_match) = graph.get_match_info(current_index) {
++                // Avoid adding redundant DeadEnd if the last reason was already DeadEnd
++                if trace_result
++                    .last()
++                    .is_none_or(|last_step| !matches!(last_step.reason, TraceReason::DeadEnd(_)))
++                {
++                    trace_result.push(TraceStep {
++                        match_info: current_match.clone(),
++                        reason: TraceReason::DeadEnd("No further flow from node".to_string()),
++                    });
++                }
++            }
++        }
++    }
++
++    trace_result
++}
++
++/// Finds all reference matches and attempts to resolve their origin FQN using the FlowGraph.
++/// Requires a pre-built NodeIndex.
++pub fn find_references<'a>(
++    matches: &'a [MatchInfo],
++    ast: &'a AstGrep<StrDoc<SupportLang>>, // Keep AST for total_lines calculation
++    node_index: &'a NodeIndex<'a>,         // Accept pre-built NodeIndex
++    max_depth: usize,
++) -> Vec<ReferenceMatch<'a>> {
++    let mut reference_results = Vec::new();
++
++    // --- Build indices (excluding NodeIndex) and graph ---
++    let assignment_map = build_assignment_map(matches);
++    let total_lines = ast.root().text().lines().count();
++    let line_index = LineMatchIndex::build(matches, total_lines);
++    // Pass the provided node_index to the graph builder
++    let graph = FlowGraph::build(matches, &assignment_map, &line_index, node_index);
++    // --- End build ---
++
++    for m in matches {
++        if RubyMatchKind::from_rule_id(&m.rule_id) == RubyMatchKind::Reference {
++            let mut resolved_fqn: Option<Fqn> = None;
++
++            if let Some(start_node_index) = graph.get_node_index_for_match(m) {
++                // 1. Trace using the graph
++                let trace_result = trace_from_graph(start_node_index, &graph, max_depth);
++
++                // 2. Find the first assignment node in the trace result
++                let first_assignment_step = trace_result
++                    .iter()
++                    .find(|step| matches!(step.reason, TraceReason::Assignment { .. }));
++
++                if let Some(assignment_step) = first_assignment_step {
++                    // Get the graph node index for this assignment match
++                    if let Some(assignment_node_index) =
++                        graph.get_node_index_for_match(&assignment_step.match_info)
++                    {
++                        // 3. Get the cached/computed FQN for the assignment's value origin
++                        resolved_fqn = graph.get_cached_assignment_fqn(assignment_node_index);
++                    }
++                }
++
++                // 4. Append method name if original reference was a call and FQN was resolved
++                if resolved_fqn.is_some() {
++                    let (start_byte, end_byte) = m.range.byte_offset;
++                    // Use the provided node_index here
++                    if let Some(original_ref_node) = node_index.get((start_byte, end_byte)) {
++                        if original_ref_node.kind() == "call"
++                            || original_ref_node.kind() == "command_call"
++                        {
++                            if let Some(method_name_node) = original_ref_node
++                                .field("method")
++                                .or_else(|| original_ref_node.field("message"))
++                            {
++                                let method_name = method_name_node.text().to_string();
++                                if let Some(ref mut fqn) = resolved_fqn {
++                                    if fqn.parts.last().map(|s| s.as_str()) != Some(&method_name) {
++                                        let mut new_parts = (*fqn.parts).clone();
++                                        new_parts.push(method_name);
++                                        *fqn = Fqn {
++                                            parts: Arc::new(new_parts),
++                                        };
++                                    }
++                                }
++                            }
++                        }
++                    }
++                }
++
++                // 5. Fallback: If graph trace didn't yield an FQN (e.g., trace hit dead end before assignment)
++                if resolved_fqn.is_none() {
++                    let (start_byte, end_byte) = m.range.byte_offset;
++                    // Use the provided node_index here
++                    if let Some(reference_node) = node_index.get((start_byte, end_byte)) {
++                        // Try extracting as a call node first
++                        resolved_fqn =
++                            extract_fqn_from_call_node(&reference_node).map(|parts| Fqn {
++                                parts: Arc::new(parts),
++                            });
++
++                        // If not a call or call extraction failed, try general FQN extraction
++                        if resolved_fqn.is_none() {
++                            let fqn_nodes = extract_ruby_fqn(&reference_node);
++                            if !fqn_nodes.is_empty() {
++                                resolved_fqn = Some(Fqn {
++                                    parts: Arc::new(
++                                        fqn_nodes.iter().map(|n| n.text().to_string()).collect(),
++                                    ),
++                                });
++                            }
++                        }
++                    }
++                }
++                // Fallback 6: Constant path
++                if resolved_fqn.is_none() && m.matched.contains("::") {
++                    resolved_fqn = Some(Fqn {
++                        parts: Arc::new(m.matched.split("::").map(String::from).collect()),
++                    });
++                }
++            } else {
++                // Reference match `m` not found in graph's location map? Should not happen.
++                // Use fallback directly
++                let (start_byte, end_byte) = m.range.byte_offset;
++                // ... (duplicate fallback logic - TODO: refactor fallback) ...
++                // Use the provided node_index here
++                if let Some(reference_node) = node_index.get((start_byte, end_byte)) {
++                    resolved_fqn = extract_fqn_from_call_node(&reference_node).map(|parts| Fqn {
++                        parts: Arc::new(parts),
++                    });
++                    if resolved_fqn.is_none() {
++                        let fqn_nodes = extract_ruby_fqn(&reference_node);
++                        if !fqn_nodes.is_empty() {
++                            resolved_fqn = Some(Fqn {
++                                parts: Arc::new(
++                                    fqn_nodes.iter().map(|n| n.text().to_string()).collect(),
++                                ),
++                            });
++                        }
++                    }
++                }
++                if resolved_fqn.is_none() && m.matched.contains("::") {
++                    resolved_fqn = Some(Fqn {
++                        parts: Arc::new(m.matched.split("::").map(String::from).collect()),
++                    });
++                }
++            }
++
++            reference_results.push(ReferenceMatch {
++                match_info: m,
++                origin_fqn: resolved_fqn,
++            });
++        }
++    }
++
++    reference_results
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::parser::{parse_code, SupportedLang};
++    use crate::ruby::indexing::build_fqn_and_node_indices;
++    use crate::ruby::ruby_ast::RULES_CONFIG;
++    use crate::rules::run_rules;
++    use ast_grep_config::RuleConfig;
++
++    use std::fs;
++    // Import find_definitions_and_build_index to get NodeIndex for tests
++    // Import ByteRange type alias
++
++    // Import main analysis struct
++
++    // Helper (same as in definitions.rs)
++    fn ensure_fixture_dir() {
++        if !fs::metadata("src/fixtures/ruby").is_ok() {
++            fs::create_dir_all("src/fixtures/ruby").expect("Failed to create fixture directory");
++        }
++    }
++
++    // Removed run_ref_test_analysis helper
++
++    #[test]
++    fn test_find_references_tracing() {
++        ensure_fixture_dir();
++        let fixture_code = r#"
++module Service
++  class Runner
++    def execute
++      puts "Executing..."
++    end
++  end
++end
++
++module Client
++    def self.build
++        Service::Runner.new
++    end
++end
++
++runner_instance = Client.build
++runner_instance.execute # Reference 1: Should trace to Service::Runner#execute
++
++raw_runner = Service::Runner.new
++raw_runner.execute      # Reference 2: Should trace to Service::Runner#execute
++
++Service::Runner.new.execute # Reference 3: Direct call, should resolve to Service::Runner#execute
++
++BUILDER = Client
++builder_runner = BUILDER.build
++builder_runner.execute # Reference 4: Should trace through constant to Service::Runner#execute
++
++$global_runner = Service::Runner.new
++$global_runner.execute # Reference 5: Should trace global var to Service::Runner#execute
++
++# Untraceable / Direct
++puts "hello" # Reference 6: Built-in, likely no FQN or just 'puts'
++Math.sqrt(4) # Reference 7: Standard library, should resolve to Math::sqrt
++"#;
++        let fixture_path = "src/fixtures/ruby/references_test_tracing.rb";
++        fs::write(fixture_path, fixture_code).expect("Unable to write fixture file");
++
++        // Perform analysis directly in the test
++        let parsed_code = parse_code(fixture_code, SupportedLang::Ruby);
++
++        let rule_refs: Vec<&RuleConfig<SupportLang>> = RULES_CONFIG.iter().collect();
++
++        let matches = run_rules(&parsed_code, &rule_refs, None);
++
++        let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(&parsed_code);
++        let node_index = NodeIndex::new_ref(&node_index_map);
++        let references = find_references(&matches, &parsed_code, &node_index, 10);
++
++        println!("Found {} references:", references.len());
++        let mut resolved_map = std::collections::HashMap::new();
++
++        for (i, refer) in references.iter().enumerate() {
++            let matched_text = refer.match_info.matched.lines().next().unwrap_or("").trim();
++            let line = refer.match_info.range.start.line;
++            let key = format!("L{}: {}", line, matched_text);
++            let fqn_str = refer
++                .origin_fqn
++                .as_ref()
++                .map(|f| f.to_string())
++                .unwrap_or_else(|| "None".to_string());
++            println!(
++                "  - Ref {}: Matched: '{}' @ L{} -> Resolved FQN: {}",
++                i + 1,
++                matched_text,
++                line,
++                fqn_str
++            );
++            resolved_map.insert(key, fqn_str);
++        }
++
++        assert!(references.len() >= 7, "Expected at least 7 references");
++
++        // Assertions remain the same
++        assert_eq!(
++            resolved_map
++                .get("L16: runner_instance.execute")
++                .map(|s| s.as_str()),
++            Some("Client::build::execute"),
++            "Reference 1"
++        );
++        assert_eq!(
++            resolved_map
++                .get("L19: raw_runner.execute")
++                .map(|s| s.as_str()),
++            Some("Service::Runner::new::execute"),
++            "Reference 2"
++        ); // Traces assignment value origin + appends method
++        assert_eq!(
++            resolved_map
++                .get("L21: Service::Runner.new.execute")
++                .map(|s| s.as_str()),
++            Some("Service::Runner::new::execute"),
++            "Reference 3"
++        ); // Direct call node FQN
++        assert_eq!(
++            resolved_map
++                .get("L25: builder_runner.execute")
++                .map(|s| s.as_str()),
++            Some("BUILDER::build::execute"),
++            "Reference 4"
++        );
++        assert_eq!(
++            resolved_map
++                .get("L28: $global_runner.execute")
++                .map(|s| s.as_str()),
++            Some("Service::Runner::new::execute"),
++            "Reference 5"
++        );
++        assert_eq!(
++            resolved_map.get("L31: puts \"hello\"").map(|s| s.as_str()),
++            Some("puts"),
++            "Reference 6"
++        ); // Direct FQN extraction for simple call
++        assert_eq!(
++            resolved_map.get("L32: Math.sqrt(4)").map(|s| s.as_str()),
++            Some("Math::sqrt"),
++            "Reference 7"
++        ); // Direct call node FQN
++
++        // fs::remove_file(fixture_path).expect("Unable to remove fixture file");
++    }
++
++    #[test]
++    fn test_find_references_rails_like() {
++        ensure_fixture_dir();
++        let fixture_code = r#"
++class ApplicationController < ActionController::Base
++  def set_user
++    @user = User.find(params[:id])
++  end
++end
++
++class UsersController < ApplicationController
++  before_action :set_user, only: [:show, :edit]
++
++  def show
++    # @user is set by before_action calling set_user
++    render json: @user # Ref 1: @user usage - tracing assignment might be complex
++  end
++
++  def create
++    @user = User.new(user_params) # Assignment
++    if @user.save # Ref 2: @user usage - should trace to User.new
++       # ...
++    end
++  end
++
++  private
++
++def user_params
++    params.require(:user).permit(:name, :email) # Ref 3: Direct call
++  end
++end
++
++# Simulate model
++module User
++  def self.find(id); end
++  def self.new(params); end
++  def save; end
++end
++
++module ActionController; class Base; end; end
++module ActionDispatch; end
++"#;
++        let fixture_path = "src/fixtures/ruby/references_test_rails.rb";
++        fs::write(fixture_path, fixture_code).expect("Unable to write fixture file");
++
++        // Perform analysis directly in the test
++        let parsed_code = parse_code(fixture_code, SupportedLang::Ruby);
++        let rule_refs: Vec<&RuleConfig<SupportLang>> = RULES_CONFIG.iter().collect();
++        let matches = run_rules(&parsed_code, &rule_refs, None);
++
++        let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(&parsed_code);
++        let node_index = NodeIndex::new_ref(&node_index_map);
++        let references = find_references(&matches, &parsed_code, &node_index, 10);
++
++        println!("Found {} references:", references.len());
++        let mut resolved_map = std::collections::HashMap::new();
++        for (i, refer) in references.iter().enumerate() {
++            let matched_text = refer.match_info.matched.lines().next().unwrap_or("").trim();
++            let line = refer.match_info.range.start.line;
++            let key = format!("L{}: {}", line, matched_text);
++            let fqn_str = refer
++                .origin_fqn
++                .as_ref()
++                .map(|f| f.to_string())
++                .unwrap_or_else(|| "None".to_string());
++            println!(
++                "  - Ref {}: Matched: '{}' @ L{} -> Resolved FQN: {}",
++                i + 1,
++                matched_text,
++                line,
++                fqn_str
++            );
++            resolved_map.insert(key, fqn_str);
++        }
++
++        let ref1_fqn = resolved_map
++            .get("L12: render json: @user")
++            .map(|s| s.as_str())
++            .unwrap_or("None");
++        println!("Ref 1 (@user in show) FQN: {}", ref1_fqn);
++        assert_eq!(
++            resolved_map.get("L17: @user.save").map(|s| s.as_str()),
++            Some("User::new::save"),
++            "Reference 2"
++        );
++        assert_eq!(
++            resolved_map
++                .get("L25: params.require(:user).permit(:name, :email)")
++                .map(|s| s.as_str()),
++            Some("params::require::permit"),
++            "Reference 3"
++        );
++
++        // fs::remove_file(fixture_path).expect("Unable to remove fixture file");
++    }
++
++    #[test]
++    fn test_find_references_sample_rb() {
++        ensure_fixture_dir();
++        let ruby_code = fs::read_to_string("src/fixtures/ruby/sample.rb")
++            .expect("Should have been able to read the sample file");
++        let fixture_path = "src/fixtures/ruby/sample.rb";
++
++        // Perform analysis directly in the test
++        let parsed_code = parse_code(&ruby_code, SupportedLang::Ruby);
++        let rule_refs: Vec<&RuleConfig<SupportLang>> = RULES_CONFIG.iter().collect();
++        let matches = run_rules(&parsed_code, &rule_refs, None);
++
++        let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(&parsed_code);
++        let node_index = NodeIndex::new_ref(&node_index_map);
++        let references = find_references(&matches, &parsed_code, &node_index, 10);
++
++        println!("Found {} references from sample.rb:", references.len());
++        let mut resolved_map = std::collections::HashMap::new();
++
++        for refer in &references {
++            let matched_text = refer.match_info.matched.lines().next().unwrap_or("").trim();
++            let line = refer.match_info.range.start.line;
++            let key = format!("L{}: {}", line, matched_text);
++            let fqn_str = refer
++                .origin_fqn
++                .as_ref()
++                .map(|f| f.to_string())
++                .unwrap_or_else(|| "None".to_string());
++            println!(
++                "  - Matched: '{}' @ L{} -> Resolved FQN: {}",
++                matched_text, line, fqn_str
++            );
++            resolved_map.insert(key, fqn_str);
++        }
++
++        assert!(!references.is_empty(), "Expected at least one reference");
++
++        let checker_ref_opt = references.iter().find(|refer| {
++            refer.match_info.range.start.line == 24
++                && refer.match_info.range.start.column == 7
++                && refer.match_info.matched.contains("checker.valid_password?")
++        });
++        assert!(
++            checker_ref_opt.is_some(),
++            "Could not find reference for 'checker.valid_password?'"
++        );
++        if let Some(checker_ref) = checker_ref_opt {
++            println!("Verifying checker reference...");
++            let fqn = checker_ref.origin_fqn.as_ref();
++            assert!(fqn.is_some(), "Expected FQN for checker.valid_password?");
++            // Expect FQN derived from assignment value (CredentialsChecker.new) + method (valid_password?)
++            assert_eq!(
++                fqn.unwrap().to_string(),
++                "CredentialsChecker::new::valid_password?",
++                "Incorrect FQN for checker reference"
++            );
++        }
++
++        let audit_ref_opt = references.iter().find(|refer| {
++            refer.match_info.range.start.line == 27
++                && refer.match_info.matched.contains("audit_logger.log_event")
++        });
++        assert!(
++            audit_ref_opt.is_some(),
++            "Could not find reference for 'audit_logger.log_event'"
++        );
++        if let Some(audit_ref) = audit_ref_opt {
++            println!("Verifying audit_logger reference...");
++            let fqn = audit_ref.origin_fqn.as_ref();
++            assert!(fqn.is_some(), "Expected FQN for audit_logger.log_event");
++            // Expect FQN derived from assignment value (AuthenticationService::Utilities::Audit.new) + method (log_event)
++            assert_eq!(
++                fqn.unwrap().to_string(),
++                "AuthenticationService::Utilities::Audit::new::log_event",
++                "Incorrect FQN for audit_logger reference"
++            );
++        }
++    }
++
++    #[test]
++    fn test_find_references_monolith_sample_1_rb() {
++        ensure_fixture_dir();
++        let ruby_code = fs::read_to_string("src/fixtures/ruby/monolith_sample_1.rb")
++            .expect("Should have been able to read the monolith_sample_1 file");
++        let fixture_path = "src/fixtures/ruby/monolith_sample_1.rb";
++
++        // Perform analysis directly in the test
++        let parsed_code = parse_code(&ruby_code, SupportedLang::Ruby);
++        let rule_refs: Vec<&RuleConfig<SupportLang>> = RULES_CONFIG.iter().collect();
++        let matches = run_rules(&parsed_code, &rule_refs, None);
++
++        let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(&parsed_code);
++        let node_index = NodeIndex::new_ref(&node_index_map);
++        let references = find_references(&matches, &parsed_code, &node_index, 10);
++
++        println!(
++            "Found {} references from monolith_sample_1.rb:",
++            references.len()
++        );
++        let mut resolved_map = std::collections::HashMap::new();
++
++        for refer in &references {
++            let matched_text = refer.match_info.matched.lines().next().unwrap_or("").trim();
++            let line = refer.match_info.range.start.line;
++            let key = format!("L{}: {}", line, matched_text);
++            let fqn_str = refer
++                .origin_fqn
++                .as_ref()
++                .map(|f| f.to_string())
++                .unwrap_or_else(|| "None".to_string());
++            println!(
++                "  - Matched: '{}' @ L{} -> Resolved FQN: {}",
++                matched_text, line, fqn_str
++            );
++            resolved_map.insert(key, fqn_str);
++        }
++
++        // Test FQN for @authentication_result usage (e.g., .type)
++        let auth_result_type_ref = resolved_map.get("L46: @authentication_result.type");
++        assert!(
++            auth_result_type_ref.is_some(),
++            "Could not find reference match for @authentication_result.type"
++        );
++        // Expect FQN derived from assignment value (Gitlab::Auth.find_for_git_client) + method (type)
++        assert_eq!(
++            auth_result_type_ref.unwrap(),
++            "Gitlab::Auth::find_for_git_client::type",
++            "Incorrect FQN for @authentication_result.type"
++        );
++
++        // Test FQN for service assignment usage (service.new...)
++        let service_new_ref = resolved_map
++            .get("L27: service.new(@authentication_result.project, auth_user, auth_params)");
++        assert!(
++            service_new_ref.is_some(),
++            "Could not find reference match for service.new(...)"
++        );
++        // Expect FQN derived from assignment value (SERVICES element access -> JwtController::SERVICES) + method (new)
++        assert_eq!(
++            service_new_ref.unwrap(),
++            "JwtController::SERVICES::new",
++            "Incorrect FQN for service.new"
++        );
++
++        // Test FQN for scopes.flat_map
++        let scopes_ref = resolved_map.get("L117: scopes.flat_map(&:split)");
++        assert!(
++            scopes_ref.is_some(),
++            "Could not find reference match for scopes.flat_map"
++        );
++        // Expect FQN derived from assignment value (Array(...)) + method (flat_map)
++        assert_eq!(
++            scopes_ref.unwrap(),
++            "Array::flat_map",
++            "Incorrect FQN for scopes.flat_map"
++        );
++    }
++}
+diff --git a/crates/parser-core/src/ruby/references/flow_graph.rs b/crates/parser-core/src/ruby/references/flow_graph.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e912f05461e67d0a52d12d7842f9b56417e4b7e8
+--- /dev/null
++++ b/crates/parser-core/src/ruby/references/flow_graph.rs
+@@ -0,0 +1,235 @@
++use crate::ruby::indexing::{is_pos_in_range, ByteRange, NodeIndex};
++use crate::ruby::references::assignment_tracer::Fqn;
++use crate::ruby::references::assignment_tracer::{
++    find_assignment_before_pos, get_assignment_value_origin_fqn,
++};
++use crate::ruby::ruby_ast::RubyMatchKind;
++use crate::rules::MatchInfo;
++use crate::utils::Position;
++use std::cell::RefCell;
++use std::collections::HashMap;
++
++// --- Line-Based Match Index --- ///
++
++/// Organizes matches by the lines they span for faster positional lookups.
++pub struct LineMatchIndex<'a> {
++    // Index: line number -> Vec of matches that include this line
++    line_to_matches: Vec<Vec<&'a MatchInfo>>,
++}
++
++impl<'a> LineMatchIndex<'a> {
++    /// Builds the index by iterating through matches once.
++    pub fn build(matches: &'a [MatchInfo], total_lines: usize) -> Self {
++        let mut line_to_matches: Vec<Vec<&'a MatchInfo>> = vec![Vec::new(); total_lines + 1]; // +1 for 1-based lines
++
++        for m in matches {
++            // Iterate through the lines this match spans (inclusive)
++            for line in m.range.start.line..=m.range.end.line {
++                if let Some(line_vec) = line_to_matches.get_mut(line) {
++                    line_vec.push(m);
++                }
++                // Silently ignore matches reporting lines outside the file bounds
++            }
++        }
++        Self { line_to_matches }
++    }
++
++    /// Finds the most specific (narrowest range) match containing the target position.
++    /// Searches only matches overlapping the target position's line.
++    pub fn find_most_specific(&self, target_pos: &Position) -> Option<&'a MatchInfo> {
++        let target_line = target_pos.line;
++        self.line_to_matches
++            .get(target_line)? // Get matches on the target line
++            .iter()
++            .filter(|m| is_pos_in_range(target_pos, &m.range)) // Filter by exact range inclusion
++            .min_by_key(|m| {
++                // Find the smallest range
++                let line_diff = m.range.end.line - m.range.start.line;
++                let col_diff = if line_diff == 0 {
++                    m.range.end.column.saturating_sub(m.range.start.column) // Use saturating_sub
++                } else {
++                    usize::MAX
++                };
++                (line_diff, col_diff)
++            })
++            .copied() // Dereference the & &'a MatchInfo
++    }
++}
++
++// --- Data Flow Graph --- ///
++
++/// Represents a node in the data flow graph, typically corresponding to a MatchInfo.
++pub type GraphNodeIndex = usize;
++
++/// Represents the data flow relationship between matches.
++pub struct FlowGraph<'a> {
++    /// Maps the byte range of a match's *primary* node (e.g., the reference itself, the assignment target)
++    /// to its index in the graph's node list.
++    match_location_to_node_index: HashMap<ByteRange, GraphNodeIndex>,
++    /// The original matches, indexed according to the graph.
++    /// node_data[i] corresponds to the match for graph node index i.
++    node_data: Vec<&'a MatchInfo>,
++    /// Adjacency list: `edges[i]` contains the indices of nodes that node `i` flows into.
++    /// (e.g., Reference node might flow into its Assignment node).
++    edges: Vec<Vec<GraphNodeIndex>>,
++    /// Cache for computed FQNs, especially for assignment origins.
++    /// Indexed by GraphNodeIndex.
++    fqn_cache: RefCell<Vec<Option<Fqn>>>,
++    /// Provides AST node lookups by byte range.
++    node_index: &'a NodeIndex<'a>,
++}
++
++impl<'a> FlowGraph<'a> {
++    /// Builds the data flow graph and associated indices.
++    pub fn build(
++        matches: &'a [MatchInfo],
++        assignment_map: &HashMap<String, Vec<&'a MatchInfo>>,
++        line_index: &'a LineMatchIndex<'a>,
++        node_index: &'a NodeIndex<'a>, // Takes the pre-built NodeIndex
++    ) -> Self {
++        let num_nodes = matches.len();
++        let mut graph = Self {
++            match_location_to_node_index: HashMap::with_capacity(num_nodes),
++            node_data: Vec::with_capacity(num_nodes),
++            edges: vec![vec![]; num_nodes],
++            fqn_cache: RefCell::new(vec![None; num_nodes]),
++            node_index, // Store the reference
++        };
++
++        // First pass: Populate node_data and the location map
++        for (i, m) in matches.iter().enumerate() {
++            graph.node_data.push(m);
++            // Use the primary range of the match for indexing
++            graph
++                .match_location_to_node_index
++                .insert(m.range.byte_offset, i);
++        }
++
++        // Second pass: Build edges
++        for i in 0..num_nodes {
++            let current_match = graph.node_data[i];
++            let kind = RubyMatchKind::from_rule_id(&current_match.rule_id);
++
++            match kind {
++                RubyMatchKind::Reference => {
++                    // Edge: Reference -> Assignment
++                    let (var_name_opt, before_pos) =
++                        if let Some(receiver_node) = current_match.env.get("RECEIVER") {
++                            (Some(receiver_node.text.clone()), &current_match.range.start)
++                        } else if let Some(var_node) = current_match.env.get("VAR_REF") {
++                            (Some(var_node.text.clone()), &current_match.range.start)
++                        } else {
++                            // Attempt to infer from matched text if specific captures fail
++                            // This handles simple identifiers matched directly by the rule
++                            let matched_text = &current_match.matched;
++                            if matched_text
++                                .chars()
++                                .all(|c| c.is_ascii_alphanumeric() || c == '_')
++                            {
++                                (Some(matched_text.clone()), &current_match.range.start)
++                            } else {
++                                (None, &current_match.range.start)
++                            }
++                        };
++
++                    if let Some(var_name) = var_name_opt {
++                        if let Some(assignment_match) =
++                            find_assignment_before_pos(assignment_map, &var_name, before_pos)
++                        {
++                            if let Some(&target_node_index) = graph
++                                .match_location_to_node_index
++                                .get(&assignment_match.range.byte_offset)
++                            {
++                                graph.edges[i].push(target_node_index);
++                            }
++                        }
++                    }
++                }
++                RubyMatchKind::Assignment => {
++                    // Edge: Assignment -> Value Match
++                    if let Some(value_info) = current_match.env.get("ASSIGN_VALUE") {
++                        // Try direct lookup first based on the value's exact range
++                        if let Some(&target_node_index) = graph
++                            .match_location_to_node_index
++                            .get(&value_info.byte_offset)
++                        {
++                            graph.edges[i].push(target_node_index);
++                        } else {
++                            // Fallback to LineMatchIndex if direct lookup fails
++                            let value_start_pos = Position {
++                                line: value_info.range.0,
++                                column: value_info.range.1,
++                            };
++                            if let Some(value_match) =
++                                line_index.find_most_specific(&value_start_pos)
++                            {
++                                // Check if the found match's range actually corresponds to the value range
++                                // This check might be too strict or not quite right, needs validation.
++                                if value_match.range.byte_offset == value_info.byte_offset
++                                    || (value_match.range.start.line == value_info.range.0
++                                        && value_match.range.start.column == value_info.range.1)
++                                {
++                                    if let Some(&target_node_index) = graph
++                                        .match_location_to_node_index
++                                        .get(&value_match.range.byte_offset)
++                                    {
++                                        graph.edges[i].push(target_node_index);
++                                    }
++                                }
++                            }
++                        }
++                    }
++                }
++                // Other kinds (Definition, Other) generally don't have outgoing flow edges in this simple model
++                _ => {}
++            }
++        }
++
++        graph
++    }
++
++    /// Gets the MatchInfo for a given graph node index.
++    #[inline]
++    pub fn get_match_info(&self, index: GraphNodeIndex) -> Option<&'a MatchInfo> {
++        self.node_data.get(index).copied()
++    }
++
++    /// Gets the graph node index corresponding to a match's byte range.
++    #[inline]
++    pub fn get_node_index_for_match(&self, match_info: &MatchInfo) -> Option<GraphNodeIndex> {
++        self.match_location_to_node_index
++            .get(&match_info.range.byte_offset)
++            .copied()
++    }
++
++    /// Gets the outgoing edges for a given node index.
++    #[inline]
++    pub fn get_edges(&self, index: GraphNodeIndex) -> Option<&[GraphNodeIndex]> {
++        self.edges.get(index).map(|v| v.as_slice())
++    }
++
++    /// Computes or retrieves the cached FQN for an assignment node.
++    pub fn get_cached_assignment_fqn(&self, assignment_node_index: GraphNodeIndex) -> Option<Fqn> {
++        let mut cache = self.fqn_cache.borrow_mut();
++        if let Some(cached) = cache.get(assignment_node_index).and_then(|o| o.as_ref()) {
++            return Some(cached.clone()); // Clone the cached FQN (Arc clone is cheap)
++        }
++
++        // Not in cache, compute it
++        let fqn = self
++            .get_match_info(assignment_node_index)
++            .and_then(|assignment_match| {
++                // Use the internal node_index reference held by the graph
++                get_assignment_value_origin_fqn(self.node_index, assignment_match)
++            });
++
++        // Store in cache before returning
++        if let Some(fqn_ref) = fqn.as_ref() {
++            if let Some(cache_slot) = cache.get_mut(assignment_node_index) {
++                *cache_slot = Some(fqn_ref.clone());
++            }
++        }
++
++        fqn
++    }
++}
+diff --git a/crates/parser-core/src/ruby/references/mod.rs b/crates/parser-core/src/ruby/references/mod.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..76da5dd6916cc654c61a5cdb77e4204173b776f9
+--- /dev/null
++++ b/crates/parser-core/src/ruby/references/mod.rs
+@@ -0,0 +1,3 @@
++pub mod assignment_tracer;
++pub mod compute_references;
++pub mod flow_graph;
+diff --git a/crates/parser-core/src/ruby/ruby_ast.rs b/crates/parser-core/src/ruby/ruby_ast.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..33b19885e3ba972cc9c0c83c55ffe20a8e7d5efa
+--- /dev/null
++++ b/crates/parser-core/src/ruby/ruby_ast.rs
+@@ -0,0 +1,43 @@
++use crate::parser::{load_rules_from_yaml, SupportedLang};
++use ast_grep_config::RuleConfig;
++use ast_grep_language::SupportLang;
++use std::{collections::HashMap, sync::LazyLock};
++
++pub const ASSIGNMENT_YAML: &str = include_str!("./rules/assignment.yaml");
++pub const DEFINITIONS_YAML: &str = include_str!("./rules/definitions.yaml");
++pub const REFERENCES_YAML: &str = include_str!("./rules/references.yaml");
++
++pub static RUBY_RULES: LazyLock<String> = LazyLock::new(|| {
++    format!(
++        "{}\n---\n{}\n---\n{}",
++        ASSIGNMENT_YAML, DEFINITIONS_YAML, REFERENCES_YAML
++    )
++});
++
++pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> =
++    LazyLock::new(|| load_rules_from_yaml(&RUBY_RULES, SupportedLang::Ruby));
++
++#[derive(Debug, PartialEq, Eq, Clone)]
++pub enum RubyMatchKind {
++    Assignment,
++    Definition,
++    Reference,
++    Other(String),
++}
++
++pub static RULE_ID_KIND_MAP: LazyLock<HashMap<&'static str, RubyMatchKind>> = LazyLock::new(|| {
++    let mut m = HashMap::new();
++    m.insert("ruby-assignment", RubyMatchKind::Assignment);
++    m.insert("ruby-definitions", RubyMatchKind::Definition);
++    m.insert("ruby-references", RubyMatchKind::Reference);
++    m
++});
++
++impl RubyMatchKind {
++    pub fn from_rule_id(rule_id: &str) -> Self {
++        RULE_ID_KIND_MAP
++            .get(rule_id)
++            .cloned()
++            .unwrap_or_else(|| RubyMatchKind::Other(rule_id.to_string()))
++    }
++}
+diff --git a/crates/parser-core/src/ruby/rules/assignment.yaml b/crates/parser-core/src/ruby/rules/assignment.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..33e2645aaca46b701b08d4392818bb9b87b248a8
+--- /dev/null
++++ b/crates/parser-core/src/ruby/rules/assignment.yaml
+@@ -0,0 +1,22 @@
++id: ruby-assignment
++language: ruby
++# This rule captures variable assignments.
++rule:
++  any:
++    - all:
++        - kind: assignment
++        - has:
++            field: left
++            # Explicitly match identifier, constant, instance_variable, or global_variable
++            any:
++              - kind: identifier
++                pattern: $ASSIGN_TARGET
++              - kind: constant
++                pattern: $ASSIGN_TARGET
++              - kind: instance_variable
++                pattern: $ASSIGN_TARGET
++              - kind: global_variable
++                pattern: $ASSIGN_TARGET
++        - has:
++            field: right
++            pattern: $ASSIGN_VALUE
+\ No newline at end of file
+diff --git a/crates/parser-core/src/ruby/rules/definitions.yaml b/crates/parser-core/src/ruby/rules/definitions.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0081fba18ff9d08ace236da21b159db029396f13
+--- /dev/null
++++ b/crates/parser-core/src/ruby/rules/definitions.yaml
+@@ -0,0 +1,34 @@
++id: ruby-definitions
++language: ruby
++# This rule captures definitions.
++
++rule:
++  any:
++    # Class definition: capture class name
++    - kind: class
++      has:
++        field: name
++        kind: constant
++        pattern: $CLASS_DEF_NAME
++
++    # Module definition: capture module name
++    - kind: module
++      has:
++        field: name
++        kind: constant
++        pattern: $MODULE_DEF_NAME
++
++    # Method definition (handles standard and potentially nested ones)
++    - kind: method
++      has:
++        field: name
++        kind: identifier
++        pattern: $METHOD_DEF_NAME
++
++    # Singleton Method definition (handles standard and potentially nested ones)
++    - kind: singleton_method
++      has:
++        field: name
++        kind: identifier
++        pattern: $SINGLETON_METHOD_DEF_NAME
++      # Receiver captured implicitly by FQN extraction
+\ No newline at end of file
+diff --git a/crates/parser-core/src/ruby/rules/references.yaml b/crates/parser-core/src/ruby/rules/references.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..61860ef1ac2e4c43bf45151ad5f3fbde512701e4
+--- /dev/null
++++ b/crates/parser-core/src/ruby/rules/references.yaml
+@@ -0,0 +1,87 @@
++id: ruby-references
++language: ruby
++# This rule captures method calls, including their receiver chains and ancestor modules/classes.
++
++utils:
++
++  receiver-chain:
++    any:
++      - kind: constant
++        pattern: $RECEIVER_CONST
++      - kind: scope_resolution
++        pattern: $RECEIVER_CHAIN
++      - kind: identifier
++        pattern: $RECEIVER_VAR
++
++rule:
++  any:
++
++    - all:
++          - kind: call
++          - has:
++              field: method
++              kind: identifier
++          - has:
++              field: arguments
++              # Look specifically for simple symbols in the arguments
++              kind: argument_list # Might be needed depending on tree structure variations
++              has:
++                kind: simple_symbol
++                pattern: $ATTR_SYMBOL_NAME # Renamed variable for clarity
++          - inside: # Find the enclosing class (Corrected from ancestor)
++              kind: class
++              has:
++                field: name
++                kind: constant
++                pattern: $CLASS_NAME_FOR_ATTR # Capture the class name
++              stopBy: end
++
++    # Method call: capture method name and receiver chain (including scope resolution)
++    - all:
++        - kind: call
++        - has:
++            field: method
++            kind: identifier
++            pattern: $METHOD_CALL
++        - has:
++            field: receiver
++            pattern: $RECEIVER # Capture the entire receiver node
++            # Optionally, still use matches for finer-grained checks if needed later
++            # matches: receiver-chain
++
++    # require/require_relative calls (Imports)
++    - all:
++        - kind: call
++        - has:
++            field: method
++            kind: identifier
++            # Match either require or require_relative
++            regex: '^(require|require_relative)$'
++            # Optionally capture the method name if needed later
++            # pattern: $IMPORT_METHOD
++        - has:
++            field: arguments
++            # Capture the path argument (typically a string)
++            pattern: $IMPORT_PATH
++
++    - all:
++        - kind: call
++        - has:
++            field: method
++            kind: identifier
++            pattern: $METHOD_CALL
++
++    # Constant assignment within a module
++    - all:
++        - kind: assignment
++        - has:
++            field: left
++            kind: constant
++            pattern: $MODULE_CONST_ASSIGN_NAME
++        # Optional: Capture the value if needed later
++        # - has:
++        #     field: right
++        #     pattern: $MODULE_CONST_ASSIGN_VALUE
++        - inside:
++            kind: body_statement
++            stopBy: end
+\ No newline at end of file
+diff --git a/crates/parser-core/src/rules.rs b/crates/parser-core/src/rules.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..78ae807f5e103065abd40514ab1ebba24e565921
+--- /dev/null
++++ b/crates/parser-core/src/rules.rs
+@@ -0,0 +1,126 @@
++use std::collections::HashMap;
++
++use crate::utils::{Position, Range};
++pub use ast_grep_config::{CombinedScan, RuleConfig};
++use ast_grep_core::{
++    meta_var::{MetaVarEnv, MetaVariable},
++    AstGrep, StrDoc,
++};
++use ast_grep_language::SupportLang;
++use serde::{Deserialize, Serialize};
++
++#[derive(Debug, Serialize, Clone)]
++pub struct MatchInfo {
++    pub rule_id: String,
++    pub range: Range,
++    pub matched: String,
++    pub file: Option<String>,
++    pub language: Option<String>,
++    pub env: HashMap<String, EnvNode>,
++}
++
++pub fn run_rules(
++    grep: &AstGrep<StrDoc<SupportLang>>,
++    rules: &[&RuleConfig<SupportLang>],
++    file: Option<&str>,
++) -> Vec<MatchInfo> {
++    let mut results = Vec::new();
++    let combined = CombinedScan::new(rules.to_vec());
++    let scan_result = combined.scan(grep, false);
++    for (rule, matches) in scan_result.matches {
++        for m in matches {
++            let range = m.range();
++            let start_pos = m.start_pos();
++            let end_pos = m.end_pos();
++            let node = m.get_node();
++            let env = env_to_map(m.get_env());
++            results.push(MatchInfo {
++                env,
++                rule_id: rule.id.clone(),
++                range: Range {
++                    start: Position {
++                        line: start_pos.line(),
++                        column: start_pos.column(node),
++                    },
++                    end: Position {
++                        line: end_pos.line(),
++                        column: end_pos.column(node),
++                    },
++                    byte_offset: (range.start, range.end),
++                },
++                matched: m.text().to_string(),
++                file: file.map(|f| f.to_string()),
++                language: Some(format!("{:?}", m.lang())),
++            });
++        }
++    }
++    results
++}
++
++#[derive(Debug, Serialize, Deserialize, Clone)]
++pub struct EnvNode {
++    pub text: String,
++    pub range: (usize, usize, usize, usize),
++    pub byte_offset: (usize, usize),
++}
++
++// This function is used to extract the matched variables from the AST and return a map of the variable name to the node.
++fn env_to_map(env: &MetaVarEnv<StrDoc<SupportLang>>) -> HashMap<String, EnvNode> {
++    let mut map = HashMap::new();
++    for id in env.get_matched_variables() {
++        match id {
++            MetaVariable::Capture(name, _) => {
++                if let Some(node) = env.get_match(&name) {
++                    let node_range = node.range();
++                    let range = (
++                        node.start_pos().line(),
++                        node.start_pos().column(node),
++                        node.end_pos().line(),
++                        node.end_pos().column(node),
++                    );
++                    map.insert(
++                        name.clone(),
++                        EnvNode {
++                            text: node.text().to_string(),
++                            range,
++                            byte_offset: (node_range.start, node_range.end),
++                        },
++                    );
++                } else if let Some(bytes) = env.get_transformed(&name) {
++                    let node = EnvNode {
++                        text: bytes.iter().map(|b| *b as char).collect(),
++                        range: (0, 0, 0, 0),
++                        byte_offset: (0, 0),
++                    };
++                    map.insert(name.clone(), node);
++                }
++            }
++            MetaVariable::MultiCapture(name) => {
++                let nodes = env.get_multiple_matches(&name);
++                let (Some(first), Some(last)) = (nodes.first(), nodes.last()) else {
++                    continue;
++                };
++                let start = first.start_pos();
++                let end = last.end_pos();
++                let start_byte = first.range().start;
++                let end_byte = last.range().end;
++
++                let text = nodes.iter().map(|n| n.text()).collect();
++                let node = EnvNode {
++                    text,
++                    range: (
++                        start.line(),
++                        start.column(first),
++                        end.line(),
++                        end.column(last),
++                    ),
++                    byte_offset: (start_byte, end_byte),
++                };
++                map.insert(name.clone(), node);
++            }
++            // ignore anonymous
++            _ => continue,
++        }
++    }
++    map
++}
+diff --git a/crates/parser-core/src/utils.rs b/crates/parser-core/src/utils.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..40b1a5fae3ffac240eedb56947510bc803f1dc05
+--- /dev/null
++++ b/crates/parser-core/src/utils.rs
+@@ -0,0 +1,14 @@
++use serde::Serialize;
++
++#[derive(Debug, Serialize, Clone)]
++pub struct Position {
++    pub line: usize,
++    pub column: usize,
++}
++
++#[derive(Debug, Serialize, Clone)]
++pub struct Range {
++    pub start: Position,
++    pub end: Position,
++    pub byte_offset: (usize, usize),
++}
+diff --git a/mise.toml b/mise.toml
+index 3156a04df685ced55844bbdc0fd79799949995d6..0635b344ab62f13ffdc2f5de345efee8943ab1c7 100644
+--- a/mise.toml
++++ b/mise.toml
+@@ -1,2 +1,3 @@
+ [tools]
++node = "22"
+ rust = "stable"
+</original_mr_diff>
+<tree-structure>
+ASCII Tree of Buffer Items:
+ issue: Create Initial Library Code (description)
+├─ comment: Comment by michaelusa on Create Initial Library Code (comment)
+└─ comment: Comment by michaelangeloio on Create Initial Library Code (comment)
+ issue: (Ruby) Parse Definitions (description)
+ epic: Ruby Parser First Iteration (description)
+
+</tree-structure>
+
+<issue-collection>
+<issue title="Create Initial Library Code" content-type="description">
+## **Issue: Create Initial Library**
+
+### **Goal**
+
+Establish the foundational infrastructure for the `gitlab-code-parser` library that will serve as the base for all language-specific parsers. This issue focuses on creating the core parsing framework, rule loading system, and common utilities that will be shared across all language implementations (Ruby, Python, JavaScript/TypeScript, etc.).
+
+### **Scope**
+
+This issue encompasses the essential building blocks needed before any language-specific parsing can begin:
+
+**Core Library Components:**
+
+* **Parser Core Module:** Base traits and structures for language parsers
+* **Rule Loading System:** Infrastructure for loading and managing `ast-grep` rules from YAML files
+* **Any AST Utilities:** Common AST traversal and manipulation functions
+* **Configuration Management:** System for parser configuration and options
+
+**Integration Points:**
+
+* **ast-grep Integration:** Core functionality for pattern matching and rule execution
+
+### **File Structure**
+
+```
+crates/parser-core/
+├── src/
+│   ├── lib.rs                 # Main library exports
+│   ├── parser.rs              # Core Parser trait and implementation
+│   ├── rules/
+│   │   ├── mod.rs            # Rule loading and management
+│   │   ├── loader.rs         # YAML rule file loader
+│   │   └── executor.rs       # ast-grep rule execution
+├── languages/                     # Language-specific rule files
+│   ├── ruby/
+│   │   ├── definitions.yaml
+│   │   ├── references.yaml
+│   │   └── imports.yaml
+│   └── python/
+│       ├── definitions.yaml
+│       ├── references.yaml
+│       └── imports.yaml
+```
+</issue>
+
+<issue title="(Ruby) Parse Definitions" content-type="description">
+**Goal 1:** Extract core code definitions from Ruby files using `tree-sitter-ruby` and `ast-grep`.
+
+This issue focuses on identifying and extracting structural definitions within Ruby code. These definitions are crucial for building the foundational nodes of the Knowledge Graph.
+
+**Scope:**
+The parser should identify and extract the following types of definitions:
+*   `class_definition`: Classes and nested classes.
+*   `module_definition`: Modules and nested modules.
+*   `method_definition`: Instance methods within classes or modules.
+*   `singleton_method_definition`: Class methods (methods defined on `self` or a specific object/class).
+*   `constant`: Top-level constants and constants defined within classes/modules.
+*   Anonymous functions/blocks: `lambda` expressions and `do_block`s, where they define scope and contain logic that needs to be recognized for FQN resolution.
+
+**Implementation Details:**
+Leverage the `tree-sitter-ruby` grammar to build the Abstract Syntax Tree (AST) and `ast-grep` for efficient pattern matching to locate these constructs.
+
+**Current Progress (from [gitlab-org/rust/gitlab-code-parser!1+](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/-/merge_requests/1+)):**
+Initial work on parsing these definitions is already complete and available in [gitlab-org/rust/gitlab-code-parser!1+](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/-/merge_requests/1+). This issue serves to formalize that work, ensure comprehensive coverage, and integrate it into the epic&apos;s progression. The `crates/parser-core/src/ruby/definitions.rs` file in the MR demonstrates the current capabilities.
+
+**Example of constructs covered by initial implementation:**
+```ruby
+# class_definition
+class MyClass
+  # method_definition
+  def instance_method
+    # lambda
+    my_lambda = -&gt; { puts &quot;Hello&quot; }
+  end
+
+  # singleton_method_definition
+  def self.class_method
+    # do_block
+    [1, 2, 3].each do |i|
+      puts i
+    end
+  end
+
+  # constant
+  MY_CONSTANT = 123
+
+  # Nested class
+  class NestedClass
+  end
+end
+
+# module_definition
+module MyModule
+  # Nested module
+  module NestedModule
+  end
+end
+
+```
+
+**Goal 2:** Compute a Fully Qualified Name (FQN) for each definition identified in Ruby files.
+
+Once definitions are parsed, the next step is to assign them a unique, hierarchical FQN. This FQN represents the full path to the definition within the codebase, enabling accurate linking in the Knowledge Graph.
+
+**Scope:**
+For each definition (classes, modules, methods, constants, and relevant anonymous functions/blocks) identified by the parser, compute its FQN. This involves traversing the AST and maintaining a stack of &quot;scope names&quot; to correctly reflect nesting.
+
+**Expected FQN Examples (based on `test_data/expected_definitions.json` from [gitlab-org/rust/gitlab-code-parser!1+](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/-/merge_requests/1+)):**
+
+Given a file `lib/my_app/utils.rb`:
+
+
+```ruby
+module MyApp
+  class MyClass
+    def instance_method
+    end
+
+    def self.class_method
+    end
+
+    MY_CONSTANT = 1
+  end
+
+  module MyModule
+    class NestedClass
+    end
+  end
+
+  GLOBAL_CONSTANT = 2
+end
+
+def top_level_method
+end
+</issue>
+
+</issue-collection>
+
+<comment-collection>
+<comment title="Comment by michaelusa on Create Initial Library Code" content-type="comment">
+@jshobrook1 @michaelangeloio 
+
+Linked our design issues, feel free to add more. When this + Ruby parser are merged, we should have it be the reference implementation of all our discussions, that all other parsers are based off of. Don&apos;t mean to preach to the choir, we just have a lot of epics/issues floating around right now :smile:
+
+Also linking two more issues #8 and #4, where we talked about data structures for `ImportSymbol` + potential for `ExportSymbol` too. Not putting them in the main linked issues tab as I don&apos;t want to clog it up too bad.
+</comment>
+
+<comment title="Comment by michaelangeloio on Create Initial Library Code" content-type="comment">
+:100: Thank you! Agree - perhaps we should start storing context in the repository itself more than the issues/epics? :thinking:
+</comment>
+
+</comment-collection>
+
+<epic-collection>
+<epic title="Ruby Parser First Iteration" content-type="description">
+## Goal
+
+Add initial support for Ruby to the [One Parser project](https://gitlab.com/groups/gitlab-org/-/epics/17516).
+
+For a Ruby file, the parser should yield:
+
+1. **Definitions:** Classes, modules, methods (instance and class), constants, and some anonymous functions/blocks (e.g., lambdas).
+2. **References:** Method calls, class instantiations, constant accesses.
+3. **Imports/Dependencies:** `require`, `require_relative`, `load` statements, and module/class mixing mechanisms like `include`, `extend`, `prepend`.
+
+It should also compute a Fully Qualified Name (FQN) for each extracted entity. These FQNs will be used to link nodes together in the [Knowledge Graph Indexer](https://gitlab.com/gitlab-org/rust/knowledge-graph). For more general information on using imports to resolve FQNs across files, see the epic for the [Python Parser](https://gitlab.com/groups/gitlab-org/-/epics/18004#why-imports+).
+
+Specifically, the parser should identify and resolve FQNs for:
+
+* `class_definition` (classes and nested classes)
+* `module_definition` (modules and nested modules)
+* `method_definition` (instance methods)
+* `singleton_method_definition` (class methods, e.g., `def self.method_name` or `def MyClass.method_name`)
+* `constant` declarations
+* Contextual FQNs for anonymous constructs like `block_parameter`, `lambda`, and `do_block` when they are part of a definition&apos;s scope.
+
+### Limitations (Current Iteration and General for Ruby)
+
+* **Dynamic Definitions:** The current scope (as per [gitlab-org/rust/gitlab-code-parser!1+](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/-/merge_requests/1)) does not include resolving FQNs for dynamically defined methods or constants (e.g., using `define_method`, `const_set`). These cases are explicitly out of scope for the first iteration but may be considered in future enhancements.
+* **Reference FQN Resolution:** Fully resolving FQNs for references, especially those involving complex runtime behavior or cross-file imports, is a significant challenge in Ruby&apos;s dynamic environment. For references to imported functions/classes, the parser will primarily trace the reference back to the imported symbol; the full resolution of the definition&apos;s location will be handled by the Knowledge Graph Indexer.
+* **Path Aliasing:** Similar to JavaScript/TypeScript, Ruby projects might use custom load paths (`$LOAD_PATH`) or mechanisms that alter how `require` statements resolve. Handling such project-specific configurations is not within the initial scope of the parser itself.
+* **Metaprogramming:** Ruby&apos;s extensive metaprogramming capabilities mean that some code structures are only known at runtime. Static analysis will focus on common, statically determinable patterns.
+</epic>
+
+</epic-collection>
+

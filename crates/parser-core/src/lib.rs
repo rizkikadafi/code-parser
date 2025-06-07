@@ -14,6 +14,12 @@ pub use parser::{LanguageParser, ParseResult, SupportedLanguage};
 pub use rules::{MatchInfo, RuleManager};
 pub use utils::{Position, Range};
 
+// Re-export Ruby-specific functionality
+pub use ruby::{
+    analyzer::{RubyAnalysisResult, RubyAnalyzer},
+    definitions::{DefinitionInfo, DefinitionType},
+};
+
 /// The main result type for parsing operations
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -55,6 +61,13 @@ mod tests {
         // Test that main exports are available
         let _: SupportedLanguage = SupportedLanguage::Ruby;
         let _: Result<()> = Ok(());
+    }
+
+    #[test]
+    fn test_ruby_analyzer_export() {
+        // Test that Ruby analyzer is properly exported
+        let _analyzer = RubyAnalyzer::new();
+        let _def_type = DefinitionType::Class;
     }
 
     #[test]
@@ -107,6 +120,68 @@ squared = MathUtils.square(result)
         println!("  Language: {}", parse_result.language);
         println!("  File: {:?}", parse_result.file_path);
         println!("  AST root node: {}", parse_result.ast.root().kind());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_ruby_analyzer_workflow() -> Result<()> {
+        // Test the new Ruby analyzer functionality
+        let analyzer = RubyAnalyzer::new();
+        let ruby_code = r#"
+class TestClass
+  attr_reader :value
+  
+  def initialize
+    @value = 42
+  end
+  
+  def self.create
+    new
+  end
+end
+
+module TestModule
+  CONSTANT = "test"
+  
+  def self.helper
+    puts "helper"
+  end
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(ruby_code, Some("test.rb"))?;
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+        let result = analyzer.analyze(&matches)?;
+
+        // Verify we found definitions
+        assert!(!result.definitions.is_empty(), "Should find definitions");
+
+        // Check that we found the expected types
+        let classes = result.definitions_of_type(&DefinitionType::Class);
+        let modules = result.definitions_of_type(&DefinitionType::Module);
+        let methods = result.definitions_of_type(&DefinitionType::Method);
+        let singleton_methods = result.definitions_of_type(&DefinitionType::SingletonMethod);
+        let constants = result.definitions_of_type(&DefinitionType::Constant);
+
+        assert!(!classes.is_empty(), "Should find classes");
+        assert!(!modules.is_empty(), "Should find modules");
+        assert!(!methods.is_empty(), "Should find methods");
+        assert!(
+            !singleton_methods.is_empty(),
+            "Should find singleton methods"
+        );
+        assert!(!constants.is_empty(), "Should find constants");
+
+        println!(
+            "Ruby analyzer found {} definitions",
+            result.definitions.len()
+        );
+        for def in &result.definitions {
+            println!("  {:?}: {}", def.definition_type, def.name);
+        }
 
         Ok(())
     }

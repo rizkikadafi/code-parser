@@ -54,25 +54,53 @@ mod compile_time_tests {
 
     #[test]
     fn test_required_patterns_are_present() {
+        use crate::ruby::definitions::env_vars::*;
+        
         // Force lazy initialization
         let _rules = &*RULES_CONFIG;
 
-        // Verify definitions YAML contains required patterns
+        // Verify definitions YAML contains required patterns for basic definitions
         assert!(
-            DEFINITIONS_YAML.contains("$CLASS_DEF_NAME"),
+            DEFINITIONS_YAML.contains(&format!("${}", CLASS_DEF_NAME)),
             "CLASS_DEF_NAME pattern missing"
         );
         assert!(
-            DEFINITIONS_YAML.contains("$MODULE_DEF_NAME"),
+            DEFINITIONS_YAML.contains(&format!("${}", MODULE_DEF_NAME)),
             "MODULE_DEF_NAME pattern missing"
         );
         assert!(
-            DEFINITIONS_YAML.contains("$METHOD_DEF_NAME"),
+            DEFINITIONS_YAML.contains(&format!("${}", METHOD_DEF_NAME)),
             "METHOD_DEF_NAME pattern missing"
         );
         assert!(
-            DEFINITIONS_YAML.contains("$SINGLETON_METHOD_DEF_NAME"),
+            DEFINITIONS_YAML.contains(&format!("${}", SINGLETON_METHOD_DEF_NAME)),
             "SINGLETON_METHOD_DEF_NAME pattern missing"
+        );
+
+        // Verify new comprehensive patterns are present
+        assert!(
+            DEFINITIONS_YAML.contains(&format!("${}", CONSTANT_NAME)),
+            "CONSTANT_NAME pattern missing"
+        );
+        assert!(
+            DEFINITIONS_YAML.contains(&format!("${}", LAMBDA_DEF)),
+            "LAMBDA_DEF pattern missing"
+        );
+        assert!(
+            DEFINITIONS_YAML.contains(&format!("${}", BLOCK_DEF)),
+            "BLOCK_DEF pattern missing"
+        );
+        assert!(
+            DEFINITIONS_YAML.contains(&format!("${}", PROC_DEF)),
+            "PROC_DEF pattern missing"
+        );
+        assert!(
+            DEFINITIONS_YAML.contains(&format!("${}", ATTR_METHOD)),
+            "ATTR_METHOD pattern missing"
+        );
+        assert!(
+            DEFINITIONS_YAML.contains(&format!("${}", ATTR_SYMBOL)),
+            "ATTR_SYMBOL pattern missing"
         );
     }
 
