@@ -1,0 +1,113 @@
+//! Common utilities and types for the parser core
+
+use serde::{Deserialize, Serialize};
+
+/// Represents a position in source code (line, column)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Position {
+    pub line: usize,
+    pub column: usize,
+}
+
+impl Position {
+    pub fn new(line: usize, column: usize) -> Self {
+        Self { line, column }
+    }
+}
+
+/// Represents a range in source code (start and end positions)
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Range {
+    pub start: Position,
+    pub end: Position,
+    pub byte_offset: (usize, usize),
+}
+
+impl Range {
+    pub fn new(start: Position, end: Position, byte_offset: (usize, usize)) -> Self {
+        Self {
+            start,
+            end,
+            byte_offset,
+        }
+    }
+
+    /// Check if a position is within this range
+    pub fn contains(&self, pos: &Position) -> bool {
+        use std::cmp::Ordering;
+
+        let starts_before_or_eq = match self.start.line.cmp(&pos.line) {
+            Ordering::Less => true,
+            Ordering::Equal => self.start.column <= pos.column,
+            Ordering::Greater => false,
+        };
+
+        let ends_after_or_eq = match self.end.line.cmp(&pos.line) {
+            Ordering::Greater => true,
+            Ordering::Equal => self.end.column >= pos.column,
+            Ordering::Less => false,
+        };
+
+        starts_before_or_eq && ends_after_or_eq
+    }
+
+    /// Get the size of the range in lines
+    pub fn line_span(&self) -> usize {
+        self.end.line.saturating_sub(self.start.line) + 1
+    }
+
+    /// Get the byte length of the range
+    pub fn byte_length(&self) -> usize {
+        self.byte_offset.1.saturating_sub(self.byte_offset.0)
+    }
+}
+
+/// Helper function to compare two positions
+pub fn compare_positions(p1: &Position, p2: &Position) -> std::cmp::Ordering {
+    p1.line
+        .cmp(&p2.line)
+        .then_with(|| p1.column.cmp(&p2.column))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_position_creation() {
+        let pos = Position::new(5, 10);
+        assert_eq!(pos.line, 5);
+        assert_eq!(pos.column, 10);
+    }
+
+    #[test]
+    fn test_range_contains() {
+        let range = Range::new(Position::new(1, 0), Position::new(3, 10), (0, 50));
+
+        assert!(range.contains(&Position::new(2, 5)));
+        assert!(range.contains(&Position::new(1, 0)));
+        assert!(range.contains(&Position::new(3, 10)));
+        assert!(!range.contains(&Position::new(0, 5)));
+        assert!(!range.contains(&Position::new(4, 0)));
+    }
+
+    #[test]
+    fn test_range_metrics() {
+        let range = Range::new(Position::new(1, 0), Position::new(3, 10), (0, 50));
+
+        assert_eq!(range.line_span(), 3);
+        assert_eq!(range.byte_length(), 50);
+    }
+
+    #[test]
+    fn test_compare_positions() {
+        let p1 = Position::new(1, 5);
+        let p2 = Position::new(2, 3);
+        let p3 = Position::new(1, 10);
+
+        assert_eq!(compare_positions(&p1, &p2), std::cmp::Ordering::Less);
+        assert_eq!(compare_positions(&p2, &p1), std::cmp::Ordering::Greater);
+        assert_eq!(compare_positions(&p1, &p3), std::cmp::Ordering::Less);
+        assert_eq!(compare_positions(&p1, &p1), std::cmp::Ordering::Equal);
+    }
+}
