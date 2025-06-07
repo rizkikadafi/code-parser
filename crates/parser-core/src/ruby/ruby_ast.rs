@@ -88,9 +88,7 @@ mod compile_time_tests {
     }
 
     #[test]
-    fn test_lazy_loading_demo() {
-        println!("=== Lazy Loading Demo ===");
-
+    fn test_lazy_loading() {
         // Rules are loaded only when first accessed
         println!("Accessing RULES_CONFIG for the first time...");
         let rules = &*RULES_CONFIG;
@@ -103,7 +101,6 @@ mod compile_time_tests {
             println!("    Kind: {:?}", kind);
         }
 
-        println!("=== YAML Content ===");
         println!("Definitions YAML length: {} chars", DEFINITIONS_YAML.len());
 
         // Demonstrate that subsequent accesses use cached data

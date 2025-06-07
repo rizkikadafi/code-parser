@@ -172,7 +172,9 @@ squared = MathUtils.square(result)
 
         // Create actual parsed nodes for testing
         let test_code = "class Test1\nend\nclass Test2\nend";
-        let ast = SupportedLanguage::Ruby.to_support_lang().ast_grep(test_code);
+        let ast = SupportedLanguage::Ruby
+            .to_support_lang()
+            .ast_grep(test_code);
         let test_node1 = ast.root().child(0).unwrap();
         let test_node2 = ast.root().child(1).unwrap();
 

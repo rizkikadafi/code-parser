@@ -1,9 +1,9 @@
 //! Rule loading and management system for ast-grep
-//! 
+//!
 //! This module provides a high-level interface for loading and executing ast-grep rules
-//! against source code. It bridges the gap between raw ast-grep functionality and 
+//! against source code. It bridges the gap between raw ast-grep functionality and
 //! application-specific needs by:
-//! 
+//!
 //! - Managing rule collections for different programming languages
 //! - Providing structured access to match results and captured variables
 //! - Offering both high-level (serializable) and low-level (raw AST node) APIs
@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// Type of metavariable capture used in ast-grep patterns
-/// 
+///
 /// Metavariables allow patterns to capture and reuse parts of the matched code:
 /// - `$A` captures a single AST node (like a variable name or expression)
 /// - `$$$A` captures multiple consecutive nodes (like function parameters)
@@ -36,18 +36,18 @@ pub enum CaptureType {
     /// Single capture like `$A` - captures one AST node
     /// Example: In pattern `function $NAME() {}`, $NAME captures the function name
     Single,
-    
+
     /// Multi capture like `$$$A` - captures sequences of nodes
     /// Example: In pattern `foo($$$ARGS)`, $ARGS captures all function arguments
     Multi,
-    
+
     /// Transformed variable - result of applying transformations to other captures
     /// Example: Converting captured text to uppercase or applying other modifications
     Transformed,
 }
 
 /// Information about a single AST node captured during pattern matching
-/// 
+///
 /// This provides both the textual content and precise location information
 /// for each captured variable.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,7 +69,7 @@ pub struct EnvNode {
 }
 
 /// Complete information about a pattern match found by a rule
-/// 
+///
 /// This is the data structure returned when rules successfully match code.
 /// It contains everything needed to understand what was found and where, plus
 /// all the captured variables that can be used for analysis.
@@ -97,7 +97,7 @@ pub struct MatchInfo {
 }
 
 /// Raw AST node information alongside MatchInfo for advanced use cases
-/// 
+///
 /// While MatchInfo provides serializable, language-agnostic information,
 /// MatchWithNodes gives direct access to the underlying tree-sitter AST nodes.
 /// This is useful for:
@@ -107,15 +107,15 @@ pub struct MatchInfo {
 pub struct MatchWithNodes<'t> {
     /// The high-level, serializable match information
     pub match_info: MatchInfo,
-    
+
     /// Direct access to the tree-sitter AST node for the main match
     /// Provides full tree-sitter functionality (traversal, syntax info, etc.)
     pub raw_node: Node<'t, StrDoc<SupportLang>>,
-    
+
     /// Raw AST nodes for single-captured variables ($A, $B, etc.)
     /// Key: variable name, Value: the actual AST node that was captured
     pub env_nodes: HashMap<String, Node<'t, StrDoc<SupportLang>>>,
-    
+
     /// Raw AST nodes for multi-captured variables ($$$A, $$$B, etc.)
     /// Key: variable name, Value: sequence of AST nodes that were captured
     pub multi_env_nodes: HashMap<String, Vec<Node<'t, StrDoc<SupportLang>>>>,
@@ -154,12 +154,12 @@ impl MatchInfo {
 }
 
 /// Combined rule manager that handles rule loading and execution for a specific language
-/// 
+///
 /// This is the main entry point for using ast-grep rules. It:
 /// - Loads all available rules for a programming language
 /// - Pre-compiles them into an combined scanner for reuse
 /// - Provides methods to run rules against source code and get structured results
-/// 
+///
 /// The manager is designed to be created once per language and reused across
 /// multiple files/code snippets.
 pub struct RuleManager {
@@ -176,14 +176,14 @@ pub struct RuleManager {
 
 impl RuleManager {
     /// Create a new rule manager for a specific programming language
-    /// 
+    ///
     /// This loads all available rules for the language and compiles them into
     /// an efficient scanner. Panics if no rules are available for the language,
     /// since that would make the manager useless.
-    /// 
+    ///
     /// ## Arguments
     /// * `language` - The programming language to load rules for
-    /// 
+    ///
     /// ## Panics
     /// Panics if no rules are available for the specified language
     pub fn new(language: SupportedLanguage) -> Self {
@@ -203,7 +203,7 @@ impl RuleManager {
     }
 
     /// Load all rules defined for a specific programming language
-    /// 
+    ///
     /// Currently supports Ruby with plans to expand to other languages.
     /// Rules are loaded from language-specific modules that define patterns
     /// for common code structures (classes, methods, etc.).
@@ -226,17 +226,17 @@ impl RuleManager {
     }
 
     /// Execute rules and return both high-level info and raw AST nodes
-    /// 
+    ///
     /// This provides the same functionality as execute_rules() but also returns
     /// direct access to the underlying tree-sitter AST nodes. Use this when you need:
     /// - Fine-grained control over AST traversal
     /// - Access to tree-sitter's advanced features
     /// - Maximum performance for complex analysis
-    /// 
+    ///
     /// # Arguments
     /// * `ast` - The parsed AST to search within  
     /// * `file_path` - Optional file path for context in results
-    /// 
+    ///
     /// # Returns
     /// Vector of MatchWithNodes structs with both high-level and low-level data
     pub fn execute_rules<'t>(
@@ -256,7 +256,7 @@ impl RuleManager {
                 let start_pos = m.start_pos();
                 let end_pos = m.end_pos();
                 let node = m.get_node();
-                
+
                 // Convert ast-grep's environment to our structured format
                 let (env, env_nodes, multi_env_nodes) = env_to_map_with_nodes(m.get_env());
 
@@ -301,19 +301,25 @@ pub fn run_rules<'t>(
 }
 
 /// Convert ast-grep's internal MetaVarEnv to our structured format
-/// 
+///
 /// This bridges the gap between ast-grep's internal representation and our
 /// application-specific data structures. It extracts both high-level information
 /// (text, positions) and provides access to raw AST nodes for advanced use cases.
-/// 
+///
 /// Returns a tuple of:
 /// 1. HashMap<String, EnvNode> - High-level variable information
 /// 2. HashMap<String, Node> - Raw nodes for single captures  
 /// 3. HashMap<String, Vec<Node>> - Raw nodes for multi-captures
-/// 
-/// Note that this logic has been largely borrowed from 
+///
+/// Note that this logic has been largely borrowed from
 /// https://github.com/ast-grep/ast-grep.github.io/blob/main/src/utils.rs
-fn env_to_map_with_nodes<'t>(env: &MetaVarEnv<'t, StrDoc<SupportLang>>) -> (HashMap<String, EnvNode>, HashMap<String, Node<'t, StrDoc<SupportLang>>>, HashMap<String, Vec<Node<'t, StrDoc<SupportLang>>>>) {
+fn env_to_map_with_nodes<'t>(
+    env: &MetaVarEnv<'t, StrDoc<SupportLang>>,
+) -> (
+    HashMap<String, EnvNode>,
+    HashMap<String, Node<'t, StrDoc<SupportLang>>>,
+    HashMap<String, Vec<Node<'t, StrDoc<SupportLang>>>>,
+) {
     let mut map = HashMap::new();
     let mut node_map = HashMap::new();
     let mut multi_node_map = HashMap::new();
@@ -332,7 +338,7 @@ fn env_to_map_with_nodes<'t>(env: &MetaVarEnv<'t, StrDoc<SupportLang>>) -> (Hash
                         node.end_pos().line(),
                         node.end_pos().column(node),
                     );
-                    
+
                     // Store high-level information
                     map.insert(
                         name.clone(),
@@ -343,7 +349,7 @@ fn env_to_map_with_nodes<'t>(env: &MetaVarEnv<'t, StrDoc<SupportLang>>) -> (Hash
                             capture_type: CaptureType::Single,
                         },
                     );
-                    
+
                     // Store raw AST node for advanced use cases
                     node_map.insert(name.clone(), node.clone());
                 } else if let Some(bytes) = env.get_transformed(&name) {
@@ -367,7 +373,7 @@ fn env_to_map_with_nodes<'t>(env: &MetaVarEnv<'t, StrDoc<SupportLang>>) -> (Hash
                 let (Some(first), Some(last)) = (nodes.first(), nodes.last()) else {
                     continue;
                 };
-                
+
                 // Calculate range spanning all captured nodes
                 let start = first.start_pos();
                 let end = last.end_pos();
@@ -376,7 +382,7 @@ fn env_to_map_with_nodes<'t>(env: &MetaVarEnv<'t, StrDoc<SupportLang>>) -> (Hash
 
                 // Combine text from all captured nodes
                 let text = nodes.iter().map(|n| n.text()).collect();
-                
+
                 map.insert(
                     name.clone(),
                     EnvNode {
@@ -391,7 +397,7 @@ fn env_to_map_with_nodes<'t>(env: &MetaVarEnv<'t, StrDoc<SupportLang>>) -> (Hash
                         capture_type: CaptureType::Multi,
                     },
                 );
-                
+
                 // Store all raw nodes in the sequence
                 multi_node_map.insert(name.clone(), nodes);
             }
@@ -404,18 +410,23 @@ fn env_to_map_with_nodes<'t>(env: &MetaVarEnv<'t, StrDoc<SupportLang>>) -> (Hash
 }
 
 /// Filter matches to only those produced by a specific rule
-/// 
+///
 /// Useful when you're only interested in results from one particular rule,
 /// or when conducting rule-specific analysis.
 pub fn filter_matches_by_rule_id<'a, 't>(
     matches: &'a [MatchWithNodes<'t>],
     rule_id: &str,
 ) -> Vec<&'a MatchWithNodes<'t>> {
-    matches.iter().filter(|m| m.match_info.rule_id == rule_id).collect()
+    matches
+        .iter()
+        .filter(|m| m.match_info.rule_id == rule_id)
+        .collect()
 }
 
 /// Group matches by the rule that produced them
-pub fn group_matches_by_rule_id<'a, 't>(matches: &'a [MatchWithNodes<'t>]) -> HashMap<String, Vec<&'a MatchWithNodes<'t>>> {
+pub fn group_matches_by_rule_id<'a, 't>(
+    matches: &'a [MatchWithNodes<'t>],
+) -> HashMap<String, Vec<&'a MatchWithNodes<'t>>> {
     let mut grouped = HashMap::new();
     for m in matches {
         grouped
@@ -481,10 +492,12 @@ mod tests {
     fn test_filter_matches_by_rule_id() {
         // Create actual parsed nodes for testing
         let test_code = "class Test1\nend\nclass Test2\nend";
-        let ast = SupportedLanguage::Ruby.to_support_lang().ast_grep(test_code);
+        let ast = SupportedLanguage::Ruby
+            .to_support_lang()
+            .ast_grep(test_code);
         let test_node1 = ast.root().child(0).unwrap();
         let test_node2 = ast.root().child(1).unwrap();
-        
+
         let matches = vec![
             MatchWithNodes {
                 match_info: MatchInfo {
@@ -538,34 +551,54 @@ mod tests {
         assert!(!matches.is_empty());
         println!("Found {} matches", matches.len());
         for m in &matches {
-            println!("  Rule: {}, Match: {}", m.match_info.rule_id, m.match_info.matched.trim());
+            println!(
+                "  Rule: {}, Match: {}",
+                m.match_info.rule_id,
+                m.match_info.matched.trim()
+            );
         }
 
         // Test rule execution with raw nodes
         let matches_with_nodes = manager.execute_rules(&ast, Some("test.rb")).unwrap();
         assert!(!matches_with_nodes.is_empty());
-        
+
         for match_with_nodes in &matches_with_nodes {
             let raw_node = &match_with_nodes.raw_node;
             println!("Raw node kind: {}", raw_node.kind());
             println!("Raw node text: {}", raw_node.text());
-            
+
             // Test access to environment variables' raw nodes (single captures)
             for (var_name, env_node) in &match_with_nodes.env_nodes {
-                println!("Single capture '{}' raw node kind: {}", var_name, env_node.kind());
+                println!(
+                    "Single capture '{}' raw node kind: {}",
+                    var_name,
+                    env_node.kind()
+                );
             }
-            
+
             // Test access to multi-captured variables' raw nodes (sequences)
             for (var_name, env_nodes) in &match_with_nodes.multi_env_nodes {
-                println!("Multi capture '{}' has {} nodes:", var_name, env_nodes.len());
+                println!(
+                    "Multi capture '{}' has {} nodes:",
+                    var_name,
+                    env_nodes.len()
+                );
                 for (i, node) in env_nodes.iter().enumerate() {
-                    println!("  [{}] kind: {}, text: {}", i, node.kind(), node.text().trim());
+                    println!(
+                        "  [{}] kind: {}, text: {}",
+                        i,
+                        node.kind(),
+                        node.text().trim()
+                    );
                 }
             }
-            
+
             // Test access to capture type information from match_info
             for (var_name, env_node) in &match_with_nodes.match_info.env {
-                println!("Variable '{}' capture type: {:?}", var_name, env_node.capture_type);
+                println!(
+                    "Variable '{}' capture type: {:?}",
+                    var_name, env_node.capture_type
+                );
             }
         }
     }
@@ -582,14 +615,16 @@ mod tests {
     #[test]
     fn test_capture_types() {
         let manager = RuleManager::new(SupportedLanguage::Ruby);
-        
+
         // Test Ruby code with class and method definitions
         let ruby_code = "class TestClass\n  def test_method\n    puts 'hello'\n  end\nend";
-        let ast = SupportedLanguage::Ruby.to_support_lang().ast_grep(ruby_code);
-        
+        let ast = SupportedLanguage::Ruby
+            .to_support_lang()
+            .ast_grep(ruby_code);
+
         let matches_with_nodes = manager.execute_rules(&ast, Some("test.rb")).unwrap();
         assert!(!matches_with_nodes.is_empty());
-        
+
         // Verify capture types are correctly identified
         for match_with_nodes in &matches_with_nodes {
             for (var_name, env_node) in &match_with_nodes.match_info.env {

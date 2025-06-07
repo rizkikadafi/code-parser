@@ -164,7 +164,12 @@ end
             b.iter(|| {
                 let filtered = filter_matches_by_rule_id(black_box(&matches), black_box(rule_id));
                 let grouped = group_matches_by_rule_id(black_box(&matches));
-                let env_vars = extract_all_env_vars(black_box(&matches.iter().map(|m| m.match_info.clone()).collect::<Vec<_>>()));
+                let env_vars = extract_all_env_vars(black_box(
+                    &matches
+                        .iter()
+                        .map(|m| m.match_info.clone())
+                        .collect::<Vec<_>>(),
+                ));
                 black_box((filtered.len(), grouped.len(), env_vars.len()))
             })
         });
