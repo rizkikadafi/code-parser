@@ -826,4 +826,133 @@ end
 
         Ok(())
     }
+
+    #[test]
+    fn test_analyzer_with_comprehensive_definitions_fixture() -> crate::Result<()> {
+        let analyzer = RubyAnalyzer::new();
+        let fixture_path = "src/ruby/fixtures/comprehensive_definitions.rb";
+        let ruby_code = std::fs::read_to_string(fixture_path)
+            .expect("Should be able to read comprehensive_definitions.rb fixture");
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
+        let result = analyzer.analyze(&matches, &parse_result)?;
+
+        // Verify we found definitions
+        assert!(
+            !result.definitions.is_empty(),
+            "Should find definitions in comprehensive_definitions.rb"
+        );
+
+        // Count by type
+        let counts = result.count_by_type();
+        println!("comprehensive_definitions.rb analyzer counts: {:?}", counts);
+
+        // Verify all supported definition types are present
+        assert!(
+            counts.get(&DefinitionType::Module).unwrap_or(&0) >= &2,
+            "Should find at least 2 modules"
+        );
+        assert!(
+            counts.get(&DefinitionType::Class).unwrap_or(&0) >= &3,
+            "Should find at least 3 classes"
+        );
+        assert!(
+            counts.get(&DefinitionType::Method).unwrap_or(&0) >= &8,
+            "Should find at least 8 methods"
+        );
+        assert!(
+            counts.get(&DefinitionType::SingletonMethod).unwrap_or(&0) >= &4,
+            "Should find at least 4 singleton methods"
+        );
+        assert!(
+            counts.get(&DefinitionType::Constant).unwrap_or(&0) >= &6,
+            "Should find at least 6 constants"
+        );
+        assert!(
+            counts.get(&DefinitionType::Lambda).unwrap_or(&0) >= &4,
+            "Should find at least 4 lambdas"
+        );
+        assert!(
+            counts.get(&DefinitionType::Block).unwrap_or(&0) >= &4,
+            "Should find at least 4 blocks"
+        );
+        assert!(
+            counts.get(&DefinitionType::Attribute).unwrap_or(&0) >= &8,
+            "Should find at least 8 attributes"
+        );
+
+        // Test specific definitions we expect
+        let names = result.definition_names();
+        let expected_definitions = [
+            "DataProcessing",
+            "Processor", 
+            "ConfigurationManager",
+            "Utilities",
+            "Cache",
+            "VALIDATOR",
+            "TRANSFORMER", 
+            "CONFIG_VALIDATOR",
+            "VERSION",
+            "CONFIG",
+            "initialize",
+            "process",
+            "create_default",
+            "attr_reader(:name)",
+            "attr_accessor(:timeout)",
+            "attr_reader(\"computed_field\")",
+        ];
+
+        for expected_def in &expected_definitions {
+            assert!(
+                names.contains(expected_def),
+                "Should find definition: {}",
+                expected_def
+            );
+        }
+
+        // Test FQN functionality
+        let definitions_with_fqn = result.definitions_with_fqn();
+        assert!(
+            !definitions_with_fqn.is_empty(),
+            "Should have definitions with FQNs"
+        );
+
+        let fqn_strings = result.fqn_strings();
+        assert!(!fqn_strings.is_empty(), "Should have FQN strings");
+
+        // Verify we have good representation of each definition type
+        let lambda_defs = result.definitions_of_type(&DefinitionType::Lambda);
+        let block_defs = result.definitions_of_type(&DefinitionType::Block);
+        let _proc_defs = result.definitions_of_type(&DefinitionType::Proc);
+        let attr_defs = result.definitions_of_type(&DefinitionType::Attribute);
+
+        assert!(!lambda_defs.is_empty(), "Should find lambda definitions");
+        assert!(!block_defs.is_empty(), "Should find block definitions");
+        assert!(!attr_defs.is_empty(), "Should find attribute definitions");
+
+        // Log some examples for verification
+        println!("Found {} total definitions", result.definitions.len());
+        println!("Lambda definitions found:");
+        for def in lambda_defs {
+            let fqn_str = def.fqn.as_ref().map(ruby_fqn_to_string).unwrap_or_else(|| "None".to_string());
+            println!("  {} -> {}", def.name, fqn_str);
+        }
+
+        println!("Block definitions found:");
+        for def in block_defs {
+            let fqn_str = def.fqn.as_ref().map(ruby_fqn_to_string).unwrap_or_else(|| "None".to_string());
+            println!("  {} -> {}", def.name, fqn_str);
+        }
+
+        println!("Attribute definitions found:");
+        for def in attr_defs {
+            let fqn_str = def.fqn.as_ref().map(ruby_fqn_to_string).unwrap_or_else(|| "None".to_string());
+            println!("  {} -> {}", def.name, fqn_str);
+        }
+
+        Ok(())
+    }
 }

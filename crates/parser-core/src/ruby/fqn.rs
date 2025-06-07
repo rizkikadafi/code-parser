@@ -59,11 +59,7 @@ pub fn fqn_from_ruby_string(fqn_str: &str) -> Fqn<String> {
     Fqn::new(parts)
 }
 
-/// Legacy string-based FQN map (for backwards compatibility)
-pub type NodeFqnMap<'a> = HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)>;
 pub type NodeIndexMap<'a> = HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>;
-
-/// Enhanced Ruby FQN map with metadata for each part
 pub type RubyNodeFqnMap<'a> =
     HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<RubyFqnPart>>)>;
 
@@ -98,8 +94,8 @@ pub fn build_fqn_and_node_indices<'a>(
 fn compute_fqns_and_index_recursive<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut Vec<RubyFqnPart>, // Mutable scope stack with metadata
-    node_fqn_map: &mut HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<RubyFqnPart>>)>,
-    node_index_map: &mut HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>,
+    node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    node_index_map: &mut NodeIndexMap<'a>,
 ) {
     // 1. Index all nodes by byte range
     let node_range = (node.range().start, node.range().end);
@@ -362,21 +358,21 @@ fn compute_fqns_and_index_recursive<'a>(
 
 /// Utility function to find FQN for a definition by looking up its name node in the FQN map
 /// This combines the lookup logic that was previously split across multiple functions
-pub fn find_fqn_for_node(
+pub fn find_fqn_for_node<'a>(
     byte_range: ByteRange,
-    node_fqn_map: &HashMap<ByteRange, (Node<StrDoc<SupportLang>>, Arc<Vec<String>>)>,
-) -> Option<Fqn<String>> {
+    node_fqn_map: &RubyNodeFqnMap<'a>,
+) -> Option<RubyFqn> {
     node_fqn_map
         .get(&byte_range)
-        .map(|(_name_node, fqn_parts_arc)| Fqn {
+        .map(|(_name_node, fqn_parts_arc)| RubyFqn {
             parts: Arc::clone(fqn_parts_arc),
         })
 }
 
 /// Enhanced utility function to find Ruby FQN with metadata
-pub fn find_ruby_fqn_for_node(
+pub fn find_ruby_fqn_for_node<'a>(
     byte_range: ByteRange,
-    ruby_node_fqn_map: &HashMap<ByteRange, (Node<StrDoc<SupportLang>>, Arc<Vec<RubyFqnPart>>)>,
+    ruby_node_fqn_map: &RubyNodeFqnMap<'a>,
 ) -> Option<RubyFqn> {
     ruby_node_fqn_map
         .get(&byte_range)
