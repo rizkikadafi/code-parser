@@ -133,6 +133,12 @@ lint:xtask-version-check:
     - cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- check-versions
   extends: .rust-job-template
 
+lint:xtask-newlines-check:
+  stage: test
+  script:
+    - cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- verify-newlines
+  extends: .rust-job-template
+
 version_tag:
   stage: tag
   image: registry.gitlab.com/gitlab-org/cli:v${GLAB_VERSION}
