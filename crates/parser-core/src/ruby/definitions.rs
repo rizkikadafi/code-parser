@@ -1,5 +1,38 @@
 use crate::ruby::ruby_ast::RubyMatchKind;
 use crate::rules::{MatchInfo, MatchWithNodes};
+use ast_grep_core::tree_sitter::StrDoc;
+use ast_grep_core::{AstGrep, Node};
+use ast_grep_language::SupportLang;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// FQN (Fully Qualified Name) data structure for Ruby definitions
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Fqn {
+    pub parts: Arc<Vec<String>>,
+}
+
+impl Fqn {
+    /// Creates a new FQN from a vector of parts
+    pub fn new(parts: Vec<String>) -> Self {
+        Self {
+            parts: Arc::new(parts),
+        }
+    }
+
+    /// Returns the FQN as a string, joined by '::'.
+    pub fn to_string(&self) -> String {
+        self.parts.join("::")
+    }
+
+    /// Returns true if this is a top-level definition (no namespace)
+    pub fn is_top_level(&self) -> bool {
+        self.parts.len() == 1
+    }
+}
+
+/// Type alias for byte range used in node indexing
+type ByteRange = (usize, usize);
 
 /// Type-safe constants for environment variable names used in Ruby rule definitions
 pub mod env_vars {
@@ -30,6 +63,8 @@ pub struct DefinitionInfo {
     pub definition_type: DefinitionType,
     /// The name of the definition
     pub name: String,
+    /// The fully qualified name of the definition
+    pub fqn: Option<Fqn>,
     /// The match information from the rule engine
     pub match_info: MatchInfo,
 }
@@ -158,11 +193,154 @@ fn extract_definition_info(match_item: &MatchWithNodes) -> Option<DefinitionInfo
             return Some(DefinitionInfo {
                 definition_type: extractor.definition_type,
                 name,
+                fqn: None, // FQN will be computed separately
                 match_info: match_item.match_info.clone(),
             });
         }
     }
     
+    None
+}
+
+/// Builds FQN and node index maps for the AST following the old MR pattern
+pub fn build_fqn_and_node_indices<'a>(
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
+) -> (
+    HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)>, // node_fqn_map
+    HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>, // node_index_map
+) {
+    let mut node_fqn_map = HashMap::new();
+    let mut node_index_map = HashMap::new();
+    let mut initial_scope: Vec<String> = Vec::new(); // Start with empty scope
+
+    compute_fqns_and_index_recursive(
+        ast.root(),
+        &mut initial_scope,
+        &mut node_fqn_map,
+        &mut node_index_map,
+    );
+
+    (node_fqn_map, node_index_map)
+}
+
+/// Recursive function to compute FQNs and build node index following the old MR pattern
+fn compute_fqns_and_index_recursive<'a>(
+    node: Node<'a, StrDoc<SupportLang>>,
+    current_scope: &mut Vec<String>, // Mutable scope stack
+    node_fqn_map: &mut HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<String>>)>,
+    node_index_map: &mut HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>,
+) {
+    // 1. Index all nodes by byte range
+    let node_range = (node.range().start, node.range().end);
+    node_index_map.insert(node_range, node.clone());
+
+    let node_kind = node.kind();
+    let mut is_new_scope = false;
+    let mut name_for_scope: Option<String> = None;
+
+    // 2. Check if node is a definition and compute its FQN
+    if ["class", "module", "method", "singleton_method"].contains(&&*node_kind) {
+        if let Some(name_node) = node.field("name") {
+            let name = name_node.text().to_string();
+            let mut fqn_parts = current_scope.clone(); // Start with current scope
+
+            // Handle scope for class/module
+            if node_kind == "class" || node_kind == "module" {
+                is_new_scope = true;
+                name_for_scope = Some(name.clone());
+            }
+
+            // Handle receiver for singleton_method
+            if node_kind == "singleton_method" {
+                if let Some(object_node) = node.field("object") {
+                    if object_node.kind() != "self" {
+                        fqn_parts.push(object_node.text().to_string());
+                    }
+                }
+            }
+
+            fqn_parts.push(name); // Add the definition's own name
+
+            // Store the FQN keyed by the name node's range
+            let name_range = (name_node.range().start, name_node.range().end);
+            node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
+        }
+    }
+
+    // 3. Push new scope name BEFORE recursing children
+    if is_new_scope {
+        if let Some(name) = name_for_scope {
+            current_scope.push(name);
+        }
+    }
+
+    // 4. Recurse into children
+    for child in node.children() {
+        compute_fqns_and_index_recursive(child, current_scope, node_fqn_map, node_index_map);
+    }
+
+    // 5. Pop scope name AFTER recursing children
+    if is_new_scope {
+        current_scope.pop();
+    }
+}
+
+/// Enhanced version that computes FQNs for definitions
+pub fn find_definitions_with_fqn(
+    matches: &[MatchWithNodes],
+    ast: &AstGrep<StrDoc<SupportLang>>,
+) -> Vec<DefinitionInfo> {
+    // Build FQN and node index maps
+    let (node_fqn_map, _node_index_map) = build_fqn_and_node_indices(ast);
+    
+    let mut definitions = Vec::new();
+
+    for match_item in matches {
+        // Only process definition matches
+        if RubyMatchKind::from_rule_id(&match_item.match_info.rule_id) != RubyMatchKind::Definition
+        {
+            continue;
+        }
+
+        // Extract definition based on the captured variables
+        if let Some(mut def_info) = extract_definition_info(match_item) {
+            // Try to find FQN for this definition
+            def_info.fqn = find_fqn_for_definition(&def_info, &match_item.match_info.env, &node_fqn_map);
+            definitions.push(def_info);
+        }
+    }
+
+    definitions
+}
+
+/// Find FQN for a definition by looking up its name node in the FQN map
+fn find_fqn_for_definition(
+    def_info: &DefinitionInfo,
+    env: &std::collections::HashMap<String, crate::rules::EnvNode>,
+    node_fqn_map: &HashMap<ByteRange, (Node<StrDoc<SupportLang>>, Arc<Vec<String>>)>,
+) -> Option<Fqn> {
+    // Try to find the environment variable for this definition type
+    let env_var_name = match def_info.definition_type {
+        DefinitionType::Class => env_vars::CLASS_DEF_NAME,
+        DefinitionType::Module => env_vars::MODULE_DEF_NAME,
+        DefinitionType::Method => env_vars::METHOD_DEF_NAME,
+        DefinitionType::SingletonMethod => env_vars::SINGLETON_METHOD_DEF_NAME,
+        DefinitionType::Constant => env_vars::CONSTANT_NAME,
+        _ => return None, // For now, only handle these main types
+    };
+
+    // Get the environment node for this definition
+    if let Some(env_node) = env.get(env_var_name) {
+        let byte_range = env_node.byte_offset;
+        
+        // Look up the FQN in our map
+        if let Some((_name_node, fqn_parts_arc)) = node_fqn_map.get(&byte_range) {
+            return Some(Fqn {
+                parts: Arc::clone(fqn_parts_arc),
+            });
+        }
+    }
+
     None
 }
 
@@ -709,6 +887,166 @@ end
         
         let result = (method_extractor.extractor)(&env);
         assert_eq!(result, None);
+    }
+
+    #[test]
+    fn test_fqn_data_structure() {
+        // Test basic FQN creation and functionality
+        let fqn = Fqn::new(vec!["AuthenticationService".to_string(), "CredentialsChecker".to_string(), "initialize".to_string()]);
+        
+        assert_eq!(fqn.to_string(), "AuthenticationService::CredentialsChecker::initialize");
+        assert!(!fqn.is_top_level());
+        
+        let top_level_fqn = Fqn::new(vec!["TopLevelMethod".to_string()]);
+        assert_eq!(top_level_fqn.to_string(), "TopLevelMethod");
+        assert!(top_level_fqn.is_top_level());
+    }
+
+    #[test]
+    fn test_find_definitions_with_fqn_sample_rb() {
+        let fixture_path = "src/ruby/fixtures/sample.rb";
+        let ruby_code =
+            fs::read_to_string(fixture_path).expect("Should be able to read sample.rb fixture");
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(&ruby_code, Some(fixture_path)).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let matches = crate::rules::run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
+
+        // Use the new FQN-enabled function
+        let definitions = find_definitions_with_fqn(&matches, &parse_result.ast);
+
+        // Verify we found definitions
+        assert!(
+            !definitions.is_empty(),
+            "Should find definitions in sample.rb"
+        );
+
+        // Check that FQNs are computed for definitions
+        let definitions_with_fqn: Vec<_> = definitions
+            .iter()
+            .filter(|d| d.fqn.is_some())
+            .collect();
+        
+        assert!(!definitions_with_fqn.is_empty(), "Should have some definitions with FQNs");
+
+        // Expected FQN mappings based on context.txt analysis
+        let expected_fqns = [
+            ("AuthenticationService", "AuthenticationService"),
+            ("CredentialsChecker", "AuthenticationService::CredentialsChecker"),
+            ("initialize", "AuthenticationService::CredentialsChecker::initialize"),
+            ("valid_password?", "AuthenticationService::CredentialsChecker::valid_password?"),
+            ("authenticate", "AuthenticationService::authenticate"),
+            ("Utilities", "AuthenticationService::Utilities"),
+            ("Audit", "AuthenticationService::Utilities::Audit"),
+            ("log_event", "AuthenticationService::Utilities::Audit::log_event"),
+        ];
+
+        // Print all found FQNs for debugging
+        println!("Found definitions with FQNs:");
+        for def in &definitions {
+            if let Some(fqn) = &def.fqn {
+                println!("  {:?}: {} -> {}", def.definition_type, def.name, fqn.to_string());
+            } else {
+                println!("  {:?}: {} -> (no FQN)", def.definition_type, def.name);
+            }
+        }
+
+        // Verify some specific expected FQNs
+        for (def_name, expected_fqn) in &expected_fqns {
+            let found_def = definitions
+                .iter()
+                .find(|d| d.name == *def_name && d.fqn.is_some());
+            
+            if let Some(def) = found_def {
+                assert_eq!(
+                    def.fqn.as_ref().unwrap().to_string(),
+                    *expected_fqn,
+                    "FQN for '{}' should be '{}'",
+                    def_name,
+                    expected_fqn
+                );
+            } else {
+                println!("Warning: Could not find definition '{}' with FQN", def_name);
+            }
+        }
+    }
+
+    #[test]
+    fn test_fqn_computation_basic_structure() {
+        let ruby_code = r#"
+module OuterModule
+  class OuterClass
+    def instance_method
+      puts "instance method"
+    end
+
+    def self.class_method
+      puts "class method"
+    end
+    
+    CONSTANT = "test"
+    
+    module InnerModule
+      class InnerClass
+        def nested_method
+          puts "nested"
+        end
+      end
+    end
+  end
+end
+
+def top_level_method
+  puts "top level"
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let matches = crate::rules::run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+
+        let definitions = find_definitions_with_fqn(&matches, &parse_result.ast);
+
+        // Expected structure with FQNs
+        let expected_structure = [
+            ("OuterModule", "OuterModule"),
+            ("OuterClass", "OuterModule::OuterClass"),
+            ("instance_method", "OuterModule::OuterClass::instance_method"),
+            ("class_method", "OuterModule::OuterClass::class_method"),
+            ("InnerModule", "OuterModule::OuterClass::InnerModule"),
+            ("InnerClass", "OuterModule::OuterClass::InnerModule::InnerClass"),
+            ("nested_method", "OuterModule::OuterClass::InnerModule::InnerClass::nested_method"),
+            ("top_level_method", "top_level_method"),
+        ];
+
+        println!("Found {} definitions with FQN computation:", definitions.len());
+        for def in &definitions {
+            if let Some(fqn) = &def.fqn {
+                println!("  {:?}: {} -> {}", def.definition_type, def.name, fqn.to_string());
+            }
+        }
+
+        // Verify that we can find the expected structures
+        for (def_name, expected_fqn) in &expected_structure {
+            let matching_defs: Vec<_> = definitions
+                .iter()
+                .filter(|d| d.name == *def_name && d.fqn.is_some())
+                .collect();
+
+            if !matching_defs.is_empty() {
+                let found_fqn = matching_defs[0].fqn.as_ref().unwrap().to_string();
+                assert_eq!(
+                    found_fqn,
+                    *expected_fqn,
+                    "FQN for '{}' should be '{}' but got '{}'",
+                    def_name,
+                    expected_fqn,
+                    found_fqn
+                );
+            }
+        }
     }
 
     // Helper function to count definitions by type

@@ -17,7 +17,7 @@ pub use utils::{Position, Range};
 // Re-export Ruby-specific functionality
 pub use ruby::{
     analyzer::{RubyAnalysisResult, RubyAnalyzer},
-    definitions::{DefinitionInfo, DefinitionType},
+    definitions::{DefinitionInfo, DefinitionType, Fqn, find_definitions_with_fqn},
 };
 
 /// The main result type for parsing operations
