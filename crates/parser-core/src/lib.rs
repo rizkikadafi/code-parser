@@ -122,7 +122,7 @@ squared = MathUtils.square(result)
         println!("Successfully loaded embedded rules for {}", language);
 
         // 3. Test rule execution
-        if rule_manager.rules().len() > 0 {
+        if !rule_manager.rules().is_empty() {
             let ruby_code = "class Test\n  def hello\n    puts 'world'\n  end\nend";
             let ast = language.to_support_lang().ast_grep(ruby_code);
             let matches = run_rules(&ast, Some("test.rb"), &rule_manager);
@@ -143,9 +143,7 @@ squared = MathUtils.square(result)
 
     #[test]
     fn test_cross_language_support() -> Result<()> {
-        let languages = [
-            ("test.rb", SupportedLanguage::Ruby),
-        ];
+        let languages = [("test.rb", SupportedLanguage::Ruby)];
 
         for (file_path, expected_lang) in languages {
             let detected = detect_language_from_path(file_path)?;

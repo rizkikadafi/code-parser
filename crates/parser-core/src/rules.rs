@@ -311,7 +311,7 @@ mod tests {
     fn test_rule_manager_creation() {
         let manager = RuleManager::new(SupportedLanguage::Ruby);
         assert_eq!(manager.language, SupportedLanguage::Ruby);
-        assert!(manager.rules().len() > 0);
+        assert!(!manager.rules().is_empty());
     }
 
     #[test]

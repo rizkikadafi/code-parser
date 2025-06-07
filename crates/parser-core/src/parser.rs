@@ -164,7 +164,6 @@ pub fn detect_language_from_path(file_path: &str) -> Result<SupportedLanguage> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

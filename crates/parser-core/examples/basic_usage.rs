@@ -67,9 +67,7 @@ result = calc.add(10).result
 
     // 6. Multi-language Support
     println!("\n6. Multi-language Support:");
-    let languages = [
-        SupportedLanguage::Ruby,
-    ];
+    let languages = [SupportedLanguage::Ruby];
 
     for lang in &languages {
         let _parser = GenericParser::default_for_language(*lang);
