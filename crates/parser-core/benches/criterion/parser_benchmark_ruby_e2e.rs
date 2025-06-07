@@ -160,11 +160,11 @@ end
 
     if !matches.is_empty() {
         c.bench_function("match_processing_pipeline", |b| {
-            let rule_id = &matches[0].rule_id;
+            let rule_id = &matches[0].match_info.rule_id;
             b.iter(|| {
                 let filtered = filter_matches_by_rule_id(black_box(&matches), black_box(rule_id));
                 let grouped = group_matches_by_rule_id(black_box(&matches));
-                let env_vars = extract_all_env_vars(black_box(&matches));
+                let env_vars = extract_all_env_vars(black_box(&matches.iter().map(|m| m.match_info.clone()).collect::<Vec<_>>()));
                 black_box((filtered.len(), grouped.len(), env_vars.len()))
             })
         });

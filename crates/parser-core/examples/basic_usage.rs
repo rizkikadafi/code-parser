@@ -62,7 +62,7 @@ result = calc.add(10).result
 
     println!("  Found {} matches:", matches.len());
     for (i, m) in matches.iter().take(3).enumerate() {
-        println!("    {}: {} (rule: {})", i + 1, m.matched.trim(), m.rule_id);
+        println!("    {}: {} (rule: {})", i + 1, m.match_info.matched.trim(), m.match_info.rule_id);
     }
 
     // 6. Multi-language Support

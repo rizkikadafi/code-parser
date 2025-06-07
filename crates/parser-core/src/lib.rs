@@ -132,8 +132,8 @@ squared = MathUtils.square(result)
                 println!(
                     "    Match {}: {} (rule: {})",
                     i + 1,
-                    m.matched.trim(),
-                    m.rule_id
+                    m.match_info.matched.trim(),
+                    m.match_info.rule_id
                 );
             }
         }
@@ -167,31 +167,48 @@ squared = MathUtils.square(result)
 
     #[test]
     fn test_utility_functions() {
-        use crate::rules::filter_matches_by_rule_id;
+        use crate::rules::{filter_matches_by_rule_id, MatchWithNodes};
+        use std::collections::HashMap;
+
+        // Create actual parsed nodes for testing
+        let test_code = "class Test1\nend\nclass Test2\nend";
+        let ast = SupportedLanguage::Ruby.to_support_lang().ast_grep(test_code);
+        let test_node1 = ast.root().child(0).unwrap();
+        let test_node2 = ast.root().child(1).unwrap();
 
         // Create some sample matches
         let matches = vec![
-            MatchInfo {
-                rule_id: "test-rule-1".to_string(),
-                range: Range::new(Position::new(1, 0), Position::new(1, 5), (0, 5)),
-                matched: "test1".to_string(),
-                file: Some("test.rb".to_string()),
-                language: Some("Ruby".to_string()),
-                env: std::collections::HashMap::new(),
+            MatchWithNodes {
+                match_info: MatchInfo {
+                    rule_id: "test-rule-1".to_string(),
+                    range: Range::new(Position::new(1, 0), Position::new(1, 5), (0, 5)),
+                    matched: "test1".to_string(),
+                    file: Some("test.rb".to_string()),
+                    language: Some("Ruby".to_string()),
+                    env: HashMap::new(),
+                },
+                raw_node: test_node1,
+                env_nodes: HashMap::new(),
+                multi_env_nodes: HashMap::new(),
             },
-            MatchInfo {
-                rule_id: "test-rule-2".to_string(),
-                range: Range::new(Position::new(2, 0), Position::new(2, 5), (6, 11)),
-                matched: "test2".to_string(),
-                file: Some("test.rb".to_string()),
-                language: Some("Ruby".to_string()),
-                env: std::collections::HashMap::new(),
+            MatchWithNodes {
+                match_info: MatchInfo {
+                    rule_id: "test-rule-2".to_string(),
+                    range: Range::new(Position::new(2, 0), Position::new(2, 5), (6, 11)),
+                    matched: "test2".to_string(),
+                    file: Some("test.rb".to_string()),
+                    language: Some("Ruby".to_string()),
+                    env: HashMap::new(),
+                },
+                raw_node: test_node2,
+                env_nodes: HashMap::new(),
+                multi_env_nodes: HashMap::new(),
             },
         ];
 
         // Test filtering
         let filtered = filter_matches_by_rule_id(&matches, "test-rule-1");
         assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].rule_id, "test-rule-1");
+        assert_eq!(filtered[0].match_info.rule_id, "test-rule-1");
     }
 }

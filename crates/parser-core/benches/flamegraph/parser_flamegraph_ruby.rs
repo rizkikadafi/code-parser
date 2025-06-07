@@ -98,12 +98,12 @@ result = analyzer.process
     let matches = run_rules(&parse_result.ast, Some("analyzer.rb"), &rule_manager);
 
     if !matches.is_empty() {
-        let rule_id = &matches[0].rule_id;
+        let rule_id = &matches[0].match_info.rule_id;
 
         for _ in 0..2_000 {
-            let _filtered = filter_matches_by_rule_id(&matches, rule_id);
+            let _filtered = filter_matches_by_rule_id(&matches, &rule_id);
             let _grouped = group_matches_by_rule_id(&matches);
-            let _env_vars = extract_all_env_vars(&matches);
+            let _env_vars = extract_all_env_vars(&matches.iter().map(|m| m.match_info.clone()).collect::<Vec<_>>());
         }
     }
 }
