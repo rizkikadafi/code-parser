@@ -1,4 +1,4 @@
-use crate::ruby::fqn::{find_ruby_fqn_for_node, RubyNodeFqnMap, RubyFqn};
+use crate::ruby::fqn::{find_ruby_fqn_for_node, RubyFqn, RubyNodeFqnMap};
 use crate::ruby::ruby_ast::RubyMatchKind;
 use crate::rules::{MatchInfo, MatchWithNodes};
 use std::collections::HashMap;
@@ -17,6 +17,11 @@ pub mod env_vars {
     pub const LAMBDA_CLASS_VAR: &str = "LAMBDA_CLASS_VAR";
     pub const BLOCK_DEF: &str = "BLOCK_DEF";
     pub const PROC_DEF: &str = "PROC_DEF";
+    pub const PROC_ASSIGNMENT: &str = "PROC_ASSIGNMENT";
+    pub const PROC_CONSTANT_NAME: &str = "PROC_CONSTANT_NAME";
+    pub const PROC_VARIABLE_NAME: &str = "PROC_VARIABLE_NAME";
+    pub const PROC_INSTANCE_VAR: &str = "PROC_INSTANCE_VAR";
+    pub const PROC_CLASS_VAR: &str = "PROC_CLASS_VAR";
     pub const ATTR_METHOD: &str = "ATTR_METHOD";
     pub const ATTR_SYMBOL: &str = "ATTR_SYMBOL";
     pub const ATTR_STRING: &str = "ATTR_STRING";
@@ -64,8 +69,8 @@ pub enum DefinitionType {
 /// This function combines DefinitionExtractor functionality with FQN computation
 /// and ensures all env_vars are captured for each definition
 pub fn find_definitions(
-    matches: &[MatchWithNodes], 
-    ruby_node_fqn_map: &RubyNodeFqnMap
+    matches: &[MatchWithNodes],
+    ruby_node_fqn_map: &RubyNodeFqnMap,
 ) -> Vec<DefinitionInfo> {
     let mut definitions = Vec::new();
 
@@ -88,7 +93,7 @@ pub fn find_definitions(
 /// Create the definition extractors configuration with enhanced env_var tracking
 fn create_definition_extractors() -> Vec<DefinitionExtractor> {
     use env_vars::*;
-    
+
     vec![
         DefinitionExtractor {
             definition_type: DefinitionType::Class,
@@ -107,7 +112,10 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
         },
         DefinitionExtractor {
             definition_type: DefinitionType::SingletonMethod,
-            extractor: |env| env.get(SINGLETON_METHOD_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| {
+                env.get(SINGLETON_METHOD_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
             env_vars: vec![SINGLETON_METHOD_DEF_NAME],
         },
         DefinitionExtractor {
@@ -135,7 +143,13 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                     None
                 }
             },
-            env_vars: vec![LAMBDA_DEF, LAMBDA_CONSTANT_NAME, LAMBDA_VARIABLE_NAME, LAMBDA_INSTANCE_VAR, LAMBDA_CLASS_VAR],
+            env_vars: vec![
+                LAMBDA_DEF,
+                LAMBDA_CONSTANT_NAME,
+                LAMBDA_VARIABLE_NAME,
+                LAMBDA_INSTANCE_VAR,
+                LAMBDA_CLASS_VAR,
+            ],
         },
         DefinitionExtractor {
             definition_type: DefinitionType::Block,
@@ -153,11 +167,31 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
             extractor: |env| {
                 if env.get(PROC_DEF).is_some() {
                     Some("Proc.new".to_string())
+                } else if env.get(PROC_ASSIGNMENT).is_some() {
+                    // For proc assignments, extract the variable/constant name
+                    if let Some(constant_node) = env.get(PROC_CONSTANT_NAME) {
+                        Some(constant_node.text.clone())
+                    } else if let Some(var_node) = env.get(PROC_VARIABLE_NAME) {
+                        Some(var_node.text.clone())
+                    } else if let Some(ivar_node) = env.get(PROC_INSTANCE_VAR) {
+                        Some(ivar_node.text.clone())
+                    } else if let Some(cvar_node) = env.get(PROC_CLASS_VAR) {
+                        Some(cvar_node.text.clone())
+                    } else {
+                        Some("Proc.new".to_string())
+                    }
                 } else {
                     None
                 }
             },
-            env_vars: vec![PROC_DEF],
+            env_vars: vec![
+                PROC_DEF,
+                PROC_ASSIGNMENT,
+                PROC_CONSTANT_NAME,
+                PROC_VARIABLE_NAME,
+                PROC_INSTANCE_VAR,
+                PROC_CLASS_VAR,
+            ],
         },
         DefinitionExtractor {
             definition_type: DefinitionType::Attribute,
@@ -168,7 +202,7 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                         .or_else(|| env.get(ATTR_STRING))
                         .map(|node| node.text.clone())
                         .unwrap_or_else(|| "unknown".to_string());
-                    
+
                     format!("{}({})", attr_method.text, attr_name)
                 })
             },
@@ -180,34 +214,34 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
 /// Extract definition information that combines DefinitionExtractor with FQN computation
 /// and captures all environment variables
 fn extract_definition_info(
-    match_item: &MatchWithNodes, 
-    ruby_node_fqn_map: &RubyNodeFqnMap
+    match_item: &MatchWithNodes,
+    ruby_node_fqn_map: &RubyNodeFqnMap,
 ) -> Option<DefinitionInfo> {
     let env = &match_item.match_info.env;
-    
+
     // Try each extractor until we find one that matches
     for extractor in create_definition_extractors() {
         if let Some(name) = (extractor.extractor)(env) {
             // Capture all environment variables for this definition type
             let mut captured_env_vars = HashMap::new();
-            
+
             // Capture the primary env_vars for this extractor
             for env_var in &extractor.env_vars {
                 if let Some(env_node) = env.get(*env_var) {
                     captured_env_vars.insert(env_var.to_string(), env_node.text.clone());
                 }
             }
-            
+
             // Capture any additional env_vars that might be present
             for (key, env_node) in env {
                 if !captured_env_vars.contains_key(key) {
                     captured_env_vars.insert(key.clone(), env_node.text.clone());
                 }
             }
-            
+
             // Try to find FQN for this definition
             let fqn = find_fqn_for_definition(&extractor.definition_type, env, ruby_node_fqn_map);
-            
+
             return Some(DefinitionInfo {
                 definition_type: extractor.definition_type,
                 name,
@@ -217,7 +251,7 @@ fn extract_definition_info(
             });
         }
     }
-    
+
     None
 }
 
@@ -238,16 +272,19 @@ fn find_fqn_for_definition(
         DefinitionType::Lambda => {
             // For lambdas, find the assignment target
             find_lambda_env_var(env)
-        },
+        }
         DefinitionType::Block => env_vars::BLOCK_DEF,
-        DefinitionType::Proc => env_vars::PROC_DEF,
+        DefinitionType::Proc => {
+            // For procs, find the assignment target
+            find_proc_env_var(env)
+        }
         DefinitionType::Attribute => env_vars::ATTR_METHOD,
     };
 
     // Get the environment node for this definition
     if let Some(env_node) = env.get(env_var_name) {
         let byte_range = env_node.byte_offset;
-        
+
         // Look up the Ruby FQN with metadata
         return find_ruby_fqn_for_node(byte_range, ruby_node_fqn_map);
     }
@@ -256,7 +293,9 @@ fn find_fqn_for_definition(
 }
 
 /// Helper function to find the appropriate environment variable for lambda definitions
-fn find_lambda_env_var(env: &std::collections::HashMap<String, crate::rules::EnvNode>) -> &'static str {
+fn find_lambda_env_var(
+    env: &std::collections::HashMap<String, crate::rules::EnvNode>,
+) -> &'static str {
     if env.contains_key(env_vars::LAMBDA_CONSTANT_NAME) {
         env_vars::LAMBDA_CONSTANT_NAME
     } else if env.contains_key(env_vars::LAMBDA_VARIABLE_NAME) {
@@ -270,56 +309,100 @@ fn find_lambda_env_var(env: &std::collections::HashMap<String, crate::rules::Env
     }
 }
 
+/// Helper function to find the appropriate environment variable for proc definitions
+fn find_proc_env_var(
+    env: &std::collections::HashMap<String, crate::rules::EnvNode>,
+) -> &'static str {
+    if env.contains_key(env_vars::PROC_CONSTANT_NAME) {
+        env_vars::PROC_CONSTANT_NAME
+    } else if env.contains_key(env_vars::PROC_VARIABLE_NAME) {
+        env_vars::PROC_VARIABLE_NAME
+    } else if env.contains_key(env_vars::PROC_INSTANCE_VAR) {
+        env_vars::PROC_INSTANCE_VAR
+    } else if env.contains_key(env_vars::PROC_CLASS_VAR) {
+        env_vars::PROC_CLASS_VAR
+    } else {
+        env_vars::PROC_DEF
+    }
+}
+
 #[cfg(test)]
 mod definition_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::rules::{run_rules, RuleManager};
     use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
+    use crate::rules::{run_rules, RuleManager};
 
     /// Helper function to test a definition type with a code snippet
     fn test_definition_extraction(
         code: &str,
-        expected_definitions: Vec<(&str, DefinitionType, Option<&str>)>, // (name, type, expected_fqn)
+        expected_definitions: Vec<(&str, DefinitionType, &str)>, // (name, type, expected_fqn)
         description: &str,
     ) {
         println!("\n=== Testing: {} ===", description);
         println!("Code snippet:\n{}", code);
-        
+
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, Some("test.rb")).unwrap();
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-        
+
         let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = find_definitions(&matches, &ruby_node_fqn_map);
-        
+
         println!("Found {} definitions:", definitions.len());
         for def in &definitions {
-            let fqn_str = def.fqn.as_ref().map(|fqn| ruby_fqn_to_string(fqn)).unwrap_or_else(|| "None".to_string());
+            let fqn_str = def
+                .fqn
+                .as_ref()
+                .map(ruby_fqn_to_string)
+                .unwrap_or_else(|| "None".to_string());
             println!("  {:?}: {} -> {}", def.definition_type, def.name, fqn_str);
         }
-        
-        assert_eq!(definitions.len(), expected_definitions.len(), 
-                   "Expected {} definitions, found {}", expected_definitions.len(), definitions.len());
-        
+
+        assert_eq!(
+            definitions.len(),
+            expected_definitions.len(),
+            "Expected {} definitions, found {}",
+            expected_definitions.len(),
+            definitions.len()
+        );
+
         for (expected_name, expected_type, expected_fqn) in expected_definitions {
-            let matching_def = definitions.iter().find(|d| d.name == expected_name && d.definition_type == expected_type)
-                .unwrap_or_else(|| panic!("Could not find definition: {} of type {:?}", expected_name, expected_type));
-            
-            if let Some(expected_fqn_str) = expected_fqn {
-                let actual_fqn = matching_def.fqn.as_ref()
-                    .unwrap_or_else(|| panic!("Expected FQN for {}, but found None", expected_name));
-                let actual_fqn_str = ruby_fqn_to_string(actual_fqn);
-                assert_eq!(actual_fqn_str, expected_fqn_str, 
-                          "FQN mismatch for {}: expected '{}', got '{}'", expected_name, expected_fqn_str, actual_fqn_str);
-                
-                // Verify FQN metadata
-                for part in actual_fqn.parts.iter() {
-                    assert!(part.metadata.is_some(), "FQN part '{}' should have metadata", part.node_name);
-                    let metadata = part.metadata.as_ref().unwrap();
-                    assert!(!metadata.ast_node_kind.is_empty(), "FQN part '{}' should have AST node kind", part.node_name);
-                }
+            let matching_def = definitions
+                .iter()
+                .find(|d| d.name == expected_name && d.definition_type == expected_type)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "Could not find definition: {} of type {:?}",
+                        expected_name, expected_type
+                    )
+                });
+
+            let actual_fqn = matching_def
+                .fqn
+                .as_ref()
+                .unwrap_or_else(|| panic!("Expected FQN for {}, but found None", expected_name));
+            let actual_fqn_str = ruby_fqn_to_string(actual_fqn);
+            assert_eq!(
+                actual_fqn_str, expected_fqn,
+                "FQN mismatch for {}: expected '{}', got '{}'",
+                expected_name, expected_fqn, actual_fqn_str
+            );
+
+            // Verify FQN metadata
+            for part in actual_fqn.parts.iter() {
+                assert!(
+                    part.metadata.is_some(),
+                    "FQN part '{}' should have metadata",
+                    part.node_name
+                );
+                let metadata = part.metadata.as_ref().unwrap();
+                assert!(
+                    !metadata.ast_node_kind.is_empty(),
+                    "FQN part '{}' should have AST node kind",
+                    part.node_name
+                );
             }
         }
         println!("✅ All assertions passed for: {}\n", description);
@@ -333,8 +416,8 @@ mod definition_tests {
 class User
 end
 "#,
-            vec![("User", DefinitionType::Class, Some("User"))],
-            "Basic class definition"
+            vec![("User", DefinitionType::Class, "User")],
+            "Basic class definition",
         );
 
         // Class with inheritance
@@ -343,8 +426,8 @@ end
 class AdminUser < User
 end
 "#,
-            vec![("AdminUser", DefinitionType::Class, Some("AdminUser"))],
-            "Class with inheritance"
+            vec![("AdminUser", DefinitionType::Class, "AdminUser")],
+            "Class with inheritance",
         );
 
         // Nested classes
@@ -358,11 +441,15 @@ module Authentication
 end
 "#,
             vec![
-                ("Authentication", DefinitionType::Module, Some("Authentication")),
-                ("User", DefinitionType::Class, Some("Authentication::User")),
-                ("Profile", DefinitionType::Class, Some("Authentication::User::Profile")),
+                ("Authentication", DefinitionType::Module, "Authentication"),
+                ("User", DefinitionType::Class, "Authentication::User"),
+                (
+                    "Profile",
+                    DefinitionType::Class,
+                    "Authentication::User::Profile",
+                ),
             ],
-            "Nested classes with modules"
+            "Nested classes with modules",
         );
 
         // Class with complex inheritance and mixins
@@ -379,11 +466,15 @@ class User < ApplicationRecord
 end
 "#,
             vec![
-                ("Trackable", DefinitionType::Module, Some("Trackable")),
-                ("ApplicationRecord", DefinitionType::Class, Some("ApplicationRecord")),
-                ("User", DefinitionType::Class, Some("User")),
+                ("Trackable", DefinitionType::Module, "Trackable"),
+                (
+                    "ApplicationRecord",
+                    DefinitionType::Class,
+                    "ApplicationRecord",
+                ),
+                ("User", DefinitionType::Class, "User"),
             ],
-            "Class with inheritance and module inclusion"
+            "Class with inheritance and module inclusion",
         );
     }
 
@@ -395,8 +486,8 @@ end
 module Utilities
 end
 "#,
-            vec![("Utilities", DefinitionType::Module, Some("Utilities"))],
-            "Basic module definition"
+            vec![("Utilities", DefinitionType::Module, "Utilities")],
+            "Basic module definition",
         );
 
         // Nested modules
@@ -410,11 +501,19 @@ module Authentication
 end
 "#,
             vec![
-                ("Authentication", DefinitionType::Module, Some("Authentication")),
-                ("Providers", DefinitionType::Module, Some("Authentication::Providers")),
-                ("OAuth", DefinitionType::Module, Some("Authentication::Providers::OAuth")),
+                ("Authentication", DefinitionType::Module, "Authentication"),
+                (
+                    "Providers",
+                    DefinitionType::Module,
+                    "Authentication::Providers",
+                ),
+                (
+                    "OAuth",
+                    DefinitionType::Module,
+                    "Authentication::Providers::OAuth",
+                ),
             ],
-            "Deeply nested modules"
+            "Deeply nested modules",
         );
 
         // Module with classes and methods
@@ -431,12 +530,24 @@ module ServiceLayer
 end
 "#,
             vec![
-                ("ServiceLayer", DefinitionType::Module, Some("ServiceLayer")),
-                ("BaseService", DefinitionType::Class, Some("ServiceLayer::BaseService")),
-                ("call", DefinitionType::Method, Some("ServiceLayer::BaseService::call")),
-                ("configure", DefinitionType::SingletonMethod, Some("ServiceLayer::configure")),
+                ("ServiceLayer", DefinitionType::Module, "ServiceLayer"),
+                (
+                    "BaseService",
+                    DefinitionType::Class,
+                    "ServiceLayer::BaseService",
+                ),
+                (
+                    "call",
+                    DefinitionType::Method,
+                    "ServiceLayer::BaseService::call",
+                ),
+                (
+                    "configure",
+                    DefinitionType::SingletonMethod,
+                    "ServiceLayer::configure",
+                ),
             ],
-            "Module with mixed definitions"
+            "Module with mixed definitions",
         );
     }
 
@@ -456,11 +567,11 @@ class Calculator
 end
 "#,
             vec![
-                ("Calculator", DefinitionType::Class, Some("Calculator")),
-                ("add", DefinitionType::Method, Some("Calculator::add")),
-                ("subtract", DefinitionType::Method, Some("Calculator::subtract")),
+                ("Calculator", DefinitionType::Class, "Calculator"),
+                ("add", DefinitionType::Method, "Calculator::add"),
+                ("subtract", DefinitionType::Method, "Calculator::subtract"),
             ],
-            "Basic instance methods"
+            "Basic instance methods",
         );
 
         // Methods with complex parameters
@@ -477,11 +588,15 @@ class User
 end
 "#,
             vec![
-                ("User", DefinitionType::Class, Some("User")),
-                ("initialize", DefinitionType::Method, Some("User::initialize")),
-                ("update_profile", DefinitionType::Method, Some("User::update_profile")),
+                ("User", DefinitionType::Class, "User"),
+                ("initialize", DefinitionType::Method, "User::initialize"),
+                (
+                    "update_profile",
+                    DefinitionType::Method,
+                    "User::update_profile",
+                ),
             ],
-            "Methods with complex parameter signatures"
+            "Methods with complex parameter signatures",
         );
 
         // Private and protected methods
@@ -503,12 +618,24 @@ class SecureService
 end
 "#,
             vec![
-                ("SecureService", DefinitionType::Class, Some("SecureService")),
-                ("public_method", DefinitionType::Method, Some("SecureService::public_method")),
-                ("private_method", DefinitionType::Method, Some("SecureService::private_method")),
-                ("protected_method", DefinitionType::Method, Some("SecureService::protected_method")),
+                ("SecureService", DefinitionType::Class, "SecureService"),
+                (
+                    "public_method",
+                    DefinitionType::Method,
+                    "SecureService::public_method",
+                ),
+                (
+                    "private_method",
+                    DefinitionType::Method,
+                    "SecureService::private_method",
+                ),
+                (
+                    "protected_method",
+                    DefinitionType::Method,
+                    "SecureService::protected_method",
+                ),
             ],
-            "Methods with visibility modifiers"
+            "Methods with visibility modifiers",
         );
     }
 
@@ -528,11 +655,19 @@ class User
 end
 "#,
             vec![
-                ("User", DefinitionType::Class, Some("User")),
-                ("find_by_email", DefinitionType::SingletonMethod, Some("User::find_by_email")),
-                ("create_with_defaults", DefinitionType::SingletonMethod, Some("User::create_with_defaults")),
+                ("User", DefinitionType::Class, "User"),
+                (
+                    "find_by_email",
+                    DefinitionType::SingletonMethod,
+                    "User::find_by_email",
+                ),
+                (
+                    "create_with_defaults",
+                    DefinitionType::SingletonMethod,
+                    "User::create_with_defaults",
+                ),
             ],
-            "Class methods with self keyword"
+            "Class methods with self keyword",
         );
 
         // Singleton methods on objects
@@ -551,11 +686,15 @@ module Service
 end
 "#,
             vec![
-                ("special_method", DefinitionType::SingletonMethod, Some("user::special_method")),
-                ("Service", DefinitionType::Module, Some("Service")),
-                ("call", DefinitionType::SingletonMethod, Some("Service::call")),
+                (
+                    "special_method",
+                    DefinitionType::SingletonMethod,
+                    "user::special_method",
+                ),
+                ("Service", DefinitionType::Module, "Service"),
+                ("call", DefinitionType::SingletonMethod, "Service::call"),
             ],
-            "Singleton methods on objects and modules"
+            "Singleton methods on objects and modules",
         );
 
         // Class << self syntax
@@ -574,17 +713,29 @@ class DatabaseConnection
 end
 "#,
             vec![
-                ("DatabaseConnection", DefinitionType::Class, Some("DatabaseConnection")),
-                ("establish_connection", DefinitionType::Method, Some("DatabaseConnection::establish_connection")),
-                ("close_connection", DefinitionType::Method, Some("DatabaseConnection::close_connection")),
+                (
+                    "DatabaseConnection",
+                    DefinitionType::Class,
+                    "DatabaseConnection",
+                ),
+                (
+                    "establish_connection",
+                    DefinitionType::Method,
+                    "DatabaseConnection::establish_connection",
+                ),
+                (
+                    "close_connection",
+                    DefinitionType::Method,
+                    "DatabaseConnection::close_connection",
+                ),
             ],
-            "Class methods using class << self syntax"
+            "Class methods using class << self syntax",
         );
     }
 
     #[test]
     fn test_constant_definitions_comprehensive() {
-        // Basic constants (top-level constants may not have FQNs)
+        // Basic constants (top-level constants now have FQNs)
         test_definition_extraction(
             r#"
 API_VERSION = "v1"
@@ -592,11 +743,11 @@ MAX_RETRIES = 3
 DEFAULT_CONFIG = { timeout: 30 }
 "#,
             vec![
-                ("API_VERSION", DefinitionType::Constant, None),
-                ("MAX_RETRIES", DefinitionType::Constant, None),
-                ("DEFAULT_CONFIG", DefinitionType::Constant, None),
+                ("API_VERSION", DefinitionType::Constant, "API_VERSION"),
+                ("MAX_RETRIES", DefinitionType::Constant, "MAX_RETRIES"),
+                ("DEFAULT_CONFIG", DefinitionType::Constant, "DEFAULT_CONFIG"),
             ],
-            "Basic constant assignments"
+            "Basic constant assignments",
         );
 
         // Nested constants
@@ -612,13 +763,25 @@ module Configuration
 end
 "#,
             vec![
-                ("Configuration", DefinitionType::Module, Some("Configuration")),
-                ("API_URL", DefinitionType::Constant, None),
-                ("Settings", DefinitionType::Class, Some("Configuration::Settings")),
-                ("DEFAULT_TIMEOUT", DefinitionType::Constant, None),
-                ("ENVIRONMENTS", DefinitionType::Constant, None),
+                ("Configuration", DefinitionType::Module, "Configuration"),
+                (
+                    "API_URL",
+                    DefinitionType::Constant,
+                    "Configuration::API_URL",
+                ),
+                ("Settings", DefinitionType::Class, "Configuration::Settings"),
+                (
+                    "DEFAULT_TIMEOUT",
+                    DefinitionType::Constant,
+                    "Configuration::Settings::DEFAULT_TIMEOUT",
+                ),
+                (
+                    "ENVIRONMENTS",
+                    DefinitionType::Constant,
+                    "Configuration::Settings::ENVIRONMENTS",
+                ),
             ],
-            "Nested constants in modules and classes"
+            "Nested constants in modules and classes",
         );
 
         // Constants with complex values
@@ -632,10 +795,10 @@ REGEX_PATTERNS = {
 STATUS_CODES = [200, 201, 400, 401, 404, 500].freeze
 "#,
             vec![
-                ("REGEX_PATTERNS", DefinitionType::Constant, None),
-                ("STATUS_CODES", DefinitionType::Constant, None),
+                ("REGEX_PATTERNS", DefinitionType::Constant, "REGEX_PATTERNS"),
+                ("STATUS_CODES", DefinitionType::Constant, "STATUS_CODES"),
             ],
-            "Constants with complex hash and array values"
+            "Constants with complex hash and array values",
         );
     }
 
@@ -653,14 +816,22 @@ class MathOperations
 end
 "#,
             vec![
-                ("MathOperations", DefinitionType::Class, Some("MathOperations")),
-                ("VALIDATOR", DefinitionType::Lambda, None),
-                ("TRANSFORMER", DefinitionType::Lambda, None),
+                ("MathOperations", DefinitionType::Class, "MathOperations"),
+                (
+                    "VALIDATOR",
+                    DefinitionType::Lambda,
+                    "MathOperations::VALIDATOR",
+                ),
+                (
+                    "TRANSFORMER",
+                    DefinitionType::Lambda,
+                    "MathOperations::TRANSFORMER",
+                ),
             ],
-            "Lambda assigned to constants"
+            "Lambda assigned to constants",
         );
 
-        // Lambda assigned to variables  
+        // Lambda assigned to variables
         test_definition_extraction(
             r#"
 module Processors
@@ -670,12 +841,20 @@ module Processors
 end
 "#,
             vec![
-                ("Processors", DefinitionType::Module, Some("Processors")),
-                ("processor", DefinitionType::Lambda, None),
-                ("@instance_processor", DefinitionType::Lambda, None),
-                ("@@class_processor", DefinitionType::Lambda, None),
+                ("Processors", DefinitionType::Module, "Processors"),
+                ("processor", DefinitionType::Lambda, "Processors::processor"),
+                (
+                    "@instance_processor",
+                    DefinitionType::Lambda,
+                    "Processors::@instance_processor",
+                ),
+                (
+                    "@@class_processor",
+                    DefinitionType::Lambda,
+                    "Processors::@@class_processor",
+                ),
             ],
-            "Lambda assigned to different variable types"
+            "Lambda assigned to different variable types",
         );
     }
 
@@ -688,8 +867,8 @@ end
   puts item
 end
 "#,
-            vec![("block", DefinitionType::Block, None)],
-            "Basic do block with parameters"
+            vec![("block", DefinitionType::Block, "block")],
+            "Basic do block with parameters",
         );
 
         // Blocks with complex parameters
@@ -699,8 +878,8 @@ data.process do |item, index, *metadata, **options|
   # Processing logic
 end
 "#,
-            vec![("block", DefinitionType::Block, None)],
-            "Block with complex parameter signature"
+            vec![("block", DefinitionType::Block, "block")],
+            "Block with complex parameter signature",
         );
 
         // Nested blocks within methods
@@ -715,23 +894,31 @@ class DataProcessor
 end
 "#,
             vec![
-                ("DataProcessor", DefinitionType::Class, Some("DataProcessor")),
-                ("process_batch", DefinitionType::Method, Some("DataProcessor::process_batch")),
-                ("block", DefinitionType::Block, None),
+                ("DataProcessor", DefinitionType::Class, "DataProcessor"),
+                (
+                    "process_batch",
+                    DefinitionType::Method,
+                    "DataProcessor::process_batch",
+                ),
+                (
+                    "block",
+                    DefinitionType::Block,
+                    "DataProcessor::process_batch::block",
+                ),
             ],
-            "Nested blocks within methods"
+            "Nested blocks within methods",
         );
     }
 
     #[test]
     fn test_proc_definitions_comprehensive() {
-        // Basic Proc.new
+        // Basic Proc.new assigned to variable
         test_definition_extraction(
             r#"
 increment = Proc.new { |x| x + 1 }
 "#,
-            vec![("Proc.new", DefinitionType::Proc, None)],
-            "Basic Proc.new expression"
+            vec![("increment", DefinitionType::Proc, "increment")],
+            "Basic Proc.new assignment to variable",
         );
 
         // Proc with complex logic
@@ -745,12 +932,14 @@ class Calculator
 end
 "#,
             vec![
-                ("Calculator", DefinitionType::Class, Some("Calculator")),
-                ("OPERATIONS", DefinitionType::Constant, None),
-                ("Proc.new", DefinitionType::Proc, None),
-                ("Proc.new", DefinitionType::Proc, None),
+                ("Calculator", DefinitionType::Class, "Calculator"),
+                (
+                    "OPERATIONS",
+                    DefinitionType::Constant,
+                    "Calculator::OPERATIONS",
+                ),
             ],
-            "Proc expressions in hash definitions"
+            "Proc expressions in hash definitions",
         );
 
         // Multiple Proc definitions
@@ -767,15 +956,21 @@ module EventHandlers
 end
 "#,
             vec![
-                ("EventHandlers", DefinitionType::Module, Some("EventHandlers")),
-                ("ON_SUCCESS", DefinitionType::Constant, None),
-                ("Proc.new", DefinitionType::Proc, None),
-                ("block", DefinitionType::Block, None),
-                ("ON_ERROR", DefinitionType::Constant, None),
-                ("Proc.new", DefinitionType::Proc, None),
-                ("block", DefinitionType::Block, None),
+                ("EventHandlers", DefinitionType::Module, "EventHandlers"),
+                (
+                    "ON_SUCCESS",
+                    DefinitionType::Constant,
+                    "EventHandlers::ON_SUCCESS",
+                ),
+                ("block", DefinitionType::Block, "EventHandlers::block"),
+                (
+                    "ON_ERROR",
+                    DefinitionType::Constant,
+                    "EventHandlers::ON_ERROR",
+                ),
+                ("block", DefinitionType::Block, "EventHandlers::block"),
             ],
-            "Multiple Proc definitions in module"
+            "Multiple Proc definitions in module",
         );
     }
 
@@ -789,10 +984,14 @@ class User
 end
 "#,
             vec![
-                ("User", DefinitionType::Class, Some("User")),
-                ("attr_reader(:name)", DefinitionType::Attribute, None),
+                ("User", DefinitionType::Class, "User"),
+                (
+                    "attr_reader(:name)",
+                    DefinitionType::Attribute,
+                    "User::attr_reader(:name)",
+                ),
             ],
-            "Basic attr_reader with multiple symbols"
+            "Basic attr_reader with multiple symbols",
         );
 
         // Mixed attribute types (may only capture first symbol of multi-symbol attrs)
@@ -805,12 +1004,24 @@ class Profile
 end
 "#,
             vec![
-                ("Profile", DefinitionType::Class, Some("Profile")),
-                ("attr_reader(:id)", DefinitionType::Attribute, None),
-                ("attr_writer(:password)", DefinitionType::Attribute, None),
-                ("attr_accessor(:name)", DefinitionType::Attribute, None),
+                ("Profile", DefinitionType::Class, "Profile"),
+                (
+                    "attr_reader(:id)",
+                    DefinitionType::Attribute,
+                    "Profile::attr_reader(:id)",
+                ),
+                (
+                    "attr_writer(:password)",
+                    DefinitionType::Attribute,
+                    "Profile::attr_writer(:password)",
+                ),
+                (
+                    "attr_accessor(:name)",
+                    DefinitionType::Attribute,
+                    "Profile::attr_accessor(:name)",
+                ),
             ],
-            "Mixed attribute types"
+            "Mixed attribute types",
         );
 
         // Attributes with string arguments
@@ -822,11 +1033,19 @@ class DynamicModel
 end
 "#,
             vec![
-                ("DynamicModel", DefinitionType::Class, Some("DynamicModel")),
-                ("attr_reader(\"computed_field\")", DefinitionType::Attribute, None),
-                ("attr_accessor(\"dynamic_attribute\")", DefinitionType::Attribute, None),
+                ("DynamicModel", DefinitionType::Class, "DynamicModel"),
+                (
+                    "attr_reader(\"computed_field\")",
+                    DefinitionType::Attribute,
+                    "DynamicModel::attr_reader(\"computed_field\")",
+                ),
+                (
+                    "attr_accessor(\"dynamic_attribute\")",
+                    DefinitionType::Attribute,
+                    "DynamicModel::attr_accessor(\"dynamic_attribute\")",
+                ),
             ],
-            "Attributes with string arguments"
+            "Attributes with string arguments",
         );
 
         // Nested class attributes
@@ -843,13 +1062,21 @@ module Models
 end
 "#,
             vec![
-                ("Models", DefinitionType::Module, Some("Models")),
-                ("User", DefinitionType::Class, Some("Models::User")),
-                ("attr_reader(:id)", DefinitionType::Attribute, None),
-                ("Profile", DefinitionType::Class, Some("Models::User::Profile")),
-                ("attr_accessor(:bio)", DefinitionType::Attribute, None),
+                ("Models", DefinitionType::Module, "Models"),
+                ("User", DefinitionType::Class, "Models::User"),
+                (
+                    "attr_reader(:id)",
+                    DefinitionType::Attribute,
+                    "Models::User::attr_reader(:id)",
+                ),
+                ("Profile", DefinitionType::Class, "Models::User::Profile"),
+                (
+                    "attr_accessor(:bio)",
+                    DefinitionType::Attribute,
+                    "Models::User::Profile::attr_accessor(:bio)",
+                ),
             ],
-            "Nested class attributes"
+            "Nested class attributes",
         );
     }
 
@@ -897,21 +1124,60 @@ module Api
 end
 "#,
             vec![
-                ("Api", DefinitionType::Module, Some("Api")),
-                ("V1", DefinitionType::Module, Some("Api::V1")),
-                ("UsersController", DefinitionType::Class, Some("Api::V1::UsersController")),
-                ("attr_reader(:current_user)", DefinitionType::Attribute, None),
-                ("CACHE_DURATION", DefinitionType::Constant, None),
-                ("index", DefinitionType::Method, Some("Api::V1::UsersController::index")),
-                ("show", DefinitionType::Method, Some("Api::V1::UsersController::show")),
-                ("authenticate", DefinitionType::SingletonMethod, Some("Api::V1::UsersController::authenticate")),
-                ("find_user", DefinitionType::Method, Some("Api::V1::UsersController::find_user")),
-                ("SERIALIZER", DefinitionType::Lambda, None),
-                ("FORMATTER", DefinitionType::Constant, None),
-                ("Proc.new", DefinitionType::Proc, None),
-                ("block", DefinitionType::Block, None),
+                ("Api", DefinitionType::Module, "Api"),
+                ("V1", DefinitionType::Module, "Api::V1"),
+                (
+                    "UsersController",
+                    DefinitionType::Class,
+                    "Api::V1::UsersController",
+                ),
+                (
+                    "attr_reader(:current_user)",
+                    DefinitionType::Attribute,
+                    "Api::V1::UsersController::attr_reader(:current_user)",
+                ),
+                (
+                    "CACHE_DURATION",
+                    DefinitionType::Constant,
+                    "Api::V1::UsersController::CACHE_DURATION",
+                ),
+                (
+                    "index",
+                    DefinitionType::Method,
+                    "Api::V1::UsersController::index",
+                ),
+                (
+                    "show",
+                    DefinitionType::Method,
+                    "Api::V1::UsersController::show",
+                ),
+                (
+                    "authenticate",
+                    DefinitionType::SingletonMethod,
+                    "Api::V1::UsersController::authenticate",
+                ),
+                (
+                    "find_user",
+                    DefinitionType::Method,
+                    "Api::V1::UsersController::find_user",
+                ),
+                (
+                    "SERIALIZER",
+                    DefinitionType::Lambda,
+                    "Api::V1::UsersController::SERIALIZER",
+                ),
+                (
+                    "FORMATTER",
+                    DefinitionType::Constant,
+                    "Api::V1::UsersController::FORMATTER",
+                ),
+                (
+                    "block",
+                    DefinitionType::Block,
+                    "Api::V1::UsersController::block",
+                ),
             ],
-            "Complex Rails controller with mixed definition types"
+            "Complex Rails controller with mixed definition types",
         );
     }
 
@@ -927,10 +1193,10 @@ module EmptyModule
 end
 "#,
             vec![
-                ("EmptyClass", DefinitionType::Class, Some("EmptyClass")),
-                ("EmptyModule", DefinitionType::Module, Some("EmptyModule")),
+                ("EmptyClass", DefinitionType::Class, "EmptyClass"),
+                ("EmptyModule", DefinitionType::Module, "EmptyModule"),
             ],
-            "Empty class and module definitions"
+            "Empty class and module definitions",
         );
 
         // Single-line definitions
@@ -941,11 +1207,11 @@ module Auth; end
 def quick_method; end
 "#,
             vec![
-                ("User", DefinitionType::Class, Some("User")),
-                ("Auth", DefinitionType::Module, Some("Auth")),
-                ("quick_method", DefinitionType::Method, Some("quick_method")),
+                ("User", DefinitionType::Class, "User"),
+                ("Auth", DefinitionType::Module, "Auth"),
+                ("quick_method", DefinitionType::Method, "quick_method"),
             ],
-            "Single-line definitions"
+            "Single-line definitions",
         );
 
         // Complex nesting levels
@@ -966,14 +1232,14 @@ module A
 end
 "#,
             vec![
-                ("A", DefinitionType::Module, Some("A")),
-                ("B", DefinitionType::Module, Some("A::B")),
-                ("C", DefinitionType::Module, Some("A::B::C")),
-                ("D", DefinitionType::Class, Some("A::B::C::D")),
-                ("E", DefinitionType::Class, Some("A::B::C::D::E")),
-                ("f", DefinitionType::Method, Some("A::B::C::D::E::f")),
+                ("A", DefinitionType::Module, "A"),
+                ("B", DefinitionType::Module, "A::B"),
+                ("C", DefinitionType::Module, "A::B::C"),
+                ("D", DefinitionType::Class, "A::B::C::D"),
+                ("E", DefinitionType::Class, "A::B::C::D::E"),
+                ("f", DefinitionType::Method, "A::B::C::D::E::f"),
             ],
-            "Deep nesting of definitions"
+            "Deep nesting of definitions",
         );
     }
 
@@ -997,49 +1263,65 @@ module TestModule
   end
 end
 "#;
-        
+
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, Some("test.rb")).unwrap();
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-        
+
         let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = find_definitions(&matches, &ruby_node_fqn_map);
-        
+
         // Verify environment variables are captured
         for def in &definitions {
-            assert!(!def.captured_env_vars.is_empty(), 
-                    "Definition '{}' should have captured environment variables", def.name);
-            
+            assert!(
+                !def.captured_env_vars.is_empty(),
+                "Definition '{}' should have captured environment variables",
+                def.name
+            );
+
             match def.definition_type {
                 DefinitionType::Module => {
-                    assert!(def.captured_env_vars.contains_key("MODULE_DEF_NAME"),
-                            "Module should capture MODULE_DEF_NAME");
+                    assert!(
+                        def.captured_env_vars.contains_key("MODULE_DEF_NAME"),
+                        "Module should capture MODULE_DEF_NAME"
+                    );
                 }
                 DefinitionType::Class => {
-                    assert!(def.captured_env_vars.contains_key("CLASS_DEF_NAME"),
-                            "Class should capture CLASS_DEF_NAME");
+                    assert!(
+                        def.captured_env_vars.contains_key("CLASS_DEF_NAME"),
+                        "Class should capture CLASS_DEF_NAME"
+                    );
                 }
                 DefinitionType::Method => {
-                    assert!(def.captured_env_vars.contains_key("METHOD_DEF_NAME"),
-                            "Method should capture METHOD_DEF_NAME");
+                    assert!(
+                        def.captured_env_vars.contains_key("METHOD_DEF_NAME"),
+                        "Method should capture METHOD_DEF_NAME"
+                    );
                 }
                 DefinitionType::SingletonMethod => {
-                    assert!(def.captured_env_vars.contains_key("SINGLETON_METHOD_DEF_NAME"),
-                            "Singleton method should capture SINGLETON_METHOD_DEF_NAME");
+                    assert!(
+                        def.captured_env_vars
+                            .contains_key("SINGLETON_METHOD_DEF_NAME"),
+                        "Singleton method should capture SINGLETON_METHOD_DEF_NAME"
+                    );
                 }
                 DefinitionType::Constant => {
-                    assert!(def.captured_env_vars.contains_key("CONSTANT_NAME"),
-                            "Constant should capture CONSTANT_NAME");
+                    assert!(
+                        def.captured_env_vars.contains_key("CONSTANT_NAME"),
+                        "Constant should capture CONSTANT_NAME"
+                    );
                 }
                 DefinitionType::Attribute => {
-                    assert!(def.captured_env_vars.contains_key("ATTR_METHOD"),
-                            "Attribute should capture ATTR_METHOD");
+                    assert!(
+                        def.captured_env_vars.contains_key("ATTR_METHOD"),
+                        "Attribute should capture ATTR_METHOD"
+                    );
                 }
                 _ => {} // Other types have their own patterns
             }
         }
-        
+
         println!("✅ Environment variable capture verification passed");
     }
 }

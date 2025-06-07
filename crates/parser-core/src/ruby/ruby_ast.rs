@@ -55,7 +55,7 @@ mod compile_time_tests {
     #[test]
     fn test_required_patterns_are_present() {
         use crate::ruby::definitions::env_vars::*;
-        
+
         // Force lazy initialization
         let _rules = &*RULES_CONFIG;
 

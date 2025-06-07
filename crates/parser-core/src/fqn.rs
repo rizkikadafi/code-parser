@@ -4,7 +4,7 @@ use std::sync::Arc;
 pub type ByteRange = (usize, usize);
 
 /// Generic FQN Part that can be language-specific
-/// This allows for future extensibility where different languages 
+/// This allows for future extensibility where different languages
 /// might need different metadata for their FQN parts
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FQNPart<T = String, M = ()> {
@@ -75,12 +75,16 @@ mod tests {
     #[test]
     fn test_fqn_creation_and_basic_operations() {
         // Test basic FQN creation
-        let fqn = Fqn::new(vec!["Module".to_string(), "Class".to_string(), "method".to_string()]);
-        
+        let fqn = Fqn::new(vec![
+            "Module".to_string(),
+            "Class".to_string(),
+            "method".to_string(),
+        ]);
+
         assert_eq!(fqn.len(), 3);
         assert!(!fqn.is_empty());
         assert!(!fqn.is_top_level());
-        
+
         let top_level_fqn = Fqn::new(vec!["TopLevelMethod".to_string()]);
         assert!(top_level_fqn.is_top_level());
     }
@@ -88,18 +92,18 @@ mod tests {
     #[test]
     fn test_fqn_part_creation() {
         let part: FQNPart<String, ()> = FQNPart::new("Class".to_string(), "MyClass".to_string());
-        
+
         assert_eq!(part.node_type, "Class");
         assert_eq!(part.node_name, "MyClass");
         assert!(part.metadata.is_none());
-        
+
         // Test with String metadata
         let part_with_metadata = FQNPart::with_metadata(
             "Method".to_string(),
             "my_method".to_string(),
-            "public".to_string()
+            "public".to_string(),
         );
-        
+
         assert_eq!(part_with_metadata.node_type, "Method");
         assert_eq!(part_with_metadata.node_name, "my_method");
         assert_eq!(part_with_metadata.metadata, Some("public".to_string()));
@@ -112,9 +116,9 @@ mod tests {
             FQNPart::new("Class".to_string(), "MyClass".to_string()),
             FQNPart::new("Method".to_string(), "my_method".to_string()),
         ];
-        
+
         let fqn: Fqn<FQNPart> = Fqn::new(parts);
-        
+
         assert_eq!(fqn.len(), 3);
         assert!(!fqn.is_top_level());
         assert_eq!(fqn.parts[0].node_type, "Module");
@@ -137,12 +141,15 @@ mod tests {
             CustomMetadata {
                 visibility: "public".to_string(),
                 is_static: false,
-            }
+            },
         );
-        
+
         assert_eq!(part_with_custom_metadata.node_type, "Method");
         assert_eq!(part_with_custom_metadata.node_name, "my_method");
         assert!(part_with_custom_metadata.metadata.is_some());
-        assert_eq!(part_with_custom_metadata.metadata.unwrap().visibility, "public");
+        assert_eq!(
+            part_with_custom_metadata.metadata.unwrap().visibility,
+            "public"
+        );
     }
-} 
+}

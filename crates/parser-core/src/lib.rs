@@ -11,7 +11,7 @@ pub mod utils;
 
 // Re-export commonly used types
 pub use ast_grep_language::{LanguageExt, SupportLang};
-pub use fqn::{Fqn, FQNPart, ByteRange};
+pub use fqn::{ByteRange, FQNPart, Fqn};
 pub use parser::{LanguageParser, ParseResult, SupportedLanguage};
 pub use rules::{MatchInfo, RuleManager};
 pub use utils::{Position, Range};

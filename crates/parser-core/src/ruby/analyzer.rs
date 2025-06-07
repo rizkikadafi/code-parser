@@ -20,9 +20,9 @@ impl RubyAnalyzer {
 
     /// Analyze Ruby code and extract definitions with FQN computation
     pub fn analyze(
-        &self, 
+        &self,
         matches: &[MatchWithNodes],
-        parser_result: &ParseResult
+        parser_result: &ParseResult,
     ) -> crate::Result<RubyAnalysisResult> {
         let (ruby_node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parser_result.ast);
         // Extract definitions using the unified function with FQN computation
@@ -89,9 +89,7 @@ impl RubyAnalysisResult {
     pub fn fqn_strings(&self) -> Vec<String> {
         self.definitions
             .iter()
-            .filter_map(|def| {
-                def.fqn.as_ref().map(|fqn| ruby_fqn_to_string(fqn))
-            })
+            .filter_map(|def| def.fqn.as_ref().map(ruby_fqn_to_string))
             .collect()
     }
 }
@@ -99,9 +97,9 @@ impl RubyAnalysisResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{parser::GenericParser, ruby::definitions::DefinitionType, LanguageParser};
     use crate::parser::SupportedLanguage;
     use crate::rules::{run_rules, RuleManager};
+    use crate::{parser::GenericParser, ruby::definitions::DefinitionType, LanguageParser};
 
     #[test]
     fn test_analyzer_creation() {
@@ -176,7 +174,7 @@ end
         // Check FQN functionality
         let fqn_strings = result.fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
-        
+
         println!("Found FQN strings: {:?}", fqn_strings);
 
         // Print results for debugging
@@ -185,8 +183,8 @@ end
             if let Some(fqn) = &def.fqn {
                 println!(
                     "  {:?}: {} -> {} (line {})",
-                    def.definition_type, 
-                    def.name, 
+                    def.definition_type,
+                    def.name,
                     ruby_fqn_to_string(fqn),
                     def.match_info.range.start.line
                 );
@@ -264,7 +262,10 @@ end
 
         // Test FQN functionality with nested structures
         let definitions_with_fqn = result.definitions_with_fqn();
-        assert!(!definitions_with_fqn.is_empty(), "Should have definitions with FQNs");
+        assert!(
+            !definitions_with_fqn.is_empty(),
+            "Should have definitions with FQNs"
+        );
 
         for def in &definitions_with_fqn {
             let fqn_string = ruby_fqn_to_string(def.fqn.as_ref().unwrap());
@@ -310,12 +311,15 @@ end
 
         // Test definitions_with_fqn
         let defs_with_fqn = result.definitions_with_fqn();
-        assert!(!defs_with_fqn.is_empty(), "Should have definitions with FQNs");
+        assert!(
+            !defs_with_fqn.is_empty(),
+            "Should have definitions with FQNs"
+        );
 
         // Test fqn_strings
         let fqn_strings = result.fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
-        
+
         for fqn_string in &fqn_strings {
             assert!(!fqn_string.is_empty(), "FQN strings should not be empty");
         }
@@ -398,7 +402,10 @@ end
 
         // Test FQN functionality
         let definitions_with_fqn = result.definitions_with_fqn();
-        assert!(!definitions_with_fqn.is_empty(), "Should have definitions with FQNs");
+        assert!(
+            !definitions_with_fqn.is_empty(),
+            "Should have definitions with FQNs"
+        );
 
         let fqn_strings = result.fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
@@ -411,8 +418,8 @@ end
             if let Some(fqn) = &def.fqn {
                 println!(
                     "  {:?}: {} -> {} (line {})",
-                    def.definition_type, 
-                    def.name, 
+                    def.definition_type,
+                    def.name,
                     ruby_fqn_to_string(fqn),
                     def.match_info.range.start.line
                 );
@@ -726,10 +733,7 @@ end
         );
 
         // Verify we have FQN strings
-        assert!(
-            !all_fqn_strings.is_empty(),
-            "Should have FQN strings"
-        );
+        assert!(!all_fqn_strings.is_empty(), "Should have FQN strings");
 
         // Test that key definitions are found across fixtures
         let key_definitions = [
@@ -811,9 +815,12 @@ end
         // Test FQN functionality
         let definitions_with_fqn = result.definitions_with_fqn();
         let fqn_strings = result.fqn_strings();
-        
-        assert_eq!(definitions_with_fqn.len(), fqn_strings.len(), 
-                   "Number of definitions with FQN should match number of FQN strings");
+
+        assert_eq!(
+            definitions_with_fqn.len(),
+            fqn_strings.len(),
+            "Number of definitions with FQN should match number of FQN strings"
+        );
 
         println!("Filtering and grouping tests passed for sample.rb");
 
