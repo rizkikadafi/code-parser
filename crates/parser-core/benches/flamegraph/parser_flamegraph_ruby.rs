@@ -2,7 +2,7 @@ use parser_core::{
     parser::{GenericParser, LanguageParser, SupportedLanguage},
     rules::{
         extract_all_env_vars, filter_matches_by_rule_id, group_matches_by_rule_id, run_rules,
-        RuleEngine, RuleManager,
+        RuleManager,
     },
 };
 
@@ -90,21 +90,12 @@ result = analyzer.process
 "#;
 
     let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-    let mut rule_manager = RuleManager::new();
-    rule_manager
-        .load_language_rules(SupportedLanguage::Ruby)
-        .unwrap();
-    let lang_rules = rule_manager
-        .get_language_rules(SupportedLanguage::Ruby)
-        .unwrap();
-    let all_rules = lang_rules.all_rules();
-
-    let engine = RuleEngine::new(&all_rules);
+    let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
 
     let parse_result = parser
         .parse(complex_ruby_code, Some("analyzer.rb"))
         .unwrap();
-    let matches = run_rules(&parse_result.ast, Some("analyzer.rb"), &engine);
+    let matches = run_rules(&parse_result.ast, Some("analyzer.rb"), &rule_manager);
 
     if !matches.is_empty() {
         let rule_id = &matches[0].rule_id;

@@ -1,6 +1,6 @@
-//! ast-grep rule execution engine
-
+//! Rule loading and management system for ast-grep
 use crate::{
+    parser::SupportedLanguage,
     utils::{Position, Range},
     Result,
 };
@@ -61,7 +61,7 @@ impl MatchInfo {
         self.env.contains_key(name)
     }
 
-    /// Get all environment variable names
+    /// Get all variable names
     pub fn env_names(&self) -> Vec<&str> {
         self.env.keys().map(|s| s.as_str()).collect()
     }
@@ -77,23 +77,55 @@ impl MatchInfo {
     }
 }
 
-/// Core rule execution engine
-pub struct RuleEngine<'a> {
-    combined_scan: Option<CombinedScan<'a, SupportLang>>,
+/// Combined rule manager that loads rules and executes them for a specific language
+pub struct RuleManager {
+    /// The target language
+    pub language: SupportedLanguage,
+
+    /// Pre-compiled rule scanner so that we can execute rules efficiently
+    /// We save this to avoid re-compiling the rules for each execution
+    combined_scan: CombinedScan<'static, SupportLang>,
+
+    /// The loaded rules (for reference/debugging)
+    rules: Vec<&'static RuleConfig<SupportLang>>,
 }
 
-impl<'a> Default for RuleEngine<'a> {
-    fn default() -> Self {
-        Self::new(&[])
-    }
-}
-
-impl<'a> RuleEngine<'a> {
-    /// Create a new rule engine
-    pub fn new(rules: &'a [&'a RuleConfig<SupportLang>]) -> Self {
-        Self {
-            combined_scan: Some(CombinedScan::new(rules.to_vec())),
+impl RuleManager {
+    /// Create a new rule manager for a specific language
+    /// Panics if no rules are available for the language
+    pub fn new(language: SupportedLanguage) -> Self {
+        let rules = Self::load_rules_for_language(language);
+        if rules.is_empty() {
+            panic!("No rules available for language: {:?}", language);
         }
+
+        let combined_scan = CombinedScan::new(rules.clone());
+
+        Self {
+            language,
+            combined_scan,
+            rules,
+        }
+    }
+
+    /// Load rules from RULES_CONFIG for the specified language
+    fn load_rules_for_language(
+        language: SupportedLanguage,
+    ) -> Vec<&'static RuleConfig<SupportLang>> {
+        match language {
+            SupportedLanguage::Ruby => {
+                let ruby_rules = &*crate::ruby::ruby_ast::RULES_CONFIG;
+                ruby_rules.iter().collect()
+            }
+            _ => {
+                panic!("Language {:?} is not supported yet", language);
+            }
+        }
+    }
+
+    /// Get all rules as a reference
+    pub fn rules(&self) -> &[&'static RuleConfig<SupportLang>] {
+        &self.rules
     }
 
     /// Execute rules against an AST and return matches
@@ -102,12 +134,8 @@ impl<'a> RuleEngine<'a> {
         ast: &AstGrep<StrDoc<SupportLang>>,
         file_path: Option<&str>,
     ) -> Result<Vec<MatchInfo>> {
-        if self.combined_scan.is_none() {
-            return Ok(Vec::new());
-        }
-
         // Execute the scan
-        let scan_result = self.combined_scan.as_ref().unwrap().scan(ast, false);
+        let scan_result = self.combined_scan.scan(ast, false);
         let mut results = Vec::new();
 
         for (rule, matches) in scan_result.matches {
@@ -141,9 +169,9 @@ impl<'a> RuleEngine<'a> {
 pub fn run_rules(
     ast: &AstGrep<StrDoc<SupportLang>>,
     file_path: Option<&str>,
-    engine: &RuleEngine,
+    manager: &RuleManager,
 ) -> Vec<MatchInfo> {
-    engine.execute_rules(ast, file_path).unwrap_or_else(|e| {
+    manager.execute_rules(ast, file_path).unwrap_or_else(|e| {
         tracing::error!("Failed to execute rules: {}", e);
         Vec::new()
     })
@@ -236,7 +264,7 @@ pub fn group_matches_by_rule_id(matches: &[MatchInfo]) -> HashMap<String, Vec<&M
     grouped
 }
 
-/// Extract all environment variables from matches
+/// Extract all variables from matches
 pub fn extract_all_env_vars(matches: &[MatchInfo]) -> Vec<(String, String)> {
     let mut vars = Vec::new();
     for m in matches {
@@ -250,6 +278,7 @@ pub fn extract_all_env_vars(matches: &[MatchInfo]) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ast_grep_language::LanguageExt;
 
     #[test]
     fn test_env_node_creation() {
@@ -279,10 +308,10 @@ mod tests {
     }
 
     #[test]
-    fn test_rule_engine_creation() {
-        let _engine = RuleEngine::new(&[]);
-        // Engine created successfully
-        assert!(true);
+    fn test_rule_manager_creation() {
+        let manager = RuleManager::new(SupportedLanguage::Ruby);
+        assert_eq!(manager.language, SupportedLanguage::Ruby);
+        assert!(manager.rules().len() > 0);
     }
 
     #[test]
@@ -309,5 +338,37 @@ mod tests {
         let filtered = filter_matches_by_rule_id(&matches, "rule1");
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].rule_id, "rule1");
+    }
+
+    #[test]
+    fn test_ruby_rule_manager() {
+        let manager = RuleManager::new(SupportedLanguage::Ruby);
+
+        // Verify rules are loaded
+        assert_eq!(manager.language, SupportedLanguage::Ruby);
+        assert_eq!(manager.rules().len(), 1); // definitions only
+
+        // Test rule execution
+        let ruby_code = "class Test\n  def hello\n    puts 'world'\n  end\nend";
+        let ast = SupportedLanguage::Ruby
+            .to_support_lang()
+            .ast_grep(ruby_code);
+        let matches = manager.execute_rules(&ast, Some("test.rb")).unwrap();
+
+        // Should find the class definition
+        assert!(!matches.is_empty());
+        println!("Found {} matches", matches.len());
+        for m in &matches {
+            println!("  Rule: {}, Match: {}", m.rule_id, m.matched.trim());
+        }
+    }
+
+    #[test]
+    fn test_ruby_rules_functionality() {
+        let manager = RuleManager::new(SupportedLanguage::Ruby);
+
+        // Verify rule IDs
+        let rule_ids: Vec<_> = manager.rules().iter().map(|r| &r.id).collect();
+        assert!(rule_ids.contains(&&"ruby-definitions".to_string()));
     }
 }

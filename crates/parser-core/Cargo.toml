@@ -24,13 +24,8 @@ tempfile = { workspace = true }
 
 # Criterion benchmarks
 [[bench]]
-name = "parser_benchmark_e2e"
-path = "benches/criterion/parser_benchmark_e2e.rs"
-harness = false
-
-[[bench]]
-name = "parser_benchmark_ruby"
-path = "benches/criterion/parser_benchmark_ruby.rs"
+name = "parser_benchmark_ruby_e2e"
+path = "benches/criterion/parser_benchmark_ruby_e2e.rs"
 harness = false
 
 # Flamegraph benchmarks

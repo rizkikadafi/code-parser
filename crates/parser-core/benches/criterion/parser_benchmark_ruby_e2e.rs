@@ -1,13 +1,9 @@
 use criterion::{black_box, criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
 use parser_core::{
-    parser::{
-        detect_language_from_path, parse_with_auto_detection, GenericParser, LanguageParser,
-        SupportedLanguage,
-    },
-    ruby::ruby_ast::RULES_CONFIG,
+    parser::{GenericParser, LanguageParser, SupportedLanguage},
     rules::{
         extract_all_env_vars, filter_matches_by_rule_id, group_matches_by_rule_id, run_rules,
-        RuleEngine, RuleManager,
+        RuleManager,
     },
 };
 
@@ -119,73 +115,19 @@ end
                 || {
                     // Setup: create fresh instances for each iteration
                     let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-                    let mut rule_manager = RuleManager::new();
-                    rule_manager
-                        .load_language_rules(SupportedLanguage::Ruby)
-                        .unwrap();
+                    let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
                     (parser, rule_manager)
                 },
                 |(parser, rule_manager)| {
                     // The actual workflow being benchmarked
-                    let lang = detect_language_from_path("test.rb").unwrap();
                     let parse_result = parser.parse(black_box(code), Some("test.rb")).unwrap();
-                    let lang_rules = rule_manager.get_language_rules(lang).unwrap();
-                    let all_rules = lang_rules.all_rules();
-                    let engine = RuleEngine::new(&all_rules);
-                    let _matches = run_rules(&parse_result.ast, Some("test.rb"), &engine);
+                    let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
                 },
                 BatchSize::SmallInput,
             )
         });
     }
     group.finish();
-
-    // Benchmark auto-detection workflow
-    let mut auto_group = c.benchmark_group("auto_detection_workflow");
-    for (name, code) in &code_samples {
-        auto_group.bench_with_input(BenchmarkId::new("auto_parse", name), code, |b, code| {
-            b.iter(|| {
-                let _result = parse_with_auto_detection(black_box(code), "test.rb").unwrap();
-            })
-        });
-    }
-    auto_group.finish();
-
-    // Benchmark multi-language detection
-    c.bench_function("multi_language_detection", |b| {
-        let files = [
-            "app.rb",
-            "script.py",
-            "main.js",
-            "index.ts",
-            "main.go",
-            "lib.rs",
-            "controller.rb",
-            "model.py",
-            "component.jsx",
-            "service.ts",
-            "handler.go",
-            "mod.rs",
-        ];
-        b.iter(|| {
-            for file in &files {
-                black_box(detect_language_from_path(black_box(file)).unwrap());
-            }
-        })
-    });
-
-    // Benchmark rule manager operations
-    c.bench_function("rule_manager_full_cycle", |b| {
-        b.iter(|| {
-            let mut manager = RuleManager::new();
-            manager
-                .load_language_rules(SupportedLanguage::Ruby)
-                .unwrap();
-            let _stats = manager.stats();
-            let _supported = manager.supported_languages();
-            let _has_rules = manager.has_language_rules(SupportedLanguage::Ruby);
-        })
-    });
 
     // Memory pressure test - parsing multiple files
     c.bench_function("memory_pressure_parsing", |b| {
@@ -208,43 +150,16 @@ end
         })
     });
 
-    // Rule Engine specific benchmarks
-    let mut rule_engine_group = c.benchmark_group("rule_engine_operations");
-
     // Setup for rule engine benchmarks
     let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
     let complex_code = code_samples[2].1; // Use the complex code sample
     let parse_result = parser.parse(complex_code, Some("complex.rb")).unwrap();
-    let mut rule_manager = RuleManager::new();
-    rule_manager
-        .load_language_rules(SupportedLanguage::Ruby)
-        .unwrap();
-    let lang_rules = rule_manager
-        .get_language_rules(SupportedLanguage::Ruby)
-        .unwrap();
-    let all_rules = lang_rules.all_rules();
+    let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
 
-    rule_engine_group.bench_function("rule_engine_vs_convenience", |b| {
-        let engine = RuleEngine::new(&all_rules);
-        b.iter(|| {
-            // Compare direct engine usage vs convenience function
-            let engine_matches = engine
-                .execute_rules(black_box(&parse_result.ast), Some("complex.rb"))
-                .unwrap();
-
-            let convenience_matches =
-                run_rules(black_box(&parse_result.ast), Some("complex.rb"), &engine);
-
-            black_box((engine_matches.len(), convenience_matches.len()))
-        })
-    });
-
-    // Benchmark match processing operations
-    let engine = RuleEngine::new(&all_rules);
-    let matches = run_rules(&parse_result.ast, Some("complex.rb"), &engine);
+    let matches = run_rules(&parse_result.ast, Some("complex.rb"), &rule_manager);
 
     if !matches.is_empty() {
-        rule_engine_group.bench_function("match_processing_pipeline", |b| {
+        c.bench_function("match_processing_pipeline", |b| {
             let rule_id = &matches[0].rule_id;
             b.iter(|| {
                 let filtered = filter_matches_by_rule_id(black_box(&matches), black_box(rule_id));
@@ -253,18 +168,7 @@ end
                 black_box((filtered.len(), grouped.len(), env_vars.len()))
             })
         });
-
-        rule_engine_group.bench_function("lazy_static_vs_manager", |b| {
-            b.iter(|| {
-                // Compare lazy static access vs rule manager
-                let lazy_rules = &*RULES_CONFIG;
-                let manager_rules = lang_rules.all_rules();
-                black_box((lazy_rules.len(), manager_rules.len()))
-            })
-        });
     }
-
-    rule_engine_group.finish();
 }
 
 criterion_group!(benches, bench_e2e);

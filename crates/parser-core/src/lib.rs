@@ -1,7 +1,7 @@
 //! GitLab Code Parser Core
 //!
 //! A foundational library for parsing and analyzing code across multiple programming languages
-//! using `ast-grep` for pattern matching and AST analysis.
+//! using `ast-grep` and `tree-sitter` for pattern matching and AST analysis.
 
 pub mod parser;
 pub mod ruby;
@@ -11,7 +11,7 @@ pub mod utils;
 // Re-export commonly used types
 pub use ast_grep_language::{LanguageExt, SupportLang};
 pub use parser::{LanguageParser, ParseResult, SupportedLanguage};
-pub use rules::{MatchInfo, RuleEngine, RuleLoader};
+pub use rules::{MatchInfo, RuleManager};
 pub use utils::{Position, Range};
 
 /// The main result type for parsing operations
@@ -113,38 +113,28 @@ squared = MathUtils.square(result)
 
     #[test]
     fn test_rule_loading_and_execution() -> Result<()> {
-        // 1. Create rule manager
-        let mut rule_manager = RuleManager::new();
-
-        // 2. Test language detection
+        // 1. Test language detection
         let language = detect_language_from_path("test.rb")?;
         assert_eq!(language, SupportedLanguage::Ruby);
 
-        // 3. Load embedded rules
-        rule_manager.load_language_rules(language)?;
+        // 2. Create rule manager (automatically loads rules)
+        let rule_manager = RuleManager::new(language);
         println!("Successfully loaded embedded rules for {}", language);
 
-        if let Some(lang_rules) = rule_manager.get_language_rules(language) {
-            println!("  Total rule sets: {}", lang_rules.rule_sets.len());
-            println!("  Total rules: {}", lang_rules.rule_count());
+        // 3. Test rule execution
+        if rule_manager.rules().len() > 0 {
+            let ruby_code = "class Test\n  def hello\n    puts 'world'\n  end\nend";
+            let ast = language.to_support_lang().ast_grep(ruby_code);
+            let matches = run_rules(&ast, Some("test.rb"), &rule_manager);
 
-            // Test rule execution with embedded rules
-            if lang_rules.has_rules() {
-                let ruby_code = "class Test\n  def hello\n    puts 'world'\n  end\nend";
-                let ast = language.to_support_lang().ast_grep(ruby_code);
-                let all_rules = lang_rules.all_rules();
-                let engine = RuleEngine::new(&all_rules);
-                let matches = run_rules(&ast, Some("test.rb"), &engine);
-
-                println!("  Found {} matches", matches.len());
-                for (i, m) in matches.iter().take(5).enumerate() {
-                    println!(
-                        "    Match {}: {} (rule: {})",
-                        i + 1,
-                        m.matched.trim(),
-                        m.rule_id
-                    );
-                }
+            println!("  Found {} matches", matches.len());
+            for (i, m) in matches.iter().take(5).enumerate() {
+                println!(
+                    "    Match {}: {} (rule: {})",
+                    i + 1,
+                    m.matched.trim(),
+                    m.rule_id
+                );
             }
         }
 
@@ -155,11 +145,6 @@ squared = MathUtils.square(result)
     fn test_cross_language_support() -> Result<()> {
         let languages = [
             ("test.rb", SupportedLanguage::Ruby),
-            ("test.py", SupportedLanguage::Python),
-            ("test.js", SupportedLanguage::JavaScript),
-            ("test.ts", SupportedLanguage::TypeScript),
-            ("test.go", SupportedLanguage::Go),
-            ("test.rs", SupportedLanguage::Rust),
         ];
 
         for (file_path, expected_lang) in languages {
@@ -184,7 +169,7 @@ squared = MathUtils.square(result)
 
     #[test]
     fn test_utility_functions() {
-        use crate::rules::engine::filter_matches_by_rule_id;
+        use crate::rules::filter_matches_by_rule_id;
 
         // Create some sample matches
         let matches = vec![

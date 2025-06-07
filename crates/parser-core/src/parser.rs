@@ -12,11 +12,6 @@ use std::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SupportedLanguage {
     Ruby,
-    Python,
-    JavaScript,
-    TypeScript,
-    Go,
-    Rust,
 }
 
 impl SupportedLanguage {
@@ -24,11 +19,6 @@ impl SupportedLanguage {
     pub fn to_support_lang(&self) -> SupportLang {
         match self {
             SupportedLanguage::Ruby => SupportLang::Ruby,
-            SupportedLanguage::Python => SupportLang::Python,
-            SupportedLanguage::JavaScript => SupportLang::JavaScript,
-            SupportedLanguage::TypeScript => SupportLang::TypeScript,
-            SupportedLanguage::Go => SupportLang::Go,
-            SupportedLanguage::Rust => SupportLang::Rust,
         }
     }
 
@@ -36,11 +26,6 @@ impl SupportedLanguage {
     pub fn as_str(&self) -> &'static str {
         match self {
             SupportedLanguage::Ruby => "ruby",
-            SupportedLanguage::Python => "python",
-            SupportedLanguage::JavaScript => "javascript",
-            SupportedLanguage::TypeScript => "typescript",
-            SupportedLanguage::Go => "go",
-            SupportedLanguage::Rust => "rust",
         }
     }
 
@@ -48,11 +33,6 @@ impl SupportedLanguage {
     pub fn from_str(s: &str) -> Result<Self> {
         match s.to_lowercase().as_str() {
             "ruby" | "rb" => Ok(SupportedLanguage::Ruby),
-            "python" | "py" => Ok(SupportedLanguage::Python),
-            "javascript" | "js" => Ok(SupportedLanguage::JavaScript),
-            "typescript" | "ts" => Ok(SupportedLanguage::TypeScript),
-            "go" => Ok(SupportedLanguage::Go),
-            "rust" | "rs" => Ok(SupportedLanguage::Rust),
             _ => Err(Error::UnsupportedLanguage(s.to_string())),
         }
     }
@@ -61,11 +41,6 @@ impl SupportedLanguage {
     pub fn file_extensions(&self) -> &'static [&'static str] {
         match self {
             SupportedLanguage::Ruby => &["rb", "rbw", "rake", "gemspec"],
-            SupportedLanguage::Python => &["py", "pyw", "pyi"],
-            SupportedLanguage::JavaScript => &["js", "mjs", "cjs"],
-            SupportedLanguage::TypeScript => &["ts", "tsx"],
-            SupportedLanguage::Go => &["go"],
-            SupportedLanguage::Rust => &["rs"],
         }
     }
 }
@@ -181,11 +156,6 @@ pub fn detect_language_from_path(file_path: &str) -> Result<SupportedLanguage> {
 
     match extension {
         "rb" | "rbw" | "rake" | "gemspec" => Ok(SupportedLanguage::Ruby),
-        "py" | "pyw" | "pyi" => Ok(SupportedLanguage::Python),
-        "js" | "mjs" | "cjs" => Ok(SupportedLanguage::JavaScript),
-        "ts" | "tsx" => Ok(SupportedLanguage::TypeScript),
-        "go" => Ok(SupportedLanguage::Go),
-        "rs" => Ok(SupportedLanguage::Rust),
         // Unsupported extension
         _ => Err(Error::UnsupportedLanguage(format!(
             "Unsupported file extension: {}",
@@ -194,12 +164,6 @@ pub fn detect_language_from_path(file_path: &str) -> Result<SupportedLanguage> {
     }
 }
 
-/// Parse source code using automatic language detection
-pub fn parse_with_auto_detection(code: &str, file_path: &str) -> Result<ParseResult> {
-    let language = detect_language_from_path(file_path)?;
-    let parser = GenericParser::default_for_language(language);
-    parser.parse(code, Some(file_path))
-}
 
 #[cfg(test)]
 mod tests {
@@ -208,7 +172,6 @@ mod tests {
     #[test]
     fn test_supported_language_conversion() {
         assert_eq!(SupportedLanguage::Ruby.as_str(), "ruby");
-        assert_eq!(SupportedLanguage::Python.as_str(), "python");
     }
 
     #[test]
@@ -217,17 +180,12 @@ mod tests {
             SupportedLanguage::from_str("ruby").unwrap(),
             SupportedLanguage::Ruby
         );
-        assert_eq!(
-            SupportedLanguage::from_str("py").unwrap(),
-            SupportedLanguage::Python
-        );
         assert!(SupportedLanguage::from_str("unknown").is_err());
     }
 
     #[test]
     fn test_file_extensions() {
         assert!(SupportedLanguage::Ruby.file_extensions().contains(&"rb"));
-        assert!(SupportedLanguage::Python.file_extensions().contains(&"py"));
     }
 
     #[test]
@@ -235,10 +193,6 @@ mod tests {
         assert_eq!(
             detect_language_from_path("test.rb").unwrap(),
             SupportedLanguage::Ruby
-        );
-        assert_eq!(
-            detect_language_from_path("script.py").unwrap(),
-            SupportedLanguage::Python
         );
         assert!(detect_language_from_path("unknown.xyz").is_err());
     }
@@ -265,17 +219,6 @@ mod tests {
         assert_eq!(result.language, SupportedLanguage::Ruby);
         assert_eq!(result.file_path, Some("test.rb".to_string()));
         assert!(!result.ast.root().text().is_empty());
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_auto_detection_parse() -> Result<()> {
-        let code = "puts 'Hello, Ruby!'";
-        let result = parse_with_auto_detection(code, "hello.rb")?;
-
-        assert_eq!(result.language, SupportedLanguage::Ruby);
-        assert_eq!(result.file_path, Some("hello.rb".to_string()));
 
         Ok(())
     }
