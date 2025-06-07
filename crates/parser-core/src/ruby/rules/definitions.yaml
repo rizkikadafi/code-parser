@@ -33,7 +33,7 @@ rule:
         pattern: $SINGLETON_METHOD_DEF_NAME
       # Receiver captured implicitly by FQN extraction 
 
-    # Constant assignment: capture constant names
+    # Constant assignment: capture constant names (excluding lambda assignments)
     - all:
         - kind: assignment
         - has:
@@ -43,19 +43,58 @@ rule:
         - has:
             field: right
             pattern: $CONSTANT_VALUE
+        - not:
+            has:
+              field: right
+              kind: call
+              has:
+                field: method
+                kind: identifier
+                pattern: "lambda"
 
-    # Lambda definitions: capture lambda expressions
+    # Lambda definitions: capture lambda expressions assigned to constants/variables
     - all:
-        - kind: lambda
+        - kind: assignment
+        - has:
+            field: left
+            any:
+              - kind: constant
+                pattern: $LAMBDA_CONSTANT_NAME
+              - kind: identifier
+                pattern: $LAMBDA_VARIABLE_NAME
+              - kind: instance_variable
+                pattern: $LAMBDA_INSTANCE_VAR
+              - kind: class_variable
+                pattern: $LAMBDA_CLASS_VAR
+        - has:
+            field: right
+            all:
+              - kind: call
+              - has:
+                  field: method
+                  kind: identifier
+                  pattern: "lambda"
+              - has:
+                  field: block
+                  any:
+                    - kind: do_block
+                    - kind: block
         - pattern: $LAMBDA_DEF
 
-    # Block definitions with parameters: capture do/end blocks with parameters
+    # Block definitions with parameters: capture do/end blocks with parameters (excluding lambda blocks)
     - all:
         - kind: do_block
         - has:
             field: parameters
             pattern: $BLOCK_PARAMS
         - pattern: $BLOCK_DEF
+        - not:
+            inside:
+              kind: call
+              has:
+                field: method
+                kind: identifier
+                pattern: "lambda"
 
     # Proc.new definitions
     - all:
