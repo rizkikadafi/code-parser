@@ -152,7 +152,6 @@ squared = MathUtils.square(result)
             // Test parser creation for each language
             let parser = GenericParser::default_for_language(expected_lang);
             assert_eq!(parser.language(), expected_lang);
-            assert!(parser.can_parse_file(file_path));
         }
 
         Ok(())
@@ -162,7 +161,6 @@ squared = MathUtils.square(result)
     fn test_error_handling() {
         // Test unsupported language
         assert!(detect_language_from_path("unknown.xyz").is_err());
-        assert!(SupportedLanguage::from_str("unknown").is_err());
     }
 
     #[test]

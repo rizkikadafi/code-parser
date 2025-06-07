@@ -8,40 +8,88 @@ use ast_grep_language::{LanguageExt, SupportLang};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// Supported languages for parsing
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum SupportedLanguage {
-    Ruby,
+macro_rules! define_languages {
+    (
+        $(
+            $variant:ident {
+                name: $name:literal,
+                extensions: [$($ext:literal),+],
+                names: [$($lang_name:literal),+]
+            }
+        ),+ $(,)?
+    ) => {
+        /// Supported languages for parsing
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum SupportedLanguage {
+            $($variant),+
+        }
+
+        $(
+            paste::paste! {
+                pub const [<$variant:upper _EXTENSIONS>]: &[&str] = &[$($ext),+];
+            }
+        )+
+
+        impl SupportedLanguage {
+            /// Convert to ast-grep's SupportLang
+            pub fn to_support_lang(&self) -> SupportLang {
+                match self {
+                    $(SupportedLanguage::$variant => SupportLang::$variant),+
+                }
+            }
+
+            pub fn as_str(&self) -> &'static str {
+                match self {
+                    $(SupportedLanguage::$variant => $name),+
+                }
+            }
+
+            pub fn from_str(s: &str) -> Result<Self> {
+                match s.to_lowercase().as_str() {
+                    $($(
+                        $lang_name => Ok(SupportedLanguage::$variant),
+                    )+)+
+                    _ => Err(Error::UnsupportedLanguage(s.to_string())),
+                }
+            }
+
+            pub fn file_extensions(&self) -> &'static [&'static str] {
+                match self {
+                    $(SupportedLanguage::$variant => paste::paste! { &[<$variant:upper _EXTENSIONS>] }),+
+                }
+            }
+        }
+
+        pub fn detect_language_from_path(file_path: &str) -> Result<SupportedLanguage> {
+            let path = std::path::Path::new(file_path);
+            let extension = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .ok_or_else(|| Error::UnsupportedLanguage("No file extension".to_string()))?;
+
+            match extension {
+                $($(
+                    $ext => Ok(SupportedLanguage::$variant),
+                )+)+
+                _ => Err(Error::UnsupportedLanguage(format!(
+                    "Unsupported file extension: {}",
+                    extension
+                ))),
+            }
+        }
+    };
 }
 
-impl SupportedLanguage {
-    /// Convert to ast-grep's SupportLang
-    pub fn to_support_lang(&self) -> SupportLang {
-        match self {
-            SupportedLanguage::Ruby => SupportLang::Ruby,
-        }
-    }
-
-    /// Get the language name as a string
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            SupportedLanguage::Ruby => "ruby",
-        }
-    }
-
-    /// Parse from string
-    pub fn from_str(s: &str) -> Result<Self> {
-        match s.to_lowercase().as_str() {
-            "ruby" | "rb" => Ok(SupportedLanguage::Ruby),
-            _ => Err(Error::UnsupportedLanguage(s.to_string())),
-        }
-    }
-
-    /// Get file extensions for this language
-    pub fn file_extensions(&self) -> &'static [&'static str] {
-        match self {
-            SupportedLanguage::Ruby => &["rb", "rbw", "rake", "gemspec"],
-        }
+define_languages! {
+    Ruby {
+        // string representation of the language
+        name: "ruby",
+        // file extensions that are associated with the language
+        extensions: ["rb", "rbw", "rake", "gemspec"],
+        // names that are associated with the language
+        // eg. for typescript, we have both "typescript" and "javascript"
+        // since the typescript parser can parse both javascript and typescript files
+        names: ["ruby"]
     }
 }
 
@@ -76,27 +124,13 @@ pub struct ParseResult {
 
 /// Core trait for language parsers
 pub trait LanguageParser {
-    /// Parse source code and return matches
     fn parse(&self, code: &str, file_path: Option<&str>) -> Result<ParseResult>;
 
-    /// Get the supported language
     fn language(&self) -> SupportedLanguage;
 
-    /// Validate that the parser can handle the given file
-    fn can_parse_file(&self, file_path: &str) -> bool {
-        if let Some(ext) = std::path::Path::new(file_path).extension() {
-            if let Some(ext_str) = ext.to_str() {
-                return self.language().file_extensions().contains(&ext_str);
-            }
-        }
-        false
-    }
-
-    /// Parse AST from source code
     fn parse_ast(&self, code: &str) -> Result<AstGrep<StrDoc<SupportLang>>> {
         let ast = self.language().to_support_lang().ast_grep(code);
 
-        // Validate the AST was created successfully
         if ast.root().text().is_empty() && !code.is_empty() {
             return Err(Error::Parse(
                 "Failed to parse AST - empty result".to_string(),
@@ -114,17 +148,14 @@ pub struct GenericParser {
 }
 
 impl GenericParser {
-    /// Create a new parser for the specified language
     pub fn new(language: SupportedLanguage) -> Self {
         Self { language }
     }
 
-    /// Create a parser with default configuration
     pub fn default_for_language(language: SupportedLanguage) -> Self {
         Self::new(language)
     }
 
-    /// Get the language
     pub fn language(&self) -> SupportedLanguage {
         self.language
     }
@@ -132,7 +163,6 @@ impl GenericParser {
 
 impl LanguageParser for GenericParser {
     fn parse(&self, code: &str, file_path: Option<&str>) -> Result<ParseResult> {
-        // Parse the AST
         let ast = self.parse_ast(code)?;
 
         Ok(ParseResult {
@@ -144,23 +174,6 @@ impl LanguageParser for GenericParser {
 
     fn language(&self) -> SupportedLanguage {
         self.language
-    }
-}
-
-pub fn detect_language_from_path(file_path: &str) -> Result<SupportedLanguage> {
-    let path = std::path::Path::new(file_path);
-    let extension = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .ok_or_else(|| Error::UnsupportedLanguage("No file extension".to_string()))?;
-
-    match extension {
-        "rb" | "rbw" | "rake" | "gemspec" => Ok(SupportedLanguage::Ruby),
-        // Unsupported extension
-        _ => Err(Error::UnsupportedLanguage(format!(
-            "Unsupported file extension: {}",
-            extension
-        ))),
     }
 }
 
@@ -188,6 +201,16 @@ mod tests {
     }
 
     #[test]
+    fn test_all_file_extensions() {
+        let extensions = SupportedLanguage::Ruby.file_extensions();
+        assert!(extensions.contains(&"rb"));
+        assert!(extensions.contains(&"rbw"));
+        assert!(extensions.contains(&"rake"));
+        assert!(extensions.contains(&"gemspec"));
+        assert_eq!(extensions.len(), 4);
+    }
+
+    #[test]
     fn test_language_detection() {
         assert_eq!(
             detect_language_from_path("test.rb").unwrap(),
@@ -203,13 +226,6 @@ mod tests {
     }
 
     #[test]
-    fn test_can_parse_file() {
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        assert!(parser.can_parse_file("test.rb"));
-        assert!(!parser.can_parse_file("test.py"));
-    }
-
-    #[test]
     fn test_parse_simple_ruby() -> Result<()> {
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let code = "class Test\n  def hello\n    puts 'world'\n  end\nend";
@@ -220,5 +236,111 @@ mod tests {
         assert!(!result.ast.root().text().is_empty());
 
         Ok(())
+    }
+
+    #[test]
+    fn test_load_rules_from_yaml() {
+        // Test that the function exists and can handle basic cases
+        // The actual YAML format is complex, so we just test basic functionality
+        let valid_yaml = r#"
+id: test-rule
+language: Ruby
+rule:
+  pattern: "puts $MSG"
+"#;
+
+        let result =
+            std::panic::catch_unwind(|| load_rules_from_yaml(valid_yaml, SupportedLanguage::Ruby));
+        assert!(result.is_ok(), "Function should not panic on input");
+
+        // Test with completely invalid YAML - this should panic due to .expect()
+        let invalid_yaml = "not: yaml: content: [unclosed";
+        let result = std::panic::catch_unwind(|| {
+            load_rules_from_yaml(invalid_yaml, SupportedLanguage::Ruby)
+        });
+        assert!(result.is_err(), "Function should panic on invalid YAML");
+    }
+
+    #[test]
+    fn test_display_implementation() {
+        assert_eq!(format!("{}", SupportedLanguage::Ruby), "ruby");
+    }
+
+    #[test]
+    fn test_language_detection_edge_cases() {
+        let result = detect_language_from_path("Gemfile");
+        assert!(result.is_err());
+
+        let result = detect_language_from_path("");
+        assert!(result.is_err());
+
+        let result = detect_language_from_path("test.");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_default_for_language() {
+        let parser1 = GenericParser::new(SupportedLanguage::Ruby);
+        let parser2 = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        assert_eq!(parser1.language(), parser2.language());
+    }
+
+    #[test]
+    fn test_parse_result_fields() -> Result<()> {
+        let parser = GenericParser::new(SupportedLanguage::Ruby);
+        let code = "puts 'hello'";
+        let result = parser.parse(code, Some("test.rb"))?;
+
+        assert_eq!(result.language, SupportedLanguage::Ruby);
+        assert_eq!(result.file_path, Some("test.rb".to_string()));
+        assert_eq!(result.ast.root().text(), code);
+
+        // Test parse without file path
+        let result_no_path = parser.parse(code, None)?;
+        assert_eq!(result_no_path.file_path, None);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_parse_ast_error_handling() {
+        let parser = GenericParser::new(SupportedLanguage::Ruby);
+
+        // Test with empty code - this should be fine as empty AST is expected for empty input
+        let result = parser.parse_ast("");
+        assert!(result.is_ok());
+
+        // Test normal parsing
+        let valid_result = parser.parse_ast("class Test; end");
+        assert!(valid_result.is_ok());
+        assert!(!valid_result.unwrap().root().text().is_empty());
+
+        // The error condition (empty AST with non-empty code) is very hard to trigger
+        // with tree-sitter Ruby parser since it's robust
+    }
+
+    #[test]
+    fn test_to_support_lang() {
+        let ruby_lang = SupportedLanguage::Ruby.to_support_lang();
+        assert_eq!(ruby_lang, SupportLang::Ruby);
+    }
+
+    #[test]
+    fn test_parser_clone() {
+        let parser = GenericParser::new(SupportedLanguage::Ruby);
+        let cloned = parser.clone();
+        assert_eq!(parser.language(), cloned.language());
+    }
+
+    #[test]
+    fn test_parse_result_clone() {
+        let parser = GenericParser::new(SupportedLanguage::Ruby);
+        let code = "puts 'hello'";
+        let result = parser.parse(code, Some("test.rb")).unwrap();
+
+        let cloned = result.clone();
+        assert_eq!(result.language, cloned.language);
+        assert_eq!(result.file_path, cloned.file_path);
+        assert_eq!(result.ast.root().text(), cloned.ast.root().text());
     }
 }

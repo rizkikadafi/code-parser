@@ -482,6 +482,58 @@ mod tests {
     }
 
     #[test]
+    fn test_match_info_methods() {
+        let mut env = HashMap::new();
+        env.insert(
+            "NAME".to_string(),
+            EnvNode {
+                text: "TestClass".to_string(),
+                range: (0, 6, 0, 15),
+                byte_offset: (6, 15),
+                capture_type: CaptureType::Single,
+            },
+        );
+        env.insert(
+            "BODY".to_string(),
+            EnvNode {
+                text: "method body".to_string(),
+                range: (1, 2, 3, 5),
+                byte_offset: (20, 31),
+                capture_type: CaptureType::Multi,
+            },
+        );
+
+        let match_info = MatchInfo {
+            rule_id: "test-rule".to_string(),
+            range: Range::new(Position::new(0, 0), Position::new(4, 3), (0, 50)),
+            matched: "class TestClass\n  method body\nend".to_string(),
+            file: Some("test.rb".to_string()),
+            language: Some("Ruby".to_string()),
+            env,
+        };
+
+        // Test get_env method
+        assert!(match_info.get_env("NAME").is_some());
+        assert_eq!(match_info.get_env("NAME").unwrap().text, "TestClass");
+        assert!(match_info.get_env("NONEXISTENT").is_none());
+
+        // Test has_env method
+        assert!(match_info.has_env("NAME"));
+        assert!(match_info.has_env("BODY"));
+        assert!(!match_info.has_env("NONEXISTENT"));
+
+        // Test env_names method
+        let names = match_info.env_names();
+        assert_eq!(names.len(), 2);
+        assert!(names.contains(&"NAME"));
+        assert!(names.contains(&"BODY"));
+
+        // Test line_span and byte_length
+        assert_eq!(match_info.line_span(), 5); // 0 to 4 inclusive
+        assert_eq!(match_info.byte_length(), 50);
+    }
+
+    #[test]
     fn test_rule_manager_creation() {
         let manager = RuleManager::new(SupportedLanguage::Ruby);
         assert_eq!(manager.language, SupportedLanguage::Ruby);
@@ -489,8 +541,29 @@ mod tests {
     }
 
     #[test]
+    fn test_run_rules_function() {
+        let manager = RuleManager::new(SupportedLanguage::Ruby);
+        let ruby_code = "class TestClass\n  def test_method\n    puts 'hello'\n  end\nend";
+        let ast = SupportedLanguage::Ruby
+            .to_support_lang()
+            .ast_grep(ruby_code);
+
+        let matches = run_rules(&ast, Some("test.rb"), &manager);
+        assert!(!matches.is_empty());
+
+        let matches_no_path = run_rules(&ast, None, &manager);
+        assert!(!matches_no_path.is_empty());
+
+        for m in &matches {
+            assert_eq!(m.match_info.file, Some("test.rb".to_string()));
+        }
+        for m in &matches_no_path {
+            assert_eq!(m.match_info.file, None);
+        }
+    }
+
+    #[test]
     fn test_filter_matches_by_rule_id() {
-        // Create actual parsed nodes for testing
         let test_code = "class Test1\nend\nclass Test2\nend";
         let ast = SupportedLanguage::Ruby
             .to_support_lang()
@@ -530,24 +603,160 @@ mod tests {
         let filtered = filter_matches_by_rule_id(&matches, "rule1");
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].match_info.rule_id, "rule1");
+
+        let empty_filtered = filter_matches_by_rule_id(&matches, "non-existent");
+        assert_eq!(empty_filtered.len(), 0);
+    }
+
+    #[test]
+    fn test_group_matches_by_rule_id() {
+        let test_code = "class Test1\nend\nclass Test2\nend";
+        let ast = SupportedLanguage::Ruby
+            .to_support_lang()
+            .ast_grep(test_code);
+        let test_node1 = ast.root().child(0).unwrap();
+        let test_node2 = ast.root().child(1).unwrap();
+
+        let matches = vec![
+            MatchWithNodes {
+                match_info: MatchInfo {
+                    rule_id: "rule1".to_string(),
+                    range: Range::new(Position::new(1, 0), Position::new(1, 4), (0, 4)),
+                    matched: "test1".to_string(),
+                    file: None,
+                    language: None,
+                    env: HashMap::new(),
+                },
+                raw_node: test_node1.clone(),
+                env_nodes: HashMap::new(),
+                multi_env_nodes: HashMap::new(),
+            },
+            MatchWithNodes {
+                match_info: MatchInfo {
+                    rule_id: "rule1".to_string(), // Same rule ID
+                    range: Range::new(Position::new(2, 0), Position::new(2, 4), (5, 9)),
+                    matched: "test2".to_string(),
+                    file: None,
+                    language: None,
+                    env: HashMap::new(),
+                },
+                raw_node: test_node2.clone(),
+                env_nodes: HashMap::new(),
+                multi_env_nodes: HashMap::new(),
+            },
+            MatchWithNodes {
+                match_info: MatchInfo {
+                    rule_id: "rule2".to_string(), // Different rule ID
+                    range: Range::new(Position::new(3, 0), Position::new(3, 4), (10, 14)),
+                    matched: "test3".to_string(),
+                    file: None,
+                    language: None,
+                    env: HashMap::new(),
+                },
+                raw_node: test_node1.clone(),
+                env_nodes: HashMap::new(),
+                multi_env_nodes: HashMap::new(),
+            },
+        ];
+
+        let grouped = group_matches_by_rule_id(&matches);
+        assert_eq!(grouped.len(), 2);
+        assert_eq!(grouped.get("rule1").unwrap().len(), 2);
+        assert_eq!(grouped.get("rule2").unwrap().len(), 1);
+
+        let empty_grouped = group_matches_by_rule_id(&[]);
+        assert!(empty_grouped.is_empty());
+    }
+
+    #[test]
+    fn test_extract_all_env_vars() {
+        let mut env1 = HashMap::new();
+        env1.insert(
+            "NAME".to_string(),
+            EnvNode {
+                text: "TestClass".to_string(),
+                range: (0, 6, 0, 15),
+                byte_offset: (6, 15),
+                capture_type: CaptureType::Single,
+            },
+        );
+
+        let mut env2 = HashMap::new();
+        env2.insert(
+            "METHOD".to_string(),
+            EnvNode {
+                text: "test_method".to_string(),
+                range: (1, 6, 1, 17),
+                byte_offset: (20, 31),
+                capture_type: CaptureType::Single,
+            },
+        );
+        env2.insert(
+            "BODY".to_string(),
+            EnvNode {
+                text: "puts 'hello'".to_string(),
+                range: (2, 4, 2, 16),
+                byte_offset: (35, 47),
+                capture_type: CaptureType::Multi,
+            },
+        );
+
+        let matches = vec![
+            MatchInfo {
+                rule_id: "rule1".to_string(),
+                range: Range::new(Position::new(0, 0), Position::new(1, 3), (0, 20)),
+                matched: "class TestClass".to_string(),
+                file: None,
+                language: None,
+                env: env1,
+            },
+            MatchInfo {
+                rule_id: "rule2".to_string(),
+                range: Range::new(Position::new(1, 0), Position::new(3, 5), (20, 50)),
+                matched: "def test_method\n  puts 'hello'\nend".to_string(),
+                file: None,
+                language: None,
+                env: env2,
+            },
+        ];
+
+        let vars = extract_all_env_vars(&matches);
+        assert_eq!(vars.len(), 3);
+
+        // Check that all variables are present
+        let var_names: Vec<_> = vars.iter().map(|(name, _)| name.as_str()).collect();
+        assert!(var_names.contains(&"NAME"));
+        assert!(var_names.contains(&"METHOD"));
+        assert!(var_names.contains(&"BODY"));
+
+        // Check specific values
+        for (name, value) in &vars {
+            match name.as_str() {
+                "NAME" => assert_eq!(value, "TestClass"),
+                "METHOD" => assert_eq!(value, "test_method"),
+                "BODY" => assert_eq!(value, "puts 'hello'"),
+                _ => panic!("Unexpected variable name: {}", name),
+            }
+        }
+
+        // Test with empty matches
+        let empty_vars = extract_all_env_vars(&[]);
+        assert!(empty_vars.is_empty());
     }
 
     #[test]
     fn test_ruby_rule_manager() {
         let manager = RuleManager::new(SupportedLanguage::Ruby);
 
-        // Verify rules are loaded
         assert_eq!(manager.language, SupportedLanguage::Ruby);
         assert_eq!(manager.rules().len(), 1); // definitions only
 
-        // Test rule execution
         let ruby_code = "class Test\n  def hello\n    puts 'world'\n  end\nend";
         let ast = SupportedLanguage::Ruby
             .to_support_lang()
             .ast_grep(ruby_code);
         let matches = manager.execute_rules(&ast, Some("test.rb")).unwrap();
 
-        // Should find the class definition
         assert!(!matches.is_empty());
         println!("Found {} matches", matches.len());
         for m in &matches {
@@ -607,7 +816,6 @@ mod tests {
     fn test_ruby_rules_functionality() {
         let manager = RuleManager::new(SupportedLanguage::Ruby);
 
-        // Verify rule IDs
         let rule_ids: Vec<_> = manager.rules().iter().map(|r| &r.id).collect();
         assert!(rule_ids.contains(&&"ruby-definitions".to_string()));
     }
@@ -616,7 +824,6 @@ mod tests {
     fn test_capture_types() {
         let manager = RuleManager::new(SupportedLanguage::Ruby);
 
-        // Test Ruby code with class and method definitions
         let ruby_code = "class TestClass\n  def test_method\n    puts 'hello'\n  end\nend";
         let ast = SupportedLanguage::Ruby
             .to_support_lang()
@@ -625,26 +832,222 @@ mod tests {
         let matches_with_nodes = manager.execute_rules(&ast, Some("test.rb")).unwrap();
         assert!(!matches_with_nodes.is_empty());
 
-        // Verify capture types are correctly identified
         for match_with_nodes in &matches_with_nodes {
             for (var_name, env_node) in &match_with_nodes.match_info.env {
                 match env_node.capture_type {
                     CaptureType::Single => {
                         println!("Single capture '{}': {}", var_name, env_node.text);
-                        // Verify we have corresponding raw node
                         assert!(match_with_nodes.env_nodes.contains_key(var_name));
                     }
                     CaptureType::Multi => {
                         println!("Multi capture '{}': {}", var_name, env_node.text);
-                        // Verify we have corresponding multi raw nodes
                         assert!(match_with_nodes.multi_env_nodes.contains_key(var_name));
                     }
                     CaptureType::Transformed => {
                         println!("Transformed capture '{}': {}", var_name, env_node.text);
-                        // Transformed captures might not have raw nodes
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn test_capture_type_variants() {
+        let single = CaptureType::Single;
+        let multi = CaptureType::Multi;
+        let transformed = CaptureType::Transformed;
+
+        assert_eq!(format!("{:?}", single), "Single");
+        assert_eq!(format!("{:?}", multi), "Multi");
+        assert_eq!(format!("{:?}", transformed), "Transformed");
+
+        let single_clone = single.clone();
+        assert_eq!(single, single_clone);
+    }
+
+    #[test]
+    fn test_match_with_nodes_structure() {
+        let test_code = "class Test\nend";
+        let ast = SupportedLanguage::Ruby
+            .to_support_lang()
+            .ast_grep(test_code);
+        let test_node = ast.root().child(0).unwrap(); // This will be the class node, not program
+
+        let mut env = HashMap::new();
+        env.insert(
+            "NAME".to_string(),
+            EnvNode {
+                text: "Test".to_string(),
+                range: (0, 6, 0, 10),
+                byte_offset: (6, 10),
+                capture_type: CaptureType::Single,
+            },
+        );
+
+        let mut env_nodes = HashMap::new();
+        env_nodes.insert("NAME".to_string(), test_node.clone());
+
+        let match_with_nodes = MatchWithNodes {
+            match_info: MatchInfo {
+                rule_id: "test-rule".to_string(),
+                range: Range::new(Position::new(0, 0), Position::new(1, 3), (0, 13)),
+                matched: test_code.to_string(),
+                file: Some("test.rb".to_string()),
+                language: Some("Ruby".to_string()),
+                env,
+            },
+            raw_node: test_node.clone(),
+            env_nodes,
+            multi_env_nodes: HashMap::new(),
+        };
+
+        assert_eq!(match_with_nodes.match_info.rule_id, "test-rule");
+        assert_eq!(match_with_nodes.raw_node.kind(), "class");
+        assert!(match_with_nodes.env_nodes.contains_key("NAME"));
+        assert!(match_with_nodes.multi_env_nodes.is_empty());
+    }
+
+    #[test]
+    fn test_rule_execution_error_handling() {
+        let manager = RuleManager::new(SupportedLanguage::Ruby);
+
+        let empty_ast = SupportedLanguage::Ruby.to_support_lang().ast_grep("");
+        let matches = manager.execute_rules(&empty_ast, None);
+        assert!(matches.is_ok());
+
+        let simple_ast = SupportedLanguage::Ruby
+            .to_support_lang()
+            .ast_grep("puts 'hello'");
+        let matches = manager.execute_rules(&simple_ast, Some("simple.rb"));
+        assert!(matches.is_ok());
+    }
+
+    #[test]
+    fn test_env_node_all_fields() {
+        let env_node = EnvNode {
+            text: "example_text".to_string(),
+            range: (1, 5, 2, 10),
+            byte_offset: (15, 27),
+            capture_type: CaptureType::Multi,
+        };
+
+        assert_eq!(env_node.text, "example_text");
+        assert_eq!(env_node.range, (1, 5, 2, 10));
+        assert_eq!(env_node.byte_offset, (15, 27));
+        assert_eq!(env_node.capture_type, CaptureType::Multi);
+    }
+
+    #[test]
+    fn test_match_info_with_captures() {
+        let mut env = HashMap::new();
+        env.insert(
+            "CLASS_NAME".to_string(),
+            EnvNode {
+                text: "MyClass".to_string(),
+                range: (0, 6, 0, 13),
+                byte_offset: (6, 13),
+                capture_type: CaptureType::Single,
+            },
+        );
+        env.insert(
+            "METHODS".to_string(),
+            EnvNode {
+                text: "def foo; end\ndef bar; end".to_string(),
+                range: (1, 2, 3, 5),
+                byte_offset: (16, 41),
+                capture_type: CaptureType::Multi,
+            },
+        );
+
+        let match_info = MatchInfo {
+            rule_id: "class-with-methods".to_string(),
+            range: Range::new(Position::new(0, 0), Position::new(4, 3), (0, 44)),
+            matched: "class MyClass\n  def foo; end\n  def bar; end\nend".to_string(),
+            file: Some("my_class.rb".to_string()),
+            language: Some("Ruby".to_string()),
+            env,
+        };
+
+        assert!(match_info.has_env("CLASS_NAME"));
+        assert!(match_info.has_env("METHODS"));
+        assert!(!match_info.has_env("NONEXISTENT"));
+
+        let class_name = match_info.get_env("CLASS_NAME").unwrap();
+        assert_eq!(class_name.text, "MyClass");
+        assert_eq!(class_name.capture_type, CaptureType::Single);
+
+        let methods = match_info.get_env("METHODS").unwrap();
+        assert_eq!(methods.capture_type, CaptureType::Multi);
+
+        let env_names = match_info.env_names();
+        assert_eq!(env_names.len(), 2);
+        assert!(env_names.contains(&"CLASS_NAME"));
+        assert!(env_names.contains(&"METHODS"));
+
+        assert_eq!(match_info.line_span(), 5);
+        assert_eq!(match_info.byte_length(), 44);
+    }
+
+    #[test]
+    fn test_rule_manager_edge_cases() {
+        let manager = RuleManager::new(SupportedLanguage::Ruby);
+
+        // Test with different types of Ruby code
+        let test_cases = vec![
+            ("", "empty.rb"),
+            ("puts 'hello'", "simple.rb"),
+            ("# just a comment", "comment.rb"),
+            ("1 + 2", "expression.rb"),
+        ];
+
+        for (code, filename) in test_cases {
+            let ast = SupportedLanguage::Ruby.to_support_lang().ast_grep(code);
+            let result = manager.execute_rules(&ast, Some(filename));
+            assert!(result.is_ok(), "Should handle code: {}", code);
+
+            let matches = result.unwrap();
+            for m in &matches {
+                assert_eq!(m.match_info.file, Some(filename.to_string()));
+            }
+        }
+    }
+
+    #[test]
+    fn test_match_info_empty_env() {
+        let match_info = MatchInfo {
+            rule_id: "empty-env-rule".to_string(),
+            range: Range::new(Position::new(0, 0), Position::new(0, 10), (0, 10)),
+            matched: "simple code".to_string(),
+            file: None,
+            language: Some("Ruby".to_string()),
+            env: HashMap::new(),
+        };
+
+        assert!(match_info.env_names().is_empty());
+        assert!(!match_info.has_env("anything"));
+        assert!(match_info.get_env("anything").is_none());
+        assert_eq!(match_info.line_span(), 1);
+        assert_eq!(match_info.byte_length(), 10);
+    }
+
+    #[test]
+    fn test_range_and_position_integration() {
+        use crate::utils::{Position, Range};
+
+        let start = Position::new(1, 5);
+        let end = Position::new(3, 10);
+        let range = Range::new(start, end, (15, 45));
+
+        let match_info = MatchInfo {
+            rule_id: "integration-test".to_string(),
+            range,
+            matched: "test\ncode\nhere".to_string(),
+            file: Some("integration.rb".to_string()),
+            language: Some("Ruby".to_string()),
+            env: HashMap::new(),
+        };
+
+        assert_eq!(match_info.line_span(), 3);
+        assert_eq!(match_info.byte_length(), 30);
     }
 }
