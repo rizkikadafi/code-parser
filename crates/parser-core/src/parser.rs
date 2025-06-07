@@ -44,14 +44,7 @@ macro_rules! define_languages {
                 }
             }
 
-            pub fn from_str(s: &str) -> Result<Self> {
-                match s.to_lowercase().as_str() {
-                    $($(
-                        $lang_name => Ok(SupportedLanguage::$variant),
-                    )+)+
-                    _ => Err(Error::UnsupportedLanguage(s.to_string())),
-                }
-            }
+
 
             pub fn file_extensions(&self) -> &'static [&'static str] {
                 match self {
@@ -184,15 +177,6 @@ mod tests {
     #[test]
     fn test_supported_language_conversion() {
         assert_eq!(SupportedLanguage::Ruby.as_str(), "ruby");
-    }
-
-    #[test]
-    fn test_language_from_str() {
-        assert_eq!(
-            SupportedLanguage::from_str("ruby").unwrap(),
-            SupportedLanguage::Ruby
-        );
-        assert!(SupportedLanguage::from_str("unknown").is_err());
     }
 
     #[test]

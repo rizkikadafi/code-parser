@@ -25,6 +25,15 @@ use ast_grep_language::SupportLang;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Type alias for variables mapping
+type EnvMap = HashMap<String, EnvNode>;
+
+/// Type alias for single captured AST nodes mapping  
+type SingleNodeMap<'t> = HashMap<String, Node<'t, StrDoc<SupportLang>>>;
+
+/// Type alias for multi-captured AST nodes mapping
+type MultiNodeMap<'t> = HashMap<String, Vec<Node<'t, StrDoc<SupportLang>>>>;
+
 /// Type of metavariable capture used in ast-grep patterns
 ///
 /// Metavariables allow patterns to capture and reuse parts of the matched code:
@@ -93,7 +102,7 @@ pub struct MatchInfo {
 
     /// Dictionary of all variables captured by the pattern
     /// Key: variable name (e.g., "NAME"), Value: details about what was captured
-    pub env: HashMap<String, EnvNode>,
+    pub env: EnvMap,
 }
 
 /// Raw AST node information alongside MatchInfo for advanced use cases
@@ -114,11 +123,11 @@ pub struct MatchWithNodes<'t> {
 
     /// Raw AST nodes for single-captured variables ($A, $B, etc.)
     /// Key: variable name, Value: the actual AST node that was captured
-    pub env_nodes: HashMap<String, Node<'t, StrDoc<SupportLang>>>,
+    pub env_nodes: SingleNodeMap<'t>,
 
     /// Raw AST nodes for multi-captured variables ($$$A, $$$B, etc.)
     /// Key: variable name, Value: sequence of AST nodes that were captured
-    pub multi_env_nodes: HashMap<String, Vec<Node<'t, StrDoc<SupportLang>>>>,
+    pub multi_env_nodes: MultiNodeMap<'t>,
 }
 
 impl MatchInfo {
@@ -257,7 +266,7 @@ impl RuleManager {
                 let end_pos = m.end_pos();
                 let node = m.get_node();
 
-                // Convert ast-grep's environment to our structured format
+                // Convert ast-grep's variables to our structured format
                 let (env, env_nodes, multi_env_nodes) = env_to_map_with_nodes(m.get_env());
 
                 // Build high-level match information
@@ -307,19 +316,15 @@ pub fn run_rules<'t>(
 /// (text, positions) and provides access to raw AST nodes for advanced use cases.
 ///
 /// Returns a tuple of:
-/// 1. HashMap<String, EnvNode> - High-level variable information
-/// 2. HashMap<String, Node> - Raw nodes for single captures  
-/// 3. HashMap<String, Vec<Node>> - Raw nodes for multi-captures
+/// 1. EnvMap - High-level variable information
+/// 2. SingleNodeMap - Raw nodes for single captures  
+/// 3. MultiNodeMap - Raw nodes for multi-captures
 ///
 /// Note that this logic has been largely borrowed from
 /// https://github.com/ast-grep/ast-grep.github.io/blob/main/src/utils.rs
 fn env_to_map_with_nodes<'t>(
     env: &MetaVarEnv<'t, StrDoc<SupportLang>>,
-) -> (
-    HashMap<String, EnvNode>,
-    HashMap<String, Node<'t, StrDoc<SupportLang>>>,
-    HashMap<String, Vec<Node<'t, StrDoc<SupportLang>>>>,
-) {
+) -> (EnvMap, SingleNodeMap<'t>, MultiNodeMap<'t>) {
     let mut map = HashMap::new();
     let mut node_map = HashMap::new();
     let mut multi_node_map = HashMap::new();
@@ -776,7 +781,7 @@ mod tests {
             println!("Raw node kind: {}", raw_node.kind());
             println!("Raw node text: {}", raw_node.text());
 
-            // Test access to environment variables' raw nodes (single captures)
+            // Test access to variables' raw nodes (single captures)
             for (var_name, env_node) in &match_with_nodes.env_nodes {
                 println!(
                     "Single capture '{}' raw node kind: {}",
