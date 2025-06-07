@@ -1,6 +1,7 @@
-
 use crate::ruby::definitions::{find_definitions, DefinitionInfo};
+use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
 use crate::rules::MatchWithNodes;
+use crate::ParseResult;
 
 /// Main analyzer for Ruby code that extracts AST data
 pub struct RubyAnalyzer {}
@@ -17,10 +18,15 @@ impl RubyAnalyzer {
         Self {}
     }
 
-    /// Analyze Ruby code and extract definitions
-    pub fn analyze(&self, matches: &[MatchWithNodes]) -> crate::Result<RubyAnalysisResult> {
-        // Extract definitions from matches
-        let definitions = find_definitions(matches);
+    /// Analyze Ruby code and extract definitions with FQN computation
+    pub fn analyze(
+        &self, 
+        matches: &[MatchWithNodes],
+        parser_result: &ParseResult
+    ) -> crate::Result<RubyAnalysisResult> {
+        let (ruby_node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parser_result.ast);
+        // Extract definitions using the unified function with FQN computation
+        let definitions = find_definitions(matches, &ruby_node_fqn_map);
 
         Ok(RubyAnalysisResult { definitions })
     }
@@ -70,6 +76,24 @@ impl RubyAnalysisResult {
             .map(|def| def.name.as_str())
             .collect()
     }
+
+    /// Get all definitions with FQNs
+    pub fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo> {
+        self.definitions
+            .iter()
+            .filter(|def| def.fqn.is_some())
+            .collect()
+    }
+
+    /// Get FQN strings for all definitions that have them
+    pub fn fqn_strings(&self) -> Vec<String> {
+        self.definitions
+            .iter()
+            .filter_map(|def| {
+                def.fqn.as_ref().map(|fqn| ruby_fqn_to_string(fqn))
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -81,7 +105,7 @@ mod tests {
 
     #[test]
     fn test_analyzer_creation() {
-        let analyzer = RubyAnalyzer::new();
+        let _analyzer = RubyAnalyzer::new();
     }
 
     #[test]
@@ -118,7 +142,7 @@ end
         let parse_result = parser.parse(ruby_code, Some("calculator.rb"))?;
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some("calculator.rb"), &rule_manager);
-        let result = analyzer.analyze(&matches)?;
+        let result = analyzer.analyze(&matches, &parse_result)?;
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
@@ -149,13 +173,29 @@ end
             "Should find MathUtils module"
         );
 
+        // Check FQN functionality
+        let fqn_strings = result.fqn_strings();
+        assert!(!fqn_strings.is_empty(), "Should have FQN strings");
+        
+        println!("Found FQN strings: {:?}", fqn_strings);
+
         // Print results for debugging
         println!("Found {} definitions:", result.definitions.len());
         for def in &result.definitions {
-            println!(
-                "  {:?}: {} (line {})",
-                def.definition_type, def.name, def.match_info.range.start.line
-            );
+            if let Some(fqn) = &def.fqn {
+                println!(
+                    "  {:?}: {} -> {} (line {})",
+                    def.definition_type, 
+                    def.name, 
+                    ruby_fqn_to_string(fqn),
+                    def.match_info.range.start.line
+                );
+            } else {
+                println!(
+                    "  {:?}: {} (line {})",
+                    def.definition_type, def.name, def.match_info.range.start.line
+                );
+            }
         }
 
         let counts = result.count_by_type();
@@ -208,7 +248,7 @@ end
         let parse_result = parser.parse(ruby_code, Some("user.rb"))?;
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some("user.rb"), &rule_manager);
-        let result = analyzer.analyze(&matches)?;
+        let result = analyzer.analyze(&matches, &parse_result)?;
 
         // Verify we found various types of definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
@@ -221,6 +261,15 @@ end
         assert!(counts.get(&DefinitionType::Class).unwrap_or(&0) >= &1);
         assert!(counts.get(&DefinitionType::Method).unwrap_or(&0) >= &3);
         assert!(counts.get(&DefinitionType::Constant).unwrap_or(&0) >= &2);
+
+        // Test FQN functionality with nested structures
+        let definitions_with_fqn = result.definitions_with_fqn();
+        assert!(!definitions_with_fqn.is_empty(), "Should have definitions with FQNs");
+
+        for def in &definitions_with_fqn {
+            let fqn_string = ruby_fqn_to_string(def.fqn.as_ref().unwrap());
+            println!("Definition with FQN: {} -> {}", def.name, fqn_string);
+        }
 
         Ok(())
     }
@@ -243,7 +292,7 @@ end
         let parse_result = parser.parse(ruby_code, Some("test.rb"))?;
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-        let result = analyzer.analyze(&matches)?;
+        let result = analyzer.analyze(&matches, &parse_result)?;
 
         // Test definitions_by_name
         let method1_defs = result.definitions_by_name("method1");
@@ -259,6 +308,18 @@ end
         assert!(names.contains(&"method1"));
         assert!(names.contains(&"method2"));
 
+        // Test definitions_with_fqn
+        let defs_with_fqn = result.definitions_with_fqn();
+        assert!(!defs_with_fqn.is_empty(), "Should have definitions with FQNs");
+
+        // Test fqn_strings
+        let fqn_strings = result.fqn_strings();
+        assert!(!fqn_strings.is_empty(), "Should have FQN strings");
+        
+        for fqn_string in &fqn_strings {
+            assert!(!fqn_string.is_empty(), "FQN strings should not be empty");
+        }
+
         Ok(())
     }
 
@@ -268,15 +329,13 @@ end
 
         let analyzer = RubyAnalyzer::new();
 
-        // Create a non-Ruby parse result (this is a bit contrived but tests the check)
+        // Create a valid Ruby parse result
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let mut parse_result = parser.parse("class Test; end", Some("test.rb")).unwrap();
+        let parse_result = parser.parse("class Test; end", Some("test.rb")).unwrap();
 
-        // Artificially change the language to test error handling
-        parse_result.language = SupportedLanguage::Ruby; // This should work
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-        let result = analyzer.analyze(&matches);
+        let result = analyzer.analyze(&matches, &parse_result);
         assert!(result.is_ok(), "Should work with Ruby language");
     }
 
@@ -291,7 +350,7 @@ end
         let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches)?;
+        let result = analyzer.analyze(&matches, &parse_result)?;
 
         // Verify we found definitions
         assert!(
@@ -337,15 +396,32 @@ end
         assert!(names.contains(&"initialize"));
         assert!(names.contains(&"valid_password?"));
 
+        // Test FQN functionality
+        let definitions_with_fqn = result.definitions_with_fqn();
+        assert!(!definitions_with_fqn.is_empty(), "Should have definitions with FQNs");
+
+        let fqn_strings = result.fqn_strings();
+        assert!(!fqn_strings.is_empty(), "Should have FQN strings");
+
         println!(
             "Found {} definitions in sample.rb",
             result.definitions.len()
         );
         for def in &result.definitions {
-            println!(
-                "  {:?}: {} (line {})",
-                def.definition_type, def.name, def.match_info.range.start.line
-            );
+            if let Some(fqn) = &def.fqn {
+                println!(
+                    "  {:?}: {} -> {} (line {})",
+                    def.definition_type, 
+                    def.name, 
+                    ruby_fqn_to_string(fqn),
+                    def.match_info.range.start.line
+                );
+            } else {
+                println!(
+                    "  {:?}: {} (line {})",
+                    def.definition_type, def.name, def.match_info.range.start.line
+                );
+            }
         }
 
         Ok(())
@@ -362,7 +438,7 @@ end
         let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches)?;
+        let result = analyzer.analyze(&matches, &parse_result)?;
 
         // Verify we found definitions
         assert!(
@@ -445,7 +521,7 @@ end
         let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches)?;
+        let result = analyzer.analyze(&matches, &parse_result)?;
 
         // Verify we found definitions
         assert!(
@@ -500,7 +576,7 @@ end
         let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches)?;
+        let result = analyzer.analyze(&matches, &parse_result)?;
 
         // Verify we found definitions
         assert!(
@@ -564,6 +640,7 @@ end
         let mut total_definitions = 0;
         let mut total_counts = std::collections::HashMap::new();
         let mut all_definition_names = std::collections::HashSet::new();
+        let mut all_fqn_strings = std::collections::HashSet::new();
 
         for fixture_path in &fixtures {
             let ruby_code = std::fs::read_to_string(fixture_path)
@@ -573,7 +650,7 @@ end
             let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
             let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
             let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-            let result = analyzer.analyze(&matches)?;
+            let result = analyzer.analyze(&matches, &parse_result)?;
 
             assert!(
                 !result.definitions.is_empty(),
@@ -594,6 +671,11 @@ end
                 all_definition_names.insert(name.to_string());
             }
 
+            // Collect all FQN strings
+            for fqn_string in result.fqn_strings() {
+                all_fqn_strings.insert(fqn_string);
+            }
+
             println!("{}: {} definitions", fixture_path, result.definitions.len());
         }
 
@@ -606,6 +688,7 @@ end
             "Total unique definition names: {}",
             all_definition_names.len()
         );
+        println!("Total unique FQN strings: {}", all_fqn_strings.len());
 
         // Comprehensive assertions
         assert!(
@@ -642,6 +725,12 @@ end
             "Should find at least 25 unique definition names"
         );
 
+        // Verify we have FQN strings
+        assert!(
+            !all_fqn_strings.is_empty(),
+            "Should have FQN strings"
+        );
+
         // Test that key definitions are found across fixtures
         let key_definitions = [
             "AuthenticationService",
@@ -676,7 +765,7 @@ end
         let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches)?;
+        let result = analyzer.analyze(&matches, &parse_result)?;
 
         // Test definitions_of_type filtering
         let all_modules = result.definitions_of_type(&DefinitionType::Module);
@@ -718,6 +807,13 @@ end
             result.definitions.iter().map(|d| d.name.as_str()).collect();
         let names_set: std::collections::HashSet<_> = names.into_iter().collect();
         assert_eq!(names_set, manual_names);
+
+        // Test FQN functionality
+        let definitions_with_fqn = result.definitions_with_fqn();
+        let fqn_strings = result.fqn_strings();
+        
+        assert_eq!(definitions_with_fqn.len(), fqn_strings.len(), 
+                   "Number of definitions with FQN should match number of FQN strings");
 
         println!("Filtering and grouping tests passed for sample.rb");
 

@@ -3,6 +3,7 @@
 //! A foundational library for parsing and analyzing code across multiple programming languages
 //! using `ast-grep` and `tree-sitter` for pattern matching and AST analysis.
 
+pub mod fqn;
 pub mod parser;
 pub mod ruby;
 pub mod rules;
@@ -10,6 +11,7 @@ pub mod utils;
 
 // Re-export commonly used types
 pub use ast_grep_language::{LanguageExt, SupportLang};
+pub use fqn::{Fqn, FQNPart, ByteRange};
 pub use parser::{LanguageParser, ParseResult, SupportedLanguage};
 pub use rules::{MatchInfo, RuleManager};
 pub use utils::{Position, Range};
@@ -17,7 +19,7 @@ pub use utils::{Position, Range};
 // Re-export Ruby-specific functionality
 pub use ruby::{
     analyzer::{RubyAnalysisResult, RubyAnalyzer},
-    definitions::{DefinitionInfo, DefinitionType, Fqn, find_definitions_with_fqn},
+    definitions::{DefinitionInfo, DefinitionType},
 };
 
 /// The main result type for parsing operations
@@ -154,7 +156,7 @@ end
         let parse_result = parser.parse(ruby_code, Some("test.rb"))?;
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-        let result = analyzer.analyze(&matches)?;
+        let result = analyzer.analyze(&matches, &parse_result)?;
 
         // Verify we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
