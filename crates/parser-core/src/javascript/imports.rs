@@ -188,3 +188,82 @@ fn determine_import_info<'a>(
     
     (import_type, None, None, None)
 }
+
+
+
+#[cfg(test)]
+mod js_import_tests {
+    use super::*;
+    use crate::parser::{parse_code, SupportedLang};
+    use crate::javascript::indexing::build_fqn_and_node_indices;
+    use crate::javascript::javascript_ast::RULES_CONFIG;
+    use crate::rules::run_rules;
+    use ast_grep_config::RuleConfig;
+    use ast_grep_core::AstGrep;
+    use std::fs;
+
+    // Helper to run analysis for tests
+    // Returns owned data derived from a leaked AST ('static lifetime)
+    fn run_test_analysis(
+        fixture_code: &str,
+        fixture_path: &str,
+    ) -> (
+        Vec<MatchInfo>, // Contains Node<'static> implicitly
+        HashMap<ByteRange, (Node<'static, StrDoc<SupportLang>>, Arc<Vec<String>>)>,
+        HashMap<ByteRange, Node<'static, StrDoc<SupportLang>>>,
+    ) {
+        let lang = SupportedLang::JavaScript;
+        let rules: &'static Vec<RuleConfig<SupportLang>> = &*RULES_CONFIG;
+        let rule_refs: Vec<&RuleConfig<SupportLang>> = rules.iter().collect();
+        let grep = parse_code(fixture_code, lang);
+        let leaked_grep: &'static AstGrep<StrDoc<SupportLang>> = Box::leak(Box::new(grep));
+
+        // 1. Build indices first using the leaked grep ('static nodes)
+        let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(leaked_grep);
+
+        // 2. Run rules using the leaked grep ('static matches)
+        let all_matches = run_rules(leaked_grep, &rule_refs, Some(fixture_path));
+
+        // Log the keys found in the map before returning (optional debug)
+        // let mut sorted_keys: Vec<_> = node_index_map.keys().collect();
+        // sorted_keys.sort();
+        // println!("NodeIndex Map Keys (Sorted): {:?}", sorted_keys);
+
+        // Return the owned maps and matches
+        (all_matches, node_fqn_map, node_index_map)
+    }
+
+    #[test]
+    fn js_test_imports() {
+        // ensure_fixture_dir();
+        let code_path = "src/fixtures/javascript/sample.js";
+        let code_str = fs::read_to_string(code_path)
+            .expect("Unable to read file");
+        // fs::write(fixture_path, fixture_code).expect("Unable to write fixture file");
+
+        // Use the helper to get owned data
+        let (all_matches, node_fqn_map, node_index_map) =
+            run_test_analysis(&code_str, code_path);
+        
+        for m in all_matches {
+            println!("Found JS import: {:?}", m.matched);
+
+        }
+
+        // // Leak the owned data to get 'static references
+        // let leaked_matches: &'static Vec<MatchInfo> = Box::leak(Box::new(all_matches));
+        // let leaked_fqn_map: &'static HashMap<_, _> = Box::leak(Box::new(node_fqn_map));
+        // let leaked_node_index_map: &'static HashMap<_, _> = Box::leak(Box::new(node_index_map));
+
+        // // Create NodeIndex struct from the leaked map
+        // let node_index = crate::javascript::indexing::NodeIndex::new_ref(leaked_node_index_map);
+
+        // // Call the modified find_definitions function
+        // let imports = find_imports(leaked_matches, leaked_fqn_map, &node_index);
+        // println!("imports len {:?}", imports.len());
+
+        // for i in imports {
+        //     println!("Found JS import: {:?}", i.fqn.map(|f| f.to_string()));
+        // }
+    }
+}
