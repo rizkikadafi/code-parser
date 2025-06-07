@@ -172,7 +172,6 @@ impl LanguageParser for GenericParser {
     }
 }
 
-/// Detect language from file extension
 pub fn detect_language_from_path(file_path: &str) -> Result<SupportedLanguage> {
     let path = std::path::Path::new(file_path);
     let extension = path
@@ -180,23 +179,19 @@ pub fn detect_language_from_path(file_path: &str) -> Result<SupportedLanguage> {
         .and_then(|ext| ext.to_str())
         .ok_or_else(|| Error::UnsupportedLanguage("No file extension".to_string()))?;
 
-    for lang in [
-        SupportedLanguage::Ruby,
-        SupportedLanguage::Python,
-        SupportedLanguage::JavaScript,
-        SupportedLanguage::TypeScript,
-        SupportedLanguage::Go,
-        SupportedLanguage::Rust,
-    ] {
-        if lang.file_extensions().contains(&extension) {
-            return Ok(lang);
-        }
+    match extension {
+        "rb" | "rbw" | "rake" | "gemspec" => Ok(SupportedLanguage::Ruby),
+        "py" | "pyw" | "pyi" => Ok(SupportedLanguage::Python),
+        "js" | "mjs" | "cjs" => Ok(SupportedLanguage::JavaScript),
+        "ts" | "tsx" => Ok(SupportedLanguage::TypeScript),
+        "go" => Ok(SupportedLanguage::Go),
+        "rs" => Ok(SupportedLanguage::Rust),
+        // Unsupported extension
+        _ => Err(Error::UnsupportedLanguage(format!(
+            "Unsupported file extension: {}",
+            extension
+        ))),
     }
-
-    Err(Error::UnsupportedLanguage(format!(
-        "Unsupported file extension: {}",
-        extension
-    )))
 }
 
 /// Parse source code using automatic language detection
