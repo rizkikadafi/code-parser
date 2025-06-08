@@ -29,3 +29,9 @@ The specific syntax and conventions for FQNs vary by programming language, but t
   * For a class method `class_method` in `MyClass` within `MyModule`: `MyModule::MyClass::class_method`
   * For a top-level method `top_level_method`: `top_level_method`
   * For a method `valid_password?` in `CredentialsChecker` class, nested under `AuthenticationService` module: `AuthenticationService::CredentialsChecker::valid_password?`
+
+## Language-Specific FQNs
+
+### Ruby
+
+See [Ruby FQN Documentation](./ruby_parser_docs/ruby_parser_overview.md) for more details.

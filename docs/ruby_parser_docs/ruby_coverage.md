@@ -2,6 +2,8 @@
 
 This document provides an overview of Ruby definitions that are currently captured by our parser, along with definitions that should be added in future iterations.
 
+> See the [Ruby Parser](ruby_parser_overview.md) documentation for how the parser works.
+
 ## Currently Supported Definitions
 
 | Definition Type | Status | Description | Example | Capture Variables | FQN Support |
