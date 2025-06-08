@@ -888,12 +888,12 @@ end
         let names = result.definition_names();
         let expected_definitions = [
             "DataProcessing",
-            "Processor", 
+            "Processor",
             "ConfigurationManager",
             "Utilities",
             "Cache",
             "VALIDATOR",
-            "TRANSFORMER", 
+            "TRANSFORMER",
             "CONFIG_VALIDATOR",
             "VERSION",
             "CONFIG",
@@ -937,19 +937,31 @@ end
         println!("Found {} total definitions", result.definitions.len());
         println!("Lambda definitions found:");
         for def in lambda_defs {
-            let fqn_str = def.fqn.as_ref().map(ruby_fqn_to_string).unwrap_or_else(|| "None".to_string());
+            let fqn_str = def
+                .fqn
+                .as_ref()
+                .map(ruby_fqn_to_string)
+                .unwrap_or_else(|| "None".to_string());
             println!("  {} -> {}", def.name, fqn_str);
         }
 
         println!("Block definitions found:");
         for def in block_defs {
-            let fqn_str = def.fqn.as_ref().map(ruby_fqn_to_string).unwrap_or_else(|| "None".to_string());
+            let fqn_str = def
+                .fqn
+                .as_ref()
+                .map(ruby_fqn_to_string)
+                .unwrap_or_else(|| "None".to_string());
             println!("  {} -> {}", def.name, fqn_str);
         }
 
         println!("Attribute definitions found:");
         for def in attr_defs {
-            let fqn_str = def.fqn.as_ref().map(ruby_fqn_to_string).unwrap_or_else(|| "None".to_string());
+            let fqn_str = def
+                .fqn
+                .as_ref()
+                .map(ruby_fqn_to_string)
+                .unwrap_or_else(|| "None".to_string());
             println!("  {} -> {}", def.name, fqn_str);
         }
 

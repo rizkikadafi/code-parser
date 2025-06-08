@@ -37,7 +37,6 @@ pub type RubyFqn = Fqn<RubyFqnPart>;
 /// Ruby-specific helper functions for FQN operations
 /// Since we can't implement methods on the generic Fqn type from another module,
 /// we provide helper functions for Ruby-specific operations
-
 /// Returns the FQN as a string, joined by '::' (Ruby-specific)
 pub fn fqn_to_ruby_string(fqn: &Fqn<String>) -> String {
     fqn.parts.join("::")
@@ -65,7 +64,6 @@ pub type RubyNodeFqnMap<'a> =
 
 /// FQN indexing and computation functionality for Ruby
 /// This handles the core logic for building FQN maps from AST traversal
-
 /// Returns a tuple of (ruby_node_fqn_map, node_index_map) where:
 /// - ruby_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)
 /// - node_index_map: Maps byte ranges to Nodes for efficient lookup
