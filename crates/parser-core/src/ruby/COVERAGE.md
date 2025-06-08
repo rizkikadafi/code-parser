@@ -4,7 +4,7 @@ This document provides an overview of Ruby definitions that are currently captur
 
 ## Currently Supported Definitions
 
-| Definition Type | Status | Description | Example | Environment Variables | FQN Support |
+| Definition Type | Status | Description | Example | Capture Variables | FQN Support |
 |----------------|--------|-------------|---------|---------------------|-------------|
 | **Class** | ✅ Supported | Class definitions with inheritance | `class User < ActiveRecord::Base` | `CLASS_DEF_NAME` | ✅ Full |
 | **Module** | ✅ Supported | Module definitions and namespaces | `module Authentication` | `MODULE_DEF_NAME` | ✅ Full |

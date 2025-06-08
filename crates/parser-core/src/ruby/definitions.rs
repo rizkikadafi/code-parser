@@ -3,7 +3,7 @@ use crate::ruby::ruby_ast::RubyMatchKind;
 use crate::rules::{MatchInfo, MatchWithNodes};
 use std::collections::HashMap;
 
-/// Type-safe constants for environment variable names used in Ruby rule definitions
+/// Type-safe constants for capture variable names used in Ruby rule definitions
 pub mod env_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
     pub const MODULE_DEF_NAME: &str = "MODULE_DEF_NAME";
@@ -47,7 +47,7 @@ pub struct DefinitionInfo {
     pub fqn: Option<RubyFqn>,
     /// The match information from the rule engine
     pub match_info: MatchInfo,
-    /// All captured environment variables for this definition
+    /// All captured variables for this definition
     pub captured_env_vars: HashMap<String, String>,
 }
 
@@ -212,7 +212,7 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
 }
 
 /// Extract definition information that combines DefinitionExtractor with FQN computation
-/// and captures all environment variables
+/// and captures all variables
 fn extract_definition_info(
     match_item: &MatchWithNodes,
     ruby_node_fqn_map: &RubyNodeFqnMap,
@@ -222,7 +222,7 @@ fn extract_definition_info(
     // Try each extractor until we find one that matches
     for extractor in create_definition_extractors() {
         if let Some(name) = (extractor.extractor)(env) {
-            // Capture all environment variables for this definition type
+            // Capture all variables for this definition type
             let mut captured_env_vars = HashMap::new();
 
             // Capture the primary env_vars for this extractor
@@ -262,7 +262,7 @@ fn find_fqn_for_definition(
     env: &std::collections::HashMap<String, crate::rules::EnvNode>,
     ruby_node_fqn_map: &RubyNodeFqnMap,
 ) -> Option<RubyFqn> {
-    // Try to find the environment variable for this definition type
+    // Try to find the capture variable for this definition type
     let env_var_name = match def_type {
         DefinitionType::Class => env_vars::CLASS_DEF_NAME,
         DefinitionType::Module => env_vars::MODULE_DEF_NAME,
@@ -292,7 +292,7 @@ fn find_fqn_for_definition(
     None
 }
 
-/// Helper function to find the appropriate environment variable for lambda definitions
+/// Helper function to find the appropriate capture variable for lambda definitions
 fn find_lambda_env_var(
     env: &std::collections::HashMap<String, crate::rules::EnvNode>,
 ) -> &'static str {
@@ -309,7 +309,7 @@ fn find_lambda_env_var(
     }
 }
 
-/// Helper function to find the appropriate environment variable for proc definitions
+/// Helper function to find the appropriate capture variable for proc definitions
 fn find_proc_env_var(
     env: &std::collections::HashMap<String, crate::rules::EnvNode>,
 ) -> &'static str {
@@ -1245,7 +1245,7 @@ end
 
     #[test]
     fn test_environment_variable_capture() {
-        // Test that environment variables are properly captured
+        // Test that variables are properly captured
         let code = r#"
 module TestModule
   class TestClass
@@ -1272,11 +1272,11 @@ end
         let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = find_definitions(&matches, &ruby_node_fqn_map);
 
-        // Verify environment variables are captured
+        // Verify variables are captured
         for def in &definitions {
             assert!(
                 !def.captured_env_vars.is_empty(),
-                "Definition '{}' should have captured environment variables",
+                "Definition '{}' should have captured variables",
                 def.name
             );
 
@@ -1322,6 +1322,6 @@ end
             }
         }
 
-        println!("✅ Environment variable capture verification passed");
+        println!("✅ capture variable capture verification passed");
     }
 }

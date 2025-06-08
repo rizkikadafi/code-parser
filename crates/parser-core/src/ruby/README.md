@@ -85,7 +85,7 @@ The Ruby parser operates in **two tracks** that eventually merge:
 
 #### **Track 2: Pattern Matching (Rule Processing)**  
 1. **YAML Rule Application** - Run predefined patterns against the AST
-2. **Environment Variable Capture** - Extract matched node text and positions  
+2. **Capture Variable Capture** - Extract matched node text and positions  
 3. **Match Classification** - Identify which definition type each match represents
 
 #### **Convergence: Definition Extraction**
@@ -384,7 +384,7 @@ pub enum DefinitionType {
 }
 ```
 
-#### 2. Define Environment Variables (`definitions.rs`)
+#### 2. Define Capture Variables (`definitions.rs`)
 ```rust
 pub mod env_vars {
     // ... existing vars
@@ -455,7 +455,7 @@ fn test_your_new_type_definitions() {
 
 ### Variable Captures
 
-`ast-grep` stores the capture of each configured Pattern in `definitions.yaml` in the `env` field. Each definition captures relevant environment variables:
+`ast-grep` stores the capture of each configured Pattern in `definitions.yaml` in the `env` field. Each definition captures relevant capture variables:
 
 | Definition Type | Primary Env Vars | Additional Env Vars |
 |----------------|------------------|-------------------|
