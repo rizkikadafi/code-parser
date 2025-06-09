@@ -3,8 +3,6 @@ pub struct Chunk {
     pub file_path: String,
     pub start_byte: usize,
     pub end_byte: usize,
-    pub start_row: usize,
-    pub end_row: usize,
 }
 
 impl Chunk {

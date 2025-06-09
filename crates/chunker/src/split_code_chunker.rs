@@ -7,7 +7,6 @@ use std::path::Path;
 #[derive(Debug, Clone)]
 struct SplitPoint {
     position: usize,
-    row: usize,
 }
 
 pub struct SplitCodeChunker {
@@ -55,14 +54,8 @@ impl SplitCodeChunker {
         let split_points = self.find_split_points_ast_grep(&root);
 
         let mut chunks = Vec::new();
-        let mut start_split = SplitPoint {
-            position: 0,
-            row: 1,
-        };
-        let mut last_split = SplitPoint {
-            position: 0,
-            row: 1,
-        };
+        let mut start_split = SplitPoint { position: 0 };
+        let mut last_split = SplitPoint { position: 0 };
 
         for split in split_points {
             let chunk_size = split.position - start_split.position;
@@ -76,8 +69,6 @@ impl SplitCodeChunker {
                     file_path: file_path.to_string(),
                     start_byte: start_split.position,
                     end_byte: last_split.position,
-                    start_row: start_split.row,
-                    end_row: last_split.row,
                 };
 
                 chunks.push(chunk);
@@ -98,8 +89,6 @@ impl SplitCodeChunker {
                 file_path: file_path.to_string(),
                 start_byte: start_split.position,
                 end_byte: source_code.len(),
-                start_row: start_split.row,
-                end_row: root.end_pos().line(),
             };
 
             chunks.push(last_chunk);
@@ -146,11 +135,9 @@ impl SplitCodeChunker {
                 | "module" => {
                     split_points.push(SplitPoint {
                         position: node.range().start,
-                        row: node.start_pos().line(),
                     });
                     split_points.push(SplitPoint {
                         position: node.range().end,
-                        row: node.end_pos().line(),
                     });
                 }
 
@@ -160,7 +147,6 @@ impl SplitCodeChunker {
                     // Good to split after imports section
                     split_points.push(SplitPoint {
                         position: node.range().end,
-                        row: node.end_pos().line(),
                     });
                 }
 
@@ -172,7 +158,6 @@ impl SplitCodeChunker {
                 | "variable_declarator" => {
                     split_points.push(SplitPoint {
                         position: node.range().end,
-                        row: node.end_pos().line(),
                     });
                 }
 
@@ -183,7 +168,6 @@ impl SplitCodeChunker {
                 | "match_expression" | "try_statement" | "with_statement" | "foreach_statement" => {
                     split_points.push(SplitPoint {
                         position: node.range().end,
-                        row: node.end_pos().line(),
                     });
                 }
 
@@ -191,7 +175,6 @@ impl SplitCodeChunker {
                 "comment" | "line_comment" | "block_comment" => {
                     split_points.push(SplitPoint {
                         position: node.range().start,
-                        row: node.start_pos().line(),
                     });
                 }
 
@@ -199,7 +182,6 @@ impl SplitCodeChunker {
                 "expression_statement" | "assignment_expression" | "return_statement" => {
                     split_points.push(SplitPoint {
                         position: node.range().end,
-                        row: node.end_pos().line(),
                     });
                 }
 
