@@ -1,4 +1,4 @@
-use crate::types::{Chunk, ChunkError};
+use crate::types::{Chunk, ChunkError, StrChunker};
 use ast_grep_core::{Doc, Node};
 use ast_grep_language::{Language, LanguageExt, SupportLang};
 use std::fs;
@@ -21,25 +21,6 @@ impl SplitCodeChunker {
     pub fn chunk_file(&self, file_path: &str) -> Result<Vec<Chunk>, ChunkError> {
         let source_code = fs::read_to_string(file_path)?;
         self.chunk_string(&source_code, file_path)
-    }
-
-    pub fn chunk_string(
-        &self,
-        source_code: &str,
-        file_path: &str,
-    ) -> Result<Vec<Chunk>, ChunkError> {
-        if source_code.is_empty() {
-            return Ok(vec![]);
-        }
-
-        let path = Path::new(file_path);
-        let supported_lang = SupportLang::from_path(path)
-            .ok_or_else(|| ChunkError::UnsupportedLanguage(file_path.to_string()))?;
-
-        let ast_grep = supported_lang.ast_grep(source_code);
-        let root = ast_grep.root();
-
-        self.chunk_ast_grep(root, source_code, file_path)
     }
 
     fn chunk_ast_grep<D>(
@@ -194,6 +175,23 @@ impl SplitCodeChunker {
         split_points.sort_by_key(|sp| sp.position);
 
         split_points
+    }
+}
+
+impl StrChunker for SplitCodeChunker {
+    fn chunk_string(&self, source_code: &str, file_path: &str) -> Result<Vec<Chunk>, ChunkError> {
+        if source_code.is_empty() {
+            return Ok(vec![]);
+        }
+
+        let path = Path::new(file_path);
+        let supported_lang = SupportLang::from_path(path)
+            .ok_or_else(|| ChunkError::UnsupportedLanguage(file_path.to_string()))?;
+
+        let ast_grep = supported_lang.ast_grep(source_code);
+        let root = ast_grep.root();
+
+        self.chunk_ast_grep(root, source_code, file_path)
     }
 }
 
