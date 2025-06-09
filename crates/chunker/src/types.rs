@@ -18,6 +18,7 @@ pub enum ChunkError {
     NoSuitableSplitPoints,
     ParseFailed,
     UnsupportedLanguage(String),
+    InvalidOptions(String),
 }
 
 impl From<std::io::Error> for ChunkError {
@@ -39,6 +40,7 @@ impl std::fmt::Display for ChunkError {
             }
             ChunkError::ParseFailed => write!(f, "Failed to parse source code"),
             ChunkError::UnsupportedLanguage(lang) => write!(f, "Unsupported language: {}", lang),
+            ChunkError::InvalidOptions(msg) => write!(f, "Invalid options: {}", msg),
         }
     }
 }
