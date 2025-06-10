@@ -61,10 +61,6 @@ lint:mr-title:
   image: ${GITLAB_DEPENDENCY_PROXY}node:lts-alpine
   stage: test
   needs: []
-  rules:
-    - if: $CI_MERGE_REQUEST_EVENT_TYPE == 'merge_train'
-      when: always
-      allow_failure: false
   before_script:
     - npm install -g @commitlint/cli @commitlint/config-conventional
   script:
