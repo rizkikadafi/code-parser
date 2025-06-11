@@ -11,11 +11,20 @@ struct SplitPoint {
 
 pub struct SplitCodeChunker {
     max_chunk_size: usize,
+    fallback: Option<Box<dyn StrChunker>>,
 }
 
 impl SplitCodeChunker {
     pub fn new(max_chunk_size: usize) -> Self {
-        Self { max_chunk_size }
+        Self {
+            max_chunk_size,
+            fallback: None,
+        }
+    }
+
+    pub fn with_fallback(mut self, fallback: Box<dyn StrChunker>) -> Self {
+        self.fallback = Some(fallback);
+        self
     }
 
     pub fn chunk_file(&self, file_path: &str) -> Result<Vec<Chunk>, ChunkError> {
@@ -43,7 +52,25 @@ impl SplitCodeChunker {
 
             if chunk_size > self.max_chunk_size {
                 if start_split.position == last_split.position {
-                    return Err(ChunkError::NoSuitableSplitPoints);
+                    match self.fallback.as_ref() {
+                        Some(fallback) => {
+                            let fallback_chunks = fallback.chunk_string(
+                                &source_code[start_split.position..split.position],
+                                file_path,
+                            )?;
+
+                            chunks.extend(fallback_chunks.into_iter().map(|mut c| {
+                                c.start_byte += start_split.position;
+                                c.end_byte += start_split.position;
+                                c
+                            }));
+
+                            start_split = split.clone();
+                            last_split = split;
+                            continue;
+                        }
+                        None => return Err(ChunkError::NoSuitableSplitPoints),
+                    }
                 }
 
                 let chunk = Chunk {
@@ -185,26 +212,31 @@ impl StrChunker for SplitCodeChunker {
         }
 
         let path = Path::new(file_path);
-        let supported_lang = SupportLang::from_path(path)
-            .ok_or_else(|| ChunkError::UnsupportedLanguage(file_path.to_string()))?;
+        match SupportLang::from_path(path) {
+            Some(supported_lang) => {
+                let ast_grep = supported_lang.ast_grep(source_code);
+                let root = ast_grep.root();
 
-        let ast_grep = supported_lang.ast_grep(source_code);
-        let root = ast_grep.root();
-
-        self.chunk_ast_grep(root, source_code, file_path)
+                self.chunk_ast_grep(root, source_code, file_path)
+            }
+            None => match self.fallback.as_ref() {
+                Some(fallback) => fallback.chunk_string(source_code, file_path),
+                None => Err(ChunkError::UnsupportedLanguage(file_path.to_string())),
+            },
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::size_chunker::SizeChunker;
+
     use super::*;
 
     const TEST_CHUNK_SIZE: usize = 50;
 
     fn create_code_chunker() -> SplitCodeChunker {
-        SplitCodeChunker {
-            max_chunk_size: TEST_CHUNK_SIZE,
-        }
+        SplitCodeChunker::new(TEST_CHUNK_SIZE)
     }
 
     fn assert_chunk_success(result: Result<Vec<Chunk>, ChunkError>, source_code: &str) {
@@ -246,8 +278,32 @@ mod tests {
     }
 
     #[test]
+    fn test_chunk_string_unknown_language() {
+        let chunker = create_code_chunker();
+        let source_code = "1234567890";
+        let file_path = "unknown_language";
+
+        let result = chunker.chunk_string(source_code, file_path);
+        match result {
+            Ok(..) => panic!("expected an error"),
+            Err(e) => assert!(matches!(e, ChunkError::UnsupportedLanguage(..))),
+        }
+    }
+
+    #[test]
+    fn test_chunk_string_unknown_language_with_fallback() {
+        let fallback = Box::new(SizeChunker::new(TEST_CHUNK_SIZE, 0).unwrap());
+        let chunker = create_code_chunker().with_fallback(fallback);
+
+        let source_code = "1234567890";
+        let file_path = "unknown_language";
+
+        let result = chunker.chunk_string(source_code, file_path);
+        assert_chunk_success(result, source_code);
+    }
+
+    #[test]
     fn test_chunk_string_too_large_chunk() {
-        // Once we have a size-based chunker, we will be able to use that to break too large chunks
         let chunker = create_code_chunker();
         let source_code =
             "fn main() {\n    println!(\"Hell".to_owned() + &"o".repeat(100) + "\");\n}";
@@ -259,6 +315,20 @@ mod tests {
             Err(e) => assert!(matches!(e, ChunkError::NoSuitableSplitPoints)),
         }
     }
+
+    #[test]
+    fn test_chunk_string_too_large_chunk_with_fallback() {
+        let fallback = Box::new(SizeChunker::new(TEST_CHUNK_SIZE, 0).unwrap());
+        let chunker = create_code_chunker().with_fallback(fallback);
+
+        let source_code =
+            "fn main() {\n    println!(\"Hell".to_owned() + &"o".repeat(100) + "\");\n}";
+        let file_path = "large.rs";
+
+        let result = chunker.chunk_string(&source_code, file_path);
+        assert_chunk_success(result, &source_code);
+    }
+
     #[test]
     fn test_chunk_string_rust() {
         let chunker = create_code_chunker();
