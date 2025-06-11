@@ -1,0 +1,42 @@
+id: javascript-definitions
+language: javascript
+# This rule captures definitions and their signatures.
+
+rule:
+  any:
+    # Class definition: capture class name and optional superclass
+    - all:
+        - kind: class_declaration
+        - has:
+            field: name
+            kind: identifier
+            pattern: $CLASS_DEF_NAME
+        - any:
+            - has:
+                kind: class_heritage
+                has:
+                  kind: identifier
+                  pattern: $SUPERCLASS_NAME
+            - not:
+                has:
+                  kind: class_heritage
+
+    # Function declaration: capture function name and parameters
+    - kind: function_declaration
+      has:
+        field: name
+        kind: identifier
+        pattern: $FUNCTION_DEF_NAME
+
+    # Method definition in class: capture method name and parameters
+    - kind: method_definition
+      has:
+        field: name  
+        kind: property_identifier
+        pattern: $METHOD_DEF_NAME
+
+    # # Arrow function assigned to variable: const func = () => {} or const func = function() {}
+    - kind: arrow_function
+      pattern: $ARROW_FUNC_DEF_NAME
+
+    # TODO: const func = function() {}

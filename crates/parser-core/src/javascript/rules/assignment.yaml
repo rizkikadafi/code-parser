@@ -1,0 +1,48 @@
+id: javascript-assignment
+language: javascript
+# This rule captures variable assignments.
+rule:
+  any:
+    # Assignment expression: x = value
+    - kind: assignment_expression
+      has:
+        field: left
+        any:
+          - kind: identifier
+            pattern: $ASSIGN_TARGET
+          - kind: member_expression
+            pattern: $ASSIGN_TARGET
+          - kind: subscript_expression
+            pattern: $ASSIGN_TARGET
+
+    # Variable declaration: const/let/var x = value
+    - kind: variable_declarator
+      has:
+        field: name
+        kind: identifier
+        pattern: $ASSIGN_TARGET
+
+    # Destructuring assignment: const {a, b} = obj or [a, b] = arr
+    - kind: variable_declarator
+      has:
+        field: name
+        any:
+          - kind: object_pattern
+            pattern: $ASSIGN_TARGET
+          - kind: array_pattern
+            pattern: $ASSIGN_TARGET
+
+    # Assignment to object property: obj.prop = value
+    - kind: assignment_expression
+      has:
+        field: left
+        kind: member_expression
+        pattern: $ASSIGN_TARGET
+
+
+    # Assignment to array element: arr[0] = value
+    - kind: assignment_expression
+      has:
+        field: left
+        kind: subscript_expression
+        pattern: $ASSIGN_TARGET

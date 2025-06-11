@@ -1,0 +1,34 @@
+id: javascript-references
+language: javascript
+# This rule captures basic method calls and references.
+
+rule:
+  any:
+    # Method call: obj.method()
+    - kind: call_expression
+      has:
+        field: function
+        kind: member_expression
+        pattern: $METHOD_CALL
+
+    # Function call: func()
+    - kind: call_expression
+      has:
+        field: function
+        kind: identifier
+        pattern: $FUNCTION_CALL
+
+    # Variable reference
+    - kind: identifier
+      pattern: $VARIABLE_REF
+
+    # Member access: obj.prop
+    - kind: member_expression
+      pattern: $MEMBER_ACCESS
+
+    # Import/require calls
+    - kind: call_expression
+      has:
+        field: function
+        kind: identifier
+        regex: '^(require|import)$'
