@@ -6,6 +6,7 @@
 pub mod fqn;
 pub mod parser;
 pub mod ruby;
+pub mod javascript;
 pub mod rules;
 pub mod utils;
 
@@ -20,6 +21,10 @@ pub use utils::{Position, Range};
 pub use ruby::{
     analyzer::{RubyAnalysisResult, RubyAnalyzer},
     definitions::{DefinitionInfo, DefinitionType},
+};
+
+pub use javascript::{
+    analyzer::{JavascriptAnalysisResult, JavascriptAnalyzer}
 };
 
 /// The main result type for parsing operations

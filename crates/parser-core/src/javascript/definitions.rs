@@ -1,0 +1,175 @@
+use crate::javascript::fqn::{find_js_fqn_for_node, JavascriptFqn, JavascriptNodeFqnMap};
+use crate::javascript::javascript_ast::JavaScriptMatchKind;
+use crate::rules::{MatchInfo, MatchWithNodes};
+use std::collections::HashMap;
+
+/// Type-safe constants for capture variable names used in Ruby rule definitions
+pub mod env_vars {
+    pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
+    pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
+    pub const FUNCTION_DEF_NAME: &str = "FUNCTION_DEF_NAME";
+    pub const ARROW_FUNC_DEF_NAME: &str = "ARROW_FUNC_DEF_NAME";
+}
+
+/// Configuration for extracting different types of definitions
+#[derive(Debug)]
+struct DefinitionExtractor {
+    definition_type: DefinitionType,
+    extractor: fn(&std::collections::HashMap<String, crate::rules::EnvNode>) -> Option<String>,
+    /// List of env_vars this extractor captures
+    env_vars: Vec<&'static str>,
+}
+
+/// Represents a Ruby definition found in the code
+#[derive(Debug, Clone)]
+pub struct DefinitionInfo {
+    /// The type of definition (class, method, etc.)
+    pub definition_type: DefinitionType,
+    /// The name of the definition
+    pub name: String,
+    /// The fully qualified name of the definition with metadata
+    pub fqn: Option<JavascriptFqn>,
+    /// The match information from the rule engine
+    pub match_info: MatchInfo,
+    /// All captured variables for this definition
+    pub captured_env_vars: HashMap<String, String>,
+}
+
+/// Types of definitions that can be found in Ruby code
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum DefinitionType {
+    Class,
+    // Module,
+    Method,
+    Function,
+    ArrowFunction,
+    // SingletonMethod,
+    // Constant,
+    // Lambda,
+    // Block,
+    // Proc,
+    // Attribute,
+}
+
+/// Unified entry point for finding definitions with FQN computation
+/// This function combines DefinitionExtractor functionality with FQN computation
+/// and ensures all env_vars are captured for each definition
+pub fn find_definitions(
+    matches: &[MatchWithNodes],
+    js_node_fqn_map: &JavascriptNodeFqnMap,
+) -> Vec<DefinitionInfo> {
+    let mut definitions = Vec::new();
+
+    for match_item in matches {
+        // Only process definition matches
+        if JavaScriptMatchKind::from_rule_id(&match_item.match_info.rule_id) != JavaScriptMatchKind::Definition
+        {
+            continue;
+        }
+
+        // Extract definition based on the captured variables
+        if let Some(def_info) = extract_definition_info(match_item, js_node_fqn_map) {
+            definitions.push(def_info);
+        }
+    }
+
+    definitions
+}
+
+/// Create the definition extractors configuration with enhanced env_var tracking
+fn create_definition_extractors() -> Vec<DefinitionExtractor> {
+    use env_vars::*;
+
+    vec![
+        DefinitionExtractor {
+            definition_type: DefinitionType::Function,
+            extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
+            env_vars: vec![CLASS_DEF_NAME],
+        },
+        DefinitionExtractor {
+            definition_type: DefinitionType::Class,
+            extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
+            env_vars: vec![CLASS_DEF_NAME],
+        },
+        DefinitionExtractor {
+            definition_type: DefinitionType::Method,
+            extractor: |env| env.get(FUNCTION_DEF_NAME).map(|node| node.text.clone()),
+            env_vars: vec![FUNCTION_DEF_NAME],
+        },
+        DefinitionExtractor {
+            definition_type: DefinitionType::ArrowFunction,
+            extractor: |env| env.get(ARROW_FUNC_DEF_NAME).map(|node| node.text.clone()),
+            env_vars: vec![ARROW_FUNC_DEF_NAME],
+        }
+    ]
+}
+
+/// Extract definition information that combines DefinitionExtractor with FQN computation
+/// and captures all variables
+fn extract_definition_info(
+    match_item: &MatchWithNodes,
+    js_node_fqn_map: &JavascriptNodeFqnMap,
+) -> Option<DefinitionInfo> {
+    let env = &match_item.match_info.env;
+
+    // Try each extractor until we find one that matches
+    for extractor in create_definition_extractors() {
+        if let Some(name) = (extractor.extractor)(env) {
+            // Capture all variables for this definition type
+            let mut captured_env_vars = HashMap::new();
+
+            // Capture the primary env_vars for this extractor
+            for env_var in &extractor.env_vars {
+                if let Some(env_node) = env.get(*env_var) {
+                    captured_env_vars.insert(env_var.to_string(), env_node.text.clone());
+                }
+            }
+
+            // Capture any additional env_vars that might be present
+            for (key, env_node) in env {
+                if !captured_env_vars.contains_key(key) {
+                    captured_env_vars.insert(key.clone(), env_node.text.clone());
+                }
+            }
+
+            // Try to find FQN for this definition
+            let fqn = find_fqn_for_definition(&extractor.definition_type, env, js_node_fqn_map);
+
+            return Some(DefinitionInfo {
+                definition_type: extractor.definition_type,
+                name,
+                fqn,
+                match_info: match_item.match_info.clone(),
+                captured_env_vars,
+            });
+        }
+    }
+
+    None
+}
+
+/// Find FQN for a definition by looking up its name node in the Ruby FQN map
+/// Returns the Ruby FQN with metadata directly
+fn find_fqn_for_definition(
+    def_type: &DefinitionType,
+    env: &std::collections::HashMap<String, crate::rules::EnvNode>,
+    js_node_fqn_map: &JavascriptNodeFqnMap,
+) -> Option<JavascriptFqn> {
+    // Try to find the capture variable for this definition type
+    let env_var_name = match def_type {
+        DefinitionType::Class => env_vars::CLASS_DEF_NAME,
+        DefinitionType::Method => env_vars::METHOD_DEF_NAME,
+        DefinitionType::Function => env_vars::FUNCTION_DEF_NAME,
+        DefinitionType::ArrowFunction => env_vars::ARROW_FUNC_DEF_NAME
+    };
+
+    // Get the environment node for this definition
+    if let Some(env_node) = env.get(env_var_name) {
+        let byte_range = env_node.byte_offset;
+
+        // Look up the Ruby FQN with metadata
+        return find_js_fqn_for_node(byte_range, js_node_fqn_map);
+    }
+
+    None
+}
