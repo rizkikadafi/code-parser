@@ -21,7 +21,11 @@ impl SizeChunker {
 }
 
 impl StrChunker for SizeChunker {
-    fn chunk_string(&self, source_code: &str, file_path: &str) -> Result<Vec<Chunk>, ChunkError> {
+    fn chunk_string<'a>(
+        &self,
+        source_code: &str,
+        file_path: &'a str,
+    ) -> Result<Vec<Chunk<'a>>, ChunkError> {
         let mut chunks = Vec::new();
         let mut start_byte = 0;
         let total_length = source_code.len();
@@ -34,7 +38,7 @@ impl StrChunker for SizeChunker {
             let remaining_length = total_length - start_byte;
             if remaining_length <= self.max_chunk_size {
                 chunks.push(Chunk {
-                    file_path: file_path.to_string(),
+                    file_path,
                     start_byte,
                     end_byte: total_length,
                 });
@@ -48,7 +52,7 @@ impl StrChunker for SizeChunker {
             }
 
             chunks.push(Chunk {
-                file_path: file_path.to_string(),
+                file_path,
                 start_byte,
                 end_byte,
             });

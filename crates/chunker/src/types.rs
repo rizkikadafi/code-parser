@@ -1,12 +1,12 @@
 #[derive(Debug, Clone)]
-pub struct Chunk {
-    pub file_path: String,
+pub struct Chunk<'a> {
+    pub file_path: &'a str,
     pub start_byte: usize,
     pub end_byte: usize,
 }
 
-impl Chunk {
-    pub fn content<'a>(&self, source_code: &'a str) -> &'a str {
+impl<'a> Chunk<'a> {
+    pub fn content<'b>(&self, source_code: &'b str) -> &'b str {
         &source_code[self.start_byte..self.end_byte]
     }
 }
@@ -48,5 +48,9 @@ impl std::fmt::Display for ChunkError {
 impl std::error::Error for ChunkError {}
 
 pub trait StrChunker {
-    fn chunk_string(&self, source_code: &str, file_path: &str) -> Result<Vec<Chunk>, ChunkError>;
+    fn chunk_string<'a>(
+        &self,
+        source_code: &str,
+        file_path: &'a str,
+    ) -> Result<Vec<Chunk<'a>>, ChunkError>;
 }

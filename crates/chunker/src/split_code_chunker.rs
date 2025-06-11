@@ -27,17 +27,17 @@ impl SplitCodeChunker {
         self
     }
 
-    pub fn chunk_file(&self, file_path: &str) -> Result<Vec<Chunk>, ChunkError> {
+    pub fn chunk_file<'a>(&self, file_path: &'a str) -> Result<Vec<Chunk<'a>>, ChunkError> {
         let source_code = fs::read_to_string(file_path)?;
         self.chunk_string(&source_code, file_path)
     }
 
-    fn chunk_ast_grep<D>(
+    fn chunk_ast_grep<'a, D>(
         &self,
         root: Node<D>,
         source_code: &str,
-        file_path: &str,
-    ) -> Result<Vec<Chunk>, ChunkError>
+        file_path: &'a str,
+    ) -> Result<Vec<Chunk<'a>>, ChunkError>
     where
         D: Doc,
     {
@@ -74,7 +74,7 @@ impl SplitCodeChunker {
                 }
 
                 let chunk = Chunk {
-                    file_path: file_path.to_string(),
+                    file_path,
                     start_byte: start_split.position,
                     end_byte: last_split.position,
                 };
@@ -94,7 +94,7 @@ impl SplitCodeChunker {
             }
 
             let last_chunk = Chunk {
-                file_path: file_path.to_string(),
+                file_path,
                 start_byte: start_split.position,
                 end_byte: source_code.len(),
             };
@@ -206,7 +206,11 @@ impl SplitCodeChunker {
 }
 
 impl StrChunker for SplitCodeChunker {
-    fn chunk_string(&self, source_code: &str, file_path: &str) -> Result<Vec<Chunk>, ChunkError> {
+    fn chunk_string<'a>(
+        &self,
+        source_code: &str,
+        file_path: &'a str,
+    ) -> Result<Vec<Chunk<'a>>, ChunkError> {
         if source_code.is_empty() {
             return Ok(vec![]);
         }
