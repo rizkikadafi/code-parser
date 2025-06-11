@@ -1,126 +1,183 @@
-// In lib.rs or a new analyzer.rs
+use crate::javascript::definitions::{find_definitions, DefinitionInfo};
+use crate::javascript::fqn::{build_fqn_and_node_indices, js_fqn_to_string};
+use crate::rules::MatchWithNodes;
+use crate::ParseResult;
 
-use ast_grep_config::RuleConfig;
-use ast_grep_core::{AstGrep, StrDoc};
-use ast_grep_language::SupportLang;
-use std::sync::Arc;
+/// Main analyzer for Javascript code that extracts AST data
+pub struct JavascriptAnalyzer {}
 
-use crate::rules::{run_rules, MatchInfo};
-
-use super::definitions::find_definitions;
-use super::imports::find_imports;
-use super::indexing::{build_fqn_and_node_indices, NodeIndex};
-// use super::references::compute_references::find_references;
-
-pub struct ImportInfo { 
-    pub fqn: String,
-    pub match_info: MatchInfo,
-}
-
-pub struct DefinitionInfo {
-    pub fqn: String,
-    pub match_info: MatchInfo,
-}
-
-pub struct ReferenceInfo {
-    pub fqn: String,
-    pub match_info: MatchInfo,
-    pub origin_fqn: Option<String>,
-}
-
-pub struct AnalysisResult {
+/// Result of analyzing Javascript code
+pub struct JavascriptAnalysisResult {
+    /// All definitions found in the code
     pub definitions: Vec<DefinitionInfo>,
-    pub references: Vec<ReferenceInfo>,
-    pub imports: Vec<ImportInfo>,
 }
 
-pub struct Fqn {
-    pub parts: Arc<Vec<String>>,
-}
+impl JavascriptAnalyzer {
+    /// Create a new Javascript analyzer
+    pub fn new() -> Self {
+        Self {}
+    }
 
-impl Fqn {
-    /// Returns the FQN as a string, joined by '::'.
-    pub fn to_string(&self) -> String {
-        self.parts.join("::")
+    /// Analyze Javascript code and extract definitions with FQN computation
+    pub fn analyze(
+        &self,
+        matches: &[MatchWithNodes],
+        parser_result: &ParseResult,
+    ) -> crate::Result<JavascriptAnalysisResult> {
+        let (js_node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parser_result.ast);
+        // Extract definitions using the unified function with FQN computation
+        let definitions = find_definitions(matches, &js_node_fqn_map);
+
+        Ok(JavascriptAnalysisResult { definitions })
     }
 }
 
-pub struct JavaScriptAnalyzer<'a> {
-    // Original Source Code
-    code: &'a str,
-    // file path
-    file_path: String,
-    // AstGrep instance
-    ast: AstGrep<StrDoc<SupportLang>>,
-    // Store loaded rules (can be shared)
-    rules: &'static Vec<RuleConfig<SupportLang>>,
+impl Default for JavascriptAnalyzer {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
-impl<'a> JavaScriptAnalyzer<'a> {
-    /// Creates a new analyzer by parsing the code.
-    pub fn new(
-        code: &'a str,
-        file_path: String,
-        ast: AstGrep<StrDoc<SupportLang>>,
-        rules: &'static Vec<RuleConfig<SupportLang>>,
-    ) -> Self {
-        Self {
-            code,
-            file_path,
-            ast,
-            rules,
-        }
-    }
-
-    /// Provides access to the underlying AstGrep instance.
-    pub fn ast(&self) -> &AstGrep<StrDoc<SupportLang>> {
-        &self.ast
-    }
-
-    /// Returns the raw ast-grep matches found by running the rules
-    pub fn matches(&self) -> Vec<MatchInfo> {
-        let rule_refs: Vec<&RuleConfig<SupportLang>> = self.rules.iter().collect();
-        run_rules(&self.ast, &rule_refs, Some(&self.file_path))
-    }
-
-    /// Returns the full analysis results (definitions and references) (computed lazily).
-    pub fn analyze(&self, matches: &Vec<MatchInfo>) -> AnalysisResult {
-        self.compute_analysis(matches)
-    }
-
-    // --- Internal Computation Logic ---
-
-    /// Computes the full AnalysisResult. This is where the core logic resides.
-    fn compute_analysis(&self, matches: &Vec<MatchInfo>) -> AnalysisResult {
-        let (node_fqn_map, node_index_map) = build_fqn_and_node_indices(&self.ast);
-        let node_index = NodeIndex::new_ref(&node_index_map);
-        let imports = find_imports(matches, &node_fqn_map, &node_index);
-        let definitions = find_definitions(matches, &node_fqn_map, &node_index);
-        // let references = find_references(matches, &self.ast, &node_index, 10);
-        let references = Vec::new();
-        // let imports = Vec::new();
-
-        // Convert ImportMatch to ImportInfo (same pattern as definitions)
-        let imports = imports
+impl JavascriptAnalysisResult {
+    /// Get definitions of a specific type
+    pub fn definitions_of_type(
+        &self,
+        def_type: &crate::javascript::definitions::DefinitionType,
+    ) -> Vec<&DefinitionInfo> {
+        self.definitions
             .iter()
-            .map(|i| ImportInfo {
-                fqn: i.fqn.as_ref().map_or("".to_string(), |fqn| fqn.to_string()),
-                match_info: i.match_info.clone(),
-            })
-            .collect();
+            .filter(|def| &def.definition_type == def_type)
+            .collect()
+    }
 
-        let definitions = definitions
+    /// Get definitions by name (case-sensitive)
+    pub fn definitions_by_name(&self, name: &str) -> Vec<&DefinitionInfo> {
+        self.definitions
             .iter()
-            .map(|d| DefinitionInfo {
-                fqn: d.fqn.as_ref().map_or("".to_string(), |fqn| fqn.to_string()),
-                match_info: d.match_info.clone(),
-            })
-            .collect();
+            .filter(|def| def.name == name)
+            .collect()
+    }
 
-        AnalysisResult {
-            definitions,
-            references,
-            imports
+    /// Count definitions by type
+    pub fn count_by_type(
+        &self,
+    ) -> std::collections::HashMap<crate::javascript::definitions::DefinitionType, usize> {
+        let mut counts = std::collections::HashMap::new();
+        for def in &self.definitions {
+            *counts.entry(def.definition_type.clone()).or_insert(0) += 1;
         }
+        counts
+    }
+
+    /// Get all definition names
+    pub fn definition_names(&self) -> Vec<&str> {
+        self.definitions
+            .iter()
+            .map(|def| def.name.as_str())
+            .collect()
+    }
+
+    /// Get all definitions with FQNs
+    pub fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo> {
+        self.definitions
+            .iter()
+            .filter(|def| def.fqn.is_some())
+            .collect()
+    }
+
+    /// Get FQN strings for all definitions that have them
+    pub fn fqn_strings(&self) -> Vec<String> {
+        self.definitions
+            .iter()
+            .filter_map(|def| def.fqn.as_ref().map(js_fqn_to_string))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::SupportedLanguage;
+    use crate::rules::{run_rules, RuleManager};
+    use crate::{parser::GenericParser, javascript::definitions::DefinitionType, LanguageParser};
+    use std::fs;
+
+    #[test]
+    fn test_analyzer_creation() {
+        let _analyzer: JavascriptAnalyzer = JavascriptAnalyzer::new();
+    }
+
+    #[test]
+    fn test_analyze_simple_js_code() -> crate::Result<()> {
+        let analyzer = JavascriptAnalyzer::new();
+        let js_code = fs::read_to_string("src/javascript/fixtures/sample.js").expect("Error in reading JS file");
+        let parser = GenericParser::default_for_language(SupportedLanguage::JavaScript);
+        let parse_result = parser.parse(&js_code, Some("sample.js"))?;
+        let rule_manager = RuleManager::new(SupportedLanguage::JavaScript);
+        let matches = run_rules(&parse_result.ast, Some("sample.js"), &rule_manager);
+        let result = analyzer.analyze(&matches, &parse_result)?;
+
+        // Check that we found definitions
+        println!("Num Definitions: {:?}", result.definitions.len());
+        assert!(!result.definitions.is_empty(), "Should find definitions");
+
+        for def in &result.definitions {
+            println!("Definition: {:?}", def);
+        }
+
+        // Check specific types
+        let classes = result.definitions_of_type(&DefinitionType::Class);
+        let methods = result.definitions_of_type(&DefinitionType::Method);
+        let functions = result.definitions_of_type(&DefinitionType::Function);
+        let arrow_functions = result.definitions_of_type(&DefinitionType::ArrowFunction);
+
+        // assert!(!classes.is_empty(), "Should find classes");
+        // assert!(!modules.is_empty(), "Should find modules");
+        // assert!(!methods.is_empty(), "Should find methods");
+        // assert!(
+        //     !singleton_methods.is_empty(),
+        //     "Should find singleton methods"
+        // );
+        // assert!(!constants.is_empty(), "Should find constants");
+
+        // // Check specific names
+        // let calculator_class = result.definitions_by_name("Calculator");
+        // assert!(!calculator_class.is_empty(), "Should find Calculator class");
+
+        // let math_utils_module = result.definitions_by_name("MathUtils");
+        // assert!(
+        //     !math_utils_module.is_empty(),
+        //     "Should find MathUtils module"
+        // );
+
+        // // Check FQN functionality
+        // let fqn_strings = result.fqn_strings();
+        // assert!(!fqn_strings.is_empty(), "Should have FQN strings");
+
+        // println!("Found FQN strings: {:?}", fqn_strings);
+
+        // // Print results for debugging
+        // println!("Found {} definitions:", result.definitions.len());
+        // for def in &result.definitions {
+        //     if let Some(fqn) = &def.fqn {
+        //         println!(
+        //             "  {:?}: {} -> {} (line {})",
+        //             def.definition_type,
+        //             def.name,
+        //             ruby_fqn_to_string(fqn),
+        //             def.match_info.range.start.line
+        //         );
+        //     } else {
+        //         println!(
+        //             "  {:?}: {} (line {})",
+        //             def.definition_type, def.name, def.match_info.range.start.line
+        //         );
+        //     }
+        // }
+
+        // let counts = result.count_by_type();
+        // println!("Counts by type: {:?}", counts);
+
+        Ok(())
     }
 }
