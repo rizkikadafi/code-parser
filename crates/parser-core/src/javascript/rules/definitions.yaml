@@ -44,4 +44,6 @@ rule:
             pattern: $NAMED_ARROW_FUNC_DEF_NAME
         - has:
             field: value
-            kind: arrow_function
+            all:
+                - kind: arrow_function
+                  pattern: $NAMED_ARROW_FUNC_BODY

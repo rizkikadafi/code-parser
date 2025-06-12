@@ -9,6 +9,7 @@ pub mod env_vars {
     pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
     pub const FUNCTION_DEF_NAME: &str = "FUNCTION_DEF_NAME";
     pub const NAMED_ARROW_FUNC_DEF_NAME: &str = "NAMED_ARROW_FUNC_DEF_NAME";
+    pub const NAMED_ARROW_FUNC_BODY: &str = "NAMED_ARROW_FUNC_BODY";
 }
 
 /// Configuration for extracting different types of definitions
@@ -109,8 +110,17 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
         },
         DefinitionExtractor {
             definition_type: DefinitionType::NamedArrowFunction,
-            extractor: |env| env.get(NAMED_ARROW_FUNC_DEF_NAME).map(|node| node.text.clone()),
-            env_vars: vec![NAMED_ARROW_FUNC_DEF_NAME],
+            extractor: |env| {
+                if let Some(name_node) = env.get(NAMED_ARROW_FUNC_DEF_NAME) {
+                    Some(name_node.text.clone())
+                } else if let Some(body_node) = env.get(NAMED_ARROW_FUNC_BODY) {
+                    // If we can't find a name but have the body, use the body as the name
+                    Some(body_node.text.clone())
+                } else {
+                    None
+                }
+            },
+            env_vars: vec![NAMED_ARROW_FUNC_DEF_NAME, NAMED_ARROW_FUNC_BODY],
         }
     ]
 }
