@@ -53,13 +53,17 @@ macro_rules! define_languages {
             }
         }
 
-        pub fn detect_language_from_path(file_path: &str) -> Result<SupportedLanguage> {
-            let path = std::path::Path::new(file_path);
-            let extension = path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .ok_or_else(|| Error::UnsupportedLanguage("No file extension".to_string()))?;
-
+        /// Detect language from a pre-computed file extension
+        /// 
+        /// # Arguments
+        /// * `extension` - The file extension without the dot (e.g., "rb", "py")
+        /// 
+        /// # Example
+        /// ```
+        /// use parser_core::parser::detect_language_from_extension;
+        /// let lang = detect_language_from_extension("rb").unwrap();
+        /// ```
+        pub fn detect_language_from_extension(extension: &str) -> Result<SupportedLanguage> {
             match extension {
                 $($(
                     $ext => Ok(SupportedLanguage::$variant),
@@ -69,6 +73,16 @@ macro_rules! define_languages {
                     extension
                 ))),
             }
+        }
+
+        pub fn detect_language_from_path(file_path: &str) -> Result<SupportedLanguage> {
+            let path = std::path::Path::new(file_path);
+            let extension = path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .ok_or_else(|| Error::UnsupportedLanguage("No file extension".to_string()))?;
+
+            detect_language_from_extension(extension)
         }
     };
 }
@@ -201,6 +215,56 @@ mod tests {
             SupportedLanguage::Ruby
         );
         assert!(detect_language_from_path("unknown.xyz").is_err());
+    }
+
+    #[test]
+    fn test_detect_language_from_extension() {
+        // Test the new optimized function
+        assert_eq!(
+            detect_language_from_extension("rb").unwrap(),
+            SupportedLanguage::Ruby
+        );
+        assert_eq!(
+            detect_language_from_extension("rbw").unwrap(),
+            SupportedLanguage::Ruby
+        );
+        assert_eq!(
+            detect_language_from_extension("rake").unwrap(),
+            SupportedLanguage::Ruby
+        );
+        assert_eq!(
+            detect_language_from_extension("gemspec").unwrap(),
+            SupportedLanguage::Ruby
+        );
+
+        // Test error case
+        assert!(detect_language_from_extension("unknown").is_err());
+        assert!(detect_language_from_extension("xyz").is_err());
+        
+        // Test that the result matches the path-based version
+        assert_eq!(
+            detect_language_from_extension("rb").unwrap(),
+            detect_language_from_path("test.rb").unwrap()
+        );
+    }
+
+    #[test]
+    fn test_detect_language_consistency() {
+        // Ensure both methods return the same results
+        let test_files = vec![
+            ("test.rb", "rb"),
+            ("script.rbw", "rbw"), 
+            ("Rakefile.rake", "rake"),
+            ("gem.gemspec", "gemspec"),
+        ];
+        
+        for (file_path, extension) in test_files {
+            let path_result = detect_language_from_path(file_path);
+            let ext_result = detect_language_from_extension(extension);
+            
+            assert_eq!(path_result.unwrap(), ext_result.unwrap(), 
+                "Results should match for file: {} with extension: {}", file_path, extension);
+        }
     }
 
     #[test]
