@@ -39,16 +39,9 @@ pub struct DefinitionInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DefinitionType {
     Class,
-    // Module,
     Method,
     Function,
     ArrowFunction,
-    // SingletonMethod,
-    // Constant,
-    // Lambda,
-    // Block,
-    // Proc,
-    // Attribute,
 }
 
 /// Unified entry point for finding definitions with FQN computation
@@ -83,8 +76,8 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
     vec![
         DefinitionExtractor {
             definition_type: DefinitionType::Function,
-            extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
-            env_vars: vec![CLASS_DEF_NAME],
+            extractor: |env| env.get(FUNCTION_DEF_NAME).map(|node| node.text.clone()),
+            env_vars: vec![FUNCTION_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: DefinitionType::Class,
@@ -93,8 +86,8 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
         },
         DefinitionExtractor {
             definition_type: DefinitionType::Method,
-            extractor: |env| env.get(FUNCTION_DEF_NAME).map(|node| node.text.clone()),
-            env_vars: vec![FUNCTION_DEF_NAME],
+            extractor: |env| env.get(METHOD_DEF_NAME).map(|node| node.text.clone()),
+            env_vars: vec![METHOD_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: DefinitionType::ArrowFunction,

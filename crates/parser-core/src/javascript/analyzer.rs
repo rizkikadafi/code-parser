@@ -102,9 +102,15 @@ mod tests {
     use crate::{parser::GenericParser, javascript::definitions::DefinitionType, LanguageParser};
     use std::fs;
 
-    #[test]
-    fn test_analyzer_creation() {
-        let _analyzer: JavascriptAnalyzer = JavascriptAnalyzer::new();
+    fn print_definitions(result: &Vec<&DefinitionInfo>) {
+        for def in result {
+            if let Some(fqn) = &def.fqn {
+                println!("Definition FQN: {:?}", js_fqn_to_string(fqn));
+            } else {
+                println!("Definition without FQN: {}", def.name);
+            }
+        }
+        println!("--------------------------------");
     }
 
     #[test]
@@ -119,15 +125,17 @@ mod tests {
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
-        println!("Num Definitions: {:?}", result.definitions.len());
-        for def in &result.definitions {
-            println!("Definition: {:?}", def);
-        }
+        println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // // Check specific types
-        // let classes = result.definitions_of_type(&DefinitionType::Class);
-        // let methods = result.definitions_of_type(&DefinitionType::Method);
-        // let functions = result.definitions_of_type(&DefinitionType::Function);
+        let classes: Vec<&DefinitionInfo> = result.definitions_of_type(&DefinitionType::Class);
+        println!("Classes: {:?}", classes.len());
+        print_definitions(&classes);
+        let methods = result.definitions_of_type(&DefinitionType::Method);
+        println!("Methods: {:?}", methods.len());
+        print_definitions(&methods);
+        let functions: Vec<&DefinitionInfo> = result.definitions_of_type(&DefinitionType::Function);
+        print_definitions(&functions);
         // let arrow_functions = result.definitions_of_type(&DefinitionType::ArrowFunction);
 
         Ok(())

@@ -5,33 +5,10 @@ use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Javascript-specific metadata for FQN parts
-/// Contains information about the AST node that created this FQN part
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct JavascriptFqnMetadata {
-    /// The AST node kind (e.g., "class", "module", "method", "singleton_method")
-    pub ast_node_kind: String,
-    /// The byte range of the original node
-    pub byte_range: ByteRange,
-    /// Whether this is a scope-creating definition (class, module)
-    pub creates_scope: bool,
-}
+/// Javascript-specific FQN part
+pub type JavascriptFqnPart = FQNPart<String>;
 
-impl JavascriptFqnMetadata {
-    pub fn new(ast_node_kind: String, byte_range: ByteRange) -> Self {
-        let creates_scope = matches!(ast_node_kind.as_str(), "class" | "module");
-        Self {
-            ast_node_kind,
-            byte_range,
-            creates_scope,
-        }
-    }
-}
-
-/// Javascript-specific FQN part with metadata
-pub type JavascriptFqnPart = FQNPart<String, JavascriptFqnMetadata>;
-
-/// Javascript-specific FQN with rich metadata
+/// Javascript-specific FQN
 pub type JavascriptFqn = Fqn<JavascriptFqnPart>;
 
 /// Javascript-specific helper functions for FQN operations
@@ -99,29 +76,23 @@ fn compute_fqns_and_index_recursive<'a>(
 
     // 2. Check if node is a definition and compute its FQN with metadata
     match node_kind.as_ref() {
+
         // Handle class declarations
         "class_declaration" => {
             if let Some(name_node) = node.field("name") {
                 let name = name_node.text().to_string();
                 let mut fqn_parts = current_scope.clone();
 
-                let metadata = JavascriptFqnMetadata::new(
-                    "class".to_string(),
-                    (name_node.range().start, name_node.range().end),
-                );
-
                 is_new_scope = true;
-                new_scope_part = Some(JavascriptFqnPart::with_metadata(
+                new_scope_part = Some(JavascriptFqnPart::new(
                     "Class".to_string(),
-                    name.clone(),
-                    metadata.clone(),
+                    name.clone()
                 ));
 
                 // Add the class name to FQN parts
-                fqn_parts.push(JavascriptFqnPart::with_metadata(
+                fqn_parts.push(JavascriptFqnPart::new(
                     "Class".to_string(),
-                    name,
-                    metadata,
+                    name
                 ));
 
                 let name_range = (name_node.range().start, name_node.range().end);
@@ -129,29 +100,20 @@ fn compute_fqns_and_index_recursive<'a>(
             }
         }
 
-        // Handle function declarations and method definitions
-        "function_declaration" | "method_definition" => {
+        "method_definition" => {
             if let Some(name_node) = node.field("name") {
                 let name = name_node.text().to_string();
                 let mut fqn_parts = current_scope.clone();
 
-                let metadata = JavascriptFqnMetadata::new(
-                    "method".to_string(),
-                    (name_node.range().start, name_node.range().end),
-                );
-
-                // Methods create their own scope
                 is_new_scope = true;
-                new_scope_part = Some(JavascriptFqnPart::with_metadata(
+                new_scope_part = Some(JavascriptFqnPart::new(
                     "Method".to_string(),
-                    name.clone(),
-                    metadata.clone(),
+                    name.clone()
                 ));
 
-                fqn_parts.push(JavascriptFqnPart::with_metadata(
+                fqn_parts.push(JavascriptFqnPart::new(
                     "Method".to_string(),
                     name,
-                    metadata,
                 ));
 
                 let name_range = (name_node.range().start, name_node.range().end);
@@ -159,7 +121,30 @@ fn compute_fqns_and_index_recursive<'a>(
             }
         }
 
-        // Note: Arrow functions could be handled here in the future
+        "function_declaration" => {
+            if let Some(name_node) = node.field("name") {
+                let name = name_node.text().to_string();
+                let mut fqn_parts = current_scope.clone();
+
+                is_new_scope = true;
+                new_scope_part = Some(JavascriptFqnPart::new(
+                    "Function".to_string(),
+                    name.clone()
+                ));
+
+                fqn_parts.push(JavascriptFqnPart::new(
+                    "Function".to_string(),
+                    name,
+                ));
+
+                let name_range = (name_node.range().start, name_node.range().end);
+                node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
+            }
+        }
+        
+        // Temporarily removed arrow functions from FQN computation (again)
+        "arrow_function" => {}
+
         _ => {}
     }
 

@@ -38,5 +38,3 @@ rule:
     # # Arrow function assigned to variable: const func = () => {} or const func = function() {}
     - kind: arrow_function
       pattern: $ARROW_FUNC_DEF_NAME
-
-    # TODO: const func = function() {}
