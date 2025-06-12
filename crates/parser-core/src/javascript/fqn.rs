@@ -103,7 +103,7 @@ fn handle_named_declaration<'a>(
     let mut fqn_parts = current_scope.clone();
 
     let new_part = FQNPart::new(
-        definition_type.to_string(),
+        definition_type.as_str().to_string(),
         name.clone()
     );
     fqn_parts.push(new_part.clone());

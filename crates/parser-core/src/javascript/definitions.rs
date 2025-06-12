@@ -45,12 +45,12 @@ pub enum DefinitionType {
 }
 
 impl DefinitionType {
-    pub fn to_string(&self) -> String {
+    pub fn as_str(&self) -> &'static str {
         match self {
-            DefinitionType::Class => "Class".to_string(),
-            DefinitionType::Method => "Method".to_string(),
-            DefinitionType::Function => "Function".to_string(),
-            DefinitionType::NamedArrowFunction => "NamedArrowFunction".to_string(),
+            DefinitionType::Class => "Class",
+            DefinitionType::Method => "Method",
+            DefinitionType::Function => "Function",
+            DefinitionType::NamedArrowFunction => "NamedArrowFunction",
         }
     }
 
