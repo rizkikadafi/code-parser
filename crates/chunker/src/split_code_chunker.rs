@@ -1,7 +1,6 @@
 use crate::types::{Chunk, ChunkError, StrChunker};
 use ast_grep_core::{Doc, Node};
 use ast_grep_language::{Language, LanguageExt, SupportLang};
-use std::fs;
 use std::path::Path;
 
 #[derive(Debug, Clone)]
@@ -25,11 +24,6 @@ impl SplitCodeChunker {
     pub fn with_fallback(mut self, fallback: Box<dyn StrChunker>) -> Self {
         self.fallback = Some(fallback);
         self
-    }
-
-    pub fn chunk_file<'a>(&self, file_path: &'a str) -> Result<Vec<Chunk<'a>>, ChunkError> {
-        let source_code = fs::read_to_string(file_path)?;
-        self.chunk_string(&source_code, file_path)
     }
 
     fn chunk_ast_grep<'a, D>(
@@ -269,16 +263,6 @@ mod tests {
         }
 
         assert_eq!(reconstructed, source_code);
-    }
-
-    #[test]
-    fn test_chunk_file_error() {
-        let chunker = create_code_chunker();
-        let result = chunker.chunk_file("does not exist");
-        match result {
-            Ok(..) => panic!("expected an error"),
-            Err(e) => assert!(matches!(e, ChunkError::IoError(..))),
-        }
     }
 
     #[test]
