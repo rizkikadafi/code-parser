@@ -1,7 +1,9 @@
 use crate::javascript::definitions::{find_definitions, DefinitionInfo};
-use crate::javascript::fqn::{build_fqn_and_node_indices, js_fqn_to_string};
+use crate::javascript::fqn::{build_fqn_and_node_indices};
 use crate::rules::MatchWithNodes;
 use crate::ParseResult;
+
+const JS_FQN_SEPARATOR: &str = "::";
 
 /// Main analyzer for Javascript code that extracts AST data
 pub struct JavascriptAnalyzer {}
@@ -24,17 +26,11 @@ impl JavascriptAnalyzer {
         matches: &[MatchWithNodes],
         parser_result: &ParseResult,
     ) -> crate::Result<JavascriptAnalysisResult> {
-        let (js_node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parser_result.ast);
+        let js_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
         // Extract definitions using the unified function with FQN computation
         let definitions = find_definitions(matches, &js_node_fqn_map);
 
         Ok(JavascriptAnalysisResult { definitions })
-    }
-}
-
-impl Default for JavascriptAnalyzer {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -89,7 +85,7 @@ impl JavascriptAnalysisResult {
     pub fn fqn_strings(&self) -> Vec<String> {
         self.definitions
             .iter()
-            .filter_map(|def| def.fqn.as_ref().map(js_fqn_to_string))
+            .filter_map(|def| def.fqn.as_ref().map(|fqn| fqn.to_string(JS_FQN_SEPARATOR)))
             .collect()
     }
 }
@@ -103,12 +99,17 @@ mod tests {
     use std::fs;
 
     fn print_definitions(result: &Vec<&DefinitionInfo>) {
+        let mut num_without_fqn = 0;
         for def in result {
             if let Some(fqn) = &def.fqn {
-                println!("Definition FQN: {:?}", js_fqn_to_string(fqn));
+                println!("Definition FQN: {:?}", fqn.to_string("::"));
             } else {
-                println!("Definition without FQN: {}", def.name);
+                // println!("Definition without FQN: {}", def.name);
+                num_without_fqn += 1;
             }
+        }
+        if num_without_fqn > 0 {
+            println!("Number of definitions without FQN: {}", num_without_fqn);
         }
         println!("--------------------------------");
     }
@@ -127,16 +128,22 @@ mod tests {
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
-        // // Check specific types
+        // Check specific constructs
         let classes: Vec<&DefinitionInfo> = result.definitions_of_type(&DefinitionType::Class);
         println!("Classes: {:?}", classes.len());
         print_definitions(&classes);
+
         let methods = result.definitions_of_type(&DefinitionType::Method);
         println!("Methods: {:?}", methods.len());
         print_definitions(&methods);
+
         let functions: Vec<&DefinitionInfo> = result.definitions_of_type(&DefinitionType::Function);
+        println!("Functions: {:?}", functions.len());
         print_definitions(&functions);
-        // let arrow_functions = result.definitions_of_type(&DefinitionType::ArrowFunction);
+
+        let arrow_functions = result.definitions_of_type(&DefinitionType::NamedArrowFunction);
+        println!("Arrow Functions: {:?}", arrow_functions.len());
+        print_definitions(&arrow_functions);
 
         Ok(())
     }

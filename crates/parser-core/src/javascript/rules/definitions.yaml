@@ -35,6 +35,13 @@ rule:
         kind: property_identifier
         pattern: $METHOD_DEF_NAME
 
-    # # Arrow function assigned to variable: const func = () => {} or const func = function() {}
-    - kind: arrow_function
-      pattern: $ARROW_FUNC_DEF_NAME
+    # Arrow function assigned to variable: const func = () => {} or const func = function() {}
+    - all:
+        - kind: variable_declarator
+        - has:
+            field: name
+            kind: identifier
+            pattern: $NAMED_ARROW_FUNC_DEF_NAME
+        - has:
+            field: value
+            kind: arrow_function

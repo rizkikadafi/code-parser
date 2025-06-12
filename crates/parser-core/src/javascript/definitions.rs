@@ -1,4 +1,4 @@
-use crate::javascript::fqn::{find_js_fqn_for_node, JavascriptFqn, JavascriptNodeFqnMap};
+use crate::fqn::{Fqn, FQNPart, NodeFqnMap};
 use crate::javascript::javascript_ast::JavaScriptMatchKind;
 use crate::rules::{MatchInfo, MatchWithNodes};
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ pub mod env_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
     pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
     pub const FUNCTION_DEF_NAME: &str = "FUNCTION_DEF_NAME";
-    pub const ARROW_FUNC_DEF_NAME: &str = "ARROW_FUNC_DEF_NAME";
+    pub const NAMED_ARROW_FUNC_DEF_NAME: &str = "NAMED_ARROW_FUNC_DEF_NAME";
 }
 
 /// Configuration for extracting different types of definitions
@@ -28,7 +28,7 @@ pub struct DefinitionInfo {
     /// The name of the definition
     pub name: String,
     /// The fully qualified name of the definition with metadata
-    pub fqn: Option<JavascriptFqn>,
+    pub fqn: Option<Fqn<FQNPart<String>>>,
     /// The match information from the rule engine
     pub match_info: MatchInfo,
     /// All captured variables for this definition
@@ -41,7 +41,28 @@ pub enum DefinitionType {
     Class,
     Method,
     Function,
-    ArrowFunction,
+    NamedArrowFunction,
+}
+
+impl DefinitionType {
+    pub fn to_string(&self) -> String {
+        match self {
+            DefinitionType::Class => "Class".to_string(),
+            DefinitionType::Method => "Method".to_string(),
+            DefinitionType::Function => "Function".to_string(),
+            DefinitionType::NamedArrowFunction => "NamedArrowFunction".to_string(),
+        }
+    }
+
+    pub fn from_node_kind(node_kind: &str) -> Option<DefinitionType> {
+        match node_kind {
+            "class_declaration" => Some(DefinitionType::Class),
+            "method_definition" => Some(DefinitionType::Method),
+            "function_declaration" => Some(DefinitionType::Function),
+            "arrow_function" => Some(DefinitionType::NamedArrowFunction),
+            _ => None,
+        }
+    }
 }
 
 /// Unified entry point for finding definitions with FQN computation
@@ -49,20 +70,17 @@ pub enum DefinitionType {
 /// and ensures all env_vars are captured for each definition
 pub fn find_definitions(
     matches: &[MatchWithNodes],
-    js_node_fqn_map: &JavascriptNodeFqnMap,
+    js_node_fqn_map: &NodeFqnMap,
 ) -> Vec<DefinitionInfo> {
     let mut definitions = Vec::new();
-
     for match_item in matches {
         // Only process definition matches
-        if JavaScriptMatchKind::from_rule_id(&match_item.match_info.rule_id) != JavaScriptMatchKind::Definition
-        {
-            continue;
-        }
-
-        // Extract definition based on the captured variables
-        if let Some(def_info) = extract_definition_info(match_item, js_node_fqn_map) {
-            definitions.push(def_info);
+        let match_kind = JavaScriptMatchKind::from_rule_id(&match_item.match_info.rule_id);
+        if match_kind == JavaScriptMatchKind::Definition {
+            // Extract definition based on the captured variables
+            if let Some(def_info) = extract_definition_info(match_item, js_node_fqn_map) {
+                definitions.push(def_info);
+            }
         }
     }
 
@@ -90,9 +108,9 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
             env_vars: vec![METHOD_DEF_NAME],
         },
         DefinitionExtractor {
-            definition_type: DefinitionType::ArrowFunction,
-            extractor: |env| env.get(ARROW_FUNC_DEF_NAME).map(|node| node.text.clone()),
-            env_vars: vec![ARROW_FUNC_DEF_NAME],
+            definition_type: DefinitionType::NamedArrowFunction,
+            extractor: |env| env.get(NAMED_ARROW_FUNC_DEF_NAME).map(|node| node.text.clone()),
+            env_vars: vec![NAMED_ARROW_FUNC_DEF_NAME],
         }
     ]
 }
@@ -101,7 +119,7 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
 /// and captures all variables
 fn extract_definition_info(
     match_item: &MatchWithNodes,
-    js_node_fqn_map: &JavascriptNodeFqnMap,
+    js_node_fqn_map: &NodeFqnMap,
 ) -> Option<DefinitionInfo> {
     let env = &match_item.match_info.env;
 
@@ -141,27 +159,26 @@ fn extract_definition_info(
     None
 }
 
-/// Find FQN for a definition by looking up its name node in the Ruby FQN map
-/// Returns the Ruby FQN with metadata directly
+/// Find FQN for a definition by looking up its name node in the JS FQN map
+/// Returns the JS FQN with metadata directly
 fn find_fqn_for_definition(
     def_type: &DefinitionType,
     env: &std::collections::HashMap<String, crate::rules::EnvNode>,
-    js_node_fqn_map: &JavascriptNodeFqnMap,
-) -> Option<JavascriptFqn> {
+    js_node_fqn_map: &NodeFqnMap,
+) -> Option<Fqn<FQNPart<String>>> {
     // Try to find the capture variable for this definition type
     let env_var_name = match def_type {
         DefinitionType::Class => env_vars::CLASS_DEF_NAME,
         DefinitionType::Method => env_vars::METHOD_DEF_NAME,
         DefinitionType::Function => env_vars::FUNCTION_DEF_NAME,
-        DefinitionType::ArrowFunction => env_vars::ARROW_FUNC_DEF_NAME
+        DefinitionType::NamedArrowFunction => env_vars::NAMED_ARROW_FUNC_DEF_NAME
     };
 
     // Get the environment node for this definition
     if let Some(env_node) = env.get(env_var_name) {
         let byte_range = env_node.byte_offset;
-
-        // Look up the Ruby FQN with metadata
-        return find_js_fqn_for_node(byte_range, js_node_fqn_map);
+        // Look up the JS FQN with metadata
+        return Fqn::<FQNPart<String>>::from_node_fqn_map(byte_range, js_node_fqn_map);
     }
 
     None

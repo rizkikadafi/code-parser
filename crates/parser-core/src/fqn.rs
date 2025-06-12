@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
+use ast_grep_core::tree_sitter::StrDoc;
+use ast_grep_core::Node;
+use ast_grep_language::SupportLang;
 
 /// Type alias for byte range used in node indexing
 pub type ByteRange = (usize, usize);
@@ -66,7 +69,27 @@ impl<T> Fqn<T> {
     pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
     }
+
+    /// Create a FQN from a byte range and a NodeFqnMap (lookup)
+    pub fn from_node_fqn_map<'a>(
+        byte_range: ByteRange,
+        fqn_map: &NodeFqnMap<'a>,
+    ) -> Option<Fqn<FQNPart<String>>> {
+        fqn_map.get(&byte_range).map(|(_name_node, fqn_parts_arc)| {
+            Fqn { parts: Arc::new((*fqn_parts_arc).iter().cloned().collect()) }
+        })
+    }
+
 }
+
+impl Fqn<FQNPart<String>> {
+    pub fn to_string(&self, separator: &str) -> String {
+        self.parts.iter().map(|part| part.node_name.clone()).collect::<Vec<_>>().join(separator)
+    }
+}
+
+pub type NodeFqnMap<'a> =
+    HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart<String>>>)>;
 
 #[cfg(test)]
 mod tests {
