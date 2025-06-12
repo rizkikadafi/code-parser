@@ -49,6 +49,7 @@ mod tests {
         parser::{detect_language_from_path, GenericParser},
         rules::{run_rules, RuleManager},
     };
+    use rustc_hash::FxHashMap;
 
     #[test]
     fn test_library_exports() {
@@ -100,7 +101,7 @@ squared = MathUtils.square(result)
 
         // 5. Verify results
         assert_eq!(parse_result.language, SupportedLanguage::Ruby);
-        assert_eq!(parse_result.file_path, Some("calculator.rb".to_string()));
+        assert_eq!(parse_result.file_path.as_deref(), Some("calculator.rb"));
         assert!(!parse_result.ast.root().text().is_empty());
 
         println!("Parse result:");
@@ -166,7 +167,6 @@ squared = MathUtils.square(result)
     #[test]
     fn test_utility_functions() {
         use crate::rules::{filter_matches_by_rule_id, MatchWithNodes};
-        use std::collections::HashMap;
 
         // Create actual parsed nodes for testing
         let test_code = "class Test1\nend\nclass Test2\nend";
@@ -180,35 +180,35 @@ squared = MathUtils.square(result)
         let matches = vec![
             MatchWithNodes {
                 match_info: MatchInfo {
-                    rule_id: "test-rule-1".to_string(),
+                    rule_id: "test-rule-1".to_string().into_boxed_str(),
                     range: Range::new(Position::new(1, 0), Position::new(1, 5), (0, 5)),
                     matched: "test1".to_string(),
-                    file: Some("test.rb".to_string()),
-                    language: Some("Ruby".to_string()),
-                    env: HashMap::new(),
+                    file: Some("test.rb".to_string().into_boxed_str()),
+                    language: Some("Ruby".to_string().into_boxed_str()),
+                    meta_var_map: FxHashMap::default(),
                 },
                 raw_node: test_node1,
-                env_nodes: HashMap::new(),
-                multi_env_nodes: HashMap::new(),
+                env_nodes: FxHashMap::default(),
+                multi_env_nodes: FxHashMap::default(),
             },
             MatchWithNodes {
                 match_info: MatchInfo {
-                    rule_id: "test-rule-2".to_string(),
+                    rule_id: "test-rule-2".to_string().into_boxed_str(),
                     range: Range::new(Position::new(2, 0), Position::new(2, 5), (6, 11)),
                     matched: "test2".to_string(),
-                    file: Some("test.rb".to_string()),
-                    language: Some("Ruby".to_string()),
-                    env: HashMap::new(),
+                    file: Some("test.rb".to_string().into_boxed_str()),
+                    language: Some("Ruby".to_string().into_boxed_str()),
+                    meta_var_map: FxHashMap::default(),
                 },
                 raw_node: test_node2,
-                env_nodes: HashMap::new(),
-                multi_env_nodes: HashMap::new(),
+                env_nodes: FxHashMap::default(),
+                multi_env_nodes: FxHashMap::default(),
             },
         ];
 
         // Test filtering
         let filtered = filter_matches_by_rule_id(&matches, "test-rule-1");
         assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].match_info.rule_id, "test-rule-1");
+        assert_eq!(filtered[0].match_info.rule_id.as_ref(), "test-rule-1");
     }
 }
