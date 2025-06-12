@@ -43,11 +43,23 @@ pub fn fqn_to_ruby_string(fqn: &Fqn<String>) -> String {
 }
 
 /// Returns the Ruby FQN with metadata as a string, joined by '::'
+/// This function handles the distinction between singleton methods and instance methods
+/// by prefixing singleton methods with '.' to create unique FQN strings
 pub fn ruby_fqn_to_string(fqn: &RubyFqn) -> String {
     fqn.parts
         .iter()
-        .map(|part| &part.node_name)
-        .cloned()
+        .map(|part| {
+            // Check if this is a singleton method and prefix with '.' to distinguish from instance methods
+            if let Some(metadata) = &part.metadata {
+                if metadata.ast_node_kind == "singleton_method" {
+                    format!(".{}", part.node_name)
+                } else {
+                    part.node_name.clone()
+                }
+            } else {
+                part.node_name.clone()
+            }
+        })
         .collect::<Vec<_>>()
         .join("::")
 }

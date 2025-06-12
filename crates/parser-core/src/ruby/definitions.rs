@@ -52,7 +52,7 @@ pub struct DefinitionInfo {
 }
 
 /// Types of definitions that can be found in Ruby code
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum DefinitionType {
     Class,
     Module,
@@ -63,6 +63,23 @@ pub enum DefinitionType {
     Block,
     Proc,
     Attribute,
+}
+
+impl DefinitionType {
+    /// Convert DefinitionType to its string representation
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DefinitionType::Class => "Class",
+            DefinitionType::Module => "Module",
+            DefinitionType::Method => "Method",
+            DefinitionType::SingletonMethod => "SingletonMethod",
+            DefinitionType::Constant => "Constant",
+            DefinitionType::Lambda => "Lambda",
+            DefinitionType::Block => "Block",
+            DefinitionType::Proc => "Proc",
+            DefinitionType::Attribute => "Attribute",
+        }
+    }
 }
 
 /// Unified entry point for finding definitions with FQN computation
