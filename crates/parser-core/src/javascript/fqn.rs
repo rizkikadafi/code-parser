@@ -18,7 +18,7 @@ pub fn build_fqn_and_node_indices<'a>(
     let mut initial_scope: Vec<FQNPart<String>> = Vec::new(); // Start with empty scope
 
     compute_fqns_and_index_recursive(
-        ast.root(),
+        &ast.root(),
         &mut initial_scope,
         &mut node_fqn_map,
     );
@@ -29,7 +29,7 @@ pub fn build_fqn_and_node_indices<'a>(
 /// Recursive function to compute FQNs with metadata and build node index
 /// This is the core traversal algorithm that builds the FQN map by walking the AST
 fn compute_fqns_and_index_recursive<'a>(
-    node: Node<'a, StrDoc<SupportLang>>,
+    node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut Vec<FQNPart<String>>,
     node_fqn_map: &mut NodeFqnMap<'a>,
 ) {
@@ -46,7 +46,7 @@ fn compute_fqns_and_index_recursive<'a>(
             if let Some(name_node) = node.field("name") {
                 let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 (is_new_scope, new_scope_part) = handle_named_declaration(
-                    name_node,
+                    &name_node,
                     def_type,
                     current_scope,
                     node_fqn_map
@@ -60,7 +60,7 @@ fn compute_fqns_and_index_recursive<'a>(
                 if parent_kind == "variable_declarator" {
                     if let Some(name_node) = parent.field("name") {
                         (is_new_scope, new_scope_part) = handle_named_declaration(
-                            name_node.clone(),
+                            &name_node,
                             DefinitionType::NamedArrowFunction,
                             current_scope,
                             node_fqn_map
@@ -82,7 +82,7 @@ fn compute_fqns_and_index_recursive<'a>(
 
     // 4. Recurse into children
     for child in node.children() {
-        compute_fqns_and_index_recursive(child, current_scope, node_fqn_map);
+        compute_fqns_and_index_recursive(&child, current_scope, node_fqn_map);
     }
 
     // 5. Pop scope part AFTER recursing children
@@ -93,18 +93,18 @@ fn compute_fqns_and_index_recursive<'a>(
 
 /// Helper function to create and insert FQN parts for a named node
 fn handle_named_declaration<'a>(
-    name_node: Node<'a, StrDoc<SupportLang>>,
+    name_node: &Node<'a, StrDoc<SupportLang>>,
     definition_type: DefinitionType,
     current_scope: &mut Vec<FQNPart<String>>,
     node_fqn_map: &mut NodeFqnMap<'a>,
 ) -> (bool, Option<FQNPart<String>>) {
 
-    let name = name_node.text().to_string();
+    let name = name_node.text();
     let mut fqn_parts = current_scope.clone();
 
     let new_part = FQNPart::new(
         definition_type.as_str().to_string(),
-        name.clone()
+        name.to_string()
     );
     fqn_parts.push(new_part.clone());
 
