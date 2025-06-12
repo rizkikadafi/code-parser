@@ -182,11 +182,7 @@ impl LanguageParser for GenericParser {
     fn parse<'a>(&self, code: &str, file_path: Option<&'a str>) -> Result<ParseResult<'a>> {
         let ast = self.parse_ast(code)?;
 
-        Ok(ParseResult::new(
-            self.language,
-            file_path,
-            ast,
-        ))
+        Ok(ParseResult::new(self.language, file_path, ast))
     }
 
     fn language(&self) -> SupportedLanguage {

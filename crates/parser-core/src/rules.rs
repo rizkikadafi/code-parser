@@ -44,7 +44,9 @@ type SmallMetaVarVec = SmallVec<[String; 4]>;
 /// - `$A` captures a single AST node (like a variable name or expression)
 /// - `$$$A` captures multiple consecutive nodes (like function parameters)
 /// - Transformed variables result from applying transformations to captured content
-/// see https://ast-grep.github.io/guide/pattern-syntax.html#meta-variable-capturing
+///
+/// See:
+/// https://ast-grep.github.io/guide/pattern-syntax.html#meta-variable-capturing
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CaptureType {
     /// Single capture like `$A` - captures one AST node
