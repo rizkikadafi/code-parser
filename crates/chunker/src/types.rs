@@ -15,7 +15,6 @@ impl<'a> Chunk<'a> {
 pub enum ChunkError {
     ParseError(String),
     NoSuitableSplitPoints,
-    ParseFailed,
     UnsupportedLanguage(String),
     InvalidOptions(String),
 }
@@ -30,7 +29,6 @@ impl std::fmt::Display for ChunkError {
                     "No suitable split points found for code chunk exceeding max size"
                 )
             }
-            ChunkError::ParseFailed => write!(f, "Failed to parse source code"),
             ChunkError::UnsupportedLanguage(lang) => write!(f, "Unsupported language: {}", lang),
             ChunkError::InvalidOptions(msg) => write!(f, "Invalid options: {}", msg),
         }
