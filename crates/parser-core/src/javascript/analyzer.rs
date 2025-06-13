@@ -138,6 +138,21 @@ mod tests {
         println!("Classes: {:?}", classes.len());
         print_definitions(&classes);
 
+        // Class FQN tests + class methods
+        let class_defs = result.definitions_by_name("BaseAuthController");
+        let class_def = class_defs.first().unwrap();
+        let class_def_fqn = class_def.fqn.as_ref().unwrap().to_string("::");
+        assert_eq!(class_def_fqn, "BaseAuthController", "Class definition FQN should be BaseAuthController");
+        assert_eq!(class_def.name, "BaseAuthController", "Class definition name should be BaseAuthController");
+        assert_eq!(class_def.definition_type, DefinitionType::Class, "Class definition type should be Class");
+        
+        let class_defs_2 = result.definitions_by_name("findForGitClient");
+        let class_def_2 = class_defs_2.first().unwrap();
+        let class_def_2_fqn = class_def_2.fqn.as_ref().unwrap().to_string("::");
+        assert_eq!(class_def_2_fqn, "JwtController::findForGitClient", "Class definition FQN should be JwtController::findForGitClient");
+        assert_eq!(class_def_2.name, "findForGitClient", "Class definition name should be findForGitClient");
+        assert_eq!(class_def_2.definition_type, DefinitionType::Method, "Class definition type should be Method");
+
         let methods = result.definitions_of_type(&DefinitionType::Method);
         println!("Methods: {:?}", methods.len());
         print_definitions(&methods);
@@ -163,21 +178,41 @@ mod tests {
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
+        // make sure we find all functions
         let functions: Vec<&DefinitionInfo> = result.definitions_of_type(&DefinitionType::Function);
         println!("Functions: {:?}", functions.len());
         assert_eq!(functions.len(), 7, "Should find 7 functions");
         print_definitions(&functions);
+        
+        // make sure nested function has correct FQN
+        let nested_defs = result.definitions_by_name("nested");
+        let nested_def = nested_defs.first().unwrap();
+        let nested_def_fqn = nested_def.fqn.as_ref().unwrap().to_string("::");
+        assert_eq!(nested_def_fqn, "withNestedDeclaration::nested", "Nested definition FQN should be withNestedDeclaration::nested");
+        assert_eq!(nested_def.name, "nested", "Nested definition name should be nested");
+        assert_eq!(nested_def.definition_type, DefinitionType::Function, "Nested definition type should be Function");
 
+        // mixed nesting FQN (making sure anonymous functions are not included)
+        let mixed_nesting_defs: Vec<&DefinitionInfo> = result.definitions_by_name("mixedNesting");
+        let mixed_nesting_def = mixed_nesting_defs.first().unwrap();
+        let mixed_nesting_def_fqn = mixed_nesting_def.fqn.as_ref().unwrap().to_string("::");
+        assert_eq!(mixed_nesting_def_fqn, "mixedNesting", "Mixed nesting definition FQN should be mixedNesting");
+        assert_eq!(mixed_nesting_def.name, "mixedNesting", "Mixed nesting definition name should be mixedNesting");
+        assert_eq!(mixed_nesting_def.definition_type, DefinitionType::NamedFunctionExpression, "Mixed nesting definition type should be Function");
+
+        // make sure we find all arrow functions
         let arrow_functions = result.definitions_of_type(&DefinitionType::NamedArrowFunction);
         println!("Arrow Functions: {:?}", arrow_functions.len());
         assert_eq!(arrow_functions.len(), 21, "Should find 21 arrow functions");
         print_definitions(&arrow_functions);
-    
+
+        // make sure we find all named function expressions
         let named_functions_exprs = result.definitions_of_type(&DefinitionType::NamedFunctionExpression);
         println!("Named Functions Expressions: {:?}", named_functions_exprs.len());
         assert_eq!(named_functions_exprs.len(), 8, "Should find 8 named function expressions");
         print_definitions(&named_functions_exprs);
 
+        // make sure we find all named generator functions
         let named_generator_functions = result.definitions_of_type(&DefinitionType::NamedGeneratorFunctionExpression);
         println!("Named Generator Functions: {:?}", named_generator_functions.len());
         assert_eq!(named_generator_functions.len(), 1, "Should find 1 named generator function");
@@ -186,6 +221,7 @@ mod tests {
         let unique_types = result.definitions.iter().map(|def| def.definition_type.clone()).collect::<std::collections::HashSet<_>>();
         println!("Unique Types: {:?}", unique_types.len());
         println!("Unique Types: {:?}", unique_types);
+
         Ok(())
     }
 }
