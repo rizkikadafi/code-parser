@@ -21,9 +21,6 @@ pub mod env_vars {
     pub const PROC_VARIABLE_NAME: &str = "PROC_VARIABLE_NAME";
     pub const PROC_INSTANCE_VAR: &str = "PROC_INSTANCE_VAR";
     pub const PROC_CLASS_VAR: &str = "PROC_CLASS_VAR";
-    pub const ATTR_METHOD: &str = "ATTR_METHOD";
-    pub const ATTR_SYMBOL: &str = "ATTR_SYMBOL";
-    pub const ATTR_STRING: &str = "ATTR_STRING";
 }
 
 /// Configuration for extracting different types of definitions
@@ -59,7 +56,6 @@ pub enum DefinitionType {
     SingletonMethod,
     Lambda,
     Proc,
-    Attribute,
 }
 
 impl DefinitionType {
@@ -72,7 +68,6 @@ impl DefinitionType {
             DefinitionType::SingletonMethod => "SingletonMethod",
             DefinitionType::Lambda => "Lambda",
             DefinitionType::Proc => "Proc",
-            DefinitionType::Attribute => "Attribute",
         }
     }
 }
@@ -189,21 +184,6 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                 PROC_CLASS_VAR,
             ],
         },
-        DefinitionExtractor {
-            definition_type: DefinitionType::Attribute,
-            extractor: |env| {
-                env.get(ATTR_METHOD).map(|attr_method| {
-                    let attr_name = env
-                        .get(ATTR_SYMBOL)
-                        .or_else(|| env.get(ATTR_STRING))
-                        .map(|node| node.text.clone())
-                        .unwrap_or_else(|| "unknown".to_string());
-
-                    format!("{}({})", attr_method.text, attr_name)
-                })
-            },
-            env_vars: vec![ATTR_METHOD, ATTR_SYMBOL, ATTR_STRING],
-        },
     ]
 }
 
@@ -272,7 +252,6 @@ fn find_fqn_for_definition(
             // For procs, find the assignment target
             find_proc_env_var(env)
         }
-        DefinitionType::Attribute => env_vars::ATTR_METHOD,
     };
 
     // Get the environment node for this definition
@@ -836,112 +815,6 @@ end
     }
 
     #[test]
-    fn test_attribute_definitions_comprehensive() {
-        // Basic attribute readers (may only capture first symbol)
-        test_definition_extraction(
-            r#"
-class User
-  attr_reader :name, :email
-end
-"#,
-            vec![
-                ("User", DefinitionType::Class, "User"),
-                (
-                    "attr_reader(:name)",
-                    DefinitionType::Attribute,
-                    "User::attr_reader(:name)",
-                ),
-            ],
-            "Basic attr_reader with multiple symbols",
-        );
-
-        // Mixed attribute types (may only capture first symbol of multi-symbol attrs)
-        test_definition_extraction(
-            r#"
-class Profile
-  attr_reader :id
-  attr_writer :password
-  attr_accessor :name, :email, :age
-end
-"#,
-            vec![
-                ("Profile", DefinitionType::Class, "Profile"),
-                (
-                    "attr_reader(:id)",
-                    DefinitionType::Attribute,
-                    "Profile::attr_reader(:id)",
-                ),
-                (
-                    "attr_writer(:password)",
-                    DefinitionType::Attribute,
-                    "Profile::attr_writer(:password)",
-                ),
-                (
-                    "attr_accessor(:name)",
-                    DefinitionType::Attribute,
-                    "Profile::attr_accessor(:name)",
-                ),
-            ],
-            "Mixed attribute types",
-        );
-
-        // Attributes with string arguments
-        test_definition_extraction(
-            r#"
-class DynamicModel
-  attr_reader "computed_field"
-  attr_accessor "dynamic_attribute"
-end
-"#,
-            vec![
-                ("DynamicModel", DefinitionType::Class, "DynamicModel"),
-                (
-                    "attr_reader(\"computed_field\")",
-                    DefinitionType::Attribute,
-                    "DynamicModel::attr_reader(\"computed_field\")",
-                ),
-                (
-                    "attr_accessor(\"dynamic_attribute\")",
-                    DefinitionType::Attribute,
-                    "DynamicModel::attr_accessor(\"dynamic_attribute\")",
-                ),
-            ],
-            "Attributes with string arguments",
-        );
-
-        // Nested class attributes
-        test_definition_extraction(
-            r#"
-module Models
-  class User
-    attr_reader :id, :created_at
-    
-    class Profile
-      attr_accessor :bio, :avatar_url
-    end
-  end
-end
-"#,
-            vec![
-                ("Models", DefinitionType::Module, "Models"),
-                ("User", DefinitionType::Class, "Models::User"),
-                (
-                    "attr_reader(:id)",
-                    DefinitionType::Attribute,
-                    "Models::User::attr_reader(:id)",
-                ),
-                ("Profile", DefinitionType::Class, "Models::User::Profile"),
-                (
-                    "attr_accessor(:bio)",
-                    DefinitionType::Attribute,
-                    "Models::User::Profile::attr_accessor(:bio)",
-                ),
-            ],
-            "Nested class attributes",
-        );
-    }
-
-    #[test]
     fn test_complex_mixed_definitions() {
         test_definition_extraction(
             r#"
@@ -990,11 +863,6 @@ end
                     "UsersController",
                     DefinitionType::Class,
                     "Api::V1::UsersController",
-                ),
-                (
-                    "attr_reader(:current_user)",
-                    DefinitionType::Attribute,
-                    "Api::V1::UsersController::attr_reader(:current_user)",
                 ),
                 (
                     "index",
@@ -1154,12 +1022,6 @@ end
                         def.captured_env_vars
                             .contains_key("SINGLETON_METHOD_DEF_NAME"),
                         "Singleton method should capture SINGLETON_METHOD_DEF_NAME"
-                    );
-                }
-                DefinitionType::Attribute => {
-                    assert!(
-                        def.captured_env_vars.contains_key("ATTR_METHOD"),
-                        "Attribute should capture ATTR_METHOD"
                     );
                 }
                 _ => {}

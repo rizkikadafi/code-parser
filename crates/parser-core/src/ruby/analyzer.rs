@@ -850,10 +850,6 @@ end
             counts.get(&DefinitionType::Proc).unwrap_or(&0) >= &3,
             "Should find at least 3 procs"
         );
-        assert!(
-            counts.get(&DefinitionType::Attribute).unwrap_or(&0) >= &8,
-            "Should find at least 8 attributes"
-        );
 
         // Test specific definitions we expect - updated for callable-only design
         let names = result.definition_names();
@@ -869,9 +865,6 @@ end
             "initialize",
             "process",
             "create_default",
-            "attr_reader(:name)",
-            "attr_accessor(:timeout)",
-            "attr_reader(\"computed_field\")",
         ];
 
         for expected_def in &expected_definitions {
@@ -895,11 +888,9 @@ end
         // Verify we have good representation of each definition type
         let lambda_defs = result.definitions_of_type(&DefinitionType::Lambda);
         let proc_defs = result.definitions_of_type(&DefinitionType::Proc);
-        let attr_defs = result.definitions_of_type(&DefinitionType::Attribute);
 
         assert!(!lambda_defs.is_empty(), "Should find lambda definitions");
         assert!(!proc_defs.is_empty(), "Should find proc definitions");
-        assert!(!attr_defs.is_empty(), "Should find attribute definitions");
 
         // Log some examples for verification
         println!("Found {} total definitions", result.definitions.len());
@@ -915,16 +906,6 @@ end
 
         println!("Proc definitions found:");
         for def in proc_defs {
-            let fqn_str = def
-                .fqn
-                .as_ref()
-                .map(ruby_fqn_to_string)
-                .unwrap_or_else(|| "None".to_string());
-            println!("  {} -> {}", def.name, fqn_str);
-        }
-
-        println!("Attribute definitions found:");
-        for def in attr_defs {
             let fqn_str = def
                 .fqn
                 .as_ref()

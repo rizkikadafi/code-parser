@@ -86,14 +86,6 @@ mod compile_time_tests {
             DEFINITIONS_YAML.contains(&format!("${}", PROC_DEF)),
             "PROC_DEF pattern missing"
         );
-        assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", ATTR_METHOD)),
-            "ATTR_METHOD pattern missing"
-        );
-        assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", ATTR_SYMBOL)),
-            "ATTR_SYMBOL pattern missing"
-        );
     }
 
     #[test]

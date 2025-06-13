@@ -152,21 +152,3 @@ rule:
         - not:
             inside:
               kind: assignment
-
-    # attr_* declarations: capture attr_reader, attr_writer, attr_accessor
-    - all:
-        - kind: call
-        - has:
-            field: method
-            kind: identifier
-            regex: '^attr_(reader|writer|accessor)$'
-            pattern: $ATTR_METHOD
-        - has:
-            field: arguments
-            kind: argument_list
-            has:
-              any:
-                - kind: simple_symbol
-                  pattern: $ATTR_SYMBOL
-                - kind: string
-                  pattern: $ATTR_STRING

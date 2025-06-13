@@ -260,51 +260,12 @@ fn compute_fqns_and_index_recursive<'a>(
             }
         }
     }
-    // 2c. Handle attribute definitions (attr_reader, attr_writer, attr_accessor)
+    // 2c. Handle call nodes
     else if node_kind == "call" {
         if let Some(method_node) = node.field("method") {
             let method_name = method_node.text();
-            if method_name.starts_with("attr_") {
-                // Find the first symbol or string argument
-                if let Some(args_node) = node.field("arguments") {
-                    // Look for the first simple_symbol or string in arguments
-                    for child in args_node.children() {
-                        let (attr_arg_text, should_process) = if child.kind() == "simple_symbol" {
-                            (child.text().to_string(), true)
-                        } else if child.kind() == "string" {
-                            // For strings, we want to include the quotes to match the format
-                            (child.text().to_string(), true)
-                        } else {
-                            (String::new(), false)
-                        };
-
-                        if should_process {
-                            let mut fqn_parts = current_scope.clone();
-
-                            let metadata = RubyFqnMetadata::new(
-                                "call".to_string(),
-                                node_to_range(&method_node),
-                            );
-
-                            // Create a combined name like "attr_reader(:name)" or "attr_reader(\"name\")"
-                            let attr_name = format!("{}({})", method_name, attr_arg_text);
-                            fqn_parts.push(RubyFqnPart::with_metadata(
-                                "Attribute".to_string(),
-                                attr_name,
-                                node_to_range(&method_node),
-                                metadata,
-                            ));
-
-                            let name_range = node_to_range(&method_node);
-                            node_fqn_map
-                                .insert(name_range, (method_node.clone(), Arc::new(fqn_parts)));
-                            break; // Only handle first argument for now
-                        }
-                    }
-                }
-            }
             // Handle standalone Proc.new calls (only if not part of an assignment)
-            else if method_name == "new" {
+            if method_name == "new" {
                 if let Some(receiver) = node.field("receiver") {
                     if receiver.kind() == "constant" && receiver.text() == "Proc" {
                         // Check if this Proc.new is the right side of an assignment
