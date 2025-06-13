@@ -28,18 +28,13 @@ pub struct RubyFqnMetadata {
     pub ast_node_kind: String,
     /// The range of the original node (including line/column and byte offsets)
     pub range: Range,
-
-    /// Whether this is a scope-creating definition (class, module)
-    pub creates_scope: bool,
 }
 
 impl RubyFqnMetadata {
     pub fn new(ast_node_kind: String, range: Range) -> Self {
-        let creates_scope = matches!(ast_node_kind.as_str(), "class" | "module");
         Self {
             ast_node_kind,
             range,
-            creates_scope,
         }
     }
 
@@ -554,14 +549,12 @@ end
             metadata.range,
             Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20))
         );
-        assert!(metadata.creates_scope);
 
         let method_metadata = RubyFqnMetadata::new(
             "method".to_string(),
             Range::new(Position::new(30, 40), Position::new(30, 40), (30, 40)),
         );
         assert_eq!(method_metadata.ast_node_kind, "method");
-        assert!(!method_metadata.creates_scope);
 
         // Test RubyFqnPart creation
         let part = RubyFqnPart::with_metadata(
@@ -611,12 +604,10 @@ end
             ruby_fqn.parts[0].metadata.as_ref().unwrap().ast_node_kind,
             "class"
         );
-        assert!(ruby_fqn.parts[0].metadata.as_ref().unwrap().creates_scope);
         assert_eq!(
             ruby_fqn.parts[1].metadata.as_ref().unwrap().ast_node_kind,
             "method"
         );
-        assert!(!ruby_fqn.parts[1].metadata.as_ref().unwrap().creates_scope);
     }
 
     #[test]
@@ -654,14 +645,6 @@ end
                     !metadata.ast_node_kind.is_empty(),
                     "Should have AST node kind"
                 );
-
-                // Verify metadata content based on part type
-                match part.node_type.as_str() {
-                    "Module" => assert!(metadata.creates_scope, "Modules should create scope"),
-                    "Class" => assert!(metadata.creates_scope, "Classes should create scope"),
-                    "Method" => assert!(!metadata.creates_scope, "Methods should not create scope"),
-                    _ => {} // Other types are acceptable
-                }
             }
         }
 

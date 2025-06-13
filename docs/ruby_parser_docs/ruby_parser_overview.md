@@ -149,7 +149,6 @@ Contains metadata about each FQN part:
 pub struct RubyFqnMetadata {
     pub ast_node_kind: String,      // "class", "module", "method", etc.
     pub byte_range: ByteRange,       // Position in source code
-    pub creates_scope: bool,         // Whether this definition creates a new scope
 }
 ```
 
@@ -166,7 +165,6 @@ RubyFqnPart {
     metadata: Some(RubyFqnMetadata {
         ast_node_kind: "class".to_string(),
         byte_range: (45, 49),
-        creates_scope: true,
     })
 }
 ```
@@ -262,10 +260,10 @@ graph LR
 
 | Byte Range | Definition | FQN Parts | Metadata |
 |------------|------------|-----------|----------|
-| `(7, 21)` | `Authentication` | `[Module: Authentication]` | `{ast_node_kind: "module", creates_scope: true}` |
-| `(28, 32)` | `User` | `[Module: Authentication, Class: User]` | `{ast_node_kind: "class", creates_scope: true}` |
-| `(43, 53)` | `initialize` | `[Module: Authentication, Class: User, Method: initialize]` | `{ast_node_kind: "method", creates_scope: false}` |
-| `(89, 102)` | `find_by_email` | `[Module: Authentication, Class: User, SingletonMethod: find_by_email]` | `{ast_node_kind: "singleton_method", creates_scope: false}` |
+| `(7, 21)` | `Authentication` | `[Module: Authentication]` | `{ast_node_kind: "module"}` |
+| `(28, 32)` | `User` | `[Module: Authentication, Class: User]` | `{ast_node_kind: "class"}` |
+| `(43, 53)` | `initialize` | `[Module: Authentication, Class: User, Method: initialize]` | `{ast_node_kind: "method"}` |
+| `(89, 102)` | `find_by_email` | `[Module: Authentication, Class: User, SingletonMethod: find_by_email]` | `{ast_node_kind: "singleton_method"}` |
 
 #### Data Structure Output
 
@@ -281,7 +279,6 @@ ruby_node_fqn_map = HashMap {
                 metadata: RubyFqnMetadata {
                     ast_node_kind: "module",
                     byte_range: (7, 21),
-                    creates_scope: true
                 }
             }
         ]
@@ -296,7 +293,6 @@ ruby_node_fqn_map = HashMap {
                 metadata: RubyFqnMetadata {
                     ast_node_kind: "class",
                     byte_range: (28, 32),
-                    creates_scope: true
                 }
             }
         ]
