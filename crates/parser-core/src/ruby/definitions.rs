@@ -140,11 +140,7 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                         Some(var_node.text.clone())
                     } else if let Some(ivar_node) = env.get(LAMBDA_INSTANCE_VAR) {
                         Some(ivar_node.text.clone())
-                    } else if let Some(cvar_node) = env.get(LAMBDA_CLASS_VAR) {
-                        Some(cvar_node.text.clone())
-                    } else {
-                        None
-                    }
+                    } else { env.get(LAMBDA_CLASS_VAR).map(|cvar_node| cvar_node.text.clone()) }
                 } else {
                     None
                 }
@@ -227,7 +223,6 @@ fn extract_definition_info(
                 name,
                 fqn,
                 match_item.match_info.clone(),
-                captured_meta_var,
             ));
         }
     }
@@ -992,75 +987,6 @@ end
             ],
             "Deep nesting of definitions",
         );
-    }
-
-    #[test]
-    fn test_environment_variable_capture() {
-        let code = r#"
-module TestModule
-  class TestClass
-    attr_reader :test_attr
-    
-    TEST_CONSTANT = "value"
-    
-    def test_method(param)
-      # method body
-    end
-    
-    def self.test_singleton
-      # singleton method body
-    end
-  end
-end
-"#;
-
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-
-        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
-
-        // Verify variables are captured
-        for def in &definitions {
-            assert!(
-                !def.captured_meta_vars.is_empty(),
-                "Definition '{}' should have captured variables",
-                def.name
-            );
-
-            match def.definition_type {
-                RubyDefinitionType::Module => {
-                    assert!(
-                        def.captured_meta_vars.contains_key("MODULE_DEF_NAME"),
-                        "Module should capture MODULE_DEF_NAME"
-                    );
-                }
-                RubyDefinitionType::Class => {
-                    assert!(
-                        def.captured_meta_vars.contains_key("CLASS_DEF_NAME"),
-                        "Class should capture CLASS_DEF_NAME"
-                    );
-                }
-                RubyDefinitionType::Method => {
-                    assert!(
-                        def.captured_meta_vars.contains_key("METHOD_DEF_NAME"),
-                        "Method should capture METHOD_DEF_NAME"
-                    );
-                }
-                RubyDefinitionType::SingletonMethod => {
-                    assert!(
-                        def.captured_meta_vars
-                            .contains_key("SINGLETON_METHOD_DEF_NAME"),
-                        "Singleton method should capture SINGLETON_METHOD_DEF_NAME"
-                    );
-                }
-                _ => {}
-            }
-        }
-
-        println!("✅ capture variable capture verification passed");
     }
 
     #[test]
