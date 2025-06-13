@@ -8,7 +8,7 @@ This document provides an overview of Ruby definitions that are currently captur
 
 | Definition Type | Status | Description | Example | Capture Variables | FQN Support |
 |----------------|--------|-------------|---------|---------------------|-------------|
-| **Class** | ✅ Supported | Class definitions with inheritance | `class User < ActiveRecord::Base` | `CLASS_DEF_NAME` | ✅ Full |
+| **Class** | ✅ Supported | Class definitions | `class User < ActiveRecord::Base` | `CLASS_DEF_NAME` | ✅ Full |
 | **Module** | ✅ Supported | Module definitions and namespaces | `module Authentication` | `MODULE_DEF_NAME` | ✅ Full |
 | **Method** | ✅ Supported | Instance and class method definitions | `def authenticate(user, password)` | `METHOD_DEF_NAME` | ✅ Full |
 | **Singleton Method** | ✅ Supported | Class methods and singleton methods | `def self.find_by_email(email)` | `SINGLETON_METHOD_DEF_NAME` | ✅ Full |
@@ -19,40 +19,5 @@ This document provides an overview of Ruby definitions that are currently captur
 
 | Definition Type | Description | Example | Complexity | Notes |
 |----------------|-------------|---------|------------|-------|
-| **Alias** | Method and constant aliases | `alias new_method old_method` | Low | Essential for method resolution |
-| **Alias Method** | Dynamic method aliasing | `alias_method :new_name, :old_name` | Medium | Common in Rails/metaprogramming |
-| **Include** | Module inclusion | `include Enumerable` | Medium | Critical for inheritance tracking |
-| **Extend** | Module extension | `extend ClassMethods` | Medium | Critical for singleton methods |
-| **Prepend** | Module prepending | `prepend Authentication` | Medium | Modern Ruby feature |
-| **Define Method** | Dynamic method definition | `define_method(:name) { |args| }` | High | Metaprogramming pattern |
-| **Instance Variables** | Instance variable assignments | `@user = User.new` | Low | Useful for state tracking |
-| **Class Variables** | Class variable assignments | `@@count = 0` | Low | Less common but important |
-| **Global Variables** | Global variable assignments | `$global_config = {}` | Low | Generally discouraged |
-| **Visibility Modifiers** | Method visibility declarations | `private :method_name` | Medium | Essential for API analysis |
-| **Rescue Clauses** | Exception handling blocks | `rescue StandardError => e` | Medium | Error handling patterns |
-| **Yield** | Block yield statements | `yield(value)` | Low | Block control flow |
-| **Super** | Super method calls | `super(args)` | Medium | Inheritance patterns |
-| **Delegation** | Method delegation | `delegate :name, to: :user` | High | Rails-specific pattern |
-
-## Definition Categories
-
-### **Core Language Constructs** ✅ Complete
-- Classes, Modules, Methods, Constants
-- These form the backbone of Ruby's object model and are fully supported
-
-### **Metaprogramming Features** ✅ Complete
-- **Supported**: Lambda, Proc, Block
-- **Missing**: define_method, alias_method, method visibility modifiers
-
-### **Module System** 🔄 Partial  
-- **Supported**: Module definitions
-- **Missing**: include, extend, prepend statements
-
-### **Variable Systems** 🔄 Partial
-- **Supported**: Constants, Lambda/Proc assignments to variables (all types)
-- **Missing**: Instance variables, class variables, global variables as standalone definitions
-
-### **Framework-Specific** ❌ Not Started
-- Rails delegation patterns
-- ActiveRecord associations
-- Callback definitions
+| **Constant** | Constant definitions | `CONSTANT_NAME = 1` | Medium | Essential for constant resolution |
+| **Attribute** | Attribute definitions | `attr_reader :name` | Medium | Essential for attribute resolution |
