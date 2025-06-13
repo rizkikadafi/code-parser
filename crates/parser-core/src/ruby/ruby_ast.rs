@@ -78,18 +78,9 @@ mod compile_time_tests {
             "SINGLETON_METHOD_DEF_NAME pattern missing"
         );
 
-        // Verify new comprehensive patterns are present
-        assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", CONSTANT_NAME)),
-            "CONSTANT_NAME pattern missing"
-        );
         assert!(
             DEFINITIONS_YAML.contains(&format!("${}", LAMBDA_DEF)),
             "LAMBDA_DEF pattern missing"
-        );
-        assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", BLOCK_DEF)),
-            "BLOCK_DEF pattern missing"
         );
         assert!(
             DEFINITIONS_YAML.contains(&format!("${}", PROC_DEF)),

@@ -10,13 +10,11 @@ pub mod env_vars {
     pub const MODULE_DEF_NAME: &str = "MODULE_DEF_NAME";
     pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
     pub const SINGLETON_METHOD_DEF_NAME: &str = "SINGLETON_METHOD_DEF_NAME";
-    pub const CONSTANT_NAME: &str = "CONSTANT_NAME";
     pub const LAMBDA_DEF: &str = "LAMBDA_DEF";
     pub const LAMBDA_CONSTANT_NAME: &str = "LAMBDA_CONSTANT_NAME";
     pub const LAMBDA_VARIABLE_NAME: &str = "LAMBDA_VARIABLE_NAME";
     pub const LAMBDA_INSTANCE_VAR: &str = "LAMBDA_INSTANCE_VAR";
     pub const LAMBDA_CLASS_VAR: &str = "LAMBDA_CLASS_VAR";
-    pub const BLOCK_DEF: &str = "BLOCK_DEF";
     pub const PROC_DEF: &str = "PROC_DEF";
     pub const PROC_ASSIGNMENT: &str = "PROC_ASSIGNMENT";
     pub const PROC_CONSTANT_NAME: &str = "PROC_CONSTANT_NAME";
@@ -59,9 +57,7 @@ pub enum DefinitionType {
     Module,
     Method,
     SingletonMethod,
-    Constant,
     Lambda,
-    Block,
     Proc,
     Attribute,
 }
@@ -74,9 +70,7 @@ impl DefinitionType {
             DefinitionType::Module => "Module",
             DefinitionType::Method => "Method",
             DefinitionType::SingletonMethod => "SingletonMethod",
-            DefinitionType::Constant => "Constant",
             DefinitionType::Lambda => "Lambda",
-            DefinitionType::Block => "Block",
             DefinitionType::Proc => "Proc",
             DefinitionType::Attribute => "Attribute",
         }
@@ -137,11 +131,6 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
             env_vars: vec![SINGLETON_METHOD_DEF_NAME],
         },
         DefinitionExtractor {
-            definition_type: DefinitionType::Constant,
-            extractor: |env| env.get(CONSTANT_NAME).map(|node| node.text.clone()),
-            env_vars: vec![CONSTANT_NAME, "CONSTANT_VALUE"],
-        },
-        DefinitionExtractor {
             definition_type: DefinitionType::Lambda,
             extractor: |env| {
                 if env.get(LAMBDA_DEF).is_some() {
@@ -168,17 +157,6 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                 LAMBDA_INSTANCE_VAR,
                 LAMBDA_CLASS_VAR,
             ],
-        },
-        DefinitionExtractor {
-            definition_type: DefinitionType::Block,
-            extractor: |env| {
-                if env.get(BLOCK_DEF).is_some() {
-                    Some("block".to_string())
-                } else {
-                    None
-                }
-            },
-            env_vars: vec![BLOCK_DEF, "BLOCK_PARAMS"],
         },
         DefinitionExtractor {
             definition_type: DefinitionType::Proc,
@@ -286,12 +264,10 @@ fn find_fqn_for_definition(
         DefinitionType::Module => env_vars::MODULE_DEF_NAME,
         DefinitionType::Method => env_vars::METHOD_DEF_NAME,
         DefinitionType::SingletonMethod => env_vars::SINGLETON_METHOD_DEF_NAME,
-        DefinitionType::Constant => env_vars::CONSTANT_NAME,
         DefinitionType::Lambda => {
             // For lambdas, find the assignment target
             find_lambda_env_var(env)
         }
-        DefinitionType::Block => env_vars::BLOCK_DEF,
         DefinitionType::Proc => {
             // For procs, find the assignment target
             find_proc_env_var(env)
@@ -754,75 +730,6 @@ end
     }
 
     #[test]
-    fn test_constant_definitions_comprehensive() {
-        // Basic constants (top-level constants now have FQNs)
-        test_definition_extraction(
-            r#"
-API_VERSION = "v1"
-MAX_RETRIES = 3
-DEFAULT_CONFIG = { timeout: 30 }
-"#,
-            vec![
-                ("API_VERSION", DefinitionType::Constant, "API_VERSION"),
-                ("MAX_RETRIES", DefinitionType::Constant, "MAX_RETRIES"),
-                ("DEFAULT_CONFIG", DefinitionType::Constant, "DEFAULT_CONFIG"),
-            ],
-            "Basic constant assignments",
-        );
-
-        // Nested constants
-        test_definition_extraction(
-            r#"
-module Configuration
-  API_URL = "https://api.example.com"
-  
-  class Settings
-    DEFAULT_TIMEOUT = 30
-    ENVIRONMENTS = %w[development test production]
-  end
-end
-"#,
-            vec![
-                ("Configuration", DefinitionType::Module, "Configuration"),
-                (
-                    "API_URL",
-                    DefinitionType::Constant,
-                    "Configuration::API_URL",
-                ),
-                ("Settings", DefinitionType::Class, "Configuration::Settings"),
-                (
-                    "DEFAULT_TIMEOUT",
-                    DefinitionType::Constant,
-                    "Configuration::Settings::DEFAULT_TIMEOUT",
-                ),
-                (
-                    "ENVIRONMENTS",
-                    DefinitionType::Constant,
-                    "Configuration::Settings::ENVIRONMENTS",
-                ),
-            ],
-            "Nested constants in modules and classes",
-        );
-
-        // Constants with complex values
-        test_definition_extraction(
-            r#"
-REGEX_PATTERNS = {
-  email: /\A[\w+\-.]+@[a-z\d\-]+(\.[a-z\d\-]+)*\.[a-z]+\z/i,
-  phone: /\A\+?[\d\s\-\(\)]+\z/
-}.freeze
-
-STATUS_CODES = [200, 201, 400, 401, 404, 500].freeze
-"#,
-            vec![
-                ("REGEX_PATTERNS", DefinitionType::Constant, "REGEX_PATTERNS"),
-                ("STATUS_CODES", DefinitionType::Constant, "STATUS_CODES"),
-            ],
-            "Constants with complex hash and array values",
-        );
-    }
-
-    #[test]
     fn test_lambda_definitions_comprehensive() {
         // Lambda assigned to constant - this creates a named, reusable entity
         test_definition_extraction(
@@ -879,58 +786,6 @@ end
     }
 
     #[test]
-    fn test_block_definitions_comprehensive() {
-        // Basic blocks with parameters
-        test_definition_extraction(
-            r#"
-[1, 2, 3].each do |item|
-  puts item
-end
-"#,
-            vec![("block", DefinitionType::Block, "block")],
-            "Basic do block with parameters",
-        );
-
-        // Blocks with complex parameters
-        test_definition_extraction(
-            r#"
-data.process do |item, index, *metadata, **options|
-  # Processing logic
-end
-"#,
-            vec![("block", DefinitionType::Block, "block")],
-            "Block with complex parameter signature",
-        );
-
-        // Nested blocks within methods
-        test_definition_extraction(
-            r#"
-class DataProcessor
-  def process_batch(items)
-    items.each_with_index do |item, index|
-      # Processing logic
-    end
-  end
-end
-"#,
-            vec![
-                ("DataProcessor", DefinitionType::Class, "DataProcessor"),
-                (
-                    "process_batch",
-                    DefinitionType::Method,
-                    "DataProcessor::process_batch",
-                ),
-                (
-                    "block",
-                    DefinitionType::Block,
-                    "DataProcessor::process_batch::block",
-                ),
-            ],
-            "Nested blocks within methods",
-        );
-    }
-
-    #[test]
     fn test_proc_definitions_comprehensive() {
         // Basic Proc.new assigned to variable
         test_definition_extraction(
@@ -941,7 +796,6 @@ increment = Proc.new { |x| x + 1 }
             "Basic Proc.new assignment to variable",
         );
 
-        // Proc with complex logic
         test_definition_extraction(
             r#"
 class Calculator
@@ -951,18 +805,11 @@ class Calculator
   }
 end
 "#,
-            vec![
-                ("Calculator", DefinitionType::Class, "Calculator"),
-                (
-                    "OPERATIONS",
-                    DefinitionType::Constant,
-                    "Calculator::OPERATIONS",
-                ),
-            ],
-            "Proc expressions in hash definitions",
+            vec![("Calculator", DefinitionType::Class, "Calculator")],
+            "Proc expressions in hash definitions - non-callable constant not captured",
         );
 
-        // Multiple Proc definitions
+        // Multiple Proc assignments - only capture callable assignments, not constants assigned to Proc.new
         test_definition_extraction(
             r#"
 module EventHandlers
@@ -979,18 +826,12 @@ end
                 ("EventHandlers", DefinitionType::Module, "EventHandlers"),
                 (
                     "ON_SUCCESS",
-                    DefinitionType::Constant,
+                    DefinitionType::Proc,
                     "EventHandlers::ON_SUCCESS",
                 ),
-                ("block", DefinitionType::Block, "EventHandlers::block"),
-                (
-                    "ON_ERROR",
-                    DefinitionType::Constant,
-                    "EventHandlers::ON_ERROR",
-                ),
-                ("block", DefinitionType::Block, "EventHandlers::block"),
+                ("ON_ERROR", DefinitionType::Proc, "EventHandlers::ON_ERROR"),
             ],
-            "Multiple Proc definitions in module",
+            "Multiple Proc assignments - callable definitions captured",
         );
     }
 
@@ -1102,7 +943,6 @@ end
 
     #[test]
     fn test_complex_mixed_definitions() {
-        // Real-world Rails controller example
         test_definition_extraction(
             r#"
 module Api
@@ -1157,11 +997,6 @@ end
                     "Api::V1::UsersController::attr_reader(:current_user)",
                 ),
                 (
-                    "CACHE_DURATION",
-                    DefinitionType::Constant,
-                    "Api::V1::UsersController::CACHE_DURATION",
-                ),
-                (
                     "index",
                     DefinitionType::Method,
                     "Api::V1::UsersController::index",
@@ -1188,16 +1023,12 @@ end
                 ),
                 (
                     "FORMATTER",
-                    DefinitionType::Constant,
+                    DefinitionType::Proc,
                     "Api::V1::UsersController::FORMATTER",
                 ),
-                (
-                    "block",
-                    DefinitionType::Block,
-                    "Api::V1::UsersController::block",
-                ),
+                // Anonymous blocks are no longer captured
             ],
-            "Complex Rails controller with mixed definition types",
+            "Complex Rails controller with only callable definitions captured",
         );
     }
 
@@ -1265,7 +1096,6 @@ end
 
     #[test]
     fn test_environment_variable_capture() {
-        // Test that variables are properly captured
         let code = r#"
 module TestModule
   class TestClass
@@ -1326,22 +1156,92 @@ end
                         "Singleton method should capture SINGLETON_METHOD_DEF_NAME"
                     );
                 }
-                DefinitionType::Constant => {
-                    assert!(
-                        def.captured_env_vars.contains_key("CONSTANT_NAME"),
-                        "Constant should capture CONSTANT_NAME"
-                    );
-                }
                 DefinitionType::Attribute => {
                     assert!(
                         def.captured_env_vars.contains_key("ATTR_METHOD"),
                         "Attribute should capture ATTR_METHOD"
                     );
                 }
-                _ => {} // Other types have their own patterns
+                _ => {}
             }
         }
 
         println!("✅ capture variable capture verification passed");
+    }
+
+    #[test]
+    fn ensure_callable_only() {
+        let code = r#"
+# Issue 1: Non-callable constants that should NOT be captured as definitions
+MY_CONSTANT = "some_value"
+SERVICE = SomeClass.new
+CONFIG = { key: "value" }
+NUMBERS = [1, 2, 3]
+
+# Issue 2: Callable constants that SHOULD be captured as definitions
+MY_LAMBDA = -> { puts "hello" }
+PROC_CONSTANT = Proc.new { puts "world" }
+
+# Issue 3: Anonymous blocks that should NOT be captured (no stable FQN possible)
+[1, 2, 3].each do |item|
+  puts item
+end
+
+# Issue 4: Blocks assigned to variables (should be captured as lambda/proc definitions)
+my_block = proc { |x| x * 2 }
+
+# Issue 5: Complex cases
+module TestModule
+  # Non-callable constant (should NOT be captured)
+  API_URL = "https://example.com"
+  
+  # Callable constant (should be captured)
+  VALIDATOR = lambda { |x| x.valid? }
+  
+  def test_method
+    # Anonymous block (should NOT be captured)
+    items.each do |item|
+      process(item)
+    end
+    
+    # Block assigned to variable (should be captured)
+    processor = proc { |data| data.transform }
+  end
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+
+        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+
+        let problematic_constants = definitions
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.name.as_str(),
+                    "MY_CONSTANT" | "SERVICE" | "CONFIG" | "NUMBERS" | "API_URL"
+                )
+            })
+            .collect::<Vec<_>>();
+
+        let anonymous_blocks = definitions
+            .iter()
+            .filter(|d| d.name == "block")
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            problematic_constants.len(),
+            0,
+            "Non-callable constants should not be captured"
+        );
+        assert_eq!(
+            anonymous_blocks.len(),
+            0,
+            "Anonymous blocks should not be captured"
+        );
     }
 }

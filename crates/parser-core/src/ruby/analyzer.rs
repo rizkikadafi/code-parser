@@ -150,7 +150,6 @@ end
         let modules = result.definitions_of_type(&DefinitionType::Module);
         let methods = result.definitions_of_type(&DefinitionType::Method);
         let singleton_methods = result.definitions_of_type(&DefinitionType::SingletonMethod);
-        let constants = result.definitions_of_type(&DefinitionType::Constant);
 
         assert!(!classes.is_empty(), "Should find classes");
         assert!(!modules.is_empty(), "Should find modules");
@@ -159,7 +158,6 @@ end
             !singleton_methods.is_empty(),
             "Should find singleton methods"
         );
-        assert!(!constants.is_empty(), "Should find constants");
 
         // Check specific names
         let calculator_class = result.definitions_by_name("Calculator");
@@ -254,11 +252,10 @@ end
         let counts = result.count_by_type();
         println!("Complex code counts: {:?}", counts);
 
-        // Should find nested structures
+        // Should find nested structures - updated for callable-only design
         assert!(counts.get(&DefinitionType::Module).unwrap_or(&0) >= &2);
         assert!(counts.get(&DefinitionType::Class).unwrap_or(&0) >= &1);
         assert!(counts.get(&DefinitionType::Method).unwrap_or(&0) >= &3);
-        assert!(counts.get(&DefinitionType::Constant).unwrap_or(&0) >= &2);
 
         // Test FQN functionality with nested structures
         let definitions_with_fqn = result.definitions_with_fqn();
@@ -457,15 +454,10 @@ end
         let counts = result.count_by_type();
         println!("monolith_sample_1.rb analyzer counts: {:?}", counts);
 
-        // Expected from JwtController: 1 class, 1 constant, many methods
         assert_eq!(
             counts.get(&DefinitionType::Class).unwrap_or(&0),
             &1,
             "Should find exactly 1 class"
-        );
-        assert!(
-            counts.get(&DefinitionType::Constant).unwrap_or(&0) >= &1,
-            "Should find at least 1 constant"
         );
         assert!(
             counts.get(&DefinitionType::Method).unwrap_or(&0) >= &9,
@@ -478,13 +470,6 @@ end
             jwt_controller_defs.len(),
             1,
             "Should find exactly 1 JwtController"
-        );
-
-        let services_defs = result.definitions_by_name("SERVICES");
-        assert_eq!(
-            services_defs.len(),
-            1,
-            "Should find exactly 1 SERVICES constant"
         );
 
         // Verify specific method names
@@ -595,7 +580,6 @@ end
         let counts = result.count_by_type();
         println!("references_test_tracing.rb analyzer counts: {:?}", counts);
 
-        // Expected: modules, classes, methods, singleton methods, constants
         assert!(
             counts.get(&DefinitionType::Module).unwrap_or(&0) >= &2,
             "Should find at least 2 modules"
@@ -612,10 +596,6 @@ end
             counts.get(&DefinitionType::SingletonMethod).unwrap_or(&0) >= &1,
             "Should find at least 1 singleton method"
         );
-        assert!(
-            counts.get(&DefinitionType::Constant).unwrap_or(&0) >= &1,
-            "Should find at least 1 constant"
-        );
 
         // Test specific definitions
         let names = result.definition_names();
@@ -624,7 +604,6 @@ end
         assert!(names.contains(&"Runner"));
         assert!(names.contains(&"execute"));
         assert!(names.contains(&"build"));
-        assert!(names.contains(&"BUILDER"));
 
         println!(
             "Found {} definitions in references_test_tracing.rb",
@@ -697,7 +676,7 @@ end
         );
         println!("Total unique FQN strings: {}", all_fqn_strings.len());
 
-        // Comprehensive assertions
+        // Comprehensive assertions - updated for callable-only design
         assert!(
             total_definitions >= 30,
             "Should find at least 30 definitions across all fixtures"
@@ -720,10 +699,6 @@ end
                 .unwrap_or(&0)
                 >= &3,
             "Should find at least 3 singleton methods"
-        );
-        assert!(
-            total_counts.get(&DefinitionType::Constant).unwrap_or(&0) >= &2,
-            "Should find at least 2 constants"
         );
 
         // Verify we found a good variety of definition names
@@ -868,23 +843,19 @@ end
             "Should find at least 4 singleton methods"
         );
         assert!(
-            counts.get(&DefinitionType::Constant).unwrap_or(&0) >= &6,
-            "Should find at least 6 constants"
-        );
-        assert!(
             counts.get(&DefinitionType::Lambda).unwrap_or(&0) >= &4,
             "Should find at least 4 lambdas"
         );
         assert!(
-            counts.get(&DefinitionType::Block).unwrap_or(&0) >= &4,
-            "Should find at least 4 blocks"
+            counts.get(&DefinitionType::Proc).unwrap_or(&0) >= &3,
+            "Should find at least 3 procs"
         );
         assert!(
             counts.get(&DefinitionType::Attribute).unwrap_or(&0) >= &8,
             "Should find at least 8 attributes"
         );
 
-        // Test specific definitions we expect
+        // Test specific definitions we expect - updated for callable-only design
         let names = result.definition_names();
         let expected_definitions = [
             "DataProcessing",
@@ -895,8 +866,6 @@ end
             "VALIDATOR",
             "TRANSFORMER",
             "CONFIG_VALIDATOR",
-            "VERSION",
-            "CONFIG",
             "initialize",
             "process",
             "create_default",
@@ -925,12 +894,11 @@ end
 
         // Verify we have good representation of each definition type
         let lambda_defs = result.definitions_of_type(&DefinitionType::Lambda);
-        let block_defs = result.definitions_of_type(&DefinitionType::Block);
-        let _proc_defs = result.definitions_of_type(&DefinitionType::Proc);
+        let proc_defs = result.definitions_of_type(&DefinitionType::Proc);
         let attr_defs = result.definitions_of_type(&DefinitionType::Attribute);
 
         assert!(!lambda_defs.is_empty(), "Should find lambda definitions");
-        assert!(!block_defs.is_empty(), "Should find block definitions");
+        assert!(!proc_defs.is_empty(), "Should find proc definitions");
         assert!(!attr_defs.is_empty(), "Should find attribute definitions");
 
         // Log some examples for verification
@@ -945,8 +913,8 @@ end
             println!("  {} -> {}", def.name, fqn_str);
         }
 
-        println!("Block definitions found:");
-        for def in block_defs {
+        println!("Proc definitions found:");
+        for def in proc_defs {
             let fqn_str = def
                 .fqn
                 .as_ref()

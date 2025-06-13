@@ -463,8 +463,6 @@ fn test_your_new_type_definitions() {
 | **Module** | `MODULE_DEF_NAME` | - |
 | **Method** | `METHOD_DEF_NAME` | - |
 | **Singleton Method** | `SINGLETON_METHOD_DEF_NAME` | - |
-| **Constant** | `CONSTANT_NAME` | `CONSTANT_VALUE` |
 | **Lambda** | `LAMBDA_DEF` | `LAMBDA_CONSTANT_NAME`, `LAMBDA_VARIABLE_NAME`, `LAMBDA_INSTANCE_VAR`, `LAMBDA_CLASS_VAR` |
-| **Block** | `BLOCK_DEF` | `BLOCK_PARAMS` |
 | **Proc** | `PROC_DEF`, `PROC_ASSIGNMENT` | `PROC_CONSTANT_NAME`, `PROC_VARIABLE_NAME`, `PROC_INSTANCE_VAR`, `PROC_CLASS_VAR` |
 | **Attribute** | `ATTR_METHOD` | `ATTR_SYMBOL`, `ATTR_STRING` |
