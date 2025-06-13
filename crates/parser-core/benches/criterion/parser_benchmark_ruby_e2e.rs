@@ -3,6 +3,7 @@ use parser_core::{
     parser::{GenericParser, LanguageParser, SupportedLanguage},
     ruby::analyzer::RubyAnalyzer,
     rules::{run_rules, RuleManager},
+    DefinitionLookup,
 };
 
 fn bench_e2e(c: &mut Criterion) {
@@ -322,7 +323,7 @@ fn bench_different_complexity(c: &mut Criterion, code_samples: &Vec<(&str, &str)
                     black_box((
                         analysis_result.definitions.len(),
                         analysis_result.count_by_type().len(),
-                        analysis_result.fqn_strings().len(),
+                        analysis_result.ruby_fqn_strings().len(),
                     ))
                 },
                 BatchSize::SmallInput,

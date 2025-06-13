@@ -1,23 +1,16 @@
-use crate::ruby::definitions::{find_definitions, RubyDefinitionInfo, RubyDefinitionType};
-use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
+use crate::analyzer::{AnalysisResult, Analyzer};
+use crate::ruby::definitions::{find_definitions, RubyDefinitionType};
+use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string, RubyFqn};
 use crate::rules::MatchWithNodes;
 use crate::ParseResult;
 
-/// Main analyzer for Ruby code that extracts AST data
-pub struct RubyAnalyzer {}
+/// Type alias for Ruby-specific analyzer
+pub type RubyAnalyzer = Analyzer<RubyDefinitionType, RubyFqn>;
 
-/// Result of analyzing Ruby code
-pub struct RubyAnalysisResult {
-    /// All definitions found in the code
-    pub definitions: Vec<RubyDefinitionInfo>,
-}
+/// Type alias for Ruby-specific analysis result
+pub type RubyAnalysisResult = AnalysisResult<RubyDefinitionType, RubyFqn>;
 
 impl RubyAnalyzer {
-    /// Create a new Ruby analyzer
-    pub fn new() -> Self {
-        Self {}
-    }
-
     /// Analyze Ruby code and extract definitions with FQN computation
     pub fn analyze(
         &self,
@@ -28,70 +21,21 @@ impl RubyAnalyzer {
         // Extract definitions using the unified function with FQN computation
         let definitions = find_definitions(matches, &ruby_node_fqn_map);
 
-        Ok(RubyAnalysisResult { definitions })
-    }
-}
-
-impl Default for RubyAnalyzer {
-    fn default() -> Self {
-        Self::new()
+        Ok(RubyAnalysisResult::new(definitions))
     }
 }
 
 impl RubyAnalysisResult {
-    /// Get definitions of a specific type
-    pub fn definitions_of_type(&self, def_type: &RubyDefinitionType) -> Vec<&RubyDefinitionInfo> {
-        self.definitions
-            .iter()
-            .filter(|def| &def.definition_type == def_type)
-            .collect()
-    }
-
-    /// Get definitions by name (case-sensitive)
-    pub fn definitions_by_name(&self, name: &str) -> Vec<&RubyDefinitionInfo> {
-        self.definitions
-            .iter()
-            .filter(|def| def.name == name)
-            .collect()
-    }
-
-    /// Count definitions by type
-    pub fn count_by_type(&self) -> std::collections::HashMap<RubyDefinitionType, usize> {
-        let mut counts = std::collections::HashMap::new();
-        for def in &self.definitions {
-            *counts.entry(def.definition_type.clone()).or_insert(0) += 1;
-        }
-        counts
-    }
-
-    /// Get all definition names
-    pub fn definition_names(&self) -> Vec<&str> {
-        self.definitions
-            .iter()
-            .map(|def| def.name.as_str())
-            .collect()
-    }
-
-    /// Get all definitions with FQNs
-    pub fn definitions_with_fqn(&self) -> Vec<&RubyDefinitionInfo> {
-        self.definitions
-            .iter()
-            .filter(|def| def.fqn.is_some())
-            .collect()
-    }
-
     /// Get FQN strings for all definitions that have them
-    pub fn fqn_strings(&self) -> Vec<String> {
-        self.definitions
-            .iter()
-            .filter_map(|def| def.fqn.as_ref().map(ruby_fqn_to_string))
-            .collect()
+    pub fn ruby_fqn_strings(&self) -> Vec<String> {
+        self.fqn_strings(ruby_fqn_to_string)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::definitions::DefinitionLookup;
     use crate::parser::SupportedLanguage;
     use crate::ruby::definitions::RubyDefinitionType;
     use crate::rules::{run_rules, RuleManager};
@@ -166,7 +110,7 @@ end
         );
 
         // Check FQN functionality
-        let fqn_strings = result.fqn_strings();
+        let fqn_strings = result.ruby_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
 
         println!("Found FQN strings: {:?}", fqn_strings);
@@ -310,7 +254,7 @@ end
         );
 
         // Test fqn_strings
-        let fqn_strings = result.fqn_strings();
+        let fqn_strings = result.ruby_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
 
         for fqn_string in &fqn_strings {
@@ -400,7 +344,7 @@ end
             "Should have definitions with FQNs"
         );
 
-        let fqn_strings = result.fqn_strings();
+        let fqn_strings = result.ruby_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
 
         println!(
@@ -657,7 +601,7 @@ end
             }
 
             // Collect all FQN strings
-            for fqn_string in result.fqn_strings() {
+            for fqn_string in result.ruby_fqn_strings() {
                 all_fqn_strings.insert(fqn_string);
             }
 
@@ -788,7 +732,7 @@ end
 
         // Test FQN functionality
         let definitions_with_fqn = result.definitions_with_fqn();
-        let fqn_strings = result.fqn_strings();
+        let fqn_strings = result.ruby_fqn_strings();
 
         assert_eq!(
             definitions_with_fqn.len(),
@@ -884,7 +828,7 @@ end
             "Should have definitions with FQNs"
         );
 
-        let fqn_strings = result.fqn_strings();
+        let fqn_strings = result.ruby_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
 
         // Verify we have good representation of each definition type

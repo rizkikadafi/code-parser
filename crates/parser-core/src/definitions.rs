@@ -4,8 +4,11 @@
 //! It is designed to be language-agnostic while allowing for language-specific extensions through
 //! generics and trait implementations.
 
+use std::collections::HashMap;
+
 use crate::fqn::Fqn;
 use crate::rules::MatchInfo;
+use crate::AnalysisResult;
 
 /// Generic Definition Information structure
 ///
@@ -66,4 +69,68 @@ impl<T, F> DefinitionInfo<T, F> {
 pub trait DefinitionTypeInfo {
     /// Get the string representation of this definition type
     fn as_str(&self) -> &str;
+}
+
+/// Trait for common definition lookup operations
+///
+/// This trait provides common operations for working with collections of definitions,
+/// allowing for easy filtering and searching of definitions by type or name.
+pub trait DefinitionLookup<T, F> {
+    /// Get definitions of a specific type
+    fn definitions_of_type(&self, def_type: &T) -> Vec<&DefinitionInfo<T, F>>;
+
+    /// Get definitions by name (case-sensitive)
+    fn definitions_by_name(&self, name: &str) -> Vec<&DefinitionInfo<T, F>>;
+
+    /// Count definitions by type
+    fn count_by_type(&self) -> HashMap<T, usize>
+    where
+        T: Clone + std::hash::Hash + Eq;
+
+    /// Get all definition names
+    fn definition_names(&self) -> Vec<&str>;
+
+    /// Get all definitions with FQNs
+    fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo<T, F>>;
+}
+
+impl<T, F> DefinitionLookup<T, F> for AnalysisResult<T, F>
+where
+    T: PartialEq + Clone + std::hash::Hash + Eq,
+{
+    fn definitions_of_type(&self, def_type: &T) -> Vec<&DefinitionInfo<T, F>> {
+        self.definitions
+            .iter()
+            .filter(|def| &def.definition_type == def_type)
+            .collect()
+    }
+
+    fn definitions_by_name(&self, name: &str) -> Vec<&DefinitionInfo<T, F>> {
+        self.definitions
+            .iter()
+            .filter(|def| def.name == name)
+            .collect()
+    }
+
+    fn count_by_type(&self) -> HashMap<T, usize> {
+        let mut counts = HashMap::new();
+        for def in &self.definitions {
+            *counts.entry(def.definition_type.clone()).or_insert(0) += 1;
+        }
+        counts
+    }
+
+    fn definition_names(&self) -> Vec<&str> {
+        self.definitions
+            .iter()
+            .map(|def| def.name.as_str())
+            .collect()
+    }
+
+    fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo<T, F>> {
+        self.definitions
+            .iter()
+            .filter(|def| def.fqn.is_some())
+            .collect()
+    }
 }
