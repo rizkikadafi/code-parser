@@ -8,9 +8,9 @@ use crate::utils::Range;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FQNPart<T = String, M = ()> {
     /// The node type (e.g., "Module", "Class", "Function", "Method", "Variable")
-    pub node_type: String,
+    pub node_type: T,
     /// The simple name of the segment, e.g., "MyClass", "calculate_sum"
-    pub node_name: T,
+    pub node_name: String,
     /// The range of the node in the source code
     pub range: Range,
     /// Optional language-specific metadata
@@ -19,7 +19,7 @@ pub struct FQNPart<T = String, M = ()> {
 
 impl<T, M> FQNPart<T, M> {
     /// Create a new FQN part with just node type and name
-    pub fn new(node_type: String, node_name: T, range: Range) -> Self {
+    pub fn new(node_type: T, node_name: String, range: Range) -> Self {
         Self {
             node_type,
             node_name,
@@ -29,7 +29,7 @@ impl<T, M> FQNPart<T, M> {
     }
 
     /// Create a new FQN part with metadata
-    pub fn with_metadata(node_type: String, node_name: T, range: Range, metadata: M) -> Self {
+    pub fn with_metadata(node_type: T, node_name: String, range: Range, metadata: M) -> Self {
         Self {
             node_type,
             node_name,
