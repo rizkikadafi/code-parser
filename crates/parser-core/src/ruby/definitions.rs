@@ -143,7 +143,7 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                     } else if let Some(cvar_node) = env.get(LAMBDA_CLASS_VAR) {
                         Some(cvar_node.text.clone())
                     } else {
-                        Some("lambda".to_string())
+                        None
                     }
                 } else {
                     None
