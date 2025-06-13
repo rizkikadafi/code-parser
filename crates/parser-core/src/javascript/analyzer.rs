@@ -3,7 +3,7 @@ use crate::javascript::fqn::{build_fqn_and_node_indices};
 use crate::rules::MatchWithNodes;
 use crate::ParseResult;
 
-const JS_FQN_SEPARATOR: &str = "::";
+pub const JS_FQN_SEPARATOR: &str = "::";
 
 /// Main analyzer for Javascript code that extracts AST data
 pub struct JavascriptAnalyzer {}
@@ -18,6 +18,10 @@ impl JavascriptAnalyzer {
     /// Create a new Javascript analyzer
     pub fn new() -> Self {
         Self {}
+    }
+
+    pub fn fqn_separator(&self) -> &str {
+        JS_FQN_SEPARATOR
     }
 
     /// Analyze Javascript code and extract definitions with FQN computation
@@ -111,7 +115,7 @@ mod tests {
         let mut num_without_fqn = 0;
         for def in result {
             if let Some(fqn) = &def.fqn {
-                println!("Definition FQN: {:?}", fqn.to_string("::"));
+                println!("Definition FQN: {:?}", fqn.to_string(JS_FQN_SEPARATOR));
             } else {
                 // println!("Definition without FQN: {}", def.name);
                 num_without_fqn += 1;
@@ -126,6 +130,7 @@ mod tests {
     #[test]
     fn test_analyze_simple_js_code() -> crate::Result<()> {
         let analyzer = JavascriptAnalyzer::new();
+        let fqn_separator = analyzer.fqn_separator();
         let test_path = "src/javascript/fixtures/sample.js";
         let result = get_analysis_result(&analyzer, test_path)?;
 
@@ -141,14 +146,14 @@ mod tests {
         // Class FQN tests + class methods
         let class_defs = result.definitions_by_name("BaseAuthController");
         let class_def = class_defs.first().unwrap();
-        let class_def_fqn = class_def.fqn.as_ref().unwrap().to_string("::");
+        let class_def_fqn = class_def.fqn.as_ref().unwrap().to_string(fqn_separator);
         assert_eq!(class_def_fqn, "BaseAuthController", "Class definition FQN should be BaseAuthController");
         assert_eq!(class_def.name, "BaseAuthController", "Class definition name should be BaseAuthController");
         assert_eq!(class_def.definition_type, DefinitionType::Class, "Class definition type should be Class");
         
         let class_defs_2 = result.definitions_by_name("findForGitClient");
         let class_def_2 = class_defs_2.first().unwrap();
-        let class_def_2_fqn = class_def_2.fqn.as_ref().unwrap().to_string("::");
+        let class_def_2_fqn = class_def_2.fqn.as_ref().unwrap().to_string(fqn_separator);
         assert_eq!(class_def_2_fqn, "JwtController::findForGitClient", "Class definition FQN should be JwtController::findForGitClient");
         assert_eq!(class_def_2.name, "findForGitClient", "Class definition name should be findForGitClient");
         assert_eq!(class_def_2.definition_type, DefinitionType::Method, "Class definition type should be Method");
@@ -171,6 +176,7 @@ mod tests {
     #[test]
     fn test_js_analyze_edge_cases_functions() -> crate::Result<()> {
         let analyzer = JavascriptAnalyzer::new();
+        let fqn_separator = analyzer.fqn_separator();
         let test_path = "src/javascript/fixtures/functions.js";
         let result = get_analysis_result(&analyzer, test_path)?;
 
@@ -187,7 +193,7 @@ mod tests {
         // make sure nested function has correct FQN
         let nested_defs = result.definitions_by_name("nested");
         let nested_def = nested_defs.first().unwrap();
-        let nested_def_fqn = nested_def.fqn.as_ref().unwrap().to_string("::");
+        let nested_def_fqn = nested_def.fqn.as_ref().unwrap().to_string(fqn_separator);
         assert_eq!(nested_def_fqn, "withNestedDeclaration::nested", "Nested definition FQN should be withNestedDeclaration::nested");
         assert_eq!(nested_def.name, "nested", "Nested definition name should be nested");
         assert_eq!(nested_def.definition_type, DefinitionType::Function, "Nested definition type should be Function");
@@ -195,7 +201,7 @@ mod tests {
         // mixed nesting FQN (making sure anonymous functions are not included)
         let mixed_nesting_defs: Vec<&DefinitionInfo> = result.definitions_by_name("mixedNesting");
         let mixed_nesting_def = mixed_nesting_defs.first().unwrap();
-        let mixed_nesting_def_fqn = mixed_nesting_def.fqn.as_ref().unwrap().to_string("::");
+        let mixed_nesting_def_fqn = mixed_nesting_def.fqn.as_ref().unwrap().to_string(fqn_separator);
         assert_eq!(mixed_nesting_def_fqn, "mixedNesting", "Mixed nesting definition FQN should be mixedNesting");
         assert_eq!(mixed_nesting_def.name, "mixedNesting", "Mixed nesting definition name should be mixedNesting");
         assert_eq!(mixed_nesting_def.definition_type, DefinitionType::NamedFunctionExpression, "Mixed nesting definition type should be Function");
@@ -217,6 +223,12 @@ mod tests {
         println!("Named Generator Functions: {:?}", named_generator_functions.len());
         assert_eq!(named_generator_functions.len(), 1, "Should find 1 named generator function");
         print_definitions(&named_generator_functions);
+
+        // EXTRA: Test getters and setters
+        let methods = result.definitions_of_type(&DefinitionType::Method);
+        println!("Methods: {:?}", methods.len());
+        assert_eq!(methods.len(), 5, "Should find 5 class methods");
+        print_definitions(&methods);
 
         let unique_types = result.definitions.iter().map(|def| def.definition_type.clone()).collect::<std::collections::HashSet<_>>();
         println!("Unique Types: {:?}", unique_types.len());

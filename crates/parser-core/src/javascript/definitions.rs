@@ -2,8 +2,9 @@ use crate::fqn::{Fqn, FQNPart, NodeFqnMap};
 use crate::javascript::javascript_ast::JavaScriptMatchKind;
 use crate::rules::{MatchInfo, MatchWithNodes};
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
-/// Type-safe constants for capture variable names used in Ruby rule definitions
+/// Type-safe constants for capture variable names used in JS rule definitions
 pub mod env_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
     pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
@@ -25,84 +26,8 @@ struct DefinitionExtractor {
     env_vars: Vec<&'static str>,
 }
 
-/// Represents a Ruby definition found in the code
-#[derive(Debug, Clone)]
-pub struct DefinitionInfo {
-    /// The type of definition (class, method, etc.)
-    pub definition_type: DefinitionType,
-    /// The name of the definition
-    pub name: String,
-    /// The fully qualified name of the definition with metadata
-    pub fqn: Option<Fqn<FQNPart<String>>>,
-    /// The match information from the rule engine
-    pub match_info: MatchInfo,
-    /// All captured variables for this definition
-    pub captured_env_vars: HashMap<String, String>,
-}
-
-/// Types of definitions that can be found in Ruby code
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum DefinitionType {
-    Class,
-    Method,
-    Function,
-    NamedFunctionExpression,
-    NamedArrowFunction,
-    NamedGeneratorFunctionExpression,
-}
-
-impl DefinitionType {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            DefinitionType::Class => "Class",
-            DefinitionType::Method => "Method",
-            DefinitionType::Function => "Function",
-            DefinitionType::NamedArrowFunction => "NamedArrowFunction",
-            DefinitionType::NamedFunctionExpression => "NamedFunctionExpression",
-            DefinitionType::NamedGeneratorFunctionExpression => "NamedGeneratorFunctionExpression",
-        }
-    }
-
-    pub fn from_node_kind(node_kind: &str) -> Option<DefinitionType> {
-        match node_kind {
-            "class_declaration" => Some(DefinitionType::Class),
-            "method_definition" => Some(DefinitionType::Method),
-            "function_declaration" => Some(DefinitionType::Function),
-            "generator_function_declaration" => Some(DefinitionType::Function),
-            "arrow_function" => Some(DefinitionType::NamedArrowFunction),
-            "function_expression" => Some(DefinitionType::NamedFunctionExpression),
-            "generator_function" => Some(DefinitionType::NamedGeneratorFunctionExpression),
-            _ => None,
-        }
-    }
-}
-
-/// Unified entry point for finding definitions with FQN computation
-/// This function combines DefinitionExtractor functionality with FQN computation
-/// and ensures all env_vars are captured for each definition
-pub fn find_definitions(
-    matches: &[MatchWithNodes],
-    js_node_fqn_map: &NodeFqnMap,
-) -> Vec<DefinitionInfo> {
-    let mut definitions = Vec::new();
-    for match_item in matches {
-        // Only process definition matches
-        let match_kind = JavaScriptMatchKind::from_rule_id(&match_item.match_info.rule_id);
-        if match_kind == JavaScriptMatchKind::Definition {
-            // Extract definition based on the captured variables
-            if let Some(def_info) = extract_definition_info(match_item, js_node_fqn_map) {
-                definitions.push(def_info);
-            }
-        }
-    }
-
-    definitions
-}
-
-/// Create the definition extractors configuration with enhanced env_var tracking
-fn create_definition_extractors() -> Vec<DefinitionExtractor> {
+static DEFINITION_EXTRACTORS: LazyLock<Vec<DefinitionExtractor>> = LazyLock::new(|| {
     use env_vars::*;
-
     vec![
         DefinitionExtractor {
             definition_type: DefinitionType::Function,
@@ -156,6 +81,92 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
             env_vars: vec![NAMED_GENERATOR_FUNC_DEF_NAME],
         },
     ]
+});
+
+/// Represents a Ruby definition found in the code
+#[derive(Debug, Clone)]
+pub struct DefinitionInfo {
+    /// The type of definition (class, method, etc.)
+    pub definition_type: DefinitionType,
+    /// The name of the definition
+    pub name: String,
+    /// The fully qualified name of the definition with metadata
+    pub fqn: Option<Fqn<FQNPart>>,
+    /// The match information from the rule engine
+    pub match_info: MatchInfo,
+    /// All captured variables for this definition
+    pub captured_env_vars: HashMap<String, String>,
+}
+
+/// Types of definitions that can be found in Javascript code
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Copy)]
+pub enum DefinitionType {
+    Class,
+    Method,
+    Function,
+    NamedFunctionExpression,
+    NamedArrowFunction,
+    NamedGeneratorFunctionExpression,
+}
+
+impl DefinitionType {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DefinitionType::Class => "Class",
+            DefinitionType::Method => "Method",
+            DefinitionType::Function => "Function",
+            DefinitionType::NamedArrowFunction => "NamedArrowFunction",
+            DefinitionType::NamedFunctionExpression => "NamedFunctionExpression",
+            DefinitionType::NamedGeneratorFunctionExpression => "NamedGeneratorFunctionExpression",
+        }
+    }
+
+    pub fn as_env_var(&self) -> &'static str {
+        match &self {
+            DefinitionType::Class => env_vars::CLASS_DEF_NAME,
+            DefinitionType::Method => env_vars::METHOD_DEF_NAME,
+            DefinitionType::Function => env_vars::FUNCTION_DEF_NAME,
+            DefinitionType::NamedArrowFunction => env_vars::NAMED_ARROW_FUNC_DEF_NAME,
+            DefinitionType::NamedFunctionExpression => env_vars::NAMED_FUNC_EXP_NAME,
+            DefinitionType::NamedGeneratorFunctionExpression => env_vars::NAMED_GENERATOR_FUNC_DEF_NAME,
+        }
+    }
+
+    pub fn from_node_kind(node_kind: &str) -> Option<DefinitionType> {
+        match node_kind {
+            "class_declaration" => Some(DefinitionType::Class),
+            "method_definition" => Some(DefinitionType::Method),
+            "function_declaration" => Some(DefinitionType::Function),
+            "generator_function_declaration" => Some(DefinitionType::Function),
+            "arrow_function" => Some(DefinitionType::NamedArrowFunction),
+            "function_expression" => Some(DefinitionType::NamedFunctionExpression),
+            "generator_function" => Some(DefinitionType::NamedGeneratorFunctionExpression),
+            _ => None,
+        }
+    }
+
+}
+
+/// Unified entry point for finding definitions with FQN computation
+/// This function combines DefinitionExtractor functionality with FQN computation
+/// and ensures all env_vars are captured for each definition
+pub fn find_definitions(
+    matches: &[MatchWithNodes],
+    js_node_fqn_map: &NodeFqnMap,
+) -> Vec<DefinitionInfo> {
+    let mut definitions = Vec::new();
+    for match_item in matches {
+        // Only process definition matches
+        let match_kind = JavaScriptMatchKind::from_rule_id(&match_item.match_info.rule_id);
+        if match_kind == JavaScriptMatchKind::Definition {
+            // Extract definition based on the captured variables
+            if let Some(def_info) = extract_definition_info(match_item, js_node_fqn_map) {
+                definitions.push(def_info);
+            }
+        }
+    }
+
+    definitions
 }
 
 /// Extract definition information that combines DefinitionExtractor with FQN computation
@@ -167,7 +178,7 @@ fn extract_definition_info(
     let env = &match_item.match_info.env;
 
     // Try each extractor until we find one that matches
-    for extractor in create_definition_extractors() {
+    for extractor in DEFINITION_EXTRACTORS.iter() {
         if let Some(name) = (extractor.extractor)(env) {
             // Capture all variables for this definition type
             let mut captured_env_vars = HashMap::new();
@@ -187,7 +198,13 @@ fn extract_definition_info(
             }
 
             // Try to find FQN for this definition
-            let fqn = find_fqn_for_definition(&extractor.definition_type, env, js_node_fqn_map);
+            let env_var_name = extractor.definition_type.as_env_var();
+            let fqn = if let Some(env_node) = env.get(env_var_name) {
+                let byte_range = env_node.byte_offset;
+                Fqn::<FQNPart>::from_node_fqn_map(byte_range, js_node_fqn_map)
+            } else {
+                None
+            };
 
             return Some(DefinitionInfo {
                 definition_type: extractor.definition_type,
@@ -197,33 +214,6 @@ fn extract_definition_info(
                 captured_env_vars,
             });
         }
-    }
-
-    None
-}
-
-/// Find FQN for a definition by looking up its name node in the JS FQN map
-/// Returns the JS FQN with metadata directly
-fn find_fqn_for_definition(
-    def_type: &DefinitionType,
-    env: &std::collections::HashMap<String, crate::rules::EnvNode>,
-    js_node_fqn_map: &NodeFqnMap,
-) -> Option<Fqn<FQNPart<String>>> {
-    // Try to find the capture variable for this definition type
-    let env_var_name = match def_type {
-        DefinitionType::Class => env_vars::CLASS_DEF_NAME,
-        DefinitionType::Method => env_vars::METHOD_DEF_NAME,
-        DefinitionType::Function => env_vars::FUNCTION_DEF_NAME,
-        DefinitionType::NamedArrowFunction => env_vars::NAMED_ARROW_FUNC_DEF_NAME,
-        DefinitionType::NamedFunctionExpression => env_vars::NAMED_FUNC_EXP_NAME,
-        DefinitionType::NamedGeneratorFunctionExpression => env_vars::NAMED_GENERATOR_FUNC_DEF_NAME,
-    };
-
-    // Get the environment node for this definition
-    if let Some(env_node) = env.get(env_var_name) {
-        let byte_range = env_node.byte_offset;
-        // Look up the JS FQN with metadata
-        return Fqn::<FQNPart<String>>::from_node_fqn_map(byte_range, js_node_fqn_map);
     }
 
     None

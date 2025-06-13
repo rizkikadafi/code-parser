@@ -15,7 +15,7 @@ pub fn build_fqn_and_node_indices<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
 ) -> NodeFqnMap<'a> {
     let mut node_fqn_map = HashMap::new();
-    let mut initial_scope: Vec<FQNPart<String>> = Vec::new(); // Start with empty scope
+    let mut initial_scope: Vec<FQNPart> = Vec::new(); // Start with empty scope
 
     compute_fqns_and_index_recursive(
         &ast.root(),
@@ -30,7 +30,7 @@ pub fn build_fqn_and_node_indices<'a>(
 /// This is the core traversal algorithm that builds the FQN map by walking the AST
 fn compute_fqns_and_index_recursive<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    current_scope: &mut Vec<FQNPart<String>>,
+    current_scope: &mut Vec<FQNPart>,
     node_fqn_map: &mut NodeFqnMap<'a>,
 ) {
     // 1. Index all nodes by byte range
@@ -38,7 +38,7 @@ fn compute_fqns_and_index_recursive<'a>(
 
     let node_kind = node.kind();
     let mut is_new_scope = false;
-    let mut new_scope_part: Option<FQNPart<String>> = None;
+    let mut new_scope_part: Option<FQNPart> = None;
 
     // 2. Check if node is a definition and compute its FQN with metadata
     match node_kind.as_ref() {
@@ -96,9 +96,9 @@ fn compute_fqns_and_index_recursive<'a>(
 fn handle_named_declaration<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
     definition_type: DefinitionType,
-    current_scope: &mut Vec<FQNPart<String>>,
+    current_scope: &mut Vec<FQNPart>,
     node_fqn_map: &mut NodeFqnMap<'a>,
-) -> (bool, Option<FQNPart<String>>) {
+) -> (bool, Option<FQNPart>) {
 
     let name = name_node.text();
     let mut fqn_parts = current_scope.clone();

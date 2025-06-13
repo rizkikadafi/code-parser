@@ -74,7 +74,7 @@ impl<T> Fqn<T> {
     pub fn from_node_fqn_map<'a>(
         byte_range: ByteRange,
         fqn_map: &NodeFqnMap<'a>,
-    ) -> Option<Fqn<FQNPart<String>>> {
+    ) -> Option<Fqn<FQNPart>> {
         fqn_map.get(&byte_range).map(|(_name_node, fqn_parts_arc)| {
             Fqn { parts: Arc::new((*fqn_parts_arc).iter().cloned().collect()) }
         })
@@ -89,7 +89,7 @@ impl Fqn<FQNPart<String>> {
 }
 
 pub type NodeFqnMap<'a> =
-    HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart<String>>>)>;
+    HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
 
 #[cfg(test)]
 mod tests {

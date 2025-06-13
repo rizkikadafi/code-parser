@@ -266,3 +266,14 @@ function mixedWhitespace(
 ) {
     return a + b + c;
 }
+
+// GETTERS AND SETTERS
+
+class GetterSetter {
+    get name() {
+        return "getter";
+    }
+    set name(value) {
+        return "setter";
+    }
+};
