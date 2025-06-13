@@ -60,20 +60,6 @@ impl DefinitionTypeInfo for RubyDefinitionType {
             RubyDefinitionType::Proc => "Proc",
         }
     }
-
-    fn is_container(&self) -> bool {
-        matches!(self, RubyDefinitionType::Class | RubyDefinitionType::Module)
-    }
-
-    fn is_callable(&self) -> bool {
-        matches!(
-            self,
-            RubyDefinitionType::Method
-                | RubyDefinitionType::SingletonMethod
-                | RubyDefinitionType::Lambda
-                | RubyDefinitionType::Proc
-        )
-    }
 }
 
 /// Unified entry point for finding definitions with FQN computation
@@ -140,7 +126,10 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                         Some(var_node.text.clone())
                     } else if let Some(ivar_node) = env.get(LAMBDA_INSTANCE_VAR) {
                         Some(ivar_node.text.clone())
-                    } else { env.get(LAMBDA_CLASS_VAR).map(|cvar_node| cvar_node.text.clone()) }
+                    } else {
+                        env.get(LAMBDA_CLASS_VAR)
+                            .map(|cvar_node| cvar_node.text.clone())
+                    }
                 } else {
                     None
                 }

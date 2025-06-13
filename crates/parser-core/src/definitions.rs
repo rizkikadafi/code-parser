@@ -66,15 +66,4 @@ impl<T, F> DefinitionInfo<T, F> {
 pub trait DefinitionTypeInfo {
     /// Get the string representation of this definition type
     fn as_str(&self) -> &str;
-
-    /// Check if this definition type represents a container (like class, module, namespace)
-    /// that can contain other definitions
-    fn is_container(&self) -> bool {
-        false
-    }
-
-    /// Check if this definition type represents a callable entity (like function, method)
-    fn is_callable(&self) -> bool {
-        false
-    }
 }
