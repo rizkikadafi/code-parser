@@ -1,0 +1,1056 @@
+use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
+use crate::ruby::fqn::{find_ruby_fqn_for_node, RubyFqn, RubyNodeFqnMap};
+use crate::ruby::ruby_ast::RubyMatchKind;
+use crate::rules::MatchWithNodes;
+use rustc_hash::FxHashMap;
+use std::collections::HashMap;
+
+/// Type-safe constants for capture variable names used in Ruby rule definitions
+pub mod meta_vars {
+    pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
+    pub const MODULE_DEF_NAME: &str = "MODULE_DEF_NAME";
+    pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
+    pub const SINGLETON_METHOD_DEF_NAME: &str = "SINGLETON_METHOD_DEF_NAME";
+    pub const LAMBDA_DEF: &str = "LAMBDA_DEF";
+    pub const LAMBDA_CONSTANT_NAME: &str = "LAMBDA_CONSTANT_NAME";
+    pub const LAMBDA_VARIABLE_NAME: &str = "LAMBDA_VARIABLE_NAME";
+    pub const LAMBDA_INSTANCE_VAR: &str = "LAMBDA_INSTANCE_VAR";
+    pub const LAMBDA_CLASS_VAR: &str = "LAMBDA_CLASS_VAR";
+    pub const PROC_DEF: &str = "PROC_DEF";
+    pub const PROC_ASSIGNMENT: &str = "PROC_ASSIGNMENT";
+    pub const PROC_CONSTANT_NAME: &str = "PROC_CONSTANT_NAME";
+    pub const PROC_VARIABLE_NAME: &str = "PROC_VARIABLE_NAME";
+    pub const PROC_INSTANCE_VAR: &str = "PROC_INSTANCE_VAR";
+    pub const PROC_CLASS_VAR: &str = "PROC_CLASS_VAR";
+}
+
+/// Configuration for extracting different types of definitions
+#[derive(Debug)]
+struct DefinitionExtractor {
+    definition_type: RubyDefinitionType,
+    extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
+    /// List of meta_vars this extractor captures
+    meta_vars: Vec<&'static str>,
+}
+
+/// Represents a Ruby definition found in the code
+/// This is now a type alias using the generic DefinitionInfo with Ruby-specific types
+pub type RubyDefinitionInfo = DefinitionInfo<RubyDefinitionType, RubyFqn>;
+
+/// Types of definitions that can be found in Ruby code
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum RubyDefinitionType {
+    Class,
+    Module,
+    Method,
+    SingletonMethod,
+    Lambda,
+    Proc,
+}
+
+impl DefinitionTypeInfo for RubyDefinitionType {
+    /// Convert RubyDefinitionType to its string representation
+    fn as_str(&self) -> &str {
+        match self {
+            RubyDefinitionType::Class => "Class",
+            RubyDefinitionType::Module => "Module",
+            RubyDefinitionType::Method => "Method",
+            RubyDefinitionType::SingletonMethod => "SingletonMethod",
+            RubyDefinitionType::Lambda => "Lambda",
+            RubyDefinitionType::Proc => "Proc",
+        }
+    }
+}
+
+/// Unified entry point for finding definitions with FQN computation
+/// This function combines DefinitionExtractor functionality with FQN computation
+/// and ensures all meta_vars are captured for each definition
+pub fn find_definitions(
+    matches: &[MatchWithNodes],
+    ruby_node_fqn_map: &RubyNodeFqnMap,
+) -> Vec<RubyDefinitionInfo> {
+    let mut definitions = Vec::new();
+
+    for match_item in matches {
+        // Only process definition matches
+        if RubyMatchKind::from_rule_id(&match_item.match_info.rule_id) != RubyMatchKind::Definition
+        {
+            continue;
+        }
+
+        // Extract definition based on the captured variables
+        if let Some(def_info) = extract_definition_info(match_item, ruby_node_fqn_map) {
+            definitions.push(def_info);
+        }
+    }
+
+    definitions
+}
+
+/// Create the definition extractors configuration with enhanced meta_var tracking
+fn create_definition_extractors() -> Vec<DefinitionExtractor> {
+    use meta_vars::*;
+
+    vec![
+        DefinitionExtractor {
+            definition_type: RubyDefinitionType::Class,
+            extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![CLASS_DEF_NAME],
+        },
+        DefinitionExtractor {
+            definition_type: RubyDefinitionType::Module,
+            extractor: |env| env.get(MODULE_DEF_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![MODULE_DEF_NAME],
+        },
+        DefinitionExtractor {
+            definition_type: RubyDefinitionType::Method,
+            extractor: |env| env.get(METHOD_DEF_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![METHOD_DEF_NAME],
+        },
+        DefinitionExtractor {
+            definition_type: RubyDefinitionType::SingletonMethod,
+            extractor: |env| {
+                env.get(SINGLETON_METHOD_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
+            meta_vars: vec![SINGLETON_METHOD_DEF_NAME],
+        },
+        DefinitionExtractor {
+            definition_type: RubyDefinitionType::Lambda,
+            extractor: |env| {
+                if env.get(LAMBDA_DEF).is_some() {
+                    // For lambda assignments, extract the variable/constant name
+                    if let Some(constant_node) = env.get(LAMBDA_CONSTANT_NAME) {
+                        Some(constant_node.text.clone())
+                    } else if let Some(var_node) = env.get(LAMBDA_VARIABLE_NAME) {
+                        Some(var_node.text.clone())
+                    } else if let Some(ivar_node) = env.get(LAMBDA_INSTANCE_VAR) {
+                        Some(ivar_node.text.clone())
+                    } else {
+                        env.get(LAMBDA_CLASS_VAR)
+                            .map(|cvar_node| cvar_node.text.clone())
+                    }
+                } else {
+                    None
+                }
+            },
+            meta_vars: vec![
+                LAMBDA_DEF,
+                LAMBDA_CONSTANT_NAME,
+                LAMBDA_VARIABLE_NAME,
+                LAMBDA_INSTANCE_VAR,
+                LAMBDA_CLASS_VAR,
+            ],
+        },
+        DefinitionExtractor {
+            definition_type: RubyDefinitionType::Proc,
+            extractor: |env| {
+                if env.get(PROC_DEF).is_some() {
+                    Some("Proc.new".to_string())
+                } else if env.get(PROC_ASSIGNMENT).is_some() {
+                    // For proc assignments, extract the variable/constant name
+                    if let Some(constant_node) = env.get(PROC_CONSTANT_NAME) {
+                        Some(constant_node.text.clone())
+                    } else if let Some(var_node) = env.get(PROC_VARIABLE_NAME) {
+                        Some(var_node.text.clone())
+                    } else if let Some(ivar_node) = env.get(PROC_INSTANCE_VAR) {
+                        Some(ivar_node.text.clone())
+                    } else if let Some(cvar_node) = env.get(PROC_CLASS_VAR) {
+                        Some(cvar_node.text.clone())
+                    } else {
+                        Some("Proc.new".to_string())
+                    }
+                } else {
+                    None
+                }
+            },
+            meta_vars: vec![
+                PROC_DEF,
+                PROC_ASSIGNMENT,
+                PROC_CONSTANT_NAME,
+                PROC_VARIABLE_NAME,
+                PROC_INSTANCE_VAR,
+                PROC_CLASS_VAR,
+            ],
+        },
+    ]
+}
+
+/// Extract definition information that combines DefinitionExtractor with FQN computation
+/// and captures all variables
+fn extract_definition_info(
+    match_item: &MatchWithNodes,
+    ruby_node_fqn_map: &RubyNodeFqnMap,
+) -> Option<RubyDefinitionInfo> {
+    let env = &match_item.match_info.meta_var_map;
+
+    // Try each extractor until we find one that matches
+    for extractor in create_definition_extractors() {
+        if let Some(name) = (extractor.extractor)(env) {
+            // Capture all variables for this definition type
+            let mut captured_meta_var = HashMap::new();
+
+            // Capture the primary meta_vars for this extractor
+            for meta_var in &extractor.meta_vars {
+                if let Some(env_node) = env.get(*meta_var) {
+                    captured_meta_var.insert(meta_var.to_string(), env_node.text.clone());
+                }
+            }
+
+            // Capture any additional meta_vars that might be present
+            for (key, env_node) in env {
+                if !captured_meta_var.contains_key(key) {
+                    captured_meta_var.insert(key.clone(), env_node.text.clone());
+                }
+            }
+
+            // Try to find FQN for this definition
+            let fqn = find_fqn_for_definition(&extractor.definition_type, env, ruby_node_fqn_map);
+
+            return Some(RubyDefinitionInfo::new(
+                extractor.definition_type,
+                name,
+                fqn,
+                match_item.match_info.clone(),
+            ));
+        }
+    }
+
+    None
+}
+
+/// Find FQN for a definition by looking up its name node in the Ruby FQN map
+/// Returns the Ruby FQN with metadata directly
+fn find_fqn_for_definition(
+    def_type: &RubyDefinitionType,
+    env: &FxHashMap<String, crate::rules::MetaVarNode>,
+    ruby_node_fqn_map: &RubyNodeFqnMap,
+) -> Option<RubyFqn> {
+    // Try to find the capture variable for this definition type
+    let meta_var_name = match def_type {
+        RubyDefinitionType::Class => meta_vars::CLASS_DEF_NAME,
+        RubyDefinitionType::Module => meta_vars::MODULE_DEF_NAME,
+        RubyDefinitionType::Method => meta_vars::METHOD_DEF_NAME,
+        RubyDefinitionType::SingletonMethod => meta_vars::SINGLETON_METHOD_DEF_NAME,
+        RubyDefinitionType::Lambda => {
+            // For lambdas, find the assignment target
+            find_lambda_meta_var(env)
+        }
+        RubyDefinitionType::Proc => {
+            // For procs, find the assignment target
+            find_proc_meta_var(env)
+        }
+    };
+
+    // Get the environment node for this definition
+    if let Some(env_node) = env.get(meta_var_name) {
+        // Convert env_node range information to Range struct
+        use crate::utils::{Position, Range};
+        let range = Range::new(
+            Position::new(env_node.range.0, env_node.range.1),
+            Position::new(env_node.range.2, env_node.range.3),
+            env_node.byte_offset,
+        );
+
+        // Look up the Ruby FQN with metadata
+        return find_ruby_fqn_for_node(range, ruby_node_fqn_map);
+    }
+
+    None
+}
+
+/// Helper function to find the appropriate capture variable for lambda definitions
+fn find_lambda_meta_var(env: &FxHashMap<String, crate::rules::MetaVarNode>) -> &'static str {
+    if env.contains_key(meta_vars::LAMBDA_CONSTANT_NAME) {
+        meta_vars::LAMBDA_CONSTANT_NAME
+    } else if env.contains_key(meta_vars::LAMBDA_VARIABLE_NAME) {
+        meta_vars::LAMBDA_VARIABLE_NAME
+    } else if env.contains_key(meta_vars::LAMBDA_INSTANCE_VAR) {
+        meta_vars::LAMBDA_INSTANCE_VAR
+    } else if env.contains_key(meta_vars::LAMBDA_CLASS_VAR) {
+        meta_vars::LAMBDA_CLASS_VAR
+    } else {
+        meta_vars::LAMBDA_DEF
+    }
+}
+
+/// Helper function to find the appropriate capture variable for proc definitions
+fn find_proc_meta_var(env: &FxHashMap<String, crate::rules::MetaVarNode>) -> &'static str {
+    if env.contains_key(meta_vars::PROC_CONSTANT_NAME) {
+        meta_vars::PROC_CONSTANT_NAME
+    } else if env.contains_key(meta_vars::PROC_VARIABLE_NAME) {
+        meta_vars::PROC_VARIABLE_NAME
+    } else if env.contains_key(meta_vars::PROC_INSTANCE_VAR) {
+        meta_vars::PROC_INSTANCE_VAR
+    } else if env.contains_key(meta_vars::PROC_CLASS_VAR) {
+        meta_vars::PROC_CLASS_VAR
+    } else {
+        meta_vars::PROC_DEF
+    }
+}
+
+#[cfg(test)]
+mod definition_tests {
+    use super::*;
+    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+    use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
+    use crate::rules::{run_rules, RuleManager};
+
+    /// Helper function to test a definition type with a code snippet
+    fn test_definition_extraction(
+        code: &str,
+        expected_definitions: Vec<(&str, RubyDefinitionType, &str)>, // (name, type, expected_fqn)
+        description: &str,
+    ) {
+        println!("\n=== Testing: {} ===", description);
+        println!("Code snippet:\n{}", code);
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+
+        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+
+        println!("Found {} definitions:", definitions.len());
+        for def in &definitions {
+            let fqn_str = def
+                .fqn
+                .as_ref()
+                .map(ruby_fqn_to_string)
+                .unwrap_or_else(|| "None".to_string());
+            println!("  {:?}: {} -> {}", def.definition_type, def.name, fqn_str);
+        }
+
+        assert_eq!(
+            definitions.len(),
+            expected_definitions.len(),
+            "Expected {} definitions, found {}",
+            expected_definitions.len(),
+            definitions.len()
+        );
+
+        for (expected_name, expected_type, expected_fqn) in expected_definitions {
+            let matching_def = definitions
+                .iter()
+                .find(|d| d.name == expected_name && d.definition_type == expected_type)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "Could not find definition: {} of type {:?}",
+                        expected_name, expected_type
+                    )
+                });
+
+            let actual_fqn = matching_def
+                .fqn
+                .as_ref()
+                .unwrap_or_else(|| panic!("Expected FQN for {}, but found None", expected_name));
+            let actual_fqn_str = ruby_fqn_to_string(actual_fqn);
+            assert_eq!(
+                actual_fqn_str, expected_fqn,
+                "FQN mismatch for {}: expected '{}', got '{}'",
+                expected_name, expected_fqn, actual_fqn_str
+            );
+
+            // Verify FQN metadata
+            for part in actual_fqn.parts.iter() {
+                assert!(
+                    part.metadata.is_some(),
+                    "FQN part '{}' should have metadata",
+                    part.node_name
+                );
+                let metadata = part.metadata.as_ref().unwrap();
+                assert!(
+                    !metadata.ast_node_kind.is_empty(),
+                    "FQN part '{}' should have AST node kind",
+                    part.node_name
+                );
+            }
+        }
+        println!("✅ All assertions passed for: {}\n", description);
+    }
+
+    #[test]
+    fn test_class_definitions_comprehensive() {
+        // Basic class
+        test_definition_extraction(
+            r#"
+class User
+end
+"#,
+            vec![("User", RubyDefinitionType::Class, "User")],
+            "Basic class definition",
+        );
+
+        // Class with inheritance
+        test_definition_extraction(
+            r#"
+class AdminUser < User
+end
+"#,
+            vec![("AdminUser", RubyDefinitionType::Class, "AdminUser")],
+            "Class with inheritance",
+        );
+
+        // Nested classes
+        test_definition_extraction(
+            r#"
+module Authentication
+  class User
+    class Profile
+    end
+  end
+end
+"#,
+            vec![
+                (
+                    "Authentication",
+                    RubyDefinitionType::Module,
+                    "Authentication",
+                ),
+                ("User", RubyDefinitionType::Class, "Authentication::User"),
+                (
+                    "Profile",
+                    RubyDefinitionType::Class,
+                    "Authentication::User::Profile",
+                ),
+            ],
+            "Nested classes with modules",
+        );
+
+        // Class with complex inheritance and mixins
+        test_definition_extraction(
+            r#"
+module Trackable
+end
+
+class ApplicationRecord
+end
+
+class User < ApplicationRecord
+  include Trackable
+end
+"#,
+            vec![
+                ("Trackable", RubyDefinitionType::Module, "Trackable"),
+                (
+                    "ApplicationRecord",
+                    RubyDefinitionType::Class,
+                    "ApplicationRecord",
+                ),
+                ("User", RubyDefinitionType::Class, "User"),
+            ],
+            "Class with inheritance and module inclusion",
+        );
+    }
+
+    #[test]
+    fn test_module_definitions_comprehensive() {
+        // Basic module
+        test_definition_extraction(
+            r#"
+module Utilities
+end
+"#,
+            vec![("Utilities", RubyDefinitionType::Module, "Utilities")],
+            "Basic module definition",
+        );
+
+        // Nested modules
+        test_definition_extraction(
+            r#"
+module Authentication
+  module Providers
+    module OAuth
+    end
+  end
+end
+"#,
+            vec![
+                (
+                    "Authentication",
+                    RubyDefinitionType::Module,
+                    "Authentication",
+                ),
+                (
+                    "Providers",
+                    RubyDefinitionType::Module,
+                    "Authentication::Providers",
+                ),
+                (
+                    "OAuth",
+                    RubyDefinitionType::Module,
+                    "Authentication::Providers::OAuth",
+                ),
+            ],
+            "Deeply nested modules",
+        );
+
+        // Module with classes and methods
+        test_definition_extraction(
+            r#"
+module ServiceLayer
+  class BaseService
+    def call
+    end
+  end
+  
+  def self.configure
+  end
+end
+"#,
+            vec![
+                ("ServiceLayer", RubyDefinitionType::Module, "ServiceLayer"),
+                (
+                    "BaseService",
+                    RubyDefinitionType::Class,
+                    "ServiceLayer::BaseService",
+                ),
+                (
+                    "call",
+                    RubyDefinitionType::Method,
+                    "ServiceLayer::BaseService::call",
+                ),
+                (
+                    "configure",
+                    RubyDefinitionType::SingletonMethod,
+                    "ServiceLayer::.configure",
+                ),
+            ],
+            "Module with mixed definitions",
+        );
+    }
+
+    #[test]
+    fn test_method_definitions_comprehensive() {
+        // Basic instance methods
+        test_definition_extraction(
+            r#"
+class Calculator
+  def add(a, b)
+    a + b
+  end
+  
+  def subtract(a, b)
+    a - b
+  end
+end
+"#,
+            vec![
+                ("Calculator", RubyDefinitionType::Class, "Calculator"),
+                ("add", RubyDefinitionType::Method, "Calculator::add"),
+                (
+                    "subtract",
+                    RubyDefinitionType::Method,
+                    "Calculator::subtract",
+                ),
+            ],
+            "Basic instance methods",
+        );
+
+        // Methods with complex parameters
+        test_definition_extraction(
+            r#"
+class User
+  def initialize(name, email, age: 18, **options)
+    @name = name
+  end
+  
+  def update_profile(name: nil, email: nil, &block)
+    # Update logic
+  end
+end
+"#,
+            vec![
+                ("User", RubyDefinitionType::Class, "User"),
+                ("initialize", RubyDefinitionType::Method, "User::initialize"),
+                (
+                    "update_profile",
+                    RubyDefinitionType::Method,
+                    "User::update_profile",
+                ),
+            ],
+            "Methods with complex parameter signatures",
+        );
+
+        // Private and protected methods
+        test_definition_extraction(
+            r#"
+class SecureService
+  def public_method
+  end
+  
+  private
+  
+  def private_method
+  end
+  
+  protected
+  
+  def protected_method
+  end
+end
+"#,
+            vec![
+                ("SecureService", RubyDefinitionType::Class, "SecureService"),
+                (
+                    "public_method",
+                    RubyDefinitionType::Method,
+                    "SecureService::public_method",
+                ),
+                (
+                    "private_method",
+                    RubyDefinitionType::Method,
+                    "SecureService::private_method",
+                ),
+                (
+                    "protected_method",
+                    RubyDefinitionType::Method,
+                    "SecureService::protected_method",
+                ),
+            ],
+            "Methods with visibility modifiers",
+        );
+    }
+
+    #[test]
+    fn test_singleton_method_definitions_comprehensive() {
+        // Class methods with self
+        test_definition_extraction(
+            r#"
+class User
+  def self.find_by_email(email)
+    # Implementation
+  end
+  
+  def self.create_with_defaults(name)
+    # Implementation
+  end
+end
+"#,
+            vec![
+                ("User", RubyDefinitionType::Class, "User"),
+                (
+                    "find_by_email",
+                    RubyDefinitionType::SingletonMethod,
+                    "User::.find_by_email",
+                ),
+                (
+                    "create_with_defaults",
+                    RubyDefinitionType::SingletonMethod,
+                    "User::.create_with_defaults",
+                ),
+            ],
+            "Class methods with self keyword",
+        );
+
+        // Singleton methods on objects
+        test_definition_extraction(
+            r#"
+user = User.new
+
+def user.special_method
+  # Implementation
+end
+
+module Service
+  def self.call
+    # Implementation
+  end
+end
+"#,
+            vec![
+                (
+                    "special_method",
+                    RubyDefinitionType::SingletonMethod,
+                    "user::.special_method",
+                ),
+                ("Service", RubyDefinitionType::Module, "Service"),
+                (
+                    "call",
+                    RubyDefinitionType::SingletonMethod,
+                    "Service::.call",
+                ),
+            ],
+            "Singleton methods on objects and modules",
+        );
+
+        // Class << self syntax
+        test_definition_extraction(
+            r#"
+class DatabaseConnection
+  class << self
+    def establish_connection
+      # Implementation
+    end
+    
+    def close_connection
+      # Implementation
+    end
+  end
+end
+"#,
+            vec![
+                (
+                    "DatabaseConnection",
+                    RubyDefinitionType::Class,
+                    "DatabaseConnection",
+                ),
+                (
+                    "establish_connection",
+                    RubyDefinitionType::Method,
+                    "DatabaseConnection::establish_connection",
+                ),
+                (
+                    "close_connection",
+                    RubyDefinitionType::Method,
+                    "DatabaseConnection::close_connection",
+                ),
+            ],
+            "Class methods using class << self syntax",
+        );
+    }
+
+    #[test]
+    fn test_lambda_definitions_comprehensive() {
+        // Lambda assigned to constant - this creates a named, reusable entity
+        test_definition_extraction(
+            r#"
+class MathOperations
+  VALIDATOR = lambda do |input|
+    input.is_a?(Numeric) && input > 0
+  end
+  
+  TRANSFORMER = lambda { |x| x * 2 }
+end
+"#,
+            vec![
+                (
+                    "MathOperations",
+                    RubyDefinitionType::Class,
+                    "MathOperations",
+                ),
+                (
+                    "VALIDATOR",
+                    RubyDefinitionType::Lambda,
+                    "MathOperations::VALIDATOR",
+                ),
+                (
+                    "TRANSFORMER",
+                    RubyDefinitionType::Lambda,
+                    "MathOperations::TRANSFORMER",
+                ),
+            ],
+            "Lambda assigned to constants",
+        );
+
+        // Lambda assigned to variables
+        test_definition_extraction(
+            r#"
+module Processors
+  processor = lambda { |data| data.process }
+  @instance_processor = lambda { |item| item.transform }
+  @@class_processor = lambda { |batch| batch.validate }
+end
+"#,
+            vec![
+                ("Processors", RubyDefinitionType::Module, "Processors"),
+                (
+                    "processor",
+                    RubyDefinitionType::Lambda,
+                    "Processors::processor",
+                ),
+                (
+                    "@instance_processor",
+                    RubyDefinitionType::Lambda,
+                    "Processors::@instance_processor",
+                ),
+                (
+                    "@@class_processor",
+                    RubyDefinitionType::Lambda,
+                    "Processors::@@class_processor",
+                ),
+            ],
+            "Lambda assigned to different variable types",
+        );
+    }
+
+    #[test]
+    fn test_proc_definitions_comprehensive() {
+        // Basic Proc.new assigned to variable
+        test_definition_extraction(
+            r#"
+increment = Proc.new { |x| x + 1 }
+"#,
+            vec![("increment", RubyDefinitionType::Proc, "increment")],
+            "Basic Proc.new assignment to variable",
+        );
+
+        test_definition_extraction(
+            r#"
+class Calculator
+  OPERATIONS = {
+    add: Proc.new { |a, b| a + b },
+    multiply: Proc.new { |a, b| a * b }
+  }
+end
+"#,
+            vec![("Calculator", RubyDefinitionType::Class, "Calculator")],
+            "Proc expressions in hash definitions - non-callable constant not captured",
+        );
+
+        // Multiple Proc assignments - only capture callable assignments, not constants assigned to Proc.new
+        test_definition_extraction(
+            r#"
+module EventHandlers
+  ON_SUCCESS = Proc.new do |result|
+    puts "Success: #{result}"
+  end
+  
+  ON_ERROR = Proc.new do |error|
+    puts "Error: #{error.message}"
+  end
+end
+"#,
+            vec![
+                ("EventHandlers", RubyDefinitionType::Module, "EventHandlers"),
+                (
+                    "ON_SUCCESS",
+                    RubyDefinitionType::Proc,
+                    "EventHandlers::ON_SUCCESS",
+                ),
+                (
+                    "ON_ERROR",
+                    RubyDefinitionType::Proc,
+                    "EventHandlers::ON_ERROR",
+                ),
+            ],
+            "Multiple Proc assignments - callable definitions captured",
+        );
+    }
+
+    #[test]
+    fn test_complex_mixed_definitions() {
+        test_definition_extraction(
+            r#"
+module Api
+  module V1
+    class UsersController < ApplicationController
+      attr_reader :current_user
+      
+      CACHE_DURATION = 1.hour
+      
+      def index
+        users = User.all
+        render json: users
+      end
+      
+      def show
+        user = find_user
+        render json: user
+      end
+      
+      def self.authenticate
+        # Authentication logic
+      end
+      
+      private
+      
+      def find_user
+        User.find(params[:id])
+      end
+      
+      SERIALIZER = lambda do |user|
+        { id: user.id, name: user.name }
+      end
+      
+      FORMATTER = Proc.new do |data|
+        data.to_json
+      end
+    end
+  end
+end
+"#,
+            vec![
+                ("Api", RubyDefinitionType::Module, "Api"),
+                ("V1", RubyDefinitionType::Module, "Api::V1"),
+                (
+                    "UsersController",
+                    RubyDefinitionType::Class,
+                    "Api::V1::UsersController",
+                ),
+                (
+                    "index",
+                    RubyDefinitionType::Method,
+                    "Api::V1::UsersController::index",
+                ),
+                (
+                    "show",
+                    RubyDefinitionType::Method,
+                    "Api::V1::UsersController::show",
+                ),
+                (
+                    "authenticate",
+                    RubyDefinitionType::SingletonMethod,
+                    "Api::V1::UsersController::.authenticate",
+                ),
+                (
+                    "find_user",
+                    RubyDefinitionType::Method,
+                    "Api::V1::UsersController::find_user",
+                ),
+                (
+                    "SERIALIZER",
+                    RubyDefinitionType::Lambda,
+                    "Api::V1::UsersController::SERIALIZER",
+                ),
+                (
+                    "FORMATTER",
+                    RubyDefinitionType::Proc,
+                    "Api::V1::UsersController::FORMATTER",
+                ),
+                // Anonymous blocks are no longer captured
+            ],
+            "Complex Rails controller with only callable definitions captured",
+        );
+    }
+
+    #[test]
+    fn test_edge_cases_and_error_conditions() {
+        // Empty definitions
+        test_definition_extraction(
+            r#"
+class EmptyClass
+end
+
+module EmptyModule
+end
+"#,
+            vec![
+                ("EmptyClass", RubyDefinitionType::Class, "EmptyClass"),
+                ("EmptyModule", RubyDefinitionType::Module, "EmptyModule"),
+            ],
+            "Empty class and module definitions",
+        );
+
+        // Single-line definitions
+        test_definition_extraction(
+            r#"
+class User; end
+module Auth; end
+def quick_method; end
+"#,
+            vec![
+                ("User", RubyDefinitionType::Class, "User"),
+                ("Auth", RubyDefinitionType::Module, "Auth"),
+                ("quick_method", RubyDefinitionType::Method, "quick_method"),
+            ],
+            "Single-line definitions",
+        );
+
+        // Complex nesting levels
+        test_definition_extraction(
+            r#"
+module A
+  module B
+    module C
+      class D
+        class E
+          def f
+            puts "method body"
+          end
+        end
+      end
+    end
+  end
+end
+"#,
+            vec![
+                ("A", RubyDefinitionType::Module, "A"),
+                ("B", RubyDefinitionType::Module, "A::B"),
+                ("C", RubyDefinitionType::Module, "A::B::C"),
+                ("D", RubyDefinitionType::Class, "A::B::C::D"),
+                ("E", RubyDefinitionType::Class, "A::B::C::D::E"),
+                ("f", RubyDefinitionType::Method, "A::B::C::D::E::f"),
+            ],
+            "Deep nesting of definitions",
+        );
+    }
+
+    #[test]
+    fn ensure_callable_only() {
+        let code = r#"
+# Issue 1: Non-callable constants that should NOT be captured as definitions
+MY_CONSTANT = "some_value"
+SERVICE = SomeClass.new
+CONFIG = { key: "value" }
+NUMBERS = [1, 2, 3]
+
+# Issue 2: Callable constants that SHOULD be captured as definitions
+MY_LAMBDA = -> { puts "hello" }
+PROC_CONSTANT = Proc.new { puts "world" }
+
+# Issue 3: Anonymous blocks that should NOT be captured (no stable FQN possible)
+[1, 2, 3].each do |item|
+  puts item
+end
+
+# Issue 4: Blocks assigned to variables (should be captured as lambda/proc definitions)
+my_block = proc { |x| x * 2 }
+
+# Issue 5: Complex cases
+module TestModule
+  # Non-callable constant (should NOT be captured)
+  API_URL = "https://example.com"
+  
+  # Callable constant (should be captured)
+  VALIDATOR = lambda { |x| x.valid? }
+  
+  def test_method
+    # Anonymous block (should NOT be captured)
+    items.each do |item|
+      process(item)
+    end
+    
+    # Block assigned to variable (should be captured)
+    processor = proc { |data| data.transform }
+  end
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+
+        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+
+        let problematic_constants = definitions
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.name.as_str(),
+                    "MY_CONSTANT" | "SERVICE" | "CONFIG" | "NUMBERS" | "API_URL"
+                )
+            })
+            .collect::<Vec<_>>();
+
+        let anonymous_blocks = definitions
+            .iter()
+            .filter(|d| d.name == "block")
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            problematic_constants.len(),
+            0,
+            "Non-callable constants should not be captured"
+        );
+        assert_eq!(
+            anonymous_blocks.len(),
+            0,
+            "Anonymous blocks should not be captured"
+        );
+    }
+}

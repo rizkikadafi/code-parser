@@ -3,13 +3,18 @@
 //! A foundational library for parsing and analyzing code across multiple programming languages
 //! using `ast-grep` and `tree-sitter` for pattern matching and AST analysis.
 
+pub mod analyzer;
+pub mod definitions;
+pub mod fqn;
 pub mod parser;
 pub mod ruby;
 pub mod rules;
 pub mod utils;
 
 // Re-export commonly used types
+pub use analyzer::{AnalysisResult, Analyzer};
 pub use ast_grep_language::{LanguageExt, SupportLang};
+pub use definitions::DefinitionLookup;
 pub use parser::{LanguageParser, ParseResult, SupportedLanguage};
 pub use rules::{MatchInfo, RuleManager};
 pub use utils::{Position, Range};
