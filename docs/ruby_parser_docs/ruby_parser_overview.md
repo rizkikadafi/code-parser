@@ -344,7 +344,7 @@ Each definition type has a dedicated extractor:
 DefinitionExtractor {
     definition_type: DefinitionType::Class,
     extractor: |env| env.get("CLASS_DEF_NAME").map(|node| node.text.clone()),
-    env_vars: vec!["CLASS_DEF_NAME"],
+    meta_vars: vec!["CLASS_DEF_NAME"],
 }
 
 DefinitionExtractor {
@@ -363,7 +363,7 @@ DefinitionExtractor {
             None
         }
     },
-    env_vars: vec!["LAMBDA_DEF", "LAMBDA_CONSTANT_NAME", "LAMBDA_VARIABLE_NAME", ...],
+    meta_vars: vec!["LAMBDA_DEF", "LAMBDA_CONSTANT_NAME", "LAMBDA_VARIABLE_NAME", ...],
 }
 ```
 
@@ -382,7 +382,7 @@ pub enum DefinitionType {
 
 #### 2. Define Capture Variables (`definitions.rs`)
 ```rust
-pub mod env_vars {
+pub mod meta_vars {
     // ... existing vars
     pub const YOUR_NEW_TYPE_NAME: &str = "YOUR_NEW_TYPE_NAME";
     pub const YOUR_NEW_TYPE_EXTRA_INFO: &str = "YOUR_NEW_TYPE_EXTRA_INFO";
@@ -419,7 +419,7 @@ vec![
                 node.text.clone()
             })
         },
-        env_vars: vec!["YOUR_NEW_TYPE_NAME", "YOUR_NEW_TYPE_EXTRA_INFO"],
+        meta_vars: vec!["YOUR_NEW_TYPE_NAME", "YOUR_NEW_TYPE_EXTRA_INFO"],
     },
 ]
 ```
@@ -427,9 +427,9 @@ vec![
 #### 5. Add FQN Support (if needed)
 Update `find_fqn_for_definition()` to handle your new type:
 ```rust
-let env_var_name = match def_type {
+let meta_var_name = match def_type {
     // ... existing cases
-    DefinitionType::YourNewType => env_vars::YOUR_NEW_TYPE_NAME,
+    DefinitionType::YourNewType => meta_vars::YOUR_NEW_TYPE_NAME,
 };
 ```
 

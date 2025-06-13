@@ -458,7 +458,7 @@ pub fn group_matches_by_rule_id<'a, 't>(
 }
 
 /// Extract all captured variables from a set of matches
-pub fn extract_all_env_vars(matches: &[MatchInfo]) -> Vec<(String, String)> {
+pub fn extract_all_meta_vars(matches: &[MatchInfo]) -> Vec<(String, String)> {
     // Pre-allocate based on estimated variable count
     let estimated_vars = matches.len() * 2; // Estimate 2 variables per match
     let mut vars = Vec::with_capacity(estimated_vars);
@@ -695,7 +695,7 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_all_env_vars() {
+    fn test_extract_all_meta_vars() {
         let mut env1 = FxHashMap::default();
         env1.insert(
             "NAME".to_string(),
@@ -746,7 +746,7 @@ mod tests {
             },
         ];
 
-        let vars = extract_all_env_vars(&matches);
+        let vars = extract_all_meta_vars(&matches);
         assert_eq!(vars.len(), 3);
 
         // Check that all variables are present
@@ -766,7 +766,7 @@ mod tests {
         }
 
         // Test with empty matches
-        let empty_vars = extract_all_env_vars(&[]);
+        let empty_vars = extract_all_meta_vars(&[]);
         assert!(empty_vars.is_empty());
     }
 

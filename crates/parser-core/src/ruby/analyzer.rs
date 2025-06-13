@@ -1,4 +1,4 @@
-use crate::ruby::definitions::{find_definitions, DefinitionInfo};
+use crate::ruby::definitions::{find_definitions, RubyDefinitionInfo, RubyDefinitionType};
 use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
 use crate::rules::MatchWithNodes;
 use crate::ParseResult;
@@ -9,7 +9,7 @@ pub struct RubyAnalyzer {}
 /// Result of analyzing Ruby code
 pub struct RubyAnalysisResult {
     /// All definitions found in the code
-    pub definitions: Vec<DefinitionInfo>,
+    pub definitions: Vec<RubyDefinitionInfo>,
 }
 
 impl RubyAnalyzer {
@@ -40,10 +40,7 @@ impl Default for RubyAnalyzer {
 
 impl RubyAnalysisResult {
     /// Get definitions of a specific type
-    pub fn definitions_of_type(
-        &self,
-        def_type: &crate::ruby::definitions::DefinitionType,
-    ) -> Vec<&DefinitionInfo> {
+    pub fn definitions_of_type(&self, def_type: &RubyDefinitionType) -> Vec<&RubyDefinitionInfo> {
         self.definitions
             .iter()
             .filter(|def| &def.definition_type == def_type)
@@ -51,7 +48,7 @@ impl RubyAnalysisResult {
     }
 
     /// Get definitions by name (case-sensitive)
-    pub fn definitions_by_name(&self, name: &str) -> Vec<&DefinitionInfo> {
+    pub fn definitions_by_name(&self, name: &str) -> Vec<&RubyDefinitionInfo> {
         self.definitions
             .iter()
             .filter(|def| def.name == name)
@@ -59,9 +56,7 @@ impl RubyAnalysisResult {
     }
 
     /// Count definitions by type
-    pub fn count_by_type(
-        &self,
-    ) -> std::collections::HashMap<crate::ruby::definitions::DefinitionType, usize> {
+    pub fn count_by_type(&self) -> std::collections::HashMap<RubyDefinitionType, usize> {
         let mut counts = std::collections::HashMap::new();
         for def in &self.definitions {
             *counts.entry(def.definition_type.clone()).or_insert(0) += 1;
@@ -78,7 +73,7 @@ impl RubyAnalysisResult {
     }
 
     /// Get all definitions with FQNs
-    pub fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo> {
+    pub fn definitions_with_fqn(&self) -> Vec<&RubyDefinitionInfo> {
         self.definitions
             .iter()
             .filter(|def| def.fqn.is_some())
@@ -98,8 +93,9 @@ impl RubyAnalysisResult {
 mod tests {
     use super::*;
     use crate::parser::SupportedLanguage;
+    use crate::ruby::definitions::RubyDefinitionType;
     use crate::rules::{run_rules, RuleManager};
-    use crate::{parser::GenericParser, ruby::definitions::DefinitionType, LanguageParser};
+    use crate::{parser::GenericParser, LanguageParser};
 
     #[test]
     fn test_analyzer_creation() {
@@ -146,10 +142,10 @@ end
         assert!(!result.definitions.is_empty(), "Should find definitions");
 
         // Check specific types
-        let classes = result.definitions_of_type(&DefinitionType::Class);
-        let modules = result.definitions_of_type(&DefinitionType::Module);
-        let methods = result.definitions_of_type(&DefinitionType::Method);
-        let singleton_methods = result.definitions_of_type(&DefinitionType::SingletonMethod);
+        let classes = result.definitions_of_type(&RubyDefinitionType::Class);
+        let modules = result.definitions_of_type(&RubyDefinitionType::Module);
+        let methods = result.definitions_of_type(&RubyDefinitionType::Method);
+        let singleton_methods = result.definitions_of_type(&RubyDefinitionType::SingletonMethod);
 
         assert!(!classes.is_empty(), "Should find classes");
         assert!(!modules.is_empty(), "Should find modules");
@@ -253,9 +249,9 @@ end
         println!("Complex code counts: {:?}", counts);
 
         // Should find nested structures - updated for callable-only design
-        assert!(counts.get(&DefinitionType::Module).unwrap_or(&0) >= &2);
-        assert!(counts.get(&DefinitionType::Class).unwrap_or(&0) >= &1);
-        assert!(counts.get(&DefinitionType::Method).unwrap_or(&0) >= &3);
+        assert!(counts.get(&RubyDefinitionType::Module).unwrap_or(&0) >= &2);
+        assert!(counts.get(&RubyDefinitionType::Class).unwrap_or(&0) >= &1);
+        assert!(counts.get(&RubyDefinitionType::Method).unwrap_or(&0) >= &3);
 
         // Test FQN functionality with nested structures
         let definitions_with_fqn = result.definitions_with_fqn();
@@ -364,10 +360,10 @@ end
         println!("sample.rb analyzer counts: {:?}", counts);
 
         // Test specific filtering
-        let modules = result.definitions_of_type(&DefinitionType::Module);
-        let classes = result.definitions_of_type(&DefinitionType::Class);
-        let methods = result.definitions_of_type(&DefinitionType::Method);
-        let singleton_methods = result.definitions_of_type(&DefinitionType::SingletonMethod);
+        let modules = result.definitions_of_type(&RubyDefinitionType::Module);
+        let classes = result.definitions_of_type(&RubyDefinitionType::Class);
+        let methods = result.definitions_of_type(&RubyDefinitionType::Method);
+        let singleton_methods = result.definitions_of_type(&RubyDefinitionType::SingletonMethod);
 
         assert!(modules.len() >= 2, "Should find at least 2 modules");
         assert!(classes.len() >= 2, "Should find at least 2 classes");
@@ -455,12 +451,12 @@ end
         println!("monolith_sample_1.rb analyzer counts: {:?}", counts);
 
         assert_eq!(
-            counts.get(&DefinitionType::Class).unwrap_or(&0),
+            counts.get(&RubyDefinitionType::Class).unwrap_or(&0),
             &1,
             "Should find exactly 1 class"
         );
         assert!(
-            counts.get(&DefinitionType::Method).unwrap_or(&0) >= &9,
+            counts.get(&RubyDefinitionType::Method).unwrap_or(&0) >= &9,
             "Should find at least 9 methods"
         );
 
@@ -527,15 +523,15 @@ end
 
         // Should find multiple classes, modules, and methods
         assert!(
-            counts.get(&DefinitionType::Class).unwrap_or(&0) >= &3,
+            counts.get(&RubyDefinitionType::Class).unwrap_or(&0) >= &3,
             "Should find at least 3 classes"
         );
         assert!(
-            counts.get(&DefinitionType::Module).unwrap_or(&0) >= &3,
+            counts.get(&RubyDefinitionType::Module).unwrap_or(&0) >= &3,
             "Should find at least 3 modules"
         );
         assert!(
-            counts.get(&DefinitionType::Method).unwrap_or(&0) >= &4,
+            counts.get(&RubyDefinitionType::Method).unwrap_or(&0) >= &4,
             "Should find at least 4 methods"
         );
 
@@ -581,19 +577,22 @@ end
         println!("references_test_tracing.rb analyzer counts: {:?}", counts);
 
         assert!(
-            counts.get(&DefinitionType::Module).unwrap_or(&0) >= &2,
+            counts.get(&RubyDefinitionType::Module).unwrap_or(&0) >= &2,
             "Should find at least 2 modules"
         );
         assert!(
-            counts.get(&DefinitionType::Class).unwrap_or(&0) >= &1,
+            counts.get(&RubyDefinitionType::Class).unwrap_or(&0) >= &1,
             "Should find at least 1 class"
         );
         assert!(
-            counts.get(&DefinitionType::Method).unwrap_or(&0) >= &1,
+            counts.get(&RubyDefinitionType::Method).unwrap_or(&0) >= &1,
             "Should find at least 1 method"
         );
         assert!(
-            counts.get(&DefinitionType::SingletonMethod).unwrap_or(&0) >= &1,
+            counts
+                .get(&RubyDefinitionType::SingletonMethod)
+                .unwrap_or(&0)
+                >= &1,
             "Should find at least 1 singleton method"
         );
 
@@ -682,20 +681,20 @@ end
             "Should find at least 30 definitions across all fixtures"
         );
         assert!(
-            total_counts.get(&DefinitionType::Class).unwrap_or(&0) >= &5,
+            total_counts.get(&RubyDefinitionType::Class).unwrap_or(&0) >= &5,
             "Should find at least 5 classes"
         );
         assert!(
-            total_counts.get(&DefinitionType::Module).unwrap_or(&0) >= &5,
+            total_counts.get(&RubyDefinitionType::Module).unwrap_or(&0) >= &5,
             "Should find at least 5 modules"
         );
         assert!(
-            total_counts.get(&DefinitionType::Method).unwrap_or(&0) >= &10,
+            total_counts.get(&RubyDefinitionType::Method).unwrap_or(&0) >= &10,
             "Should find at least 10 methods"
         );
         assert!(
             total_counts
-                .get(&DefinitionType::SingletonMethod)
+                .get(&RubyDefinitionType::SingletonMethod)
                 .unwrap_or(&0)
                 >= &3,
             "Should find at least 3 singleton methods"
@@ -747,19 +746,19 @@ end
         let result = analyzer.analyze(&matches, &parse_result)?;
 
         // Test definitions_of_type filtering
-        let all_modules = result.definitions_of_type(&DefinitionType::Module);
-        let all_classes = result.definitions_of_type(&DefinitionType::Class);
-        let all_methods = result.definitions_of_type(&DefinitionType::Method);
+        let all_modules = result.definitions_of_type(&RubyDefinitionType::Module);
+        let all_classes = result.definitions_of_type(&RubyDefinitionType::Class);
+        let all_methods = result.definitions_of_type(&RubyDefinitionType::Method);
 
         // Each filtered group should only contain the specified type
         for module_def in &all_modules {
-            assert_eq!(module_def.definition_type, DefinitionType::Module);
+            assert_eq!(module_def.definition_type, RubyDefinitionType::Module);
         }
         for class_def in &all_classes {
-            assert_eq!(class_def.definition_type, DefinitionType::Class);
+            assert_eq!(class_def.definition_type, RubyDefinitionType::Class);
         }
         for method_def in &all_methods {
-            assert_eq!(method_def.definition_type, DefinitionType::Method);
+            assert_eq!(method_def.definition_type, RubyDefinitionType::Method);
         }
 
         // Test definitions_by_name filtering
@@ -773,10 +772,10 @@ end
         let manual_module_count = result
             .definitions
             .iter()
-            .filter(|d| d.definition_type == DefinitionType::Module)
+            .filter(|d| d.definition_type == RubyDefinitionType::Module)
             .count();
         assert_eq!(
-            counts.get(&DefinitionType::Module).unwrap_or(&0),
+            counts.get(&RubyDefinitionType::Module).unwrap_or(&0),
             &manual_module_count
         );
 
@@ -827,27 +826,30 @@ end
 
         // Verify all supported definition types are present
         assert!(
-            counts.get(&DefinitionType::Module).unwrap_or(&0) >= &2,
+            counts.get(&RubyDefinitionType::Module).unwrap_or(&0) >= &2,
             "Should find at least 2 modules"
         );
         assert!(
-            counts.get(&DefinitionType::Class).unwrap_or(&0) >= &3,
+            counts.get(&RubyDefinitionType::Class).unwrap_or(&0) >= &3,
             "Should find at least 3 classes"
         );
         assert!(
-            counts.get(&DefinitionType::Method).unwrap_or(&0) >= &8,
+            counts.get(&RubyDefinitionType::Method).unwrap_or(&0) >= &8,
             "Should find at least 8 methods"
         );
         assert!(
-            counts.get(&DefinitionType::SingletonMethod).unwrap_or(&0) >= &4,
+            counts
+                .get(&RubyDefinitionType::SingletonMethod)
+                .unwrap_or(&0)
+                >= &4,
             "Should find at least 4 singleton methods"
         );
         assert!(
-            counts.get(&DefinitionType::Lambda).unwrap_or(&0) >= &4,
+            counts.get(&RubyDefinitionType::Lambda).unwrap_or(&0) >= &4,
             "Should find at least 4 lambdas"
         );
         assert!(
-            counts.get(&DefinitionType::Proc).unwrap_or(&0) >= &3,
+            counts.get(&RubyDefinitionType::Proc).unwrap_or(&0) >= &3,
             "Should find at least 3 procs"
         );
 
@@ -886,8 +888,8 @@ end
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
 
         // Verify we have good representation of each definition type
-        let lambda_defs = result.definitions_of_type(&DefinitionType::Lambda);
-        let proc_defs = result.definitions_of_type(&DefinitionType::Proc);
+        let lambda_defs = result.definitions_of_type(&RubyDefinitionType::Lambda);
+        let proc_defs = result.definitions_of_type(&RubyDefinitionType::Proc);
 
         assert!(!lambda_defs.is_empty(), "Should find lambda definitions");
         assert!(!proc_defs.is_empty(), "Should find proc definitions");
