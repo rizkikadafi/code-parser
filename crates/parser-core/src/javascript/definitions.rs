@@ -10,6 +10,10 @@ pub mod env_vars {
     pub const FUNCTION_DEF_NAME: &str = "FUNCTION_DEF_NAME";
     pub const NAMED_ARROW_FUNC_DEF_NAME: &str = "NAMED_ARROW_FUNC_DEF_NAME";
     pub const NAMED_ARROW_FUNC_BODY: &str = "NAMED_ARROW_FUNC_BODY";
+    pub const NAMED_FUNC_EXP_NAME: &str = "NAMED_FUNC_EXP_NAME";
+    pub const NAMED_FUNC_EXP_BODY: &str = "NAMED_FUNC_EXP_BODY";
+    pub const NAMED_GENERATOR_FUNC_DEF_NAME: &str = "NAMED_GENERATOR_FUNC_DEF_NAME";
+    pub const NAMED_GENERATOR_FUNC_BODY: &str = "NAMED_GENERATOR_FUNC_BODY";
 }
 
 /// Configuration for extracting different types of definitions
@@ -42,7 +46,9 @@ pub enum DefinitionType {
     Class,
     Method,
     Function,
+    NamedFunctionExpression,
     NamedArrowFunction,
+    NamedGeneratorFunctionExpression,
 }
 
 impl DefinitionType {
@@ -52,6 +58,8 @@ impl DefinitionType {
             DefinitionType::Method => "Method",
             DefinitionType::Function => "Function",
             DefinitionType::NamedArrowFunction => "NamedArrowFunction",
+            DefinitionType::NamedFunctionExpression => "NamedFunctionExpression",
+            DefinitionType::NamedGeneratorFunctionExpression => "NamedGeneratorFunctionExpression",
         }
     }
 
@@ -60,7 +68,10 @@ impl DefinitionType {
             "class_declaration" => Some(DefinitionType::Class),
             "method_definition" => Some(DefinitionType::Method),
             "function_declaration" => Some(DefinitionType::Function),
+            "generator_function_declaration" => Some(DefinitionType::Function),
             "arrow_function" => Some(DefinitionType::NamedArrowFunction),
+            "function_expression" => Some(DefinitionType::NamedFunctionExpression),
+            "generator_function" => Some(DefinitionType::NamedGeneratorFunctionExpression),
             _ => None,
         }
     }
@@ -121,7 +132,29 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                 }
             },
             env_vars: vec![NAMED_ARROW_FUNC_DEF_NAME, NAMED_ARROW_FUNC_BODY],
-        }
+        },
+        DefinitionExtractor {
+            definition_type: DefinitionType::NamedFunctionExpression,
+            extractor: |env| {
+                if let Some(name_node) = env.get(NAMED_FUNC_EXP_NAME) {
+                    Some(name_node.text.clone())
+                } else {
+                    None
+                }
+            },
+            env_vars: vec![NAMED_FUNC_EXP_NAME],
+        },
+        DefinitionExtractor {
+            definition_type: DefinitionType::NamedGeneratorFunctionExpression,
+            extractor: |env| {
+                if let Some(name_node) = env.get(NAMED_GENERATOR_FUNC_DEF_NAME) {
+                    Some(name_node.text.clone())
+                } else {
+                    None
+                }
+            },
+            env_vars: vec![NAMED_GENERATOR_FUNC_DEF_NAME],
+        },
     ]
 }
 
@@ -181,7 +214,9 @@ fn find_fqn_for_definition(
         DefinitionType::Class => env_vars::CLASS_DEF_NAME,
         DefinitionType::Method => env_vars::METHOD_DEF_NAME,
         DefinitionType::Function => env_vars::FUNCTION_DEF_NAME,
-        DefinitionType::NamedArrowFunction => env_vars::NAMED_ARROW_FUNC_DEF_NAME
+        DefinitionType::NamedArrowFunction => env_vars::NAMED_ARROW_FUNC_DEF_NAME,
+        DefinitionType::NamedFunctionExpression => env_vars::NAMED_FUNC_EXP_NAME,
+        DefinitionType::NamedGeneratorFunctionExpression => env_vars::NAMED_GENERATOR_FUNC_DEF_NAME,
     };
 
     // Get the environment node for this definition

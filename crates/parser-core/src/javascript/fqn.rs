@@ -42,7 +42,7 @@ fn compute_fqns_and_index_recursive<'a>(
 
     // 2. Check if node is a definition and compute its FQN with metadata
     match node_kind.as_ref() {
-        "class_declaration" | "method_definition" | "function_declaration" => {
+        "class_declaration" | "method_definition" | "function_declaration" | "generator_function_declaration" => {
             if let Some(name_node) = node.field("name") {
                 let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 (is_new_scope, new_scope_part) = handle_named_declaration(
@@ -54,14 +54,15 @@ fn compute_fqns_and_index_recursive<'a>(
             }
         }
         
-        "arrow_function" => {
+        "arrow_function" | "function_expression" | "generator_function" => {
             if let Some(parent) = node.parent() {
                 let parent_kind = parent.kind();
                 if parent_kind == "variable_declarator" {
                     if let Some(name_node) = parent.field("name") {
+                        let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                         (is_new_scope, new_scope_part) = handle_named_declaration(
                             &name_node,
-                            DefinitionType::NamedArrowFunction,
+                            def_type,
                             current_scope,
                             node_fqn_map
                         );

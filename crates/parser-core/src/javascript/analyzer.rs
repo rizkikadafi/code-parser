@@ -98,6 +98,15 @@ mod tests {
     use crate::{parser::GenericParser, javascript::definitions::DefinitionType, LanguageParser};
     use std::fs;
 
+    fn get_analysis_result(analyzer: &JavascriptAnalyzer, test_path: &str) -> crate::Result<JavascriptAnalysisResult> {
+        let parser = GenericParser::default_for_language(SupportedLanguage::JavaScript);
+        let code = fs::read_to_string(test_path).expect("Error in reading JS file");
+        let parse_result = parser.parse(&code, Some(test_path))?;
+        let rule_manager = RuleManager::new(SupportedLanguage::JavaScript);
+        let matches = run_rules(&parse_result.ast, Some(test_path), &rule_manager);
+        analyzer.analyze(&matches, &parse_result)
+    }
+
     fn print_definitions(result: &Vec<&DefinitionInfo>) {
         let mut num_without_fqn = 0;
         for def in result {
@@ -117,12 +126,8 @@ mod tests {
     #[test]
     fn test_analyze_simple_js_code() -> crate::Result<()> {
         let analyzer = JavascriptAnalyzer::new();
-        let js_code = fs::read_to_string("src/javascript/fixtures/sample.js").expect("Error in reading JS file");
-        let parser = GenericParser::default_for_language(SupportedLanguage::JavaScript);
-        let parse_result = parser.parse(&js_code, Some("sample.js"))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::JavaScript);
-        let matches = run_rules(&parse_result.ast, Some("sample.js"), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let test_path = "src/javascript/fixtures/sample.js";
+        let result = get_analysis_result(&analyzer, test_path)?;
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
@@ -145,6 +150,42 @@ mod tests {
         println!("Arrow Functions: {:?}", arrow_functions.len());
         print_definitions(&arrow_functions);
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_js_analyze_edge_cases_functions() -> crate::Result<()> {
+        let analyzer = JavascriptAnalyzer::new();
+        let test_path = "src/javascript/fixtures/functions.js";
+        let result = get_analysis_result(&analyzer, test_path)?;
+
+        // Check that we found definitions
+        assert!(!result.definitions.is_empty(), "Should find definitions");
+        println!("Total # of Definitions: {:?}", result.definitions.len());
+
+        let functions: Vec<&DefinitionInfo> = result.definitions_of_type(&DefinitionType::Function);
+        println!("Functions: {:?}", functions.len());
+        assert_eq!(functions.len(), 7, "Should find 7 functions");
+        print_definitions(&functions);
+
+        let arrow_functions = result.definitions_of_type(&DefinitionType::NamedArrowFunction);
+        println!("Arrow Functions: {:?}", arrow_functions.len());
+        assert_eq!(arrow_functions.len(), 21, "Should find 21 arrow functions");
+        print_definitions(&arrow_functions);
+    
+        let named_functions_exprs = result.definitions_of_type(&DefinitionType::NamedFunctionExpression);
+        println!("Named Functions Expressions: {:?}", named_functions_exprs.len());
+        assert_eq!(named_functions_exprs.len(), 8, "Should find 8 named function expressions");
+        print_definitions(&named_functions_exprs);
+
+        let named_generator_functions = result.definitions_of_type(&DefinitionType::NamedGeneratorFunctionExpression);
+        println!("Named Generator Functions: {:?}", named_generator_functions.len());
+        assert_eq!(named_generator_functions.len(), 1, "Should find 1 named generator function");
+        print_definitions(&named_generator_functions);
+
+        let unique_types = result.definitions.iter().map(|def| def.definition_type.clone()).collect::<std::collections::HashSet<_>>();
+        println!("Unique Types: {:?}", unique_types.len());
+        println!("Unique Types: {:?}", unique_types);
         Ok(())
     }
 }

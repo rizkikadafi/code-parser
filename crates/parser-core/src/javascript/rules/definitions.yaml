@@ -28,6 +28,13 @@ rule:
         kind: identifier
         pattern: $FUNCTION_DEF_NAME
 
+    # Generator function declaration: async function* asyncGenerator()
+    - kind: generator_function_declaration
+      has:
+        field: name
+        kind: identifier
+        pattern: $FUNCTION_DEF_NAME
+
     # Method definition in class: capture method name and parameters
     - kind: method_definition
       has:
@@ -35,7 +42,7 @@ rule:
         kind: property_identifier
         pattern: $METHOD_DEF_NAME
 
-    # Arrow function assigned to variable: const func = () => {} or const func = function() {}
+    # Arrow function assigned to variable: const func = () => {}
     - all:
         - kind: variable_declarator
         - has:
@@ -47,3 +54,29 @@ rule:
             all:
                 - kind: arrow_function
                   pattern: $NAMED_ARROW_FUNC_BODY
+
+    # Named function expression: const func = function() {}
+    - all:
+        - kind: variable_declarator
+        - has:
+            field: name
+            kind: identifier
+            pattern: $NAMED_FUNC_EXP_NAME
+        - has:
+            field: value
+            all:
+                - kind: function_expression
+                  pattern: $NAMED_FUNC_EXP_BODY
+
+    # Generator function assigned to variable: const func = function*() {}
+    - all:
+        - kind: variable_declarator
+        - has:
+            field: name
+            kind: identifier
+            pattern: $NAMED_GENERATOR_FUNC_DEF_NAME
+        - has:
+            field: value
+            all:
+                - kind: generator_function
+                  pattern: $NAMED_GENERATOR_FUNC_BODY
