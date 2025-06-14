@@ -1,8 +1,11 @@
-use crate::fqn::{Fqn, FQNPart, NodeFqnMap};
+use crate::fqn::{Fqn, FQNPart};
+use crate::javascript::fqn::{ByteRange, NodeFqnMap};
 use crate::javascript::javascript_ast::JavaScriptMatchKind;
 use crate::rules::{MatchInfo, MatchWithNodes};
+use rustc_hash::FxHashMap;
 use std::collections::HashMap;
 use std::sync::LazyLock;
+use std::sync::Arc;
 
 /// Type-safe constants for capture variable names used in JS rule definitions
 pub mod env_vars {
@@ -21,7 +24,7 @@ pub mod env_vars {
 #[derive(Debug)]
 struct DefinitionExtractor {
     definition_type: DefinitionType,
-    extractor: fn(&std::collections::HashMap<String, crate::rules::EnvNode>) -> Option<String>,
+    extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
     /// List of env_vars this extractor captures
     env_vars: Vec<&'static str>,
 }
@@ -169,13 +172,23 @@ pub fn find_definitions(
     definitions
 }
 
+/// Create a FQN from a byte range and a NodeFqnMap (lookup)
+fn from_node_fqn_map<'a>(
+    byte_range: ByteRange,
+    fqn_map: &NodeFqnMap<'a>,
+) -> Option<Fqn<FQNPart>> {
+    fqn_map.get(&byte_range).map(|(_name_node, fqn_parts_arc)| {
+        Fqn { parts: Arc::new((*fqn_parts_arc).iter().cloned().collect()) }
+    })
+}
+
 /// Extract definition information that combines DefinitionExtractor with FQN computation
 /// and captures all variables
 fn extract_definition_info(
     match_item: &MatchWithNodes,
     js_node_fqn_map: &NodeFqnMap,
 ) -> Option<DefinitionInfo> {
-    let env = &match_item.match_info.env;
+    let env = &match_item.match_info.meta_var_map;
 
     // Try each extractor until we find one that matches
     for extractor in DEFINITION_EXTRACTORS.iter() {
@@ -201,7 +214,7 @@ fn extract_definition_info(
             let env_var_name = extractor.definition_type.as_env_var();
             let fqn = if let Some(env_node) = env.get(env_var_name) {
                 let byte_range = env_node.byte_offset;
-                Fqn::<FQNPart>::from_node_fqn_map(byte_range, js_node_fqn_map)
+                from_node_fqn_map(byte_range, js_node_fqn_map)
             } else {
                 None
             };

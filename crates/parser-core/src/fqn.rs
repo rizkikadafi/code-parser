@@ -39,6 +39,12 @@ impl<T, M> FQNPart<T, M> {
     }
 }
 
+impl Fqn<FQNPart<String>> {
+    pub fn to_string(&self, separator: &str) -> String {
+        self.parts.iter().map(|part| part.node_name.clone()).collect::<Vec<_>>().join(separator)
+    }
+}
+
 /// Generic FQN (Fully Qualified Name) data structure
 /// Currently optimized for performance using Arc<Vec<String>> pattern from old MR
 /// but designed to be extensible for future FQNPart<T> usage
@@ -68,7 +74,7 @@ impl<T> Fqn<T> {
     /// Check if the FQN is empty
     pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
-    }
+    } 
 }
 
 #[cfg(test)]

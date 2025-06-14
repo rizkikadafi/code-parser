@@ -1,10 +1,16 @@
-use crate::fqn::{FQNPart, NodeFqnMap};
+use crate::fqn::FQNPart;
+use crate::utils::Range;
 use crate::javascript::definitions::DefinitionType;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
+
+pub type ByteRange = (usize, usize);
+
+pub type NodeFqnMap<'a> =
+    HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
 
 /// FQN indexing and computation functionality for Javascript
 /// This handles the core logic for building FQN maps from AST traversal
@@ -105,7 +111,8 @@ fn handle_named_declaration<'a>(
 
     let new_part = FQNPart::new(
         definition_type.as_str().to_string(),
-        name.to_string()
+        name.to_string(),
+        Range::empty()
     );
     fqn_parts.push(new_part.clone());
 
