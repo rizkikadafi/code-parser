@@ -10,7 +10,7 @@ pub struct Position {
 }
 
 impl Position {
-    pub fn new(line: usize, column: usize) -> Self {
+    pub const fn new(line: usize, column: usize) -> Self {
         Self { line, column }
     }
 }
@@ -24,7 +24,7 @@ pub struct Range {
 }
 
 impl Range {
-    pub fn new(start: Position, end: Position, byte_offset: (usize, usize)) -> Self {
+    pub const fn new(start: Position, end: Position, byte_offset: (usize, usize)) -> Self {
         Self {
             start,
             end,
@@ -52,17 +52,16 @@ impl Range {
     }
 
     /// Get the size of the range in lines
-    pub fn line_span(&self) -> usize {
+    pub const fn line_span(&self) -> usize {
         self.end.line.saturating_sub(self.start.line) + 1
     }
 
     /// Get the byte length of the range
-    pub fn byte_length(&self) -> usize {
+    pub const fn byte_length(&self) -> usize {
         self.byte_offset.1.saturating_sub(self.byte_offset.0)
     }
 }
 
-/// Helper function to compare two positions
 pub fn compare_positions(p1: &Position, p2: &Position) -> std::cmp::Ordering {
     p1.line
         .cmp(&p2.line)
@@ -109,5 +108,31 @@ mod tests {
         assert_eq!(compare_positions(&p2, &p1), std::cmp::Ordering::Greater);
         assert_eq!(compare_positions(&p1, &p3), std::cmp::Ordering::Less);
         assert_eq!(compare_positions(&p1, &p1), std::cmp::Ordering::Equal);
+    }
+
+    #[test]
+    fn test_range_contains_edge_cases() {
+        let range = Range::new(Position::new(2, 5), Position::new(2, 15), (10, 20));
+
+        // Test same line range
+        assert!(range.contains(&Position::new(2, 5))); // start boundary
+        assert!(range.contains(&Position::new(2, 10))); // middle
+        assert!(range.contains(&Position::new(2, 15))); // end boundary
+        assert!(!range.contains(&Position::new(2, 4))); // before start
+        assert!(!range.contains(&Position::new(2, 16))); // after end
+        assert!(!range.contains(&Position::new(1, 10))); // line before
+        assert!(!range.contains(&Position::new(3, 10))); // line after
+    }
+
+    #[test]
+    fn test_const_functions() {
+        // Test that const functions work at compile time
+        const POS: Position = Position::new(1, 2);
+        const RANGE: Range = Range::new(POS, Position::new(3, 4), (0, 10));
+
+        assert_eq!(POS.line, 1);
+        assert_eq!(POS.column, 2);
+        assert_eq!(RANGE.line_span(), 3);
+        assert_eq!(RANGE.byte_length(), 10);
     }
 }

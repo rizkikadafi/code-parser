@@ -1,9 +1,24 @@
-use crate::fqn::{ByteRange, FQNPart, Fqn};
+use crate::fqn::{FQNPart, Fqn};
+use crate::utils::{Position, Range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// Helper function to convert a tree-sitter node to a Range
+/// This extracts both line/column information and byte offsets
+fn node_to_range(node: &Node<StrDoc<SupportLang>>) -> Range {
+    let start_pos = node.start_pos();
+    let end_pos = node.end_pos();
+    let byte_range = node.range();
+
+    Range::new(
+        Position::new(start_pos.line(), start_pos.column(node)),
+        Position::new(end_pos.line(), end_pos.column(node)),
+        (byte_range.start, byte_range.end),
+    )
+}
 
 /// Ruby-specific metadata for FQN parts
 /// Contains information about the AST node that created this FQN part
@@ -11,20 +26,21 @@ use std::sync::Arc;
 pub struct RubyFqnMetadata {
     /// The AST node kind (e.g., "class", "module", "method", "singleton_method")
     pub ast_node_kind: String,
-    /// The byte range of the original node
-    pub byte_range: ByteRange,
-    /// Whether this is a scope-creating definition (class, module)
-    pub creates_scope: bool,
+    /// The range of the original node (including line/column and byte offsets)
+    pub range: Range,
 }
 
 impl RubyFqnMetadata {
-    pub fn new(ast_node_kind: String, byte_range: ByteRange) -> Self {
-        let creates_scope = matches!(ast_node_kind.as_str(), "class" | "module");
+    pub fn new(ast_node_kind: String, range: Range) -> Self {
         Self {
             ast_node_kind,
-            byte_range,
-            creates_scope,
+            range,
         }
+    }
+
+    /// Convenience method to create metadata from a tree-sitter node
+    pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
+        Self::new(node.kind().to_string(), node_to_range(node))
     }
 }
 
@@ -70,9 +86,9 @@ pub fn fqn_from_ruby_string(fqn_str: &str) -> Fqn<String> {
     Fqn::new(parts)
 }
 
-pub type NodeIndexMap<'a> = HashMap<ByteRange, Node<'a, StrDoc<SupportLang>>>;
+pub type NodeIndexMap<'a> = HashMap<Range, Node<'a, StrDoc<SupportLang>>>;
 pub type RubyNodeFqnMap<'a> =
-    HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<RubyFqnPart>>)>;
+    HashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<RubyFqnPart>>)>;
 
 /// FQN indexing and computation functionality for Ruby
 /// This handles the core logic for building FQN maps from AST traversal
@@ -107,8 +123,8 @@ fn compute_fqns_and_index_recursive<'a>(
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
     node_index_map: &mut NodeIndexMap<'a>,
 ) {
-    // 1. Index all nodes by byte range
-    let node_range = (node.range().start, node.range().end);
+    // 1. Index all nodes by range (including line/column information)
+    let node_range = node_to_range(&node);
     node_index_map.insert(node_range, node.clone());
 
     let node_kind = node.kind();
@@ -122,10 +138,7 @@ fn compute_fqns_and_index_recursive<'a>(
             let mut fqn_parts = current_scope.clone(); // Start with current scope
 
             // Create metadata for this definition
-            let metadata = RubyFqnMetadata::new(
-                node_kind.to_string(),
-                (name_node.range().start, name_node.range().end),
-            );
+            let metadata = RubyFqnMetadata::new(node_kind.to_string(), node_to_range(&name_node));
 
             // Determine the definition type for the FQN part
             let definition_type = match node_kind.as_ref() {
@@ -146,6 +159,7 @@ fn compute_fqns_and_index_recursive<'a>(
                 new_scope_part = Some(RubyFqnPart::with_metadata(
                     definition_type.to_string(),
                     name.clone(),
+                    node_to_range(&name_node),
                     metadata.clone(),
                 ));
             }
@@ -157,11 +171,12 @@ fn compute_fqns_and_index_recursive<'a>(
                         // Add receiver as a scope part (could be a class or variable)
                         let receiver_metadata = RubyFqnMetadata::new(
                             object_node.kind().to_string(),
-                            (object_node.range().start, object_node.range().end),
+                            node_to_range(&object_node),
                         );
                         fqn_parts.push(RubyFqnPart::with_metadata(
                             "Receiver".to_string(),
                             object_node.text().to_string(),
+                            node_to_range(&object_node),
                             receiver_metadata,
                         ));
                     }
@@ -172,11 +187,12 @@ fn compute_fqns_and_index_recursive<'a>(
             fqn_parts.push(RubyFqnPart::with_metadata(
                 definition_type.to_string(),
                 name,
+                node_to_range(&name_node),
                 metadata,
             ));
 
             // Store the enhanced FQN keyed by the name node's range
-            let name_range = (name_node.range().start, name_node.range().end);
+            let name_range = node_to_range(&name_node);
             node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
         }
     }
@@ -191,10 +207,8 @@ fn compute_fqns_and_index_recursive<'a>(
                 let mut fqn_parts = current_scope.clone();
 
                 // Create metadata for the constant
-                let metadata = RubyFqnMetadata::new(
-                    "constant".to_string(),
-                    (left_node.range().start, left_node.range().end),
-                );
+                let metadata =
+                    RubyFqnMetadata::new("constant".to_string(), node_to_range(&left_node));
 
                 // Determine if this is a lambda, proc, or regular constant
                 let definition_type = if is_lambda_assignment(&right_node) {
@@ -208,10 +222,11 @@ fn compute_fqns_and_index_recursive<'a>(
                 fqn_parts.push(RubyFqnPart::with_metadata(
                     definition_type.to_string(),
                     name,
+                    node_to_range(&left_node),
                     metadata,
                 ));
 
-                let name_range = (left_node.range().start, left_node.range().end);
+                let name_range = node_to_range(&left_node);
                 node_fqn_map.insert(name_range, (left_node.clone(), Arc::new(fqn_parts)));
             }
             // Handle variable assignments (for lambdas and procs)
@@ -223,10 +238,8 @@ fn compute_fqns_and_index_recursive<'a>(
                     let name = left_node.text().to_string();
                     let mut fqn_parts = current_scope.clone();
 
-                    let metadata = RubyFqnMetadata::new(
-                        left_kind.to_string(),
-                        (left_node.range().start, left_node.range().end),
-                    );
+                    let metadata =
+                        RubyFqnMetadata::new(left_kind.to_string(), node_to_range(&left_node));
 
                     let definition_type = if is_lambda_assignment(&right_node) {
                         "Lambda"
@@ -237,59 +250,22 @@ fn compute_fqns_and_index_recursive<'a>(
                     fqn_parts.push(RubyFqnPart::with_metadata(
                         definition_type.to_string(),
                         name,
+                        node_to_range(&left_node),
                         metadata,
                     ));
 
-                    let name_range = (left_node.range().start, left_node.range().end);
+                    let name_range = node_to_range(&left_node);
                     node_fqn_map.insert(name_range, (left_node.clone(), Arc::new(fqn_parts)));
                 }
             }
         }
     }
-    // 2c. Handle attribute definitions (attr_reader, attr_writer, attr_accessor)
+    // 2c. Handle call nodes
     else if node_kind == "call" {
         if let Some(method_node) = node.field("method") {
             let method_name = method_node.text();
-            if method_name.starts_with("attr_") {
-                // Find the first symbol or string argument
-                if let Some(args_node) = node.field("arguments") {
-                    // Look for the first simple_symbol or string in arguments
-                    for child in args_node.children() {
-                        let (attr_arg_text, should_process) = if child.kind() == "simple_symbol" {
-                            (child.text().to_string(), true)
-                        } else if child.kind() == "string" {
-                            // For strings, we want to include the quotes to match the format
-                            (child.text().to_string(), true)
-                        } else {
-                            (String::new(), false)
-                        };
-
-                        if should_process {
-                            let mut fqn_parts = current_scope.clone();
-
-                            let metadata = RubyFqnMetadata::new(
-                                "call".to_string(),
-                                (method_node.range().start, method_node.range().end),
-                            );
-
-                            // Create a combined name like "attr_reader(:name)" or "attr_reader(\"name\")"
-                            let attr_name = format!("{}({})", method_name, attr_arg_text);
-                            fqn_parts.push(RubyFqnPart::with_metadata(
-                                "Attribute".to_string(),
-                                attr_name,
-                                metadata,
-                            ));
-
-                            let name_range = (method_node.range().start, method_node.range().end);
-                            node_fqn_map
-                                .insert(name_range, (method_node.clone(), Arc::new(fqn_parts)));
-                            break; // Only handle first argument for now
-                        }
-                    }
-                }
-            }
             // Handle standalone Proc.new calls (only if not part of an assignment)
-            else if method_name == "new" {
+            if method_name == "new" {
                 if let Some(receiver) = node.field("receiver") {
                     if receiver.kind() == "constant" && receiver.text() == "Proc" {
                         // Check if this Proc.new is the right side of an assignment
@@ -308,16 +284,17 @@ fn compute_fqns_and_index_recursive<'a>(
 
                             let metadata = RubyFqnMetadata::new(
                                 "call".to_string(),
-                                (method_node.range().start, method_node.range().end),
+                                node_to_range(&method_node),
                             );
 
                             fqn_parts.push(RubyFqnPart::with_metadata(
                                 "Proc".to_string(),
                                 "Proc.new".to_string(),
+                                node_to_range(&method_node),
                                 metadata,
                             ));
 
-                            let name_range = (method_node.range().start, method_node.range().end);
+                            let name_range = node_to_range(&method_node);
                             node_fqn_map
                                 .insert(name_range, (method_node.clone(), Arc::new(fqn_parts)));
                         }
@@ -332,18 +309,16 @@ fn compute_fqns_and_index_recursive<'a>(
         if node.field("parameters").is_some() && !is_lambda_block(&node) {
             let mut fqn_parts = current_scope.clone();
 
-            let metadata = RubyFqnMetadata::new(
-                node_kind.to_string(),
-                (node.range().start, node.range().end),
-            );
+            let metadata = RubyFqnMetadata::new(node_kind.to_string(), node_to_range(&node));
 
             fqn_parts.push(RubyFqnPart::with_metadata(
                 "Block".to_string(),
                 "block".to_string(),
+                node_to_range(&node),
                 metadata,
             ));
 
-            let name_range = (node.range().start, node.range().end);
+            let name_range = node_to_range(&node);
             node_fqn_map.insert(name_range, (node.clone(), Arc::new(fqn_parts)));
         }
     }
@@ -368,12 +343,9 @@ fn compute_fqns_and_index_recursive<'a>(
 
 /// Utility function to find FQN for a definition by looking up its name node in the FQN map
 /// This combines the lookup logic that was previously split across multiple functions
-pub fn find_fqn_for_node<'a>(
-    byte_range: ByteRange,
-    node_fqn_map: &RubyNodeFqnMap<'a>,
-) -> Option<RubyFqn> {
+pub fn find_fqn_for_node<'a>(range: Range, node_fqn_map: &RubyNodeFqnMap<'a>) -> Option<RubyFqn> {
     node_fqn_map
-        .get(&byte_range)
+        .get(&range)
         .map(|(_name_node, fqn_parts_arc)| RubyFqn {
             parts: Arc::clone(fqn_parts_arc),
         })
@@ -381,11 +353,11 @@ pub fn find_fqn_for_node<'a>(
 
 /// Enhanced utility function to find Ruby FQN with metadata
 pub fn find_ruby_fqn_for_node<'a>(
-    byte_range: ByteRange,
+    range: Range,
     ruby_node_fqn_map: &RubyNodeFqnMap<'a>,
 ) -> Option<RubyFqn> {
     ruby_node_fqn_map
-        .get(&byte_range)
+        .get(&range)
         .map(|(_name_node, fqn_parts_arc)| RubyFqn {
             parts: Arc::clone(fqn_parts_arc),
         })
@@ -529,19 +501,27 @@ end
     #[test]
     fn test_ruby_fqn_metadata_types() {
         // Test that the metadata types are properly defined and work
-        let metadata = RubyFqnMetadata::new("class".to_string(), (10, 20));
+        let metadata = RubyFqnMetadata::new(
+            "class".to_string(),
+            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
+        );
         assert_eq!(metadata.ast_node_kind, "class");
-        assert_eq!(metadata.byte_range, (10, 20));
-        assert!(metadata.creates_scope);
+        assert_eq!(
+            metadata.range,
+            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20))
+        );
 
-        let method_metadata = RubyFqnMetadata::new("method".to_string(), (30, 40));
+        let method_metadata = RubyFqnMetadata::new(
+            "method".to_string(),
+            Range::new(Position::new(30, 40), Position::new(30, 40), (30, 40)),
+        );
         assert_eq!(method_metadata.ast_node_kind, "method");
-        assert!(!method_metadata.creates_scope);
 
         // Test RubyFqnPart creation
         let part = RubyFqnPart::with_metadata(
             "Class".to_string(),
             "MyClass".to_string(),
+            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
             metadata.clone(),
         );
         assert_eq!(part.node_type, "Class");
@@ -552,14 +532,26 @@ end
     #[test]
     fn test_ruby_fqn_with_metadata() {
         // Test creating a Ruby FQN with metadata
-        let class_metadata = RubyFqnMetadata::new("class".to_string(), (10, 20));
-        let method_metadata = RubyFqnMetadata::new("method".to_string(), (30, 40));
+        let class_metadata = RubyFqnMetadata::new(
+            "class".to_string(),
+            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
+        );
+        let method_metadata = RubyFqnMetadata::new(
+            "method".to_string(),
+            Range::new(Position::new(30, 40), Position::new(30, 40), (30, 40)),
+        );
 
         let parts = vec![
-            RubyFqnPart::with_metadata("Class".to_string(), "MyClass".to_string(), class_metadata),
+            RubyFqnPart::with_metadata(
+                "Class".to_string(),
+                "MyClass".to_string(),
+                Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
+                class_metadata,
+            ),
             RubyFqnPart::with_metadata(
                 "Method".to_string(),
                 "my_method".to_string(),
+                Range::new(Position::new(30, 40), Position::new(30, 40), (30, 40)),
                 method_metadata,
             ),
         ];
@@ -573,12 +565,10 @@ end
             ruby_fqn.parts[0].metadata.as_ref().unwrap().ast_node_kind,
             "class"
         );
-        assert!(ruby_fqn.parts[0].metadata.as_ref().unwrap().creates_scope);
         assert_eq!(
             ruby_fqn.parts[1].metadata.as_ref().unwrap().ast_node_kind,
             "method"
         );
-        assert!(!ruby_fqn.parts[1].metadata.as_ref().unwrap().creates_scope);
     }
 
     #[test]
@@ -616,14 +606,6 @@ end
                     !metadata.ast_node_kind.is_empty(),
                     "Should have AST node kind"
                 );
-
-                // Verify metadata content based on part type
-                match part.node_type.as_str() {
-                    "Module" => assert!(metadata.creates_scope, "Modules should create scope"),
-                    "Class" => assert!(metadata.creates_scope, "Classes should create scope"),
-                    "Method" => assert!(!metadata.creates_scope, "Methods should not create scope"),
-                    _ => {} // Other types are acceptable
-                }
             }
         }
 

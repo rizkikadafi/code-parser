@@ -149,7 +149,6 @@ Contains metadata about each FQN part:
 pub struct RubyFqnMetadata {
     pub ast_node_kind: String,      // "class", "module", "method", etc.
     pub byte_range: ByteRange,       // Position in source code
-    pub creates_scope: bool,         // Whether this definition creates a new scope
 }
 ```
 
@@ -166,7 +165,6 @@ RubyFqnPart {
     metadata: Some(RubyFqnMetadata {
         ast_node_kind: "class".to_string(),
         byte_range: (45, 49),
-        creates_scope: true,
     })
 }
 ```
@@ -262,10 +260,10 @@ graph LR
 
 | Byte Range | Definition | FQN Parts | Metadata |
 |------------|------------|-----------|----------|
-| `(7, 21)` | `Authentication` | `[Module: Authentication]` | `{ast_node_kind: "module", creates_scope: true}` |
-| `(28, 32)` | `User` | `[Module: Authentication, Class: User]` | `{ast_node_kind: "class", creates_scope: true}` |
-| `(43, 53)` | `initialize` | `[Module: Authentication, Class: User, Method: initialize]` | `{ast_node_kind: "method", creates_scope: false}` |
-| `(89, 102)` | `find_by_email` | `[Module: Authentication, Class: User, SingletonMethod: find_by_email]` | `{ast_node_kind: "singleton_method", creates_scope: false}` |
+| `(7, 21)` | `Authentication` | `[Module: Authentication]` | `{ast_node_kind: "module"}` |
+| `(28, 32)` | `User` | `[Module: Authentication, Class: User]` | `{ast_node_kind: "class"}` |
+| `(43, 53)` | `initialize` | `[Module: Authentication, Class: User, Method: initialize]` | `{ast_node_kind: "method"}` |
+| `(89, 102)` | `find_by_email` | `[Module: Authentication, Class: User, SingletonMethod: find_by_email]` | `{ast_node_kind: "singleton_method"}` |
 
 #### Data Structure Output
 
@@ -281,7 +279,6 @@ ruby_node_fqn_map = HashMap {
                 metadata: RubyFqnMetadata {
                     ast_node_kind: "module",
                     byte_range: (7, 21),
-                    creates_scope: true
                 }
             }
         ]
@@ -296,7 +293,6 @@ ruby_node_fqn_map = HashMap {
                 metadata: RubyFqnMetadata {
                     ast_node_kind: "class",
                     byte_range: (28, 32),
-                    creates_scope: true
                 }
             }
         ]
@@ -348,7 +344,7 @@ Each definition type has a dedicated extractor:
 DefinitionExtractor {
     definition_type: DefinitionType::Class,
     extractor: |env| env.get("CLASS_DEF_NAME").map(|node| node.text.clone()),
-    env_vars: vec!["CLASS_DEF_NAME"],
+    meta_vars: vec!["CLASS_DEF_NAME"],
 }
 
 DefinitionExtractor {
@@ -367,7 +363,7 @@ DefinitionExtractor {
             None
         }
     },
-    env_vars: vec!["LAMBDA_DEF", "LAMBDA_CONSTANT_NAME", "LAMBDA_VARIABLE_NAME", ...],
+    meta_vars: vec!["LAMBDA_DEF", "LAMBDA_CONSTANT_NAME", "LAMBDA_VARIABLE_NAME", ...],
 }
 ```
 
@@ -386,7 +382,7 @@ pub enum DefinitionType {
 
 #### 2. Define Capture Variables (`definitions.rs`)
 ```rust
-pub mod env_vars {
+pub mod meta_vars {
     // ... existing vars
     pub const YOUR_NEW_TYPE_NAME: &str = "YOUR_NEW_TYPE_NAME";
     pub const YOUR_NEW_TYPE_EXTRA_INFO: &str = "YOUR_NEW_TYPE_EXTRA_INFO";
@@ -423,7 +419,7 @@ vec![
                 node.text.clone()
             })
         },
-        env_vars: vec!["YOUR_NEW_TYPE_NAME", "YOUR_NEW_TYPE_EXTRA_INFO"],
+        meta_vars: vec!["YOUR_NEW_TYPE_NAME", "YOUR_NEW_TYPE_EXTRA_INFO"],
     },
 ]
 ```
@@ -431,9 +427,9 @@ vec![
 #### 5. Add FQN Support (if needed)
 Update `find_fqn_for_definition()` to handle your new type:
 ```rust
-let env_var_name = match def_type {
+let meta_var_name = match def_type {
     // ... existing cases
-    DefinitionType::YourNewType => env_vars::YOUR_NEW_TYPE_NAME,
+    DefinitionType::YourNewType => meta_vars::YOUR_NEW_TYPE_NAME,
 };
 ```
 
@@ -463,8 +459,5 @@ fn test_your_new_type_definitions() {
 | **Module** | `MODULE_DEF_NAME` | - |
 | **Method** | `METHOD_DEF_NAME` | - |
 | **Singleton Method** | `SINGLETON_METHOD_DEF_NAME` | - |
-| **Constant** | `CONSTANT_NAME` | `CONSTANT_VALUE` |
 | **Lambda** | `LAMBDA_DEF` | `LAMBDA_CONSTANT_NAME`, `LAMBDA_VARIABLE_NAME`, `LAMBDA_INSTANCE_VAR`, `LAMBDA_CLASS_VAR` |
-| **Block** | `BLOCK_DEF` | `BLOCK_PARAMS` |
 | **Proc** | `PROC_DEF`, `PROC_ASSIGNMENT` | `PROC_CONSTANT_NAME`, `PROC_VARIABLE_NAME`, `PROC_INSTANCE_VAR`, `PROC_CLASS_VAR` |
-| **Attribute** | `ATTR_METHOD` | `ATTR_SYMBOL`, `ATTR_STRING` |

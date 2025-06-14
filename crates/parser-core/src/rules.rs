@@ -21,18 +21,22 @@ use ast_grep_core::{
     AstGrep, Node,
 };
 use ast_grep_language::SupportLang;
+use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 /// Type alias for variables mapping
-type EnvMap = HashMap<String, EnvNode>;
+type MetaVarMap = FxHashMap<String, MetaVarNode>;
 
 /// Type alias for single captured AST nodes mapping  
-type SingleNodeMap<'t> = HashMap<String, Node<'t, StrDoc<SupportLang>>>;
+type SingleNodeMap<'t> = FxHashMap<String, Node<'t, StrDoc<SupportLang>>>;
 
 /// Type alias for multi-captured AST nodes mapping
-type MultiNodeMap<'t> = HashMap<String, Vec<Node<'t, StrDoc<SupportLang>>>>;
+type MultiNodeMap<'t> = FxHashMap<String, Vec<Node<'t, StrDoc<SupportLang>>>>;
+
+/// Small vector for variables
+type SmallMetaVarVec = SmallVec<[String; 4]>;
 
 /// Type of metavariable capture used in ast-grep patterns
 ///
@@ -40,6 +44,9 @@ type MultiNodeMap<'t> = HashMap<String, Vec<Node<'t, StrDoc<SupportLang>>>>;
 /// - `$A` captures a single AST node (like a variable name or expression)
 /// - `$$$A` captures multiple consecutive nodes (like function parameters)
 /// - Transformed variables result from applying transformations to captured content
+///
+/// See:
+/// https://ast-grep.github.io/guide/pattern-syntax.html#meta-variable-capturing
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CaptureType {
     /// Single capture like `$A` - captures one AST node
@@ -60,7 +67,7 @@ pub enum CaptureType {
 /// This provides both the textual content and precise location information
 /// for each captured variable.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EnvNode {
+pub struct MetaVarNode {
     /// The actual text content of the captured node
     /// Example: For `$A` matching `userName`, text would be "userName"
     pub text: String,
@@ -85,7 +92,7 @@ pub struct EnvNode {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MatchInfo {
     /// ID of the rule that produced this match (for filtering/grouping results)
-    pub rule_id: String,
+    pub rule_id: Box<str>,
 
     /// Location of the entire match in the source code
     pub range: Range,
@@ -95,14 +102,14 @@ pub struct MatchInfo {
     pub matched: String,
 
     /// Source file path where this match was found (if available)
-    pub file: Option<String>,
+    pub file: Option<Box<str>>,
 
     /// Programming language that was parsed to find this match
-    pub language: Option<String>,
+    pub language: Option<Box<str>>,
 
     /// Dictionary of all variables captured by the pattern
     /// Key: variable name (e.g., "NAME"), Value: details about what was captured
-    pub env: EnvMap,
+    pub meta_var_map: MetaVarMap,
 }
 
 /// Raw AST node information alongside MatchInfo for advanced use cases
@@ -133,20 +140,20 @@ pub struct MatchWithNodes<'t> {
 impl MatchInfo {
     /// Get details about a specific captured variable
     /// Returns None if the variable wasn't captured in this match
-    pub fn get_env(&self, name: &str) -> Option<&EnvNode> {
-        self.env.get(name)
+    pub fn get_env(&self, name: &str) -> Option<&MetaVarNode> {
+        self.meta_var_map.get(name)
     }
 
     /// Check if a specific variable was captured in this match
     /// Useful for conditional logic based on what the pattern captured
     pub fn has_env(&self, name: &str) -> bool {
-        self.env.contains_key(name)
+        self.meta_var_map.contains_key(name)
     }
 
     /// Get names of all variables captured in this match
     /// Useful for debugging or dynamic processing of captured variables
-    pub fn env_names(&self) -> Vec<&str> {
-        self.env.keys().map(|s| s.as_str()).collect()
+    pub fn env_names(&self) -> SmallMetaVarVec {
+        self.meta_var_map.keys().cloned().collect()
     }
 
     /// Calculate how many lines this match spans
@@ -225,10 +232,6 @@ impl RuleManager {
                 let ruby_rules = &*crate::ruby::ruby_ast::RULES_CONFIG;
                 ruby_rules.iter().collect()
             }
-            SupportedLanguage::JavaScript => {
-                let js_rules = &*crate::javascript::javascript_ast::RULES_CONFIG;
-                js_rules.iter().collect()
-            }
         }
     }
 
@@ -259,7 +262,10 @@ impl RuleManager {
     ) -> Result<Vec<MatchWithNodes<'t>>> {
         // Execute the pre-compiled scanner against the AST
         let scan_result = self.combined_scan.scan(ast, false);
-        let mut results = Vec::new();
+
+        // Pre-allocate with reasonable capacity based on rules
+        let estimated_capacity = self.rules.len();
+        let mut results = Vec::with_capacity(estimated_capacity);
 
         // Process each rule's matches
         for (rule, matches) in scan_result.matches {
@@ -275,16 +281,16 @@ impl RuleManager {
 
                 // Build high-level match information
                 let match_info = MatchInfo {
-                    rule_id: rule.id.clone(),
+                    rule_id: rule.id.clone().into_boxed_str(),
                     range: Range::new(
                         Position::new(start_pos.line(), start_pos.column(node)),
                         Position::new(end_pos.line(), end_pos.column(node)),
                         (range.start, range.end),
                     ),
                     matched: m.text().to_string(),
-                    file: file_path.map(String::from),
-                    language: Some(format!("{:?}", m.lang())),
-                    env,
+                    file: file_path.map(|s| s.to_string().into_boxed_str()),
+                    language: Some(format!("{:?}", m.lang()).into_boxed_str()),
+                    meta_var_map: env,
                 };
 
                 // Combine high-level and low-level data
@@ -320,7 +326,7 @@ pub fn run_rules<'t>(
 /// (text, positions) and provides access to raw AST nodes for advanced use cases.
 ///
 /// Returns a tuple of:
-/// 1. EnvMap - High-level variable information
+/// 1. MetaVarMap - High-level variable information
 /// 2. SingleNodeMap - Raw nodes for single captures  
 /// 3. MultiNodeMap - Raw nodes for multi-captures
 ///
@@ -328,10 +334,11 @@ pub fn run_rules<'t>(
 /// https://github.com/ast-grep/ast-grep.github.io/blob/main/src/utils.rs
 fn env_to_map_with_nodes<'t>(
     env: &MetaVarEnv<'t, StrDoc<SupportLang>>,
-) -> (EnvMap, SingleNodeMap<'t>, MultiNodeMap<'t>) {
-    let mut map = HashMap::new();
-    let mut node_map = HashMap::new();
-    let mut multi_node_map = HashMap::new();
+) -> (MetaVarMap, SingleNodeMap<'t>, MultiNodeMap<'t>) {
+    // Pre-allocate HashMaps with reasonable capacity
+    let mut map = FxHashMap::with_capacity_and_hasher(8, Default::default());
+    let mut node_map = FxHashMap::with_capacity_and_hasher(8, Default::default());
+    let mut multi_node_map = FxHashMap::with_capacity_and_hasher(4, Default::default());
 
     // Process each variable captured by the pattern
     for id in env.get_matched_variables() {
@@ -351,7 +358,7 @@ fn env_to_map_with_nodes<'t>(
                     // Store high-level information
                     map.insert(
                         name.clone(),
-                        EnvNode {
+                        MetaVarNode {
                             text: node.text().to_string(),
                             range,
                             byte_offset: (node_range.start, node_range.end),
@@ -366,7 +373,7 @@ fn env_to_map_with_nodes<'t>(
                     // Note: we currently don't use transformed variables
                     map.insert(
                         name.clone(),
-                        EnvNode {
+                        MetaVarNode {
                             text: bytes.iter().map(|b| *b as char).collect(),
                             range: (0, 0, 0, 0), // Transformed variables don't have source positions
                             byte_offset: (0, 0),
@@ -389,12 +396,16 @@ fn env_to_map_with_nodes<'t>(
                 let start_byte = first.range().start;
                 let end_byte = last.range().end;
 
-                // Combine text from all captured nodes
-                let text = nodes.iter().map(|n| n.text()).collect();
+                // Optimize string concatenation by pre-calculating total length
+                let total_len: usize = nodes.iter().map(|n| n.text().len()).sum();
+                let mut text = String::with_capacity(total_len);
+                for node in &nodes {
+                    text.push_str(&node.text());
+                }
 
                 map.insert(
                     name.clone(),
-                    EnvNode {
+                    MetaVarNode {
                         text,
                         range: (
                             start.line(),
@@ -428,18 +439,18 @@ pub fn filter_matches_by_rule_id<'a, 't>(
 ) -> Vec<&'a MatchWithNodes<'t>> {
     matches
         .iter()
-        .filter(|m| m.match_info.rule_id == rule_id)
+        .filter(|m| m.match_info.rule_id.as_ref() == rule_id)
         .collect()
 }
 
 /// Group matches by the rule that produced them
 pub fn group_matches_by_rule_id<'a, 't>(
     matches: &'a [MatchWithNodes<'t>],
-) -> HashMap<String, Vec<&'a MatchWithNodes<'t>>> {
-    let mut grouped = HashMap::new();
+) -> FxHashMap<String, Vec<&'a MatchWithNodes<'t>>> {
+    let mut grouped = FxHashMap::with_capacity_and_hasher(matches.len() / 2, Default::default());
     for m in matches {
         grouped
-            .entry(m.match_info.rule_id.clone())
+            .entry(m.match_info.rule_id.to_string())
             .or_insert_with(Vec::new)
             .push(m);
     }
@@ -447,10 +458,13 @@ pub fn group_matches_by_rule_id<'a, 't>(
 }
 
 /// Extract all captured variables from a set of matches
-pub fn extract_all_env_vars(matches: &[MatchInfo]) -> Vec<(String, String)> {
-    let mut vars = Vec::new();
+pub fn extract_all_meta_vars(matches: &[MatchInfo]) -> Vec<(String, String)> {
+    // Pre-allocate based on estimated variable count
+    let estimated_vars = matches.len() * 2; // Estimate 2 variables per match
+    let mut vars = Vec::with_capacity(estimated_vars);
+
     for m in matches {
-        for (var_name, env_node) in &m.env {
+        for (var_name, env_node) in &m.meta_var_map {
             vars.push((var_name.clone(), env_node.text.clone()));
         }
     }
@@ -464,7 +478,7 @@ mod tests {
 
     #[test]
     fn test_env_node_creation() {
-        let env_node = EnvNode {
+        let env_node = MetaVarNode {
             text: "test".to_string(),
             range: (1, 0, 1, 4),
             byte_offset: (0, 4),
@@ -476,15 +490,15 @@ mod tests {
     #[test]
     fn test_match_info_creation() {
         let match_info = MatchInfo {
-            rule_id: "test-rule".to_string(),
+            rule_id: "test-rule".to_string().into_boxed_str(),
             range: Range::new(Position::new(1, 0), Position::new(1, 4), (0, 4)),
             matched: "test".to_string(),
             file: None,
-            language: Some("Ruby".to_string()),
-            env: HashMap::new(),
+            language: None,
+            meta_var_map: FxHashMap::default(),
         };
 
-        assert_eq!(match_info.rule_id, "test-rule");
+        assert_eq!(match_info.rule_id.as_ref(), "test-rule");
         assert_eq!(match_info.matched, "test");
         assert_eq!(match_info.line_span(), 1);
         assert_eq!(match_info.byte_length(), 4);
@@ -492,10 +506,10 @@ mod tests {
 
     #[test]
     fn test_match_info_methods() {
-        let mut env = HashMap::new();
+        let mut env = FxHashMap::default();
         env.insert(
             "NAME".to_string(),
-            EnvNode {
+            MetaVarNode {
                 text: "TestClass".to_string(),
                 range: (0, 6, 0, 15),
                 byte_offset: (6, 15),
@@ -504,7 +518,7 @@ mod tests {
         );
         env.insert(
             "BODY".to_string(),
-            EnvNode {
+            MetaVarNode {
                 text: "method body".to_string(),
                 range: (1, 2, 3, 5),
                 byte_offset: (20, 31),
@@ -513,12 +527,12 @@ mod tests {
         );
 
         let match_info = MatchInfo {
-            rule_id: "test-rule".to_string(),
+            rule_id: "test-rule".to_string().into_boxed_str(),
             range: Range::new(Position::new(0, 0), Position::new(4, 3), (0, 50)),
             matched: "class TestClass\n  method body\nend".to_string(),
-            file: Some("test.rb".to_string()),
-            language: Some("Ruby".to_string()),
-            env,
+            file: Some("test.rb".to_string().into_boxed_str()),
+            language: Some("Ruby".to_string().into_boxed_str()),
+            meta_var_map: env,
         };
 
         // Test get_env method
@@ -534,8 +548,8 @@ mod tests {
         // Test env_names method
         let names = match_info.env_names();
         assert_eq!(names.len(), 2);
-        assert!(names.contains(&"NAME"));
-        assert!(names.contains(&"BODY"));
+        assert!(names.contains(&"NAME".to_string()));
+        assert!(names.contains(&"BODY".to_string()));
 
         // Test line_span and byte_length
         assert_eq!(match_info.line_span(), 5); // 0 to 4 inclusive
@@ -564,7 +578,10 @@ mod tests {
         assert!(!matches_no_path.is_empty());
 
         for m in &matches {
-            assert_eq!(m.match_info.file, Some("test.rb".to_string()));
+            assert_eq!(
+                m.match_info.file,
+                Some("test.rb".to_string().into_boxed_str())
+            );
         }
         for m in &matches_no_path {
             assert_eq!(m.match_info.file, None);
@@ -583,35 +600,35 @@ mod tests {
         let matches = vec![
             MatchWithNodes {
                 match_info: MatchInfo {
-                    rule_id: "rule1".to_string(),
+                    rule_id: "rule1".to_string().into_boxed_str(),
                     range: Range::new(Position::new(1, 0), Position::new(1, 4), (0, 4)),
                     matched: "test1".to_string(),
                     file: None,
                     language: None,
-                    env: HashMap::new(),
+                    meta_var_map: FxHashMap::default(),
                 },
                 raw_node: test_node1.clone(),
-                env_nodes: HashMap::new(),
-                multi_env_nodes: HashMap::new(),
+                env_nodes: FxHashMap::default(),
+                multi_env_nodes: FxHashMap::default(),
             },
             MatchWithNodes {
                 match_info: MatchInfo {
-                    rule_id: "rule2".to_string(),
+                    rule_id: "rule2".to_string().into_boxed_str(),
                     range: Range::new(Position::new(2, 0), Position::new(2, 4), (5, 9)),
                     matched: "test2".to_string(),
                     file: None,
                     language: None,
-                    env: HashMap::new(),
+                    meta_var_map: FxHashMap::default(),
                 },
                 raw_node: test_node2.clone(),
-                env_nodes: HashMap::new(),
-                multi_env_nodes: HashMap::new(),
+                env_nodes: FxHashMap::default(),
+                multi_env_nodes: FxHashMap::default(),
             },
         ];
 
         let filtered = filter_matches_by_rule_id(&matches, "rule1");
         assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].match_info.rule_id, "rule1");
+        assert_eq!(filtered[0].match_info.rule_id.as_ref(), "rule1");
 
         let empty_filtered = filter_matches_by_rule_id(&matches, "non-existent");
         assert_eq!(empty_filtered.len(), 0);
@@ -629,42 +646,42 @@ mod tests {
         let matches = vec![
             MatchWithNodes {
                 match_info: MatchInfo {
-                    rule_id: "rule1".to_string(),
+                    rule_id: "rule1".to_string().into_boxed_str(),
                     range: Range::new(Position::new(1, 0), Position::new(1, 4), (0, 4)),
                     matched: "test1".to_string(),
                     file: None,
                     language: None,
-                    env: HashMap::new(),
+                    meta_var_map: FxHashMap::default(),
                 },
                 raw_node: test_node1.clone(),
-                env_nodes: HashMap::new(),
-                multi_env_nodes: HashMap::new(),
+                env_nodes: FxHashMap::default(),
+                multi_env_nodes: FxHashMap::default(),
             },
             MatchWithNodes {
                 match_info: MatchInfo {
-                    rule_id: "rule1".to_string(), // Same rule ID
+                    rule_id: "rule1".to_string().into_boxed_str(), // Same rule ID
                     range: Range::new(Position::new(2, 0), Position::new(2, 4), (5, 9)),
                     matched: "test2".to_string(),
                     file: None,
                     language: None,
-                    env: HashMap::new(),
+                    meta_var_map: FxHashMap::default(),
                 },
                 raw_node: test_node2.clone(),
-                env_nodes: HashMap::new(),
-                multi_env_nodes: HashMap::new(),
+                env_nodes: FxHashMap::default(),
+                multi_env_nodes: FxHashMap::default(),
             },
             MatchWithNodes {
                 match_info: MatchInfo {
-                    rule_id: "rule2".to_string(), // Different rule ID
+                    rule_id: "rule2".to_string().into_boxed_str(), // Different rule ID
                     range: Range::new(Position::new(3, 0), Position::new(3, 4), (10, 14)),
                     matched: "test3".to_string(),
                     file: None,
                     language: None,
-                    env: HashMap::new(),
+                    meta_var_map: FxHashMap::default(),
                 },
                 raw_node: test_node1.clone(),
-                env_nodes: HashMap::new(),
-                multi_env_nodes: HashMap::new(),
+                env_nodes: FxHashMap::default(),
+                multi_env_nodes: FxHashMap::default(),
             },
         ];
 
@@ -678,11 +695,11 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_all_env_vars() {
-        let mut env1 = HashMap::new();
+    fn test_extract_all_meta_vars() {
+        let mut env1 = FxHashMap::default();
         env1.insert(
             "NAME".to_string(),
-            EnvNode {
+            MetaVarNode {
                 text: "TestClass".to_string(),
                 range: (0, 6, 0, 15),
                 byte_offset: (6, 15),
@@ -690,10 +707,10 @@ mod tests {
             },
         );
 
-        let mut env2 = HashMap::new();
+        let mut env2 = FxHashMap::default();
         env2.insert(
             "METHOD".to_string(),
-            EnvNode {
+            MetaVarNode {
                 text: "test_method".to_string(),
                 range: (1, 6, 1, 17),
                 byte_offset: (20, 31),
@@ -702,7 +719,7 @@ mod tests {
         );
         env2.insert(
             "BODY".to_string(),
-            EnvNode {
+            MetaVarNode {
                 text: "puts 'hello'".to_string(),
                 range: (2, 4, 2, 16),
                 byte_offset: (35, 47),
@@ -712,24 +729,24 @@ mod tests {
 
         let matches = vec![
             MatchInfo {
-                rule_id: "rule1".to_string(),
+                rule_id: "rule1".to_string().into_boxed_str(),
                 range: Range::new(Position::new(0, 0), Position::new(1, 3), (0, 20)),
                 matched: "class TestClass".to_string(),
                 file: None,
                 language: None,
-                env: env1,
+                meta_var_map: env1,
             },
             MatchInfo {
-                rule_id: "rule2".to_string(),
+                rule_id: "rule2".to_string().into_boxed_str(),
                 range: Range::new(Position::new(1, 0), Position::new(3, 5), (20, 50)),
                 matched: "def test_method\n  puts 'hello'\nend".to_string(),
                 file: None,
                 language: None,
-                env: env2,
+                meta_var_map: env2,
             },
         ];
 
-        let vars = extract_all_env_vars(&matches);
+        let vars = extract_all_meta_vars(&matches);
         assert_eq!(vars.len(), 3);
 
         // Check that all variables are present
@@ -749,7 +766,7 @@ mod tests {
         }
 
         // Test with empty matches
-        let empty_vars = extract_all_env_vars(&[]);
+        let empty_vars = extract_all_meta_vars(&[]);
         assert!(empty_vars.is_empty());
     }
 
@@ -812,7 +829,7 @@ mod tests {
             }
 
             // Test access to capture type information from match_info
-            for (var_name, env_node) in &match_with_nodes.match_info.env {
+            for (var_name, env_node) in &match_with_nodes.match_info.meta_var_map {
                 println!(
                     "Variable '{}' capture type: {:?}",
                     var_name, env_node.capture_type
@@ -842,7 +859,7 @@ mod tests {
         assert!(!matches_with_nodes.is_empty());
 
         for match_with_nodes in &matches_with_nodes {
-            for (var_name, env_node) in &match_with_nodes.match_info.env {
+            for (var_name, env_node) in &match_with_nodes.match_info.meta_var_map {
                 match env_node.capture_type {
                     CaptureType::Single => {
                         println!("Single capture '{}': {}", var_name, env_node.text);
@@ -882,10 +899,10 @@ mod tests {
             .ast_grep(test_code);
         let test_node = ast.root().child(0).unwrap(); // This will be the class node, not program
 
-        let mut env = HashMap::new();
+        let mut env = FxHashMap::default();
         env.insert(
             "NAME".to_string(),
-            EnvNode {
+            MetaVarNode {
                 text: "Test".to_string(),
                 range: (0, 6, 0, 10),
                 byte_offset: (6, 10),
@@ -893,24 +910,24 @@ mod tests {
             },
         );
 
-        let mut env_nodes = HashMap::new();
+        let mut env_nodes = FxHashMap::default();
         env_nodes.insert("NAME".to_string(), test_node.clone());
 
         let match_with_nodes = MatchWithNodes {
             match_info: MatchInfo {
-                rule_id: "test-rule".to_string(),
+                rule_id: "test-rule".to_string().into_boxed_str(),
                 range: Range::new(Position::new(0, 0), Position::new(1, 3), (0, 13)),
                 matched: test_code.to_string(),
-                file: Some("test.rb".to_string()),
-                language: Some("Ruby".to_string()),
-                env,
+                file: Some("test.rb".to_string().into_boxed_str()),
+                language: Some("Ruby".to_string().into_boxed_str()),
+                meta_var_map: env,
             },
             raw_node: test_node.clone(),
             env_nodes,
-            multi_env_nodes: HashMap::new(),
+            multi_env_nodes: FxHashMap::default(),
         };
 
-        assert_eq!(match_with_nodes.match_info.rule_id, "test-rule");
+        assert_eq!(match_with_nodes.match_info.rule_id.as_ref(), "test-rule");
         assert_eq!(match_with_nodes.raw_node.kind(), "class");
         assert!(match_with_nodes.env_nodes.contains_key("NAME"));
         assert!(match_with_nodes.multi_env_nodes.is_empty());
@@ -933,7 +950,7 @@ mod tests {
 
     #[test]
     fn test_env_node_all_fields() {
-        let env_node = EnvNode {
+        let env_node = MetaVarNode {
             text: "example_text".to_string(),
             range: (1, 5, 2, 10),
             byte_offset: (15, 27),
@@ -948,10 +965,10 @@ mod tests {
 
     #[test]
     fn test_match_info_with_captures() {
-        let mut env = HashMap::new();
+        let mut env = FxHashMap::default();
         env.insert(
             "CLASS_NAME".to_string(),
-            EnvNode {
+            MetaVarNode {
                 text: "MyClass".to_string(),
                 range: (0, 6, 0, 13),
                 byte_offset: (6, 13),
@@ -960,7 +977,7 @@ mod tests {
         );
         env.insert(
             "METHODS".to_string(),
-            EnvNode {
+            MetaVarNode {
                 text: "def foo; end\ndef bar; end".to_string(),
                 range: (1, 2, 3, 5),
                 byte_offset: (16, 41),
@@ -969,12 +986,12 @@ mod tests {
         );
 
         let match_info = MatchInfo {
-            rule_id: "class-with-methods".to_string(),
+            rule_id: "class-with-methods".to_string().into_boxed_str(),
             range: Range::new(Position::new(0, 0), Position::new(4, 3), (0, 44)),
             matched: "class MyClass\n  def foo; end\n  def bar; end\nend".to_string(),
-            file: Some("my_class.rb".to_string()),
-            language: Some("Ruby".to_string()),
-            env,
+            file: Some("my_class.rb".to_string().into_boxed_str()),
+            language: Some("Ruby".to_string().into_boxed_str()),
+            meta_var_map: env,
         };
 
         assert!(match_info.has_env("CLASS_NAME"));
@@ -990,8 +1007,8 @@ mod tests {
 
         let env_names = match_info.env_names();
         assert_eq!(env_names.len(), 2);
-        assert!(env_names.contains(&"CLASS_NAME"));
-        assert!(env_names.contains(&"METHODS"));
+        assert!(env_names.contains(&"CLASS_NAME".to_string()));
+        assert!(env_names.contains(&"METHODS".to_string()));
 
         assert_eq!(match_info.line_span(), 5);
         assert_eq!(match_info.byte_length(), 44);
@@ -1016,7 +1033,10 @@ mod tests {
 
             let matches = result.unwrap();
             for m in &matches {
-                assert_eq!(m.match_info.file, Some(filename.to_string()));
+                assert_eq!(
+                    m.match_info.file,
+                    Some(filename.to_string().into_boxed_str())
+                );
             }
         }
     }
@@ -1024,12 +1044,12 @@ mod tests {
     #[test]
     fn test_match_info_empty_env() {
         let match_info = MatchInfo {
-            rule_id: "empty-env-rule".to_string(),
+            rule_id: "empty-env-rule".to_string().into_boxed_str(),
             range: Range::new(Position::new(0, 0), Position::new(0, 10), (0, 10)),
             matched: "simple code".to_string(),
             file: None,
-            language: Some("Ruby".to_string()),
-            env: HashMap::new(),
+            language: Some("Ruby".to_string().into_boxed_str()),
+            meta_var_map: FxHashMap::default(),
         };
 
         assert!(match_info.env_names().is_empty());
@@ -1048,12 +1068,12 @@ mod tests {
         let range = Range::new(start, end, (15, 45));
 
         let match_info = MatchInfo {
-            rule_id: "integration-test".to_string(),
+            rule_id: "integration-test".to_string().into_boxed_str(),
             range,
             matched: "test\ncode\nhere".to_string(),
-            file: Some("integration.rb".to_string()),
-            language: Some("Ruby".to_string()),
-            env: HashMap::new(),
+            file: Some("integration.rb".to_string().into_boxed_str()),
+            language: Some("Ruby".to_string().into_boxed_str()),
+            meta_var_map: FxHashMap::default(),
         };
 
         assert_eq!(match_info.line_span(), 3);

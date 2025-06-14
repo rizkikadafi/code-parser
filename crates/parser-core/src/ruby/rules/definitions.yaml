@@ -1,6 +1,7 @@
 id: ruby-definitions
 language: ruby
 # This rule captures definitions.
+# Receivers are captured explicitly by FQN extraction 
 
 rule:
   any:
@@ -31,26 +32,6 @@ rule:
         field: name
         kind: identifier
         pattern: $SINGLETON_METHOD_DEF_NAME
-      # Receiver captured implicitly by FQN extraction 
-
-    # Constant assignment: capture constant names (excluding lambda assignments)
-    - all:
-        - kind: assignment
-        - has:
-            field: left
-            kind: constant
-            pattern: $CONSTANT_NAME
-        - has:
-            field: right
-            pattern: $CONSTANT_VALUE
-        - not:
-            has:
-              field: right
-              kind: call
-              has:
-                field: method
-                kind: identifier
-                pattern: "lambda"
 
     # Lambda definitions: capture lambda expressions assigned to constants/variables
     - all:
@@ -81,6 +62,25 @@ rule:
                     - kind: block
         - pattern: $LAMBDA_DEF
 
+    # Lambda literals: capture lambda literals (-> syntax) assigned to constants/variables
+    - all:
+        - kind: assignment
+        - has:
+            field: left
+            any:
+              - kind: constant
+                pattern: $LAMBDA_CONSTANT_NAME
+              - kind: identifier
+                pattern: $LAMBDA_VARIABLE_NAME
+              - kind: instance_variable
+                pattern: $LAMBDA_INSTANCE_VAR
+              - kind: class_variable
+                pattern: $LAMBDA_CLASS_VAR
+        - has:
+            field: right
+            kind: lambda
+        - pattern: $LAMBDA_DEF
+
     # Proc.new assignments: capture Proc.new expressions assigned to constants/variables
     - all:
         - kind: assignment
@@ -109,6 +109,30 @@ rule:
                   pattern: "new"
         - pattern: $PROC_ASSIGNMENT
 
+    # Proc method assignments: capture proc {} method calls assigned to constants/variables
+    - all:
+        - kind: assignment
+        - has:
+            field: left
+            any:
+              - kind: constant
+                pattern: $PROC_CONSTANT_NAME
+              - kind: identifier
+                pattern: $PROC_VARIABLE_NAME
+              - kind: instance_variable
+                pattern: $PROC_INSTANCE_VAR
+              - kind: class_variable
+                pattern: $PROC_CLASS_VAR
+        - has:
+            field: right
+            all:
+              - kind: call
+              - has:
+                  field: method
+                  kind: identifier
+                  pattern: "proc"
+        - pattern: $PROC_ASSIGNMENT
+
     # Standalone Proc.new definitions: only capture when they are direct statements, not part of expressions
     - all:
         - kind: call
@@ -128,36 +152,3 @@ rule:
         - not:
             inside:
               kind: assignment
-
-    # Block definitions with parameters: capture do/end blocks with parameters (excluding lambda blocks)
-    - all:
-        - kind: do_block
-        - has:
-            field: parameters
-            pattern: $BLOCK_PARAMS
-        - pattern: $BLOCK_DEF
-        - not:
-            inside:
-              kind: call
-              has:
-                field: method
-                kind: identifier
-                pattern: "lambda"
-
-    # attr_* declarations: capture attr_reader, attr_writer, attr_accessor
-    - all:
-        - kind: call
-        - has:
-            field: method
-            kind: identifier
-            regex: '^attr_(reader|writer|accessor)$'
-            pattern: $ATTR_METHOD
-        - has:
-            field: arguments
-            kind: argument_list
-            has:
-              any:
-                - kind: simple_symbol
-                  pattern: $ATTR_SYMBOL
-                - kind: string
-                  pattern: $ATTR_STRING

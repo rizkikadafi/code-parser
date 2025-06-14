@@ -3,29 +3,21 @@
 //! A foundational library for parsing and analyzing code across multiple programming languages
 //! using `ast-grep` and `tree-sitter` for pattern matching and AST analysis.
 
+pub mod analyzer;
+pub mod definitions;
 pub mod fqn;
 pub mod parser;
 pub mod ruby;
-pub mod javascript;
 pub mod rules;
 pub mod utils;
 
 // Re-export commonly used types
+pub use analyzer::{AnalysisResult, Analyzer};
 pub use ast_grep_language::{LanguageExt, SupportLang};
-pub use fqn::{ByteRange, FQNPart, Fqn};
+pub use definitions::DefinitionLookup;
 pub use parser::{LanguageParser, ParseResult, SupportedLanguage};
 pub use rules::{MatchInfo, RuleManager};
 pub use utils::{Position, Range};
-
-// Re-export Ruby-specific functionality
-pub use ruby::{
-    analyzer::{RubyAnalysisResult, RubyAnalyzer},
-    definitions::{DefinitionInfo, DefinitionType},
-};
-
-pub use javascript::{
-    analyzer::{JavascriptAnalysisResult, JavascriptAnalyzer}
-};
 
 /// The main result type for parsing operations
 pub type Result<T> = std::result::Result<T, Error>;
@@ -62,19 +54,13 @@ mod tests {
         parser::{detect_language_from_path, GenericParser},
         rules::{run_rules, RuleManager},
     };
+    use rustc_hash::FxHashMap;
 
     #[test]
     fn test_library_exports() {
         // Test that main exports are available
         let _: SupportedLanguage = SupportedLanguage::Ruby;
         let _: Result<()> = Ok(());
-    }
-
-    #[test]
-    fn test_ruby_analyzer_export() {
-        // Test that Ruby analyzer is properly exported
-        let _analyzer = RubyAnalyzer::new();
-        let _def_type = DefinitionType::Class;
     }
 
     #[test]
@@ -120,75 +106,13 @@ squared = MathUtils.square(result)
 
         // 5. Verify results
         assert_eq!(parse_result.language, SupportedLanguage::Ruby);
-        assert_eq!(parse_result.file_path, Some("calculator.rb".to_string()));
+        assert_eq!(parse_result.file_path.as_deref(), Some("calculator.rb"));
         assert!(!parse_result.ast.root().text().is_empty());
 
         println!("Parse result:");
         println!("  Language: {}", parse_result.language);
         println!("  File: {:?}", parse_result.file_path);
         println!("  AST root node: {}", parse_result.ast.root().kind());
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_ruby_analyzer_workflow() -> Result<()> {
-        // Test the new Ruby analyzer functionality
-        let analyzer = RubyAnalyzer::new();
-        let ruby_code = r#"
-class TestClass
-  attr_reader :value
-  
-  def initialize
-    @value = 42
-  end
-  
-  def self.create
-    new
-  end
-end
-
-module TestModule
-  CONSTANT = "test"
-  
-  def self.helper
-    puts "helper"
-  end
-end
-"#;
-
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let parse_result = parser.parse(ruby_code, Some("test.rb"))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
-
-        // Verify we found definitions
-        assert!(!result.definitions.is_empty(), "Should find definitions");
-
-        // Check that we found the expected types
-        let classes = result.definitions_of_type(&DefinitionType::Class);
-        let modules = result.definitions_of_type(&DefinitionType::Module);
-        let methods = result.definitions_of_type(&DefinitionType::Method);
-        let singleton_methods = result.definitions_of_type(&DefinitionType::SingletonMethod);
-        let constants = result.definitions_of_type(&DefinitionType::Constant);
-
-        assert!(!classes.is_empty(), "Should find classes");
-        assert!(!modules.is_empty(), "Should find modules");
-        assert!(!methods.is_empty(), "Should find methods");
-        assert!(
-            !singleton_methods.is_empty(),
-            "Should find singleton methods"
-        );
-        assert!(!constants.is_empty(), "Should find constants");
-
-        println!(
-            "Ruby analyzer found {} definitions",
-            result.definitions.len()
-        );
-        for def in &result.definitions {
-            println!("  {:?}: {}", def.definition_type, def.name);
-        }
 
         Ok(())
     }
@@ -248,7 +172,6 @@ end
     #[test]
     fn test_utility_functions() {
         use crate::rules::{filter_matches_by_rule_id, MatchWithNodes};
-        use std::collections::HashMap;
 
         // Create actual parsed nodes for testing
         let test_code = "class Test1\nend\nclass Test2\nend";
@@ -262,35 +185,35 @@ end
         let matches = vec![
             MatchWithNodes {
                 match_info: MatchInfo {
-                    rule_id: "test-rule-1".to_string(),
+                    rule_id: "test-rule-1".to_string().into_boxed_str(),
                     range: Range::new(Position::new(1, 0), Position::new(1, 5), (0, 5)),
                     matched: "test1".to_string(),
-                    file: Some("test.rb".to_string()),
-                    language: Some("Ruby".to_string()),
-                    env: HashMap::new(),
+                    file: Some("test.rb".to_string().into_boxed_str()),
+                    language: Some("Ruby".to_string().into_boxed_str()),
+                    meta_var_map: FxHashMap::default(),
                 },
                 raw_node: test_node1,
-                env_nodes: HashMap::new(),
-                multi_env_nodes: HashMap::new(),
+                env_nodes: FxHashMap::default(),
+                multi_env_nodes: FxHashMap::default(),
             },
             MatchWithNodes {
                 match_info: MatchInfo {
-                    rule_id: "test-rule-2".to_string(),
+                    rule_id: "test-rule-2".to_string().into_boxed_str(),
                     range: Range::new(Position::new(2, 0), Position::new(2, 5), (6, 11)),
                     matched: "test2".to_string(),
-                    file: Some("test.rb".to_string()),
-                    language: Some("Ruby".to_string()),
-                    env: HashMap::new(),
+                    file: Some("test.rb".to_string().into_boxed_str()),
+                    language: Some("Ruby".to_string().into_boxed_str()),
+                    meta_var_map: FxHashMap::default(),
                 },
                 raw_node: test_node2,
-                env_nodes: HashMap::new(),
-                multi_env_nodes: HashMap::new(),
+                env_nodes: FxHashMap::default(),
+                multi_env_nodes: FxHashMap::default(),
             },
         ];
 
         // Test filtering
         let filtered = filter_matches_by_rule_id(&matches, "test-rule-1");
         assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].match_info.rule_id, "test-rule-1");
+        assert_eq!(filtered[0].match_info.rule_id.as_ref(), "test-rule-1");
     }
 }

@@ -5,7 +5,10 @@ use ast_grep_config::{from_yaml_string, GlobalRules, RuleConfig};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::AstGrep;
 use ast_grep_language::{LanguageExt, SupportLang};
+use once_cell::sync::Lazy;
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::fmt;
 
 macro_rules! define_languages {
@@ -26,7 +29,7 @@ macro_rules! define_languages {
 
         $(
             paste::paste! {
-                pub const [<$variant:upper _EXTENSIONS>]: &[&str] = &[$($ext),+];
+                const [<$variant:upper _EXTENSIONS>]: &[&str] = &[$($ext),+];
             }
         )+
 
@@ -38,26 +41,33 @@ macro_rules! define_languages {
                 }
             }
 
-            pub fn as_str(&self) -> &'static str {
+            pub const fn as_str(&self) -> &'static str {
                 match self {
                     $(SupportedLanguage::$variant => $name),+
                 }
             }
 
-
-
-            pub fn file_extensions(&self) -> &'static [&'static str] {
+            pub const fn file_extensions(&self) -> &'static [&'static str] {
                 match self {
-                    $(SupportedLanguage::$variant => paste::paste! { &[<$variant:upper _EXTENSIONS>] }),+
+                    $(SupportedLanguage::$variant => paste::paste! { [<$variant:upper _EXTENSIONS>] }),+
                 }
             }
         }
 
+        static EXTENSION_MAP: Lazy<FxHashMap<&'static str, SupportedLanguage>> = Lazy::new(|| {
+            let mut map = FxHashMap::default();
+            $(
+                $(
+                    map.insert($ext, SupportedLanguage::$variant);
+                )+
+            )+
+            map
+        });
         /// Detect language from a pre-computed file extension
-        /// 
+        ///
         /// # Arguments
         /// * `extension` - The file extension without the dot (e.g., "rb", "py")
-        /// 
+        ///
         /// # Example
         /// ```
         /// use parser_core::parser::detect_language_from_extension;
@@ -82,7 +92,13 @@ macro_rules! define_languages {
                 .and_then(|ext| ext.to_str())
                 .ok_or_else(|| Error::UnsupportedLanguage("No file extension".to_string()))?;
 
-            detect_language_from_extension(extension)
+            EXTENSION_MAP
+                .get(extension)
+                .copied()
+                .ok_or_else(|| Error::UnsupportedLanguage(format!(
+                    "Unsupported file extension: {}",
+                    extension
+                )))
         }
     };
 }
@@ -97,11 +113,6 @@ define_languages! {
         // eg. for typescript, we have both "typescript" and "javascript"
         // since the typescript parser can parse both javascript and typescript files
         names: ["ruby"]
-    },
-    JavaScript {
-        name: "javascript",
-        extensions: ["js", "jsx"],
-        names: ["javascript", "javascriptreact"]
     }
 }
 
@@ -123,20 +134,35 @@ pub fn load_rules_from_yaml(yaml: &str, lang: SupportedLanguage) -> Vec<RuleConf
 
 /// Result of parsing operations
 #[derive(Clone)]
-pub struct ParseResult {
+pub struct ParseResult<'a> {
     /// The language that was parsed
     pub language: SupportedLanguage,
 
     /// File path (if available)
-    pub file_path: Option<String>,
+    pub file_path: Option<Cow<'a, str>>,
 
     /// The AST grep instance for further rule matching
     pub ast: AstGrep<StrDoc<SupportLang>>,
 }
 
+impl<'a> ParseResult<'a> {
+    /// Create a new ParseResult
+    pub fn new(
+        language: SupportedLanguage,
+        file_path: Option<&'a str>,
+        ast: AstGrep<StrDoc<SupportLang>>,
+    ) -> Self {
+        Self {
+            language,
+            file_path: file_path.map(Cow::Borrowed),
+            ast,
+        }
+    }
+}
+
 /// Core trait for language parsers
 pub trait LanguageParser {
-    fn parse(&self, code: &str, file_path: Option<&str>) -> Result<ParseResult>;
+    fn parse<'a>(&self, code: &str, file_path: Option<&'a str>) -> Result<ParseResult<'a>>;
 
     fn language(&self) -> SupportedLanguage;
 
@@ -160,28 +186,24 @@ pub struct GenericParser {
 }
 
 impl GenericParser {
-    pub fn new(language: SupportedLanguage) -> Self {
+    pub const fn new(language: SupportedLanguage) -> Self {
         Self { language }
     }
 
-    pub fn default_for_language(language: SupportedLanguage) -> Self {
+    pub const fn default_for_language(language: SupportedLanguage) -> Self {
         Self::new(language)
     }
 
-    pub fn language(&self) -> SupportedLanguage {
+    pub const fn language(&self) -> SupportedLanguage {
         self.language
     }
 }
 
 impl LanguageParser for GenericParser {
-    fn parse(&self, code: &str, file_path: Option<&str>) -> Result<ParseResult> {
+    fn parse<'a>(&self, code: &str, file_path: Option<&'a str>) -> Result<ParseResult<'a>> {
         let ast = self.parse_ast(code)?;
 
-        Ok(ParseResult {
-            language: self.language,
-            file_path: file_path.map(String::from),
-            ast,
-        })
+        Ok(ParseResult::new(self.language, file_path, ast))
     }
 
     fn language(&self) -> SupportedLanguage {
@@ -196,11 +218,6 @@ mod tests {
     #[test]
     fn test_supported_language_conversion() {
         assert_eq!(SupportedLanguage::Ruby.as_str(), "ruby");
-    }
-
-    #[test]
-    fn test_file_extensions() {
-        assert!(SupportedLanguage::Ruby.file_extensions().contains(&"rb"));
     }
 
     #[test]
@@ -245,7 +262,6 @@ mod tests {
         // Test error case
         assert!(detect_language_from_extension("unknown").is_err());
         assert!(detect_language_from_extension("xyz").is_err());
-        
         // Test that the result matches the path-based version
         assert_eq!(
             detect_language_from_extension("rb").unwrap(),
@@ -258,17 +274,22 @@ mod tests {
         // Ensure both methods return the same results
         let test_files = vec![
             ("test.rb", "rb"),
-            ("script.rbw", "rbw"), 
+            ("script.rbw", "rbw"),
             ("Rakefile.rake", "rake"),
             ("gem.gemspec", "gemspec"),
         ];
-        
+
         for (file_path, extension) in test_files {
             let path_result = detect_language_from_path(file_path);
             let ext_result = detect_language_from_extension(extension);
-            
-            assert_eq!(path_result.unwrap(), ext_result.unwrap(), 
-                "Results should match for file: {} with extension: {}", file_path, extension);
+
+            assert_eq!(
+                path_result.unwrap(),
+                ext_result.unwrap(),
+                "Results should match for file: {} with extension: {}",
+                file_path,
+                extension
+            );
         }
     }
 
@@ -285,7 +306,7 @@ mod tests {
         let result = parser.parse(code, Some("test.rb"))?;
 
         assert_eq!(result.language, SupportedLanguage::Ruby);
-        assert_eq!(result.file_path, Some("test.rb".to_string()));
+        assert_eq!(result.file_path.as_deref(), Some("test.rb"));
         assert!(!result.ast.root().text().is_empty());
 
         Ok(())
@@ -345,7 +366,7 @@ rule:
         let result = parser.parse(code, Some("test.rb"))?;
 
         assert_eq!(result.language, SupportedLanguage::Ruby);
-        assert_eq!(result.file_path, Some("test.rb".to_string()));
+        assert_eq!(result.file_path.as_deref(), Some("test.rb"));
         assert_eq!(result.ast.root().text(), code);
 
         // Test parse without file path

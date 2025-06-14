@@ -1,94 +1,74 @@
+use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
 use crate::ruby::fqn::{find_ruby_fqn_for_node, RubyFqn, RubyNodeFqnMap};
 use crate::ruby::ruby_ast::RubyMatchKind;
-use crate::rules::{MatchInfo, MatchWithNodes};
+use crate::rules::MatchWithNodes;
+use rustc_hash::FxHashMap;
 use std::collections::HashMap;
 
 /// Type-safe constants for capture variable names used in Ruby rule definitions
-pub mod env_vars {
+pub mod meta_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
     pub const MODULE_DEF_NAME: &str = "MODULE_DEF_NAME";
     pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
     pub const SINGLETON_METHOD_DEF_NAME: &str = "SINGLETON_METHOD_DEF_NAME";
-    pub const CONSTANT_NAME: &str = "CONSTANT_NAME";
     pub const LAMBDA_DEF: &str = "LAMBDA_DEF";
     pub const LAMBDA_CONSTANT_NAME: &str = "LAMBDA_CONSTANT_NAME";
     pub const LAMBDA_VARIABLE_NAME: &str = "LAMBDA_VARIABLE_NAME";
     pub const LAMBDA_INSTANCE_VAR: &str = "LAMBDA_INSTANCE_VAR";
     pub const LAMBDA_CLASS_VAR: &str = "LAMBDA_CLASS_VAR";
-    pub const BLOCK_DEF: &str = "BLOCK_DEF";
     pub const PROC_DEF: &str = "PROC_DEF";
     pub const PROC_ASSIGNMENT: &str = "PROC_ASSIGNMENT";
     pub const PROC_CONSTANT_NAME: &str = "PROC_CONSTANT_NAME";
     pub const PROC_VARIABLE_NAME: &str = "PROC_VARIABLE_NAME";
     pub const PROC_INSTANCE_VAR: &str = "PROC_INSTANCE_VAR";
     pub const PROC_CLASS_VAR: &str = "PROC_CLASS_VAR";
-    pub const ATTR_METHOD: &str = "ATTR_METHOD";
-    pub const ATTR_SYMBOL: &str = "ATTR_SYMBOL";
-    pub const ATTR_STRING: &str = "ATTR_STRING";
 }
 
 /// Configuration for extracting different types of definitions
 #[derive(Debug)]
 struct DefinitionExtractor {
-    definition_type: DefinitionType,
-    extractor: fn(&std::collections::HashMap<String, crate::rules::EnvNode>) -> Option<String>,
-    /// List of env_vars this extractor captures
-    env_vars: Vec<&'static str>,
+    definition_type: RubyDefinitionType,
+    extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
+    /// List of meta_vars this extractor captures
+    meta_vars: Vec<&'static str>,
 }
 
 /// Represents a Ruby definition found in the code
-#[derive(Debug, Clone)]
-pub struct DefinitionInfo {
-    /// The type of definition (class, method, etc.)
-    pub definition_type: DefinitionType,
-    /// The name of the definition
-    pub name: String,
-    /// The fully qualified name of the definition with metadata
-    pub fqn: Option<RubyFqn>,
-    /// The match information from the rule engine
-    pub match_info: MatchInfo,
-    /// All captured variables for this definition
-    pub captured_env_vars: HashMap<String, String>,
-}
+/// This is now a type alias using the generic DefinitionInfo with Ruby-specific types
+pub type RubyDefinitionInfo = DefinitionInfo<RubyDefinitionType, RubyFqn>;
 
 /// Types of definitions that can be found in Ruby code
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum DefinitionType {
+pub enum RubyDefinitionType {
     Class,
     Module,
     Method,
     SingletonMethod,
-    Constant,
     Lambda,
-    Block,
     Proc,
-    Attribute,
 }
 
-impl DefinitionType {
-    /// Convert DefinitionType to its string representation
-    pub fn as_str(&self) -> &'static str {
+impl DefinitionTypeInfo for RubyDefinitionType {
+    /// Convert RubyDefinitionType to its string representation
+    fn as_str(&self) -> &str {
         match self {
-            DefinitionType::Class => "Class",
-            DefinitionType::Module => "Module",
-            DefinitionType::Method => "Method",
-            DefinitionType::SingletonMethod => "SingletonMethod",
-            DefinitionType::Constant => "Constant",
-            DefinitionType::Lambda => "Lambda",
-            DefinitionType::Block => "Block",
-            DefinitionType::Proc => "Proc",
-            DefinitionType::Attribute => "Attribute",
+            RubyDefinitionType::Class => "Class",
+            RubyDefinitionType::Module => "Module",
+            RubyDefinitionType::Method => "Method",
+            RubyDefinitionType::SingletonMethod => "SingletonMethod",
+            RubyDefinitionType::Lambda => "Lambda",
+            RubyDefinitionType::Proc => "Proc",
         }
     }
 }
 
 /// Unified entry point for finding definitions with FQN computation
 /// This function combines DefinitionExtractor functionality with FQN computation
-/// and ensures all env_vars are captured for each definition
+/// and ensures all meta_vars are captured for each definition
 pub fn find_definitions(
     matches: &[MatchWithNodes],
     ruby_node_fqn_map: &RubyNodeFqnMap,
-) -> Vec<DefinitionInfo> {
+) -> Vec<RubyDefinitionInfo> {
     let mut definitions = Vec::new();
 
     for match_item in matches {
@@ -107,41 +87,36 @@ pub fn find_definitions(
     definitions
 }
 
-/// Create the definition extractors configuration with enhanced env_var tracking
+/// Create the definition extractors configuration with enhanced meta_var tracking
 fn create_definition_extractors() -> Vec<DefinitionExtractor> {
-    use env_vars::*;
+    use meta_vars::*;
 
     vec![
         DefinitionExtractor {
-            definition_type: DefinitionType::Class,
+            definition_type: RubyDefinitionType::Class,
             extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
-            env_vars: vec![CLASS_DEF_NAME],
+            meta_vars: vec![CLASS_DEF_NAME],
         },
         DefinitionExtractor {
-            definition_type: DefinitionType::Module,
+            definition_type: RubyDefinitionType::Module,
             extractor: |env| env.get(MODULE_DEF_NAME).map(|node| node.text.clone()),
-            env_vars: vec![MODULE_DEF_NAME],
+            meta_vars: vec![MODULE_DEF_NAME],
         },
         DefinitionExtractor {
-            definition_type: DefinitionType::Method,
+            definition_type: RubyDefinitionType::Method,
             extractor: |env| env.get(METHOD_DEF_NAME).map(|node| node.text.clone()),
-            env_vars: vec![METHOD_DEF_NAME],
+            meta_vars: vec![METHOD_DEF_NAME],
         },
         DefinitionExtractor {
-            definition_type: DefinitionType::SingletonMethod,
+            definition_type: RubyDefinitionType::SingletonMethod,
             extractor: |env| {
                 env.get(SINGLETON_METHOD_DEF_NAME)
                     .map(|node| node.text.clone())
             },
-            env_vars: vec![SINGLETON_METHOD_DEF_NAME],
+            meta_vars: vec![SINGLETON_METHOD_DEF_NAME],
         },
         DefinitionExtractor {
-            definition_type: DefinitionType::Constant,
-            extractor: |env| env.get(CONSTANT_NAME).map(|node| node.text.clone()),
-            env_vars: vec![CONSTANT_NAME, "CONSTANT_VALUE"],
-        },
-        DefinitionExtractor {
-            definition_type: DefinitionType::Lambda,
+            definition_type: RubyDefinitionType::Lambda,
             extractor: |env| {
                 if env.get(LAMBDA_DEF).is_some() {
                     // For lambda assignments, extract the variable/constant name
@@ -151,16 +126,15 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                         Some(var_node.text.clone())
                     } else if let Some(ivar_node) = env.get(LAMBDA_INSTANCE_VAR) {
                         Some(ivar_node.text.clone())
-                    } else if let Some(cvar_node) = env.get(LAMBDA_CLASS_VAR) {
-                        Some(cvar_node.text.clone())
                     } else {
-                        Some("lambda".to_string())
+                        env.get(LAMBDA_CLASS_VAR)
+                            .map(|cvar_node| cvar_node.text.clone())
                     }
                 } else {
                     None
                 }
             },
-            env_vars: vec![
+            meta_vars: vec![
                 LAMBDA_DEF,
                 LAMBDA_CONSTANT_NAME,
                 LAMBDA_VARIABLE_NAME,
@@ -169,18 +143,7 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
             ],
         },
         DefinitionExtractor {
-            definition_type: DefinitionType::Block,
-            extractor: |env| {
-                if env.get(BLOCK_DEF).is_some() {
-                    Some("block".to_string())
-                } else {
-                    None
-                }
-            },
-            env_vars: vec![BLOCK_DEF, "BLOCK_PARAMS"],
-        },
-        DefinitionExtractor {
-            definition_type: DefinitionType::Proc,
+            definition_type: RubyDefinitionType::Proc,
             extractor: |env| {
                 if env.get(PROC_DEF).is_some() {
                     Some("Proc.new".to_string())
@@ -201,7 +164,7 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                     None
                 }
             },
-            env_vars: vec![
+            meta_vars: vec![
                 PROC_DEF,
                 PROC_ASSIGNMENT,
                 PROC_CONSTANT_NAME,
@@ -209,21 +172,6 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                 PROC_INSTANCE_VAR,
                 PROC_CLASS_VAR,
             ],
-        },
-        DefinitionExtractor {
-            definition_type: DefinitionType::Attribute,
-            extractor: |env| {
-                env.get(ATTR_METHOD).map(|attr_method| {
-                    let attr_name = env
-                        .get(ATTR_SYMBOL)
-                        .or_else(|| env.get(ATTR_STRING))
-                        .map(|node| node.text.clone())
-                        .unwrap_or_else(|| "unknown".to_string());
-
-                    format!("{}({})", attr_method.text, attr_name)
-                })
-            },
-            env_vars: vec![ATTR_METHOD, ATTR_SYMBOL, ATTR_STRING],
         },
     ]
 }
@@ -233,39 +181,38 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
 fn extract_definition_info(
     match_item: &MatchWithNodes,
     ruby_node_fqn_map: &RubyNodeFqnMap,
-) -> Option<DefinitionInfo> {
-    let env = &match_item.match_info.env;
+) -> Option<RubyDefinitionInfo> {
+    let env = &match_item.match_info.meta_var_map;
 
     // Try each extractor until we find one that matches
     for extractor in create_definition_extractors() {
         if let Some(name) = (extractor.extractor)(env) {
             // Capture all variables for this definition type
-            let mut captured_env_vars = HashMap::new();
+            let mut captured_meta_var = HashMap::new();
 
-            // Capture the primary env_vars for this extractor
-            for env_var in &extractor.env_vars {
-                if let Some(env_node) = env.get(*env_var) {
-                    captured_env_vars.insert(env_var.to_string(), env_node.text.clone());
+            // Capture the primary meta_vars for this extractor
+            for meta_var in &extractor.meta_vars {
+                if let Some(env_node) = env.get(*meta_var) {
+                    captured_meta_var.insert(meta_var.to_string(), env_node.text.clone());
                 }
             }
 
-            // Capture any additional env_vars that might be present
+            // Capture any additional meta_vars that might be present
             for (key, env_node) in env {
-                if !captured_env_vars.contains_key(key) {
-                    captured_env_vars.insert(key.clone(), env_node.text.clone());
+                if !captured_meta_var.contains_key(key) {
+                    captured_meta_var.insert(key.clone(), env_node.text.clone());
                 }
             }
 
             // Try to find FQN for this definition
             let fqn = find_fqn_for_definition(&extractor.definition_type, env, ruby_node_fqn_map);
 
-            return Some(DefinitionInfo {
-                definition_type: extractor.definition_type,
+            return Some(RubyDefinitionInfo::new(
+                extractor.definition_type,
                 name,
                 fqn,
-                match_info: match_item.match_info.clone(),
-                captured_env_vars,
-            });
+                match_item.match_info.clone(),
+            ));
         }
     }
 
@@ -275,71 +222,70 @@ fn extract_definition_info(
 /// Find FQN for a definition by looking up its name node in the Ruby FQN map
 /// Returns the Ruby FQN with metadata directly
 fn find_fqn_for_definition(
-    def_type: &DefinitionType,
-    env: &std::collections::HashMap<String, crate::rules::EnvNode>,
+    def_type: &RubyDefinitionType,
+    env: &FxHashMap<String, crate::rules::MetaVarNode>,
     ruby_node_fqn_map: &RubyNodeFqnMap,
 ) -> Option<RubyFqn> {
     // Try to find the capture variable for this definition type
-    let env_var_name = match def_type {
-        DefinitionType::Class => env_vars::CLASS_DEF_NAME,
-        DefinitionType::Module => env_vars::MODULE_DEF_NAME,
-        DefinitionType::Method => env_vars::METHOD_DEF_NAME,
-        DefinitionType::SingletonMethod => env_vars::SINGLETON_METHOD_DEF_NAME,
-        DefinitionType::Constant => env_vars::CONSTANT_NAME,
-        DefinitionType::Lambda => {
+    let meta_var_name = match def_type {
+        RubyDefinitionType::Class => meta_vars::CLASS_DEF_NAME,
+        RubyDefinitionType::Module => meta_vars::MODULE_DEF_NAME,
+        RubyDefinitionType::Method => meta_vars::METHOD_DEF_NAME,
+        RubyDefinitionType::SingletonMethod => meta_vars::SINGLETON_METHOD_DEF_NAME,
+        RubyDefinitionType::Lambda => {
             // For lambdas, find the assignment target
-            find_lambda_env_var(env)
+            find_lambda_meta_var(env)
         }
-        DefinitionType::Block => env_vars::BLOCK_DEF,
-        DefinitionType::Proc => {
+        RubyDefinitionType::Proc => {
             // For procs, find the assignment target
-            find_proc_env_var(env)
+            find_proc_meta_var(env)
         }
-        DefinitionType::Attribute => env_vars::ATTR_METHOD,
     };
 
     // Get the environment node for this definition
-    if let Some(env_node) = env.get(env_var_name) {
-        let byte_range = env_node.byte_offset;
+    if let Some(env_node) = env.get(meta_var_name) {
+        // Convert env_node range information to Range struct
+        use crate::utils::{Position, Range};
+        let range = Range::new(
+            Position::new(env_node.range.0, env_node.range.1),
+            Position::new(env_node.range.2, env_node.range.3),
+            env_node.byte_offset,
+        );
 
         // Look up the Ruby FQN with metadata
-        return find_ruby_fqn_for_node(byte_range, ruby_node_fqn_map);
+        return find_ruby_fqn_for_node(range, ruby_node_fqn_map);
     }
 
     None
 }
 
 /// Helper function to find the appropriate capture variable for lambda definitions
-fn find_lambda_env_var(
-    env: &std::collections::HashMap<String, crate::rules::EnvNode>,
-) -> &'static str {
-    if env.contains_key(env_vars::LAMBDA_CONSTANT_NAME) {
-        env_vars::LAMBDA_CONSTANT_NAME
-    } else if env.contains_key(env_vars::LAMBDA_VARIABLE_NAME) {
-        env_vars::LAMBDA_VARIABLE_NAME
-    } else if env.contains_key(env_vars::LAMBDA_INSTANCE_VAR) {
-        env_vars::LAMBDA_INSTANCE_VAR
-    } else if env.contains_key(env_vars::LAMBDA_CLASS_VAR) {
-        env_vars::LAMBDA_CLASS_VAR
+fn find_lambda_meta_var(env: &FxHashMap<String, crate::rules::MetaVarNode>) -> &'static str {
+    if env.contains_key(meta_vars::LAMBDA_CONSTANT_NAME) {
+        meta_vars::LAMBDA_CONSTANT_NAME
+    } else if env.contains_key(meta_vars::LAMBDA_VARIABLE_NAME) {
+        meta_vars::LAMBDA_VARIABLE_NAME
+    } else if env.contains_key(meta_vars::LAMBDA_INSTANCE_VAR) {
+        meta_vars::LAMBDA_INSTANCE_VAR
+    } else if env.contains_key(meta_vars::LAMBDA_CLASS_VAR) {
+        meta_vars::LAMBDA_CLASS_VAR
     } else {
-        env_vars::LAMBDA_DEF
+        meta_vars::LAMBDA_DEF
     }
 }
 
 /// Helper function to find the appropriate capture variable for proc definitions
-fn find_proc_env_var(
-    env: &std::collections::HashMap<String, crate::rules::EnvNode>,
-) -> &'static str {
-    if env.contains_key(env_vars::PROC_CONSTANT_NAME) {
-        env_vars::PROC_CONSTANT_NAME
-    } else if env.contains_key(env_vars::PROC_VARIABLE_NAME) {
-        env_vars::PROC_VARIABLE_NAME
-    } else if env.contains_key(env_vars::PROC_INSTANCE_VAR) {
-        env_vars::PROC_INSTANCE_VAR
-    } else if env.contains_key(env_vars::PROC_CLASS_VAR) {
-        env_vars::PROC_CLASS_VAR
+fn find_proc_meta_var(env: &FxHashMap<String, crate::rules::MetaVarNode>) -> &'static str {
+    if env.contains_key(meta_vars::PROC_CONSTANT_NAME) {
+        meta_vars::PROC_CONSTANT_NAME
+    } else if env.contains_key(meta_vars::PROC_VARIABLE_NAME) {
+        meta_vars::PROC_VARIABLE_NAME
+    } else if env.contains_key(meta_vars::PROC_INSTANCE_VAR) {
+        meta_vars::PROC_INSTANCE_VAR
+    } else if env.contains_key(meta_vars::PROC_CLASS_VAR) {
+        meta_vars::PROC_CLASS_VAR
     } else {
-        env_vars::PROC_DEF
+        meta_vars::PROC_DEF
     }
 }
 
@@ -353,7 +299,7 @@ mod definition_tests {
     /// Helper function to test a definition type with a code snippet
     fn test_definition_extraction(
         code: &str,
-        expected_definitions: Vec<(&str, DefinitionType, &str)>, // (name, type, expected_fqn)
+        expected_definitions: Vec<(&str, RubyDefinitionType, &str)>, // (name, type, expected_fqn)
         description: &str,
     ) {
         println!("\n=== Testing: {} ===", description);
@@ -433,7 +379,7 @@ mod definition_tests {
 class User
 end
 "#,
-            vec![("User", DefinitionType::Class, "User")],
+            vec![("User", RubyDefinitionType::Class, "User")],
             "Basic class definition",
         );
 
@@ -443,7 +389,7 @@ end
 class AdminUser < User
 end
 "#,
-            vec![("AdminUser", DefinitionType::Class, "AdminUser")],
+            vec![("AdminUser", RubyDefinitionType::Class, "AdminUser")],
             "Class with inheritance",
         );
 
@@ -458,11 +404,15 @@ module Authentication
 end
 "#,
             vec![
-                ("Authentication", DefinitionType::Module, "Authentication"),
-                ("User", DefinitionType::Class, "Authentication::User"),
+                (
+                    "Authentication",
+                    RubyDefinitionType::Module,
+                    "Authentication",
+                ),
+                ("User", RubyDefinitionType::Class, "Authentication::User"),
                 (
                     "Profile",
-                    DefinitionType::Class,
+                    RubyDefinitionType::Class,
                     "Authentication::User::Profile",
                 ),
             ],
@@ -483,13 +433,13 @@ class User < ApplicationRecord
 end
 "#,
             vec![
-                ("Trackable", DefinitionType::Module, "Trackable"),
+                ("Trackable", RubyDefinitionType::Module, "Trackable"),
                 (
                     "ApplicationRecord",
-                    DefinitionType::Class,
+                    RubyDefinitionType::Class,
                     "ApplicationRecord",
                 ),
-                ("User", DefinitionType::Class, "User"),
+                ("User", RubyDefinitionType::Class, "User"),
             ],
             "Class with inheritance and module inclusion",
         );
@@ -503,7 +453,7 @@ end
 module Utilities
 end
 "#,
-            vec![("Utilities", DefinitionType::Module, "Utilities")],
+            vec![("Utilities", RubyDefinitionType::Module, "Utilities")],
             "Basic module definition",
         );
 
@@ -518,15 +468,19 @@ module Authentication
 end
 "#,
             vec![
-                ("Authentication", DefinitionType::Module, "Authentication"),
+                (
+                    "Authentication",
+                    RubyDefinitionType::Module,
+                    "Authentication",
+                ),
                 (
                     "Providers",
-                    DefinitionType::Module,
+                    RubyDefinitionType::Module,
                     "Authentication::Providers",
                 ),
                 (
                     "OAuth",
-                    DefinitionType::Module,
+                    RubyDefinitionType::Module,
                     "Authentication::Providers::OAuth",
                 ),
             ],
@@ -547,21 +501,21 @@ module ServiceLayer
 end
 "#,
             vec![
-                ("ServiceLayer", DefinitionType::Module, "ServiceLayer"),
+                ("ServiceLayer", RubyDefinitionType::Module, "ServiceLayer"),
                 (
                     "BaseService",
-                    DefinitionType::Class,
+                    RubyDefinitionType::Class,
                     "ServiceLayer::BaseService",
                 ),
                 (
                     "call",
-                    DefinitionType::Method,
+                    RubyDefinitionType::Method,
                     "ServiceLayer::BaseService::call",
                 ),
                 (
                     "configure",
-                    DefinitionType::SingletonMethod,
-                    "ServiceLayer::configure",
+                    RubyDefinitionType::SingletonMethod,
+                    "ServiceLayer::.configure",
                 ),
             ],
             "Module with mixed definitions",
@@ -584,9 +538,13 @@ class Calculator
 end
 "#,
             vec![
-                ("Calculator", DefinitionType::Class, "Calculator"),
-                ("add", DefinitionType::Method, "Calculator::add"),
-                ("subtract", DefinitionType::Method, "Calculator::subtract"),
+                ("Calculator", RubyDefinitionType::Class, "Calculator"),
+                ("add", RubyDefinitionType::Method, "Calculator::add"),
+                (
+                    "subtract",
+                    RubyDefinitionType::Method,
+                    "Calculator::subtract",
+                ),
             ],
             "Basic instance methods",
         );
@@ -605,11 +563,11 @@ class User
 end
 "#,
             vec![
-                ("User", DefinitionType::Class, "User"),
-                ("initialize", DefinitionType::Method, "User::initialize"),
+                ("User", RubyDefinitionType::Class, "User"),
+                ("initialize", RubyDefinitionType::Method, "User::initialize"),
                 (
                     "update_profile",
-                    DefinitionType::Method,
+                    RubyDefinitionType::Method,
                     "User::update_profile",
                 ),
             ],
@@ -635,20 +593,20 @@ class SecureService
 end
 "#,
             vec![
-                ("SecureService", DefinitionType::Class, "SecureService"),
+                ("SecureService", RubyDefinitionType::Class, "SecureService"),
                 (
                     "public_method",
-                    DefinitionType::Method,
+                    RubyDefinitionType::Method,
                     "SecureService::public_method",
                 ),
                 (
                     "private_method",
-                    DefinitionType::Method,
+                    RubyDefinitionType::Method,
                     "SecureService::private_method",
                 ),
                 (
                     "protected_method",
-                    DefinitionType::Method,
+                    RubyDefinitionType::Method,
                     "SecureService::protected_method",
                 ),
             ],
@@ -672,16 +630,16 @@ class User
 end
 "#,
             vec![
-                ("User", DefinitionType::Class, "User"),
+                ("User", RubyDefinitionType::Class, "User"),
                 (
                     "find_by_email",
-                    DefinitionType::SingletonMethod,
-                    "User::find_by_email",
+                    RubyDefinitionType::SingletonMethod,
+                    "User::.find_by_email",
                 ),
                 (
                     "create_with_defaults",
-                    DefinitionType::SingletonMethod,
-                    "User::create_with_defaults",
+                    RubyDefinitionType::SingletonMethod,
+                    "User::.create_with_defaults",
                 ),
             ],
             "Class methods with self keyword",
@@ -705,11 +663,15 @@ end
             vec![
                 (
                     "special_method",
-                    DefinitionType::SingletonMethod,
-                    "user::special_method",
+                    RubyDefinitionType::SingletonMethod,
+                    "user::.special_method",
                 ),
-                ("Service", DefinitionType::Module, "Service"),
-                ("call", DefinitionType::SingletonMethod, "Service::call"),
+                ("Service", RubyDefinitionType::Module, "Service"),
+                (
+                    "call",
+                    RubyDefinitionType::SingletonMethod,
+                    "Service::.call",
+                ),
             ],
             "Singleton methods on objects and modules",
         );
@@ -732,90 +694,21 @@ end
             vec![
                 (
                     "DatabaseConnection",
-                    DefinitionType::Class,
+                    RubyDefinitionType::Class,
                     "DatabaseConnection",
                 ),
                 (
                     "establish_connection",
-                    DefinitionType::Method,
+                    RubyDefinitionType::Method,
                     "DatabaseConnection::establish_connection",
                 ),
                 (
                     "close_connection",
-                    DefinitionType::Method,
+                    RubyDefinitionType::Method,
                     "DatabaseConnection::close_connection",
                 ),
             ],
             "Class methods using class << self syntax",
-        );
-    }
-
-    #[test]
-    fn test_constant_definitions_comprehensive() {
-        // Basic constants (top-level constants now have FQNs)
-        test_definition_extraction(
-            r#"
-API_VERSION = "v1"
-MAX_RETRIES = 3
-DEFAULT_CONFIG = { timeout: 30 }
-"#,
-            vec![
-                ("API_VERSION", DefinitionType::Constant, "API_VERSION"),
-                ("MAX_RETRIES", DefinitionType::Constant, "MAX_RETRIES"),
-                ("DEFAULT_CONFIG", DefinitionType::Constant, "DEFAULT_CONFIG"),
-            ],
-            "Basic constant assignments",
-        );
-
-        // Nested constants
-        test_definition_extraction(
-            r#"
-module Configuration
-  API_URL = "https://api.example.com"
-  
-  class Settings
-    DEFAULT_TIMEOUT = 30
-    ENVIRONMENTS = %w[development test production]
-  end
-end
-"#,
-            vec![
-                ("Configuration", DefinitionType::Module, "Configuration"),
-                (
-                    "API_URL",
-                    DefinitionType::Constant,
-                    "Configuration::API_URL",
-                ),
-                ("Settings", DefinitionType::Class, "Configuration::Settings"),
-                (
-                    "DEFAULT_TIMEOUT",
-                    DefinitionType::Constant,
-                    "Configuration::Settings::DEFAULT_TIMEOUT",
-                ),
-                (
-                    "ENVIRONMENTS",
-                    DefinitionType::Constant,
-                    "Configuration::Settings::ENVIRONMENTS",
-                ),
-            ],
-            "Nested constants in modules and classes",
-        );
-
-        // Constants with complex values
-        test_definition_extraction(
-            r#"
-REGEX_PATTERNS = {
-  email: /\A[\w+\-.]+@[a-z\d\-]+(\.[a-z\d\-]+)*\.[a-z]+\z/i,
-  phone: /\A\+?[\d\s\-\(\)]+\z/
-}.freeze
-
-STATUS_CODES = [200, 201, 400, 401, 404, 500].freeze
-"#,
-            vec![
-                ("REGEX_PATTERNS", DefinitionType::Constant, "REGEX_PATTERNS"),
-                ("STATUS_CODES", DefinitionType::Constant, "STATUS_CODES"),
-            ],
-            "Constants with complex hash and array values",
         );
     }
 
@@ -833,15 +726,19 @@ class MathOperations
 end
 "#,
             vec![
-                ("MathOperations", DefinitionType::Class, "MathOperations"),
+                (
+                    "MathOperations",
+                    RubyDefinitionType::Class,
+                    "MathOperations",
+                ),
                 (
                     "VALIDATOR",
-                    DefinitionType::Lambda,
+                    RubyDefinitionType::Lambda,
                     "MathOperations::VALIDATOR",
                 ),
                 (
                     "TRANSFORMER",
-                    DefinitionType::Lambda,
+                    RubyDefinitionType::Lambda,
                     "MathOperations::TRANSFORMER",
                 ),
             ],
@@ -858,72 +755,24 @@ module Processors
 end
 "#,
             vec![
-                ("Processors", DefinitionType::Module, "Processors"),
-                ("processor", DefinitionType::Lambda, "Processors::processor"),
+                ("Processors", RubyDefinitionType::Module, "Processors"),
+                (
+                    "processor",
+                    RubyDefinitionType::Lambda,
+                    "Processors::processor",
+                ),
                 (
                     "@instance_processor",
-                    DefinitionType::Lambda,
+                    RubyDefinitionType::Lambda,
                     "Processors::@instance_processor",
                 ),
                 (
                     "@@class_processor",
-                    DefinitionType::Lambda,
+                    RubyDefinitionType::Lambda,
                     "Processors::@@class_processor",
                 ),
             ],
             "Lambda assigned to different variable types",
-        );
-    }
-
-    #[test]
-    fn test_block_definitions_comprehensive() {
-        // Basic blocks with parameters
-        test_definition_extraction(
-            r#"
-[1, 2, 3].each do |item|
-  puts item
-end
-"#,
-            vec![("block", DefinitionType::Block, "block")],
-            "Basic do block with parameters",
-        );
-
-        // Blocks with complex parameters
-        test_definition_extraction(
-            r#"
-data.process do |item, index, *metadata, **options|
-  # Processing logic
-end
-"#,
-            vec![("block", DefinitionType::Block, "block")],
-            "Block with complex parameter signature",
-        );
-
-        // Nested blocks within methods
-        test_definition_extraction(
-            r#"
-class DataProcessor
-  def process_batch(items)
-    items.each_with_index do |item, index|
-      # Processing logic
-    end
-  end
-end
-"#,
-            vec![
-                ("DataProcessor", DefinitionType::Class, "DataProcessor"),
-                (
-                    "process_batch",
-                    DefinitionType::Method,
-                    "DataProcessor::process_batch",
-                ),
-                (
-                    "block",
-                    DefinitionType::Block,
-                    "DataProcessor::process_batch::block",
-                ),
-            ],
-            "Nested blocks within methods",
         );
     }
 
@@ -934,11 +783,10 @@ end
             r#"
 increment = Proc.new { |x| x + 1 }
 "#,
-            vec![("increment", DefinitionType::Proc, "increment")],
+            vec![("increment", RubyDefinitionType::Proc, "increment")],
             "Basic Proc.new assignment to variable",
         );
 
-        // Proc with complex logic
         test_definition_extraction(
             r#"
 class Calculator
@@ -948,18 +796,11 @@ class Calculator
   }
 end
 "#,
-            vec![
-                ("Calculator", DefinitionType::Class, "Calculator"),
-                (
-                    "OPERATIONS",
-                    DefinitionType::Constant,
-                    "Calculator::OPERATIONS",
-                ),
-            ],
-            "Proc expressions in hash definitions",
+            vec![("Calculator", RubyDefinitionType::Class, "Calculator")],
+            "Proc expressions in hash definitions - non-callable constant not captured",
         );
 
-        // Multiple Proc definitions
+        // Multiple Proc assignments - only capture callable assignments, not constants assigned to Proc.new
         test_definition_extraction(
             r#"
 module EventHandlers
@@ -973,133 +814,24 @@ module EventHandlers
 end
 "#,
             vec![
-                ("EventHandlers", DefinitionType::Module, "EventHandlers"),
+                ("EventHandlers", RubyDefinitionType::Module, "EventHandlers"),
                 (
                     "ON_SUCCESS",
-                    DefinitionType::Constant,
+                    RubyDefinitionType::Proc,
                     "EventHandlers::ON_SUCCESS",
                 ),
-                ("block", DefinitionType::Block, "EventHandlers::block"),
                 (
                     "ON_ERROR",
-                    DefinitionType::Constant,
+                    RubyDefinitionType::Proc,
                     "EventHandlers::ON_ERROR",
                 ),
-                ("block", DefinitionType::Block, "EventHandlers::block"),
             ],
-            "Multiple Proc definitions in module",
-        );
-    }
-
-    #[test]
-    fn test_attribute_definitions_comprehensive() {
-        // Basic attribute readers (may only capture first symbol)
-        test_definition_extraction(
-            r#"
-class User
-  attr_reader :name, :email
-end
-"#,
-            vec![
-                ("User", DefinitionType::Class, "User"),
-                (
-                    "attr_reader(:name)",
-                    DefinitionType::Attribute,
-                    "User::attr_reader(:name)",
-                ),
-            ],
-            "Basic attr_reader with multiple symbols",
-        );
-
-        // Mixed attribute types (may only capture first symbol of multi-symbol attrs)
-        test_definition_extraction(
-            r#"
-class Profile
-  attr_reader :id
-  attr_writer :password
-  attr_accessor :name, :email, :age
-end
-"#,
-            vec![
-                ("Profile", DefinitionType::Class, "Profile"),
-                (
-                    "attr_reader(:id)",
-                    DefinitionType::Attribute,
-                    "Profile::attr_reader(:id)",
-                ),
-                (
-                    "attr_writer(:password)",
-                    DefinitionType::Attribute,
-                    "Profile::attr_writer(:password)",
-                ),
-                (
-                    "attr_accessor(:name)",
-                    DefinitionType::Attribute,
-                    "Profile::attr_accessor(:name)",
-                ),
-            ],
-            "Mixed attribute types",
-        );
-
-        // Attributes with string arguments
-        test_definition_extraction(
-            r#"
-class DynamicModel
-  attr_reader "computed_field"
-  attr_accessor "dynamic_attribute"
-end
-"#,
-            vec![
-                ("DynamicModel", DefinitionType::Class, "DynamicModel"),
-                (
-                    "attr_reader(\"computed_field\")",
-                    DefinitionType::Attribute,
-                    "DynamicModel::attr_reader(\"computed_field\")",
-                ),
-                (
-                    "attr_accessor(\"dynamic_attribute\")",
-                    DefinitionType::Attribute,
-                    "DynamicModel::attr_accessor(\"dynamic_attribute\")",
-                ),
-            ],
-            "Attributes with string arguments",
-        );
-
-        // Nested class attributes
-        test_definition_extraction(
-            r#"
-module Models
-  class User
-    attr_reader :id, :created_at
-    
-    class Profile
-      attr_accessor :bio, :avatar_url
-    end
-  end
-end
-"#,
-            vec![
-                ("Models", DefinitionType::Module, "Models"),
-                ("User", DefinitionType::Class, "Models::User"),
-                (
-                    "attr_reader(:id)",
-                    DefinitionType::Attribute,
-                    "Models::User::attr_reader(:id)",
-                ),
-                ("Profile", DefinitionType::Class, "Models::User::Profile"),
-                (
-                    "attr_accessor(:bio)",
-                    DefinitionType::Attribute,
-                    "Models::User::Profile::attr_accessor(:bio)",
-                ),
-            ],
-            "Nested class attributes",
+            "Multiple Proc assignments - callable definitions captured",
         );
     }
 
     #[test]
     fn test_complex_mixed_definitions() {
-        // Real-world Rails controller example
         test_definition_extraction(
             r#"
 module Api
@@ -1141,60 +873,46 @@ module Api
 end
 "#,
             vec![
-                ("Api", DefinitionType::Module, "Api"),
-                ("V1", DefinitionType::Module, "Api::V1"),
+                ("Api", RubyDefinitionType::Module, "Api"),
+                ("V1", RubyDefinitionType::Module, "Api::V1"),
                 (
                     "UsersController",
-                    DefinitionType::Class,
+                    RubyDefinitionType::Class,
                     "Api::V1::UsersController",
                 ),
                 (
-                    "attr_reader(:current_user)",
-                    DefinitionType::Attribute,
-                    "Api::V1::UsersController::attr_reader(:current_user)",
-                ),
-                (
-                    "CACHE_DURATION",
-                    DefinitionType::Constant,
-                    "Api::V1::UsersController::CACHE_DURATION",
-                ),
-                (
                     "index",
-                    DefinitionType::Method,
+                    RubyDefinitionType::Method,
                     "Api::V1::UsersController::index",
                 ),
                 (
                     "show",
-                    DefinitionType::Method,
+                    RubyDefinitionType::Method,
                     "Api::V1::UsersController::show",
                 ),
                 (
                     "authenticate",
-                    DefinitionType::SingletonMethod,
-                    "Api::V1::UsersController::authenticate",
+                    RubyDefinitionType::SingletonMethod,
+                    "Api::V1::UsersController::.authenticate",
                 ),
                 (
                     "find_user",
-                    DefinitionType::Method,
+                    RubyDefinitionType::Method,
                     "Api::V1::UsersController::find_user",
                 ),
                 (
                     "SERIALIZER",
-                    DefinitionType::Lambda,
+                    RubyDefinitionType::Lambda,
                     "Api::V1::UsersController::SERIALIZER",
                 ),
                 (
                     "FORMATTER",
-                    DefinitionType::Constant,
+                    RubyDefinitionType::Proc,
                     "Api::V1::UsersController::FORMATTER",
                 ),
-                (
-                    "block",
-                    DefinitionType::Block,
-                    "Api::V1::UsersController::block",
-                ),
+                // Anonymous blocks are no longer captured
             ],
-            "Complex Rails controller with mixed definition types",
+            "Complex Rails controller with only callable definitions captured",
         );
     }
 
@@ -1210,8 +928,8 @@ module EmptyModule
 end
 "#,
             vec![
-                ("EmptyClass", DefinitionType::Class, "EmptyClass"),
-                ("EmptyModule", DefinitionType::Module, "EmptyModule"),
+                ("EmptyClass", RubyDefinitionType::Class, "EmptyClass"),
+                ("EmptyModule", RubyDefinitionType::Module, "EmptyModule"),
             ],
             "Empty class and module definitions",
         );
@@ -1224,9 +942,9 @@ module Auth; end
 def quick_method; end
 "#,
             vec![
-                ("User", DefinitionType::Class, "User"),
-                ("Auth", DefinitionType::Module, "Auth"),
-                ("quick_method", DefinitionType::Method, "quick_method"),
+                ("User", RubyDefinitionType::Class, "User"),
+                ("Auth", RubyDefinitionType::Module, "Auth"),
+                ("quick_method", RubyDefinitionType::Method, "quick_method"),
             ],
             "Single-line definitions",
         );
@@ -1249,34 +967,54 @@ module A
 end
 "#,
             vec![
-                ("A", DefinitionType::Module, "A"),
-                ("B", DefinitionType::Module, "A::B"),
-                ("C", DefinitionType::Module, "A::B::C"),
-                ("D", DefinitionType::Class, "A::B::C::D"),
-                ("E", DefinitionType::Class, "A::B::C::D::E"),
-                ("f", DefinitionType::Method, "A::B::C::D::E::f"),
+                ("A", RubyDefinitionType::Module, "A"),
+                ("B", RubyDefinitionType::Module, "A::B"),
+                ("C", RubyDefinitionType::Module, "A::B::C"),
+                ("D", RubyDefinitionType::Class, "A::B::C::D"),
+                ("E", RubyDefinitionType::Class, "A::B::C::D::E"),
+                ("f", RubyDefinitionType::Method, "A::B::C::D::E::f"),
             ],
             "Deep nesting of definitions",
         );
     }
 
     #[test]
-    fn test_environment_variable_capture() {
-        // Test that variables are properly captured
+    fn ensure_callable_only() {
         let code = r#"
+# Issue 1: Non-callable constants that should NOT be captured as definitions
+MY_CONSTANT = "some_value"
+SERVICE = SomeClass.new
+CONFIG = { key: "value" }
+NUMBERS = [1, 2, 3]
+
+# Issue 2: Callable constants that SHOULD be captured as definitions
+MY_LAMBDA = -> { puts "hello" }
+PROC_CONSTANT = Proc.new { puts "world" }
+
+# Issue 3: Anonymous blocks that should NOT be captured (no stable FQN possible)
+[1, 2, 3].each do |item|
+  puts item
+end
+
+# Issue 4: Blocks assigned to variables (should be captured as lambda/proc definitions)
+my_block = proc { |x| x * 2 }
+
+# Issue 5: Complex cases
 module TestModule
-  class TestClass
-    attr_reader :test_attr
-    
-    TEST_CONSTANT = "value"
-    
-    def test_method(param)
-      # method body
+  # Non-callable constant (should NOT be captured)
+  API_URL = "https://example.com"
+  
+  # Callable constant (should be captured)
+  VALIDATOR = lambda { |x| x.valid? }
+  
+  def test_method
+    # Anonymous block (should NOT be captured)
+    items.each do |item|
+      process(item)
     end
     
-    def self.test_singleton
-      # singleton method body
-    end
+    # Block assigned to variable (should be captured)
+    processor = proc { |data| data.transform }
   end
 end
 "#;
@@ -1289,56 +1027,30 @@ end
         let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = find_definitions(&matches, &ruby_node_fqn_map);
 
-        // Verify variables are captured
-        for def in &definitions {
-            assert!(
-                !def.captured_env_vars.is_empty(),
-                "Definition '{}' should have captured variables",
-                def.name
-            );
+        let problematic_constants = definitions
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.name.as_str(),
+                    "MY_CONSTANT" | "SERVICE" | "CONFIG" | "NUMBERS" | "API_URL"
+                )
+            })
+            .collect::<Vec<_>>();
 
-            match def.definition_type {
-                DefinitionType::Module => {
-                    assert!(
-                        def.captured_env_vars.contains_key("MODULE_DEF_NAME"),
-                        "Module should capture MODULE_DEF_NAME"
-                    );
-                }
-                DefinitionType::Class => {
-                    assert!(
-                        def.captured_env_vars.contains_key("CLASS_DEF_NAME"),
-                        "Class should capture CLASS_DEF_NAME"
-                    );
-                }
-                DefinitionType::Method => {
-                    assert!(
-                        def.captured_env_vars.contains_key("METHOD_DEF_NAME"),
-                        "Method should capture METHOD_DEF_NAME"
-                    );
-                }
-                DefinitionType::SingletonMethod => {
-                    assert!(
-                        def.captured_env_vars
-                            .contains_key("SINGLETON_METHOD_DEF_NAME"),
-                        "Singleton method should capture SINGLETON_METHOD_DEF_NAME"
-                    );
-                }
-                DefinitionType::Constant => {
-                    assert!(
-                        def.captured_env_vars.contains_key("CONSTANT_NAME"),
-                        "Constant should capture CONSTANT_NAME"
-                    );
-                }
-                DefinitionType::Attribute => {
-                    assert!(
-                        def.captured_env_vars.contains_key("ATTR_METHOD"),
-                        "Attribute should capture ATTR_METHOD"
-                    );
-                }
-                _ => {} // Other types have their own patterns
-            }
-        }
+        let anonymous_blocks = definitions
+            .iter()
+            .filter(|d| d.name == "block")
+            .collect::<Vec<_>>();
 
-        println!("✅ capture variable capture verification passed");
+        assert_eq!(
+            problematic_constants.len(),
+            0,
+            "Non-callable constants should not be captured"
+        );
+        assert_eq!(
+            anonymous_blocks.len(),
+            0,
+            "Anonymous blocks should not be captured"
+        );
     }
 }

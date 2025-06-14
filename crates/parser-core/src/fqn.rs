@@ -1,10 +1,6 @@
-use std::{collections::HashMap, sync::Arc};
-use ast_grep_core::tree_sitter::StrDoc;
-use ast_grep_core::Node;
-use ast_grep_language::SupportLang;
+use std::sync::Arc;
 
-/// Type alias for byte range used in node indexing
-pub type ByteRange = (usize, usize);
+use crate::utils::Range;
 
 /// Generic FQN Part that can be language-specific
 /// This allows for future extensibility where different languages
@@ -12,28 +8,32 @@ pub type ByteRange = (usize, usize);
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FQNPart<T = String, M = ()> {
     /// The node type (e.g., "Module", "Class", "Function", "Method", "Variable")
-    pub node_type: String,
+    pub node_type: T,
     /// The simple name of the segment, e.g., "MyClass", "calculate_sum"
-    pub node_name: T,
+    pub node_name: String,
+    /// The range of the node in the source code
+    pub range: Range,
     /// Optional language-specific metadata
     pub metadata: Option<M>,
 }
 
 impl<T, M> FQNPart<T, M> {
     /// Create a new FQN part with just node type and name
-    pub fn new(node_type: String, node_name: T) -> Self {
+    pub fn new(node_type: T, node_name: String, range: Range) -> Self {
         Self {
             node_type,
             node_name,
+            range,
             metadata: None,
         }
     }
 
     /// Create a new FQN part with metadata
-    pub fn with_metadata(node_type: String, node_name: T, metadata: M) -> Self {
+    pub fn with_metadata(node_type: T, node_name: String, range: Range, metadata: M) -> Self {
         Self {
             node_type,
             node_name,
+            range,
             metadata: Some(metadata),
         }
     }
@@ -69,31 +69,12 @@ impl<T> Fqn<T> {
     pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
     }
-
-    /// Create a FQN from a byte range and a NodeFqnMap (lookup)
-    pub fn from_node_fqn_map<'a>(
-        byte_range: ByteRange,
-        fqn_map: &NodeFqnMap<'a>,
-    ) -> Option<Fqn<FQNPart>> {
-        fqn_map.get(&byte_range).map(|(_name_node, fqn_parts_arc)| {
-            Fqn { parts: Arc::new((*fqn_parts_arc).iter().cloned().collect()) }
-        })
-    }
-
 }
-
-impl Fqn<FQNPart<String>> {
-    pub fn to_string(&self, separator: &str) -> String {
-        self.parts.iter().map(|part| part.node_name.clone()).collect::<Vec<_>>().join(separator)
-    }
-}
-
-pub type NodeFqnMap<'a> =
-    HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::{Position, Range};
 
     #[test]
     fn test_fqn_creation_and_basic_operations() {
@@ -114,7 +95,11 @@ mod tests {
 
     #[test]
     fn test_fqn_part_creation() {
-        let part: FQNPart<String, ()> = FQNPart::new("Class".to_string(), "MyClass".to_string());
+        let part: FQNPart<String, ()> = FQNPart::new(
+            "Class".to_string(),
+            "MyClass".to_string(),
+            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
+        );
 
         assert_eq!(part.node_type, "Class");
         assert_eq!(part.node_name, "MyClass");
@@ -124,6 +109,7 @@ mod tests {
         let part_with_metadata = FQNPart::with_metadata(
             "Method".to_string(),
             "my_method".to_string(),
+            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
             "public".to_string(),
         );
 
@@ -135,9 +121,21 @@ mod tests {
     #[test]
     fn test_generic_fqn_with_fqn_parts() {
         let parts = vec![
-            FQNPart::new("Module".to_string(), "MyModule".to_string()),
-            FQNPart::new("Class".to_string(), "MyClass".to_string()),
-            FQNPart::new("Method".to_string(), "my_method".to_string()),
+            FQNPart::new(
+                "Module".to_string(),
+                "MyModule".to_string(),
+                Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
+            ),
+            FQNPart::new(
+                "Class".to_string(),
+                "MyClass".to_string(),
+                Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
+            ),
+            FQNPart::new(
+                "Method".to_string(),
+                "my_method".to_string(),
+                Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
+            ),
         ];
 
         let fqn: Fqn<FQNPart> = Fqn::new(parts);
@@ -161,6 +159,7 @@ mod tests {
         let part_with_custom_metadata = FQNPart::with_metadata(
             "Method".to_string(),
             "my_method".to_string(),
+            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
             CustomMetadata {
                 visibility: "public".to_string(),
                 is_static: false,

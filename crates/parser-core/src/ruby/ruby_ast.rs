@@ -1,14 +1,15 @@
 use crate::parser::{load_rules_from_yaml, SupportedLanguage};
 use ast_grep_config::RuleConfig;
 use ast_grep_language::SupportLang;
-use std::{collections::HashMap, sync::LazyLock};
+use once_cell::sync::Lazy;
+use rustc_hash::FxHashMap;
 
 pub const DEFINITIONS_YAML: &str = include_str!("./rules/definitions.yaml");
 
-pub static RUBY_RULES: LazyLock<String> = LazyLock::new(|| DEFINITIONS_YAML.to_string());
+pub static RUBY_RULES: Lazy<String> = Lazy::new(|| DEFINITIONS_YAML.to_string());
 
-pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> =
-    LazyLock::new(|| load_rules_from_yaml(&RUBY_RULES, SupportedLanguage::Ruby));
+pub static RULES_CONFIG: Lazy<Vec<RuleConfig<SupportLang>>> =
+    Lazy::new(|| load_rules_from_yaml(&RUBY_RULES, SupportedLanguage::Ruby));
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum RubyMatchKind {
@@ -16,8 +17,8 @@ pub enum RubyMatchKind {
     Other(String),
 }
 
-pub static RULE_ID_KIND_MAP: LazyLock<HashMap<&'static str, RubyMatchKind>> = LazyLock::new(|| {
-    let mut m = HashMap::new();
+pub static RULE_ID_KIND_MAP: Lazy<FxHashMap<&'static str, RubyMatchKind>> = Lazy::new(|| {
+    let mut m = FxHashMap::default();
     m.insert("ruby-definitions", RubyMatchKind::Definition);
     m
 });
@@ -54,7 +55,7 @@ mod compile_time_tests {
 
     #[test]
     fn test_required_patterns_are_present() {
-        use crate::ruby::definitions::env_vars::*;
+        use crate::ruby::definitions::meta_vars::*;
 
         // Force lazy initialization
         let _rules = &*RULES_CONFIG;
@@ -77,30 +78,13 @@ mod compile_time_tests {
             "SINGLETON_METHOD_DEF_NAME pattern missing"
         );
 
-        // Verify new comprehensive patterns are present
-        assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", CONSTANT_NAME)),
-            "CONSTANT_NAME pattern missing"
-        );
         assert!(
             DEFINITIONS_YAML.contains(&format!("${}", LAMBDA_DEF)),
             "LAMBDA_DEF pattern missing"
         );
         assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", BLOCK_DEF)),
-            "BLOCK_DEF pattern missing"
-        );
-        assert!(
             DEFINITIONS_YAML.contains(&format!("${}", PROC_DEF)),
             "PROC_DEF pattern missing"
-        );
-        assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", ATTR_METHOD)),
-            "ATTR_METHOD pattern missing"
-        );
-        assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", ATTR_SYMBOL)),
-            "ATTR_SYMBOL pattern missing"
         );
     }
 
