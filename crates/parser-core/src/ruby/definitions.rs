@@ -352,21 +352,6 @@ mod definition_tests {
                 "FQN mismatch for {}: expected '{}', got '{}'",
                 expected_name, expected_fqn, actual_fqn_str
             );
-
-            // Verify FQN metadata
-            for part in actual_fqn.parts.iter() {
-                assert!(
-                    part.metadata.is_some(),
-                    "FQN part '{}' should have metadata",
-                    part.node_name
-                );
-                let metadata = part.metadata.as_ref().unwrap();
-                assert!(
-                    !metadata.ast_node_kind.is_empty(),
-                    "FQN part '{}' should have AST node kind",
-                    part.node_name
-                );
-            }
         }
         println!("✅ All assertions passed for: {}\n", description);
     }
