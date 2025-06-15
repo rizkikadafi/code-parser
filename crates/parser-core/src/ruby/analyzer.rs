@@ -1,6 +1,7 @@
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::ruby::definitions::{find_definitions, RubyDefinitionType};
+use crate::ruby::definitions::find_definitions;
 use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string, RubyFqn};
+use crate::ruby::types::RubyDefinitionType;
 use crate::rules::MatchWithNodes;
 use crate::ParseResult;
 
@@ -37,7 +38,7 @@ mod tests {
     use super::*;
     use crate::definitions::DefinitionLookup;
     use crate::parser::SupportedLanguage;
-    use crate::ruby::definitions::RubyDefinitionType;
+    use crate::ruby::types::RubyDefinitionType;
     use crate::rules::{run_rules, RuleManager};
     use crate::{parser::GenericParser, LanguageParser};
 
