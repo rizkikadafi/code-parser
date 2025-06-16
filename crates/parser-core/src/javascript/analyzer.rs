@@ -14,6 +14,12 @@ pub struct JavascriptAnalysisResult {
     pub definitions: Vec<DefinitionInfo>,
 }
 
+impl Default for JavascriptAnalyzer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl JavascriptAnalyzer {
     /// Create a new Javascript analyzer
     pub fn new() -> Self {
@@ -64,7 +70,7 @@ impl JavascriptAnalysisResult {
     ) -> std::collections::HashMap<crate::javascript::definitions::DefinitionType, usize> {
         let mut counts = std::collections::HashMap::new();
         for def in &self.definitions {
-            *counts.entry(def.definition_type.clone()).or_insert(0) += 1;
+            *counts.entry(def.definition_type).or_insert(0) += 1;
         }
         counts
     }

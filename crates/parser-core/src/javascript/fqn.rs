@@ -15,7 +15,6 @@ pub type NodeFqnMap<'a> = HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc
 /// This handles the core logic for building FQN maps from AST traversal
 /// Returns a tuple of (js_node_fqn_map) where:
 /// - js_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)
-
 pub fn build_fqn_and_node_indices<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> NodeFqnMap<'a> {
     let mut node_fqn_map = HashMap::new();
     let mut initial_scope: Vec<FQNPart> = Vec::new(); // Start with empty scope
@@ -122,11 +121,11 @@ fn compute_metadata<'a>(
         let parent = name_node.parent().unwrap();
         if parent.text().starts_with("get ") {
             // println!("Parent text: {:?}", parent.text());
-            Some("METHOD_GETTER");
+            return Some("METHOD_GETTER")
         }
         if parent.text().starts_with("set ") {
             // println!("Parent text: {:?}", parent.text());
-            Some("METHOD_SETTER");
+            return Some("METHOD_SETTER")
         }
     }
     None
@@ -136,14 +135,14 @@ fn compute_metadata<'a>(
 fn handle_named_declaration<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
     definition_type: DefinitionType,
-    current_scope: &mut Vec<FQNPart>,
+    current_scope: &mut [FQNPart],
     node_fqn_map: &mut NodeFqnMap<'a>,
 ) -> Option<FQNPart> {
     let name = name_node.text();
-    let mut fqn_parts = current_scope.clone();
+    let mut fqn_parts = current_scope.to_owned();
 
     // TODO: Add metadata to FQNPart
-    let metadata = compute_metadata(name_node, definition_type);
+    let _metadata = compute_metadata(name_node, definition_type);
 
     let new_part = FQNPart::new(
         definition_type.as_str().to_string(),
