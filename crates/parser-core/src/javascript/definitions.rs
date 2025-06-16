@@ -56,7 +56,10 @@ static DEFINITION_EXTRACTORS: LazyLock<Vec<DefinitionExtractor>> = LazyLock::new
         },
         DefinitionExtractor {
             definition_type: DefinitionType::NamedArrowFunction,
-            extractor: |env| env.get(NAMED_ARROW_FUNC_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| {
+                env.get(NAMED_ARROW_FUNC_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
             meta_vars: vec![NAMED_ARROW_FUNC_DEF_NAME, NAMED_ARROW_FUNC_BODY],
         },
         DefinitionExtractor {
@@ -66,7 +69,10 @@ static DEFINITION_EXTRACTORS: LazyLock<Vec<DefinitionExtractor>> = LazyLock::new
         },
         DefinitionExtractor {
             definition_type: DefinitionType::NamedGeneratorFunctionExpression,
-            extractor: |env| env.get(NAMED_GENERATOR_FUNC_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| {
+                env.get(NAMED_GENERATOR_FUNC_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
             meta_vars: vec![NAMED_GENERATOR_FUNC_DEF_NAME, NAMED_GENERATOR_FUNC_BODY],
         },
     ]
