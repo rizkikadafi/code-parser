@@ -36,7 +36,7 @@ pub fn python_fqn_to_string(fqn: &PythonFqn) -> String {
         .cloned()
         .collect::<Vec<_>>()
         .join(".")
-} // TODO: Handle attributes (self.var = lambda x: x); replace '.' with ':'
+}
 
 pub type NodeIndexMap<'a> = HashMap<Range, Node<'a, StrDoc<SupportLang>>>;
 pub type PythonNodeFqnMap<'a> =

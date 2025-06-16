@@ -19,7 +19,6 @@ pub mod meta_vars {
 struct DefinitionExtractor {
     definition_type: PythonDefinitionType,
     extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
-    meta_vars: Vec<&'static str>,
 }
 
 /// Represents a Python definition found in the code
@@ -76,12 +75,10 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
         DefinitionExtractor {
             definition_type: PythonDefinitionType::Class,
             extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
-            meta_vars: vec![CLASS_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::Function,
             extractor: |env| env.get(FUNCTION_DEF_NAME).map(|node| node.text.clone()),
-            meta_vars: vec![FUNCTION_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::Lambda,
@@ -99,11 +96,6 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                     None
                 }
             },
-            meta_vars: vec![
-                LAMBDA_DEF,
-                LAMBDA_VARIABLE_NAME,
-                LAMBDA_ATTRIBUTE_NAME,
-            ],
         },
     ]
 }
