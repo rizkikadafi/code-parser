@@ -121,11 +121,11 @@ fn compute_metadata<'a>(
         let parent = name_node.parent().unwrap();
         if parent.text().starts_with("get ") {
             // println!("Parent text: {:?}", parent.text());
-            return Some("METHOD_GETTER")
+            return Some("METHOD_GETTER");
         }
         if parent.text().starts_with("set ") {
             // println!("Parent text: {:?}", parent.text());
-            return Some("METHOD_SETTER")
+            return Some("METHOD_SETTER");
         }
     }
     None
