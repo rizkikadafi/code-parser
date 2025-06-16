@@ -236,4 +236,33 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_analyze_classes_js_code() -> crate::Result<()> {
+        let analyzer = JavascriptAnalyzer::new();
+        let test_path = "src/javascript/fixtures/classes.js";
+        let result = get_analysis_result(&analyzer, test_path)?;
+
+        // Check that we found definitions
+        assert!(!result.definitions.is_empty(), "Should find definitions");
+        println!("Total # of Definitions: {:?}", result.definitions.len());
+
+        // Check specific constructs
+        let classes: Vec<&DefinitionInfo> = result.definitions_of_type(&DefinitionType::Class);
+        println!("Classes: {:?}", classes.len());
+        print_definitions(&classes);
+        assert_eq!(classes.len(), 12, "Should find 12 classes");
+
+        let class_exprs = result.definitions_of_type(&DefinitionType::NamedClassExpression);
+        println!("Class Expressions: {:?}", class_exprs.len());
+        print_definitions(&class_exprs);
+        assert_eq!(class_exprs.len(), 3, "Should find 3 class expressions");
+
+        let methods = result.definitions_of_type(&DefinitionType::Method);
+        println!("Methods: {:?}", methods.len());
+        print_definitions(&methods);
+        assert_eq!(methods.len(), 35, "Should find 35 class methods");
+
+        Ok(())
+    }
 }

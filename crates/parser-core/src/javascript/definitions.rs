@@ -10,6 +10,8 @@ use std::sync::Arc;
 /// Type-safe constants for capture variable names used in JS rule definitions
 pub mod env_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
+    pub const CLASS_EXPR_NAME: &str = "CLASS_EXPR_NAME";
+    pub const CLASS_EXPR_BODY: &str = "CLASS_EXPR_BODY";
     pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
     pub const FUNCTION_DEF_NAME: &str = "FUNCTION_DEF_NAME";
     pub const NAMED_ARROW_FUNC_DEF_NAME: &str = "NAMED_ARROW_FUNC_DEF_NAME";
@@ -43,6 +45,19 @@ static DEFINITION_EXTRACTORS: LazyLock<Vec<DefinitionExtractor>> = LazyLock::new
             env_vars: vec![CLASS_DEF_NAME],
         },
         DefinitionExtractor {
+            definition_type: DefinitionType::NamedClassExpression,
+            extractor: |env| {
+                if let Some(name_node) = env.get(CLASS_EXPR_NAME) {
+                    Some(name_node.text.clone())
+                } else if let Some(body_node) = env.get(CLASS_EXPR_BODY) {
+                    Some(body_node.text.clone())
+                } else {
+                    None
+                }
+            },
+            env_vars: vec![CLASS_EXPR_NAME, CLASS_EXPR_BODY],
+        },
+        DefinitionExtractor {
             definition_type: DefinitionType::Method,
             extractor: |env| env.get(METHOD_DEF_NAME).map(|node| node.text.clone()),
             env_vars: vec![METHOD_DEF_NAME],
@@ -53,7 +68,6 @@ static DEFINITION_EXTRACTORS: LazyLock<Vec<DefinitionExtractor>> = LazyLock::new
                 if let Some(name_node) = env.get(NAMED_ARROW_FUNC_DEF_NAME) {
                     Some(name_node.text.clone())
                 } else if let Some(body_node) = env.get(NAMED_ARROW_FUNC_BODY) {
-                    // If we can't find a name but have the body, use the body as the name
                     Some(body_node.text.clone())
                 } else {
                     None
@@ -105,6 +119,7 @@ pub struct DefinitionInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Copy)]
 pub enum DefinitionType {
     Class,
+    NamedClassExpression,
     Method,
     Function,
     NamedFunctionExpression,
@@ -116,6 +131,7 @@ impl DefinitionType {
     pub fn as_str(&self) -> &'static str {
         match self {
             DefinitionType::Class => "Class",
+            DefinitionType::NamedClassExpression => "NamedClassExpression",
             DefinitionType::Method => "Method",
             DefinitionType::Function => "Function",
             DefinitionType::NamedArrowFunction => "NamedArrowFunction",
@@ -127,6 +143,7 @@ impl DefinitionType {
     pub fn as_env_var(&self) -> &'static str {
         match &self {
             DefinitionType::Class => env_vars::CLASS_DEF_NAME,
+            DefinitionType::NamedClassExpression => env_vars::CLASS_EXPR_NAME,
             DefinitionType::Method => env_vars::METHOD_DEF_NAME,
             DefinitionType::Function => env_vars::FUNCTION_DEF_NAME,
             DefinitionType::NamedArrowFunction => env_vars::NAMED_ARROW_FUNC_DEF_NAME,
@@ -137,6 +154,7 @@ impl DefinitionType {
 
     pub fn from_node_kind(node_kind: &str) -> Option<DefinitionType> {
         match node_kind {
+            "class" => Some(DefinitionType::NamedClassExpression),
             "class_declaration" => Some(DefinitionType::Class),
             "method_definition" => Some(DefinitionType::Method),
             "function_declaration" => Some(DefinitionType::Function),

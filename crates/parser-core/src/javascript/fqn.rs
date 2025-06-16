@@ -48,10 +48,39 @@ fn compute_fqns_and_index_recursive<'a>(
 
     // 2. Check if node is a definition and compute its FQN with metadata
     match node_kind.as_ref() {
+
+        // Handle anonymous classes with a name assignment E.g with `const foo = class {}`
+        "class" => {
+            if let Some(parent) = node.parent() {
+                let parent_kind = parent.kind();
+                let name_node = 
+                if parent_kind == "variable_declarator" {
+                    parent.field("name")
+                } else if parent_kind == "field_definition"{
+                    parent.field("property")
+                } else {
+                    None
+                };
+
+                if let Some(name_node) = name_node {
+                    is_new_scope = true;
+                    let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                    new_scope_part = handle_named_declaration(
+                        &name_node,
+                        def_type,
+                        current_scope,
+                        node_fqn_map
+                    );
+                }
+            }
+        }
+
+        // Handle named declarations E.g with `* {}`
         "class_declaration" | "method_definition" | "function_declaration" | "generator_function_declaration" => {
             if let Some(name_node) = node.field("name") {
                 let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
-                (is_new_scope, new_scope_part) = handle_named_declaration(
+                is_new_scope = true;
+                new_scope_part = handle_named_declaration(
                     &name_node,
                     def_type,
                     current_scope,
@@ -60,13 +89,15 @@ fn compute_fqns_and_index_recursive<'a>(
             }
         }
         
+        // Handle anonymous declarations with a name assignment E.g with `() => {}`
         "arrow_function" | "function_expression" | "generator_function" => {
             if let Some(parent) = node.parent() {
                 let parent_kind = parent.kind();
                 if parent_kind == "variable_declarator" {
                     if let Some(name_node) = parent.field("name") {
                         let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
-                        (is_new_scope, new_scope_part) = handle_named_declaration(
+                        is_new_scope = true;
+                        new_scope_part = handle_named_declaration(
                             &name_node,
                             def_type,
                             current_scope,
@@ -76,7 +107,6 @@ fn compute_fqns_and_index_recursive<'a>(
                 }
             }
         }
-
         _ => {}
     }
 
@@ -98,27 +128,46 @@ fn compute_fqns_and_index_recursive<'a>(
     }
 }
 
+fn compute_metadata<'a>(name_node: &Node<'a, StrDoc<SupportLang>>, definition_type: DefinitionType) -> Option<&'a str> {
+    if definition_type == DefinitionType::Method {
+        let parent = name_node.parent().unwrap();
+        if parent.text().starts_with("get ") {
+            // println!("Parent text: {:?}", parent.text());
+            Some("METHOD_GETTER");
+        }
+        if parent.text().starts_with("set ") {
+            // println!("Parent text: {:?}", parent.text());
+            Some("METHOD_SETTER");
+        }
+    }
+    None
+}
+
 /// Helper function to create and insert FQN parts for a named node
 fn handle_named_declaration<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
     definition_type: DefinitionType,
     current_scope: &mut Vec<FQNPart>,
     node_fqn_map: &mut NodeFqnMap<'a>,
-) -> (bool, Option<FQNPart>) {
+) -> Option<FQNPart> {
 
     let name = name_node.text();
     let mut fqn_parts = current_scope.clone();
 
+    // TODO: Add metadata to FQNPart
+    let metadata = compute_metadata(name_node, definition_type);
+
     let new_part = FQNPart::new(
         definition_type.as_str().to_string(),
         name.to_string(),
-        Range::empty()
+        Range::empty(),
     );
+
     fqn_parts.push(new_part.clone());
 
     let name_range = (name_node.range().start, name_node.range().end);
     node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
 
     // Always return true to indicate a new scope part
-    (true, Some(new_part))
+    Some(new_part)
 }
