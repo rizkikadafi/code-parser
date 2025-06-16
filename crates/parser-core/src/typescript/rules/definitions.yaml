@@ -1,4 +1,4 @@
-id: javascript-definitions
+id: typescript-definitions
 language: typescript
 # This rule captures definitions and their signatures.
 

@@ -5,13 +5,14 @@ use std::{collections::HashMap, sync::LazyLock};
 
 pub const DEFINITIONS_YAML: &str = include_str!("./rules/definitions.yaml");
 
-pub static JAVASCRIPT_RULES: LazyLock<String> = LazyLock::new(|| format!("{}\n", DEFINITIONS_YAML));
+pub static TYPESCRIPT_RULES: LazyLock<String> =
+    LazyLock::new(|| format!("{}\n", DEFINITIONS_YAML));
 
 pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> =
-    LazyLock::new(|| load_rules_from_yaml(&JAVASCRIPT_RULES, SupportedLanguage::TypeScript));
+    LazyLock::new(|| load_rules_from_yaml(&TYPESCRIPT_RULES, SupportedLanguage::TypeScript));
 
 #[derive(Debug, PartialEq, Eq, Clone)]
-pub enum JavaScriptMatchKind {
+pub enum TypeScriptMatchKind {
     Assignment,
     Definition,
     Reference,
@@ -19,18 +20,18 @@ pub enum JavaScriptMatchKind {
     Other(String),
 }
 
-pub static RULE_ID_KIND_MAP: LazyLock<HashMap<&'static str, JavaScriptMatchKind>> =
+pub static RULE_ID_KIND_MAP: LazyLock<HashMap<&'static str, TypeScriptMatchKind>> =
     LazyLock::new(|| {
         let mut m = HashMap::new();
-        m.insert("javascript-definitions", JavaScriptMatchKind::Definition);
+        m.insert("typescript-definitions", TypeScriptMatchKind::Definition);
         m
     });
 
-impl JavaScriptMatchKind {
+impl TypeScriptMatchKind {
     pub fn from_rule_id(rule_id: &str) -> Self {
         RULE_ID_KIND_MAP
             .get(rule_id)
             .cloned()
-            .unwrap_or_else(|| JavaScriptMatchKind::Other(rule_id.to_string()))
+            .unwrap_or_else(|| TypeScriptMatchKind::Other(rule_id.to_string()))
     }
 }

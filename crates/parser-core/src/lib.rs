@@ -6,7 +6,7 @@
 pub mod analyzer;
 pub mod definitions;
 pub mod fqn;
-pub mod javascript;
+pub mod typescript;
 pub mod parser;
 pub mod ruby;
 pub mod rules;

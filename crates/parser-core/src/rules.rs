@@ -233,7 +233,7 @@ impl RuleManager {
                 ruby_rules.iter().collect()
             }
             SupportedLanguage::TypeScript => {
-                let ts_rules = &*crate::javascript::javascript_ast::RULES_CONFIG;
+                let ts_rules = &*crate::typescript::typescript_ast::RULES_CONFIG;
                 ts_rules.iter().collect()
             }
         }
