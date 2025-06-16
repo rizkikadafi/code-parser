@@ -302,7 +302,7 @@ mod tests {
         let unique_types = result
             .definitions
             .iter()
-            .map(|def| def.definition_type.clone())
+            .map(|def| def.definition_type)
             .collect::<std::collections::HashSet<_>>();
         println!("Unique Types: {:?}", unique_types.len());
         println!("Unique Types: {:?}", unique_types);
