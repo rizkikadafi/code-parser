@@ -1,6 +1,6 @@
 use crate::fqn::FQNPart;
-use crate::utils::Range;
 use crate::javascript::definitions::DefinitionType;
+use crate::utils::Range;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
@@ -9,25 +9,18 @@ use std::sync::Arc;
 
 pub type ByteRange = (usize, usize);
 
-pub type NodeFqnMap<'a> =
-    HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
+pub type NodeFqnMap<'a> = HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
 
 /// FQN indexing and computation functionality for Javascript
 /// This handles the core logic for building FQN maps from AST traversal
 /// Returns a tuple of (js_node_fqn_map) where:
 /// - js_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)
 
-pub fn build_fqn_and_node_indices<'a>(
-    ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> NodeFqnMap<'a> {
+pub fn build_fqn_and_node_indices<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> NodeFqnMap<'a> {
     let mut node_fqn_map = HashMap::new();
     let mut initial_scope: Vec<FQNPart> = Vec::new(); // Start with empty scope
 
-    compute_fqns_and_index_recursive(
-        &ast.root(),
-        &mut initial_scope,
-        &mut node_fqn_map,
-    );
+    compute_fqns_and_index_recursive(&ast.root(), &mut initial_scope, &mut node_fqn_map);
 
     node_fqn_map
 }
@@ -48,15 +41,13 @@ fn compute_fqns_and_index_recursive<'a>(
 
     // 2. Check if node is a definition and compute its FQN with metadata
     match node_kind.as_ref() {
-
         // Handle anonymous classes with a name assignment E.g with `const foo = class {}`
         "class" => {
             if let Some(parent) = node.parent() {
                 let parent_kind = parent.kind();
-                let name_node = 
-                if parent_kind == "variable_declarator" {
+                let name_node = if parent_kind == "variable_declarator" {
                     parent.field("name")
-                } else if parent_kind == "field_definition"{
+                } else if parent_kind == "field_definition" {
                     parent.field("property")
                 } else {
                     None
@@ -65,30 +56,25 @@ fn compute_fqns_and_index_recursive<'a>(
                 if let Some(name_node) = name_node {
                     is_new_scope = true;
                     let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
-                    new_scope_part = handle_named_declaration(
-                        &name_node,
-                        def_type,
-                        current_scope,
-                        node_fqn_map
-                    );
+                    new_scope_part =
+                        handle_named_declaration(&name_node, def_type, current_scope, node_fqn_map);
                 }
             }
         }
 
         // Handle named declarations E.g with `* {}`
-        "class_declaration" | "method_definition" | "function_declaration" | "generator_function_declaration" => {
+        "class_declaration"
+        | "method_definition"
+        | "function_declaration"
+        | "generator_function_declaration" => {
             if let Some(name_node) = node.field("name") {
                 let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 is_new_scope = true;
-                new_scope_part = handle_named_declaration(
-                    &name_node,
-                    def_type,
-                    current_scope,
-                    node_fqn_map
-                );
+                new_scope_part =
+                    handle_named_declaration(&name_node, def_type, current_scope, node_fqn_map);
             }
         }
-        
+
         // Handle anonymous declarations with a name assignment E.g with `() => {}`
         "arrow_function" | "function_expression" | "generator_function" => {
             if let Some(parent) = node.parent() {
@@ -101,7 +87,7 @@ fn compute_fqns_and_index_recursive<'a>(
                             &name_node,
                             def_type,
                             current_scope,
-                            node_fqn_map
+                            node_fqn_map,
                         );
                     }
                 }
@@ -128,7 +114,10 @@ fn compute_fqns_and_index_recursive<'a>(
     }
 }
 
-fn compute_metadata<'a>(name_node: &Node<'a, StrDoc<SupportLang>>, definition_type: DefinitionType) -> Option<&'a str> {
+fn compute_metadata<'a>(
+    name_node: &Node<'a, StrDoc<SupportLang>>,
+    definition_type: DefinitionType,
+) -> Option<&'a str> {
     if definition_type == DefinitionType::Method {
         let parent = name_node.parent().unwrap();
         if parent.text().starts_with("get ") {
@@ -150,7 +139,6 @@ fn handle_named_declaration<'a>(
     current_scope: &mut Vec<FQNPart>,
     node_fqn_map: &mut NodeFqnMap<'a>,
 ) -> Option<FQNPart> {
-
     let name = name_node.text();
     let mut fqn_parts = current_scope.clone();
 

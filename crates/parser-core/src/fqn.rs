@@ -41,7 +41,11 @@ impl<T, M> FQNPart<T, M> {
 
 impl Fqn<FQNPart<String>> {
     pub fn to_string(&self, separator: &str) -> String {
-        self.parts.iter().map(|part| part.node_name.clone()).collect::<Vec<_>>().join(separator)
+        self.parts
+            .iter()
+            .map(|part| part.node_name.clone())
+            .collect::<Vec<_>>()
+            .join(separator)
     }
 }
 
@@ -74,7 +78,7 @@ impl<T> Fqn<T> {
     /// Check if the FQN is empty
     pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
-    } 
+    }
 }
 
 #[cfg(test)]

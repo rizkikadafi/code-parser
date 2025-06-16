@@ -231,7 +231,7 @@ impl RuleManager {
                 // Load Ruby-specific rules (class definitions, method definitions, etc.)
                 let ruby_rules = &*crate::ruby::ruby_ast::RULES_CONFIG;
                 ruby_rules.iter().collect()
-            },
+            }
             SupportedLanguage::JavaScript => {
                 let js_rules = &*crate::javascript::javascript_ast::RULES_CONFIG;
                 js_rules.iter().collect()

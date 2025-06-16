@@ -1,11 +1,11 @@
-use crate::fqn::{Fqn, FQNPart};
+use crate::fqn::{FQNPart, Fqn};
 use crate::javascript::fqn::{ByteRange, NodeFqnMap};
 use crate::javascript::javascript_ast::JavaScriptMatchKind;
 use crate::rules::{MatchInfo, MatchWithNodes};
 use rustc_hash::FxHashMap;
 use std::collections::HashMap;
-use std::sync::LazyLock;
 use std::sync::Arc;
+use std::sync::LazyLock;
 
 /// Type-safe constants for capture variable names used in JS rule definitions
 pub mod env_vars {
@@ -148,7 +148,9 @@ impl DefinitionType {
             DefinitionType::Function => env_vars::FUNCTION_DEF_NAME,
             DefinitionType::NamedArrowFunction => env_vars::NAMED_ARROW_FUNC_DEF_NAME,
             DefinitionType::NamedFunctionExpression => env_vars::NAMED_FUNC_EXP_NAME,
-            DefinitionType::NamedGeneratorFunctionExpression => env_vars::NAMED_GENERATOR_FUNC_DEF_NAME,
+            DefinitionType::NamedGeneratorFunctionExpression => {
+                env_vars::NAMED_GENERATOR_FUNC_DEF_NAME
+            }
         }
     }
 
@@ -165,7 +167,6 @@ impl DefinitionType {
             _ => None,
         }
     }
-
 }
 
 /// Unified entry point for finding definitions with FQN computation
@@ -191,13 +192,12 @@ pub fn find_definitions(
 }
 
 /// Create a FQN from a byte range and a NodeFqnMap (lookup)
-fn from_node_fqn_map<'a>(
-    byte_range: ByteRange,
-    fqn_map: &NodeFqnMap<'a>,
-) -> Option<Fqn<FQNPart>> {
-    fqn_map.get(&byte_range).map(|(_name_node, fqn_parts_arc)| {
-        Fqn { parts: Arc::new((*fqn_parts_arc).iter().cloned().collect()) }
-    })
+fn from_node_fqn_map<'a>(byte_range: ByteRange, fqn_map: &NodeFqnMap<'a>) -> Option<Fqn<FQNPart>> {
+    fqn_map
+        .get(&byte_range)
+        .map(|(_name_node, fqn_parts_arc)| Fqn {
+            parts: Arc::new((*fqn_parts_arc).iter().cloned().collect()),
+        })
 }
 
 /// Extract definition information that combines DefinitionExtractor with FQN computation
