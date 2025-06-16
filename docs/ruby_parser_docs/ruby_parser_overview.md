@@ -101,7 +101,7 @@ The FQN system provides *semantic context* (where am I in the codebase?) while t
 | Component | Responsibility | Key Types |
 |-----------|---------------|-----------|
 | **`ruby_ast.rs`** | YAML rule loading, rule-to-kind mapping | `RubyMatchKind`, `RULES_CONFIG` |
-| **`fqn.rs`** | FQN computation, AST traversal, node indexing | `RubyFqn`, `RubyFqnMetadata`, `RubyNodeFqnMap` |
+| **`fqn.rs`** | FQN computation, AST traversal, node indexing | `RubyFqn`, `RubyFqnPart`, `RubyNodeFqnMap` |
 | **`definitions.rs`** | Definition extraction, type classification | `DefinitionInfo`, `DefinitionType`, `DefinitionExtractor` |
 | **`analyzer.rs`** | Main API, result aggregation | `RubyAnalyzer`, `RubyAnalysisResult` |
 
@@ -142,52 +142,41 @@ See [fqn.md](../docs/fqn.md) for what a FQN is and for more details.
 
 ### Data Structures
 
-#### RubyFqnMetadata
-Contains metadata about each FQN part:
-
-```rust
-pub struct RubyFqnMetadata {
-    pub ast_node_kind: String,      // "class", "module", "method", etc.
-    pub byte_range: ByteRange,       // Position in source code
-}
-```
-
 #### RubyFqnPart
 A single component of an FQN with metadata:
 
 ```rust
-pub type RubyFqnPart = FQNPart<String, RubyFqnMetadata>;
+pub type RubyFqnPart = FQNPart<String>;
 
 // Example: Class part for "User" class
 RubyFqnPart {
     node_type: "Class".to_string(),
     node_name: "User".to_string(),
-    metadata: Some(RubyFqnMetadata {
-        ast_node_kind: "class".to_string(),
-        byte_range: (45, 49),
-    })
+    range: Range::new(Position::new(10, 20), Position::new(10, 25), (45, 49)),
 }
 ```
 
 #### RubyFqn
-Complete FQN with all parts:
+Complete FQN with all parts using SmallVec for memory efficiency:
 
 ```rust
-pub type RubyFqn = Fqn<RubyFqnPart>;
+pub struct RubyFqn {
+    pub parts: Arc<SmallVec<[RubyFqnPart; 8]>>,
+}
 
 // Example: "Authentication::User::initialize"
 RubyFqn {
-    parts: Arc<Vec<RubyFqnPart>>[
-        RubyFqnPart { node_type: "Module", node_name: "Authentication", metadata: ... },
-        RubyFqnPart { node_type: "Class", node_name: "User", metadata: ... },
-        RubyFqnPart { node_type: "Method", node_name: "initialize", metadata: ... },
+    parts: Arc<SmallVec<[RubyFqnPart; 8]>>[
+        RubyFqnPart { node_type: "Module", node_name: "Authentication", range: ... },
+        RubyFqnPart { node_type: "Class", node_name: "User", range: ... },
+        RubyFqnPart { node_type: "Method", node_name: "initialize", range: ... },
     ]
 }
 ```
 
 ### FQN Building Algorithm
 
-The `build_fqn_and_node_indices()` function traverses the AST and builds two data structures:
+The `build_fqn_and_node_indices()` function uses an iterative stack-based traversal to walk the AST and builds two data structures:
 
 ```mermaid
 graph TD
@@ -258,12 +247,12 @@ graph LR
 
 #### Resulting FQN Map Entries
 
-| Byte Range | Definition | FQN Parts | Metadata |
-|------------|------------|-----------|----------|
-| `(7, 21)` | `Authentication` | `[Module: Authentication]` | `{ast_node_kind: "module"}` |
-| `(28, 32)` | `User` | `[Module: Authentication, Class: User]` | `{ast_node_kind: "class"}` |
-| `(43, 53)` | `initialize` | `[Module: Authentication, Class: User, Method: initialize]` | `{ast_node_kind: "method"}` |
-| `(89, 102)` | `find_by_email` | `[Module: Authentication, Class: User, SingletonMethod: find_by_email]` | `{ast_node_kind: "singleton_method"}` |
+| Byte Range | Definition | FQN Parts | Node Type |
+|------------|------------|-----------|-----------|
+| `(7, 21)` | `Authentication` | `[Module: Authentication]` | `Module` |
+| `(28, 32)` | `User` | `[Module: Authentication, Class: User]` | `Class` |
+| `(43, 53)` | `initialize` | `[Module: Authentication, Class: User, Method: initialize]` | `Method` |
+| `(89, 102)` | `find_by_email` | `[Module: Authentication, Class: User, SingletonMethod: find_by_email]` | `SingletonMethod` |
 
 #### Data Structure Output
 
@@ -272,28 +261,22 @@ graph LR
 ruby_node_fqn_map = HashMap {
     (7, 21) => (
         name_node,  // "Authentication" node
-        Arc<Vec<RubyFqnPart>>[
+        Arc<SmallVec<[RubyFqnPart; 8]>>[
             RubyFqnPart {
                 node_type: "Module",
                 node_name: "Authentication",
-                metadata: RubyFqnMetadata {
-                    ast_node_kind: "module",
-                    byte_range: (7, 21),
-                }
+                range: Range::new(Position::new(1, 7), Position::new(1, 21), (7, 21)),
             }
         ]
     ),
     (28, 32) => (
         name_node,  // "User" node  
-        Arc<Vec<RubyFqnPart>>[
+        Arc<SmallVec<[RubyFqnPart; 8]>>[
             RubyFqnPart { /* Authentication module */ },
             RubyFqnPart {
                 node_type: "Class", 
                 node_name: "User",
-                metadata: RubyFqnMetadata {
-                    ast_node_kind: "class",
-                    byte_range: (28, 32),
-                }
+                range: Range::new(Position::new(2, 28), Position::new(2, 32), (28, 32)),
             }
         ]
     ),
