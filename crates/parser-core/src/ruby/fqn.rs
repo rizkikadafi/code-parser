@@ -1,24 +1,10 @@
 use crate::fqn::{FQNPart, Fqn};
-use crate::utils::{Position, Range};
+use crate::utils::{Position, Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
-
-/// Helper function to convert a tree-sitter node to a Range
-/// This extracts both line/column information and byte offsets
-fn node_to_range(node: &Node<StrDoc<SupportLang>>) -> Range {
-    let start_pos = node.start_pos();
-    let end_pos = node.end_pos();
-    let byte_range = node.range();
-
-    Range::new(
-        Position::new(start_pos.line(), start_pos.column(node)),
-        Position::new(end_pos.line(), end_pos.column(node)),
-        (byte_range.start, byte_range.end),
-    )
-}
 
 /// Ruby-specific metadata for FQN parts
 /// Contains information about the AST node that created this FQN part

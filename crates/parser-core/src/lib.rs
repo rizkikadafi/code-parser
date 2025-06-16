@@ -8,6 +8,7 @@ pub mod definitions;
 pub mod fqn;
 pub mod parser;
 pub mod ruby;
+pub mod python;
 pub mod rules;
 pub mod utils;
 

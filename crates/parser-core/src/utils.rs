@@ -1,6 +1,9 @@
 //! Common utilities and types for the parser core
 
 use serde::{Deserialize, Serialize};
+use ast_grep_core::{Node};
+use ast_grep_core::tree_sitter::StrDoc;
+use ast_grep_language::SupportLang;
 
 /// Represents a position in source code (line, column)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -66,6 +69,19 @@ pub fn compare_positions(p1: &Position, p2: &Position) -> std::cmp::Ordering {
     p1.line
         .cmp(&p2.line)
         .then_with(|| p1.column.cmp(&p2.column))
+}
+
+/// Convert a tree-sitter node to a Range
+pub fn node_to_range(node: &Node<StrDoc<SupportLang>>) -> Range {
+    let start_pos = node.start_pos();
+    let end_pos = node.end_pos();
+    let byte_range = node.range();
+
+    Range::new(
+        Position::new(start_pos.line(), start_pos.column(node)),
+        Position::new(end_pos.line(), end_pos.column(node)),
+        (byte_range.start, byte_range.end),
+    )
 }
 
 #[cfg(test)]

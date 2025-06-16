@@ -1,0 +1,33 @@
+id: python-definitions
+language: python
+
+rule:
+  any:
+    # Class definition: capture class name
+    - kind: class_definition
+      has:
+        field: name
+        kind: identifier
+        pattern: $CLASS_DEF_NAME
+
+    # Function definition: capture function name (includes async functions)
+    - kind: function_definition
+      has:
+        field: name
+        kind: identifier
+        pattern: $FUNCTION_DEF_NAME
+
+    # Lambda definitions: capture lambda expressions assigned to variables
+    - all:
+        - kind: assignment
+        - has:
+            field: left
+            any:
+              - kind: identifier
+                pattern: $LAMBDA_VARIABLE_NAME
+              - kind: attribute
+                pattern: $LAMBDA_ATTRIBUTE_NAME
+        - has:
+            field: right
+            kind: lambda
+        - pattern: $LAMBDA_DEF

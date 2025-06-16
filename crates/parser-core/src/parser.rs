@@ -113,6 +113,11 @@ define_languages! {
         // eg. for typescript, we have both "typescript" and "javascript"
         // since the typescript parser can parse both javascript and typescript files
         names: ["ruby"]
+    },
+    Python {
+        name: "python",
+        extensions: ["py"],
+        names: ["python"]
     }
 }
 
@@ -218,10 +223,11 @@ mod tests {
     #[test]
     fn test_supported_language_conversion() {
         assert_eq!(SupportedLanguage::Ruby.as_str(), "ruby");
+        assert_eq!(SupportedLanguage::Python.as_str(), "python");
     }
 
     #[test]
-    fn test_all_file_extensions() {
+    fn test_all_ruby_file_extensions() {
         let extensions = SupportedLanguage::Ruby.file_extensions();
         assert!(extensions.contains(&"rb"));
         assert!(extensions.contains(&"rbw"));
@@ -231,10 +237,21 @@ mod tests {
     }
 
     #[test]
+    fn test_all_python_file_extensions() {
+        let extensions = SupportedLanguage::Python.file_extensions();
+        assert!(extensions.contains(&"py"));
+        assert_eq!(extensions.len(), 1);
+    }
+
+    #[test]
     fn test_language_detection() {
         assert_eq!(
             detect_language_from_path("test.rb").unwrap(),
             SupportedLanguage::Ruby
+        );
+        assert_eq!(
+            detect_language_from_path("test.py").unwrap(),
+            SupportedLanguage::Python
         );
         assert!(detect_language_from_path("unknown.xyz").is_err());
     }
@@ -258,6 +275,10 @@ mod tests {
             detect_language_from_extension("gemspec").unwrap(),
             SupportedLanguage::Ruby
         );
+        assert_eq!(
+            detect_language_from_extension("py").unwrap(),
+            SupportedLanguage::Python
+        );
 
         // Test error case
         assert!(detect_language_from_extension("unknown").is_err());
@@ -267,6 +288,10 @@ mod tests {
         assert_eq!(
             detect_language_from_extension("rb").unwrap(),
             detect_language_from_path("test.rb").unwrap()
+        );
+        assert_eq!(
+            detect_language_from_extension("py").unwrap(),
+            detect_language_from_path("test.py").unwrap()
         );
     }
 
@@ -314,6 +339,19 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_simple_python() -> Result<()> {
+        let parser = GenericParser::default_for_language(SupportedLanguage::Python);
+        let code = "class Test:\n  def hello(self):\n    print('world')\n";
+        let result = parser.parse(code, Some("test.py"))?;
+
+        assert_eq!(result.language, SupportedLanguage::Python);
+        assert_eq!(result.file_path.as_deref(), Some("test.py"));
+        assert!(!result.ast.root().text().is_empty());
+
+        Ok(())
+    }
+
+    #[test]
     fn test_load_rules_from_yaml() {
         // Test that the function exists and can handle basic cases
         // The actual YAML format is complex, so we just test basic functionality
@@ -339,6 +377,7 @@ rule:
     #[test]
     fn test_display_implementation() {
         assert_eq!(format!("{}", SupportedLanguage::Ruby), "ruby");
+        assert_eq!(format!("{}", SupportedLanguage::Python), "python");
     }
 
     #[test]
@@ -398,6 +437,8 @@ rule:
     fn test_to_support_lang() {
         let ruby_lang = SupportedLanguage::Ruby.to_support_lang();
         assert_eq!(ruby_lang, SupportLang::Ruby);
+        let python_lang = SupportedLanguage::Python.to_support_lang();
+        assert_eq!(python_lang, SupportLang::Python);
     }
 
     #[test]
