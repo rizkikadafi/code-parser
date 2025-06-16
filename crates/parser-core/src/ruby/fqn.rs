@@ -51,6 +51,9 @@ pub type RubyFqnPart = FQNPart<RubyFqnPartType>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RubyFqn {
+    /// Note: we use a SmallVec here because FQN parts shouldn't be too deep
+    /// SmallVec will automatically spill over to the heap if it exceeds 8 elements
+    /// https://crates.io/crates/smallvec
     pub parts: Arc<SmallVec<[RubyFqnPart; 8]>>,
 }
 
