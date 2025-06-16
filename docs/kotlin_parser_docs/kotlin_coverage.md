@@ -1,0 +1,33 @@
+# Kotlin Definitions Coverage
+
+This document provides an overview of Kotlin definitions that are currently captured by our parser, along with definitions that should be added in future iterations.
+
+> See the [Kotlin Parser](kotlin_parser_overview.md) documentation for how the parser works.
+
+## Currently Supported Definitions
+
+| Definition Type | Status | Description | Example | Capture Variables | FQN Support |
+|----------------|--------|-------------|---------|-------------------|-------------|
+| **Package** | ✅ Supported | Package declarations | `package com.example` | `PACKAGE_NAME` | ✅ Full |
+| **Class** | ✅ Supported | Class declarations | `class MyClass` | `CLASS_DEF_NAME` | ✅ Full |
+| **Interface** | ✅ Supported | Interface declarations | `interface Repository<T>` | `CLASS_DEF_NAME` | ✅ Full |
+| **Function** | ✅ Supported | Function declarations | `fun myFunction()` | `FUNCTION_DEF_NAME` | ✅ Full |
+| **Property** | ✅ Supported | Property declarations | `val myProperty: Int` | `PROPERTY_DEF_NAME` | ✅ Full |
+| **Companion Object** | ✅ Supported | Companion object declarations | `companion object` | `COMPANION_OBJECT_DEF` | ✅ Full |
+| **Constructor** | ✅ Supported | Constructor declarations | `constructor()` | `CONSTRUCTOR_DEF` | ✅ Full |
+| **Data Class** | ✅ Supported | Data class declarations | `data class User` | `CLASS_DEF_NAME` | ✅ Full |
+| **Sealed Class** | ✅ Supported | Sealed class declarations | `sealed class Result` | `CLASS_DEF_NAME` | ✅ Full |
+| **Top-Level Function** | ✅ Supported | Functions outside classes | `fun main()` | `FUNCTION_DEF_NAME` | ✅ Full |
+| **Top-Level Property** | ✅ Supported | Properties outside classes | `val VERSION = "1.0"` | `PROPERTY_DEF_NAME` | ✅ Full |
+
+## Missing Definitions (Future Roadmap)
+
+| Definition Type | Description | Example | Complexity | Notes |
+|----------------|-------------|---------|------------|-------|
+| **Object** | Object declarations | `object Singleton` | Medium | Important for singleton pattern |
+| **Enum Class** | Enum class definitions | `enum class Status` | Medium | Important for enum resolution |
+| **Annotation Class** | Annotation class declarations | `annotation class Test` | Medium | Important for metadata and testing | 
+| **Extension Property** | Extension property declarations | `val String.lastChar: Char` | Medium | Similar to extension functions |
+| **Type Alias** | Type alias declarations | `typealias UserId = String` | Low | Useful for type resolution |
+| **Method Overloading** | Multiple methods with same name | `fun add(a: Int)` and `fun add(a: String)` | High | Requires parameter type resolution |
+| **Constructor Overloading** | Multiple constructors | `constructor(a: Int)` and `constructor(a: String)` | High | Requires parameter type resolution |
