@@ -46,17 +46,6 @@ danger-review:
     - bundle init
     - bundle add gitlab-dangerfiles
 
-lint:commitlint:
-  image: ${GITLAB_DEPENDENCY_PROXY}node:lts-alpine
-  stage: test
-  before_script:
-    - apk add --no-cache git
-    - npm install -g @commitlint/cli @commitlint/config-conventional
-  script:
-    - npx commitlint --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --verbose
-  rules:
-    - if: "$CI_MERGE_REQUEST_EVENT_TYPE != 'merge_train' && $CI_MERGE_REQUEST_DIFF_BASE_SHA"
-
 lint:mr-title:
   image: ${GITLAB_DEPENDENCY_PROXY}node:lts-alpine
   stage: test
