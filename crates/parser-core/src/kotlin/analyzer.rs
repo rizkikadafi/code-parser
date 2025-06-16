@@ -1,4 +1,11 @@
-use crate::{kotlin::{definitions::{find_definitions, KotlinDefinitionType}, fqn::{build_fqn_and_node_indices, KotlinFqn}}, rules::MatchWithNodes, AnalysisResult, Analyzer, ParseResult, Result};
+use crate::{
+    kotlin::{
+        definitions::{find_definitions, KotlinDefinitionType},
+        fqn::{build_fqn_and_node_indices, KotlinFqn},
+    },
+    rules::MatchWithNodes,
+    AnalysisResult, Analyzer, ParseResult, Result,
+};
 
 pub type KotlinAnalyzer = Analyzer<KotlinDefinitionType, KotlinFqn>;
 
@@ -19,7 +26,10 @@ impl KotlinAnalyzer {
 
 #[cfg(test)]
 mod tests {
-    use crate::{parser::GenericParser, rules::run_rules, DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage};
+    use crate::{
+        parser::GenericParser, rules::run_rules, DefinitionLookup, LanguageParser, RuleManager,
+        SupportedLanguage,
+    };
 
     use super::*;
 
@@ -38,12 +48,42 @@ mod tests {
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
 
-        assert_eq!(result.definitions_of_type(&KotlinDefinitionType::Class).len(), 3);
-        assert_eq!(result.definitions_of_type(&KotlinDefinitionType::Function).len(), 5);
-        assert_eq!(result.definitions_of_type(&KotlinDefinitionType::Property).len(), 8);
-        assert_eq!(result.definitions_of_type(&KotlinDefinitionType::Constructor).len(), 4);
-        assert_eq!(result.definitions_of_type(&KotlinDefinitionType::CompanionObject).len(), 2);
-        assert_eq!(result.definitions_of_type(&KotlinDefinitionType::Package).len(), 1);
+        assert_eq!(
+            result
+                .definitions_of_type(&KotlinDefinitionType::Class)
+                .len(),
+            3
+        );
+        assert_eq!(
+            result
+                .definitions_of_type(&KotlinDefinitionType::Function)
+                .len(),
+            5
+        );
+        assert_eq!(
+            result
+                .definitions_of_type(&KotlinDefinitionType::Property)
+                .len(),
+            8
+        );
+        assert_eq!(
+            result
+                .definitions_of_type(&KotlinDefinitionType::Constructor)
+                .len(),
+            4
+        );
+        assert_eq!(
+            result
+                .definitions_of_type(&KotlinDefinitionType::CompanionObject)
+                .len(),
+            2
+        );
+        assert_eq!(
+            result
+                .definitions_of_type(&KotlinDefinitionType::Package)
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -60,7 +100,10 @@ mod tests {
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
 
-        println!("ComprehensiveKotlinDefinitions.kt analyzer counts: {:?}", result.count_by_type());
+        println!(
+            "ComprehensiveKotlinDefinitions.kt analyzer counts: {:?}",
+            result.count_by_type()
+        );
 
         validate_definition_exists(&result, "com.project.access", KotlinDefinitionType::Package);
 
@@ -83,10 +126,20 @@ mod tests {
         validate_definition_exists(&result, "validateAccess", KotlinDefinitionType::Function);
         validate_definition_exists(&result, "revokeAccess", KotlinDefinitionType::Function);
 
-        validate_definition_exists_with_count(&result, "<init>", KotlinDefinitionType::Constructor, 4);
-        validate_definition_exists_with_count(&result, "Companion", KotlinDefinitionType::CompanionObject, 2);
-        
-        validate_definition_exists(&result, "main", KotlinDefinitionType::Function);   
+        validate_definition_exists_with_count(
+            &result,
+            "<init>",
+            KotlinDefinitionType::Constructor,
+            4,
+        );
+        validate_definition_exists_with_count(
+            &result,
+            "Companion",
+            KotlinDefinitionType::CompanionObject,
+            2,
+        );
+
+        validate_definition_exists(&result, "main", KotlinDefinitionType::Function);
     }
 
     #[test]
@@ -104,17 +157,45 @@ mod tests {
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
 
-        validate_definition_exists(&result, "com.gitlab.plugin.lsp.services", KotlinDefinitionType::Package);
-        validate_definition_exists(&result, "GitLabLanguageServerService", KotlinDefinitionType::Class);
-        validate_definition_exists(&result, "GitLabLanguageServerExtension", KotlinDefinitionType::Class);
-        validate_definition_exists(&result, "GitLabLanguageServerIde", KotlinDefinitionType::Class);
-        validate_definition_exists(&result, "GitLabLanguageServerInitializationOptions", KotlinDefinitionType::Class);
+        validate_definition_exists(
+            &result,
+            "com.gitlab.plugin.lsp.services",
+            KotlinDefinitionType::Package,
+        );
+        validate_definition_exists(
+            &result,
+            "GitLabLanguageServerService",
+            KotlinDefinitionType::Class,
+        );
+        validate_definition_exists(
+            &result,
+            "GitLabLanguageServerExtension",
+            KotlinDefinitionType::Class,
+        );
+        validate_definition_exists(
+            &result,
+            "GitLabLanguageServerIde",
+            KotlinDefinitionType::Class,
+        );
+        validate_definition_exists(
+            &result,
+            "GitLabLanguageServerInitializationOptions",
+            KotlinDefinitionType::Class,
+        );
 
         // GitLabLanguageServerService properties
         validate_definition_exists(&result, "project", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "coroutineScope", KotlinDefinitionType::Property);
-        validate_definition_exists(&result, "languageStartedPublisher", KotlinDefinitionType::Property);
-        validate_definition_exists(&result, "languageServerBinaryUtil", KotlinDefinitionType::Property);
+        validate_definition_exists(
+            &result,
+            "languageStartedPublisher",
+            KotlinDefinitionType::Property,
+        );
+        validate_definition_exists(
+            &result,
+            "languageServerBinaryUtil",
+            KotlinDefinitionType::Property,
+        );
         validate_definition_exists(&result, "logger", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "logExecutor", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "currentProcess", KotlinDefinitionType::Property);
@@ -123,8 +204,17 @@ mod tests {
         validate_definition_exists(&result, "lspServer", KotlinDefinitionType::Property);
 
         // GitLabLanguageServerService companion
-        validate_definition_exists_with_count(&result, "Companion", KotlinDefinitionType::CompanionObject, 1);
-        validate_definition_exists(&result, "LANGUAGE_SERVER_STARTED_TIMEOUT_SECONDS", KotlinDefinitionType::Property);
+        validate_definition_exists_with_count(
+            &result,
+            "Companion",
+            KotlinDefinitionType::CompanionObject,
+            1,
+        );
+        validate_definition_exists(
+            &result,
+            "LANGUAGE_SERVER_STARTED_TIMEOUT_SECONDS",
+            KotlinDefinitionType::Property,
+        );
 
         // GitLabLanguageServerService methods
         validate_definition_exists(&result, "dispose", KotlinDefinitionType::Function);
@@ -132,11 +222,19 @@ mod tests {
         validate_definition_exists(&result, "stopServer", KotlinDefinitionType::Function);
         validate_definition_exists(&result, "restart", KotlinDefinitionType::Function);
         validate_definition_exists(&result, "createProcess", KotlinDefinitionType::Function);
-        validate_definition_exists(&result, "resolvePluginRelativePath", KotlinDefinitionType::Function);
+        validate_definition_exists(
+            &result,
+            "resolvePluginRelativePath",
+            KotlinDefinitionType::Function,
+        );
         validate_definition_exists(&result, "startLogPull", KotlinDefinitionType::Function);
         validate_definition_exists(&result, "initializeParams", KotlinDefinitionType::Function);
 
-        validate_definition_exists(&result, "injectHttpProxyEnvironmentVariables", KotlinDefinitionType::Function);
+        validate_definition_exists(
+            &result,
+            "injectHttpProxyEnvironmentVariables",
+            KotlinDefinitionType::Function,
+        );
     }
 
     #[test]
@@ -154,7 +252,11 @@ mod tests {
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
 
-        validate_definition_exists(&result, "com.gitlab.eclipse.lsp.plugins", KotlinDefinitionType::Package);
+        validate_definition_exists(
+            &result,
+            "com.gitlab.eclipse.lsp.plugins",
+            KotlinDefinitionType::Package,
+        );
 
         validate_definition_exists(&result, "PluginRegistry", KotlinDefinitionType::Class);
 
@@ -165,19 +267,46 @@ mod tests {
         validate_definition_exists(&result, "register", KotlinDefinitionType::Function);
     }
 
-    fn validate_definition_exists(result: &KotlinAnalyzerResult, name: &str, expected_type: KotlinDefinitionType) {
+    fn validate_definition_exists(
+        result: &KotlinAnalyzerResult,
+        name: &str,
+        expected_type: KotlinDefinitionType,
+    ) {
         let defs = result.definitions_by_name(name);
 
         assert!(!defs.is_empty(), "Should find {} definition", name);
-        assert!(defs[0].definition_type == expected_type, "Definition type mismatch for {}, expected {:?}, got {:?}", name, expected_type, defs[0].definition_type);
+        assert!(
+            defs[0].definition_type == expected_type,
+            "Definition type mismatch for {}, expected {:?}, got {:?}",
+            name,
+            expected_type,
+            defs[0].definition_type
+        );
         assert_eq!(defs.len(), 1, "Should find exactly 1 {} definition", name);
     }
 
-    fn validate_definition_exists_with_count(result: &KotlinAnalyzerResult, name: &str, expected_type: KotlinDefinitionType, expected_count: usize) {
+    fn validate_definition_exists_with_count(
+        result: &KotlinAnalyzerResult,
+        name: &str,
+        expected_type: KotlinDefinitionType,
+        expected_count: usize,
+    ) {
         let defs = result.definitions_by_name(name);
 
         assert!(!defs.is_empty(), "Should find {} definition", name);
-        assert!(defs[0].definition_type == expected_type, "Definition type mismatch for {}, expected {:?}, got {:?}", name, expected_type, defs[0].definition_type);
-        assert_eq!(defs.len(), expected_count, "Should find exactly {} {} definitions", expected_count, name);
+        assert!(
+            defs[0].definition_type == expected_type,
+            "Definition type mismatch for {}, expected {:?}, got {:?}",
+            name,
+            expected_type,
+            defs[0].definition_type
+        );
+        assert_eq!(
+            defs.len(),
+            expected_count,
+            "Should find exactly {} {} definitions",
+            expected_count,
+            name
+        );
     }
 }

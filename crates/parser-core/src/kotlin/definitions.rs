@@ -68,7 +68,8 @@ pub fn find_definitions(
 
     for match_item in matches {
         // Only process definition matches
-        if KotlinMatchKind::from_rule_id(&match_item.match_info.rule_id) != KotlinMatchKind::Definition
+        if KotlinMatchKind::from_rule_id(&match_item.match_info.rule_id)
+            != KotlinMatchKind::Definition
         {
             continue;
         }
@@ -213,8 +214,8 @@ fn find_fqn_for_definition(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::kotlin::fqn::{build_fqn_and_node_indices, kotlin_fqn_to_string};
+    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::rules::{run_rules, RuleManager};
 
     /// Helper function to test a definition type with a code snippet
@@ -272,7 +273,8 @@ mod tests {
             assert!(
                 !matching_defs.is_empty(),
                 "Could not find definition: {} of type {:?}",
-                expected_name, expected_type
+                expected_name,
+                expected_type
             );
 
             let matching_def = matching_defs
@@ -306,10 +308,26 @@ mod tests {
             }
             "#,
             vec![
-                ("com.example.test", KotlinDefinitionType::Package, "com.example.test"),
-                ("MyClass", KotlinDefinitionType::Class, "com.example.test.MyClass"),
-                ("MY_CONSTANT", KotlinDefinitionType::Property, "com.example.test.MY_CONSTANT"),
-                ("myProperty", KotlinDefinitionType::Property, "com.example.test.MyClass.myProperty"),
+                (
+                    "com.example.test",
+                    KotlinDefinitionType::Package,
+                    "com.example.test",
+                ),
+                (
+                    "MyClass",
+                    KotlinDefinitionType::Class,
+                    "com.example.test.MyClass",
+                ),
+                (
+                    "MY_CONSTANT",
+                    KotlinDefinitionType::Property,
+                    "com.example.test.MY_CONSTANT",
+                ),
+                (
+                    "myProperty",
+                    KotlinDefinitionType::Property,
+                    "com.example.test.MyClass.myProperty",
+                ),
             ],
             "Package with class and property",
         );
@@ -331,10 +349,26 @@ mod tests {
             "#,
             vec![
                 ("MyClass", KotlinDefinitionType::Class, "MyClass"),
-                ("<init>", KotlinDefinitionType::Constructor, "MyClass.<init>"),
-                ("myConstructorParameter", KotlinDefinitionType::Property, "MyClass.myConstructorParameter"),
-                ("myProperty", KotlinDefinitionType::Property, "MyClass.myProperty"),                
-                ("myMethod", KotlinDefinitionType::Function, "MyClass.myMethod"),
+                (
+                    "<init>",
+                    KotlinDefinitionType::Constructor,
+                    "MyClass.<init>",
+                ),
+                (
+                    "myConstructorParameter",
+                    KotlinDefinitionType::Property,
+                    "MyClass.myConstructorParameter",
+                ),
+                (
+                    "myProperty",
+                    KotlinDefinitionType::Property,
+                    "MyClass.myProperty",
+                ),
+                (
+                    "myMethod",
+                    KotlinDefinitionType::Function,
+                    "MyClass.myMethod",
+                ),
             ],
             "Basic class with property and method",
         );
@@ -356,9 +390,21 @@ mod tests {
             "#,
             vec![
                 ("MyClass", KotlinDefinitionType::Class, "MyClass"),
-                ("Companion", KotlinDefinitionType::CompanionObject, "MyClass.Companion"),
-                ("myProperty", KotlinDefinitionType::Property, "MyClass.Companion.myProperty"),
-                ("myMethod", KotlinDefinitionType::Function, "MyClass.Companion.myMethod"),
+                (
+                    "Companion",
+                    KotlinDefinitionType::CompanionObject,
+                    "MyClass.Companion",
+                ),
+                (
+                    "myProperty",
+                    KotlinDefinitionType::Property,
+                    "MyClass.Companion.myProperty",
+                ),
+                (
+                    "myMethod",
+                    KotlinDefinitionType::Function,
+                    "MyClass.Companion.myMethod",
+                ),
             ],
             "Class with companion object",
         );
@@ -380,8 +426,16 @@ mod tests {
             "#,
             vec![
                 ("MyClass", KotlinDefinitionType::Class, "MyClass"),
-                ("<init>", KotlinDefinitionType::Constructor, "MyClass.<init>"),
-                ("<init>", KotlinDefinitionType::Constructor, "MyClass.<init>"),
+                (
+                    "<init>",
+                    KotlinDefinitionType::Constructor,
+                    "MyClass.<init>",
+                ),
+                (
+                    "<init>",
+                    KotlinDefinitionType::Constructor,
+                    "MyClass.<init>",
+                ),
             ],
             "Class with multiple constructors",
         );
@@ -403,9 +457,21 @@ mod tests {
             "#,
             vec![
                 ("OuterClass", KotlinDefinitionType::Class, "OuterClass"),
-                ("InnerClass", KotlinDefinitionType::Class, "OuterClass.InnerClass"),
-                ("myProperty", KotlinDefinitionType::Property, "OuterClass.InnerClass.myProperty"),
-                ("innerMethod", KotlinDefinitionType::Function, "OuterClass.InnerClass.innerMethod"),
+                (
+                    "InnerClass",
+                    KotlinDefinitionType::Class,
+                    "OuterClass.InnerClass",
+                ),
+                (
+                    "myProperty",
+                    KotlinDefinitionType::Property,
+                    "OuterClass.InnerClass.myProperty",
+                ),
+                (
+                    "innerMethod",
+                    KotlinDefinitionType::Function,
+                    "OuterClass.InnerClass.innerMethod",
+                ),
             ],
             "Nested classes",
         );
@@ -419,9 +485,7 @@ mod tests {
                 return "[$this]"
             }
             "#,
-            vec![
-                ("display", KotlinDefinitionType::Function, "display"),
-            ],
+            vec![("display", KotlinDefinitionType::Function, "display")],
             "Extension functions",
         );
     }
@@ -447,11 +511,27 @@ mod tests {
             "#,
             vec![
                 ("Repository", KotlinDefinitionType::Class, "Repository"),
-                ("findById", KotlinDefinitionType::Function, "Repository.findById"),
+                (
+                    "findById",
+                    KotlinDefinitionType::Function,
+                    "Repository.findById",
+                ),
                 ("save", KotlinDefinitionType::Function, "Repository.save"),
-                ("UserRepository", KotlinDefinitionType::Class, "UserRepository"),
-                ("findById", KotlinDefinitionType::Function, "UserRepository.findById"),
-                ("save", KotlinDefinitionType::Function, "UserRepository.save"),
+                (
+                    "UserRepository",
+                    KotlinDefinitionType::Class,
+                    "UserRepository",
+                ),
+                (
+                    "findById",
+                    KotlinDefinitionType::Function,
+                    "UserRepository.findById",
+                ),
+                (
+                    "save",
+                    KotlinDefinitionType::Function,
+                    "UserRepository.save",
+                ),
             ],
             "Interface with implementation",
         );

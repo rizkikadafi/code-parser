@@ -231,7 +231,7 @@ impl RuleManager {
                 // Load Ruby-specific rules (class definitions, method definitions, etc.)
                 let ruby_rules = &*crate::ruby::ruby_ast::RULES_CONFIG;
                 ruby_rules.iter().collect()
-            },
+            }
             SupportedLanguage::Kotlin => {
                 let kotlin_rules = &*crate::kotlin::kotlin_ast::RULES_CONFIG;
                 kotlin_rules.iter().collect()

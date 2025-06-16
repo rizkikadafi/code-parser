@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::{sync::Arc};
+use std::sync::Arc;
 
 use ast_grep_core::{tree_sitter::StrDoc, AstGrep, Node};
 use ast_grep_language::SupportLang;
@@ -71,16 +71,12 @@ pub fn build_fqn_and_node_indices<'a>(
 
             node_fqn_map.insert(
                 node_to_range(&package_name),
-                (package_name.clone(), Arc::new(initial_scope.clone()))
+                (package_name.clone(), Arc::new(initial_scope.clone())),
             );
         }
     }
 
-    compute_fqns_and_index_recursive(
-        ast.root(),
-        &mut initial_scope,
-        &mut node_fqn_map,
-    );
+    compute_fqns_and_index_recursive(ast.root(), &mut initial_scope, &mut node_fqn_map);
 
     node_fqn_map
 }
@@ -104,7 +100,14 @@ fn compute_fqns_and_index_recursive<'a>(
     };
 
     // If the node is a property, function, or class declaration, and the last scope is a function, ignore it as it cannot be referenced outside of the function.
-    if ["variable_declaration", "function_declaration", "class_declaration", "companion_object"].contains(&node.kind().as_ref()) {
+    if [
+        "variable_declaration",
+        "function_declaration",
+        "class_declaration",
+        "companion_object",
+    ]
+    .contains(&node.kind().as_ref())
+    {
         if let Some(scope) = current_scope.last() {
             if scope.node_type.as_str() == "function" {
                 return;
@@ -118,7 +121,9 @@ fn compute_fqns_and_index_recursive<'a>(
     // Check if the function is an extension function
     if node_type == "function" {
         if let Some(extension_receiver_type) = get_children_by_kind(&node, "user_type") {
-            metadata = KotlinFqnMetadata::with_extension_receiver_type(extension_receiver_type.text().to_string());
+            metadata = KotlinFqnMetadata::with_extension_receiver_type(
+                extension_receiver_type.text().to_string(),
+            );
         }
     }
 
@@ -133,17 +138,19 @@ fn compute_fqns_and_index_recursive<'a>(
         "constructor" => "<init>".to_string(),
         _ => get_children_by_kind(&node, path_to_name_node)
             .map(|n| n.text().to_string())
-            .unwrap_or_default()
+            .unwrap_or_default(),
     };
 
     let mut fqn_parts = current_scope.clone();
-    let name_range = name_node.map(|n| node_to_range(&n)).unwrap_or(range.clone());
+    let name_range = name_node
+        .map(|n| node_to_range(&n))
+        .unwrap_or(range.clone());
 
     let fnq_part = KotlinFqnPart::with_metadata(
         node_type.to_string(),
         node_name.clone(),
         node_to_range(&node),
-        metadata.clone()
+        metadata.clone(),
     );
 
     fqn_parts.push(fnq_part.clone());
@@ -162,7 +169,11 @@ fn compute_fqns_and_index_recursive<'a>(
 }
 
 /// Traverse all children of a node and compute their FQNs
-fn traverse_children<'a>(node: &Node<'a, StrDoc<SupportLang>>, current_scope: &mut Vec<KotlinFqnPart>, node_fqn_map: &mut KotlinNodeFqnMap<'a>) {
+fn traverse_children<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &mut Vec<KotlinFqnPart>,
+    node_fqn_map: &mut KotlinNodeFqnMap<'a>,
+) {
     for child in node.children() {
         compute_fqns_and_index_recursive(child, current_scope, node_fqn_map);
     }
@@ -171,8 +182,8 @@ fn traverse_children<'a>(node: &Node<'a, StrDoc<SupportLang>>, current_scope: &m
 /// Get a child node by following a path of node kinds
 /// The path is specified as a comma-separated string of node kinds
 fn get_children_by_kind<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>, 
-    path_to_name_node: &str
+    node: &Node<'a, StrDoc<SupportLang>>,
+    path_to_name_node: &str,
 ) -> Option<Node<'a, StrDoc<SupportLang>>> {
     let path_parts: Vec<&str> = path_to_name_node
         .split(',')
@@ -196,7 +207,10 @@ fn get_children_by_kind<'a>(
 }
 
 /// Find FQN for a node by looking up its range in the FQN map
-pub fn find_kotlin_fqn_for_node<'a>(range: Range, node_fqn_map: &KotlinNodeFqnMap<'a>) -> Option<KotlinFqn> {
+pub fn find_kotlin_fqn_for_node<'a>(
+    range: Range,
+    node_fqn_map: &KotlinNodeFqnMap<'a>,
+) -> Option<KotlinFqn> {
     node_fqn_map
         .get(&range)
         .map(|(_name_node, fqn_parts_arc)| KotlinFqn {
@@ -329,15 +343,26 @@ mod tests {
             println("Hello, World!")
         }
         "#;
-        
+
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
         let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
 
-        let fqn_part = kotlin_node_fqn_map.iter().nth(0).unwrap().1.1.iter().nth(0).unwrap();
+        let fqn_part = kotlin_node_fqn_map
+            .iter()
+            .nth(0)
+            .unwrap()
+            .1
+             .1
+            .iter()
+            .nth(0)
+            .unwrap();
         assert_eq!(fqn_part.node_name, "myExtensionMethod");
-        assert_eq!(fqn_part.metadata.as_ref().unwrap().receiver_type_reference, Some("String".to_string()));
+        assert_eq!(
+            fqn_part.metadata.as_ref().unwrap().receiver_type_reference,
+            Some("String".to_string())
+        );
     }
 
     #[test]
@@ -418,7 +443,7 @@ mod tests {
             fun myMethod(a: String) = 2
         }
         "#;
-        
+
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
@@ -509,8 +534,15 @@ mod tests {
     }
 
     fn kotlin_fqn_map_to_string(node_fqn_map: &KotlinNodeFqnMap) -> Vec<String> {
-        node_fqn_map.iter().map(|(_, (_, fqn_parts))| {
-            fqn_parts.iter().map(|part| part.node_name.clone()).collect::<Vec<String>>().join(".")
-        }).collect()
+        node_fqn_map
+            .iter()
+            .map(|(_, (_, fqn_parts))| {
+                fqn_parts
+                    .iter()
+                    .map(|part| part.node_name.clone())
+                    .collect::<Vec<String>>()
+                    .join(".")
+            })
+            .collect()
     }
 }
