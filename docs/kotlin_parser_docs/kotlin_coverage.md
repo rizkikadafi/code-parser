@@ -17,7 +17,7 @@ This document provides an overview of Kotlin definitions that are currently capt
 | **Constructor** | ✅ Supported | Constructor declarations | `constructor()` | `CONSTRUCTOR_DEF` | ✅ Full |
 | **Data Class** | ✅ Supported | Data class declarations | `data class User` | `CLASS_DEF_NAME` | ✅ Full |
 | **Sealed Class** | ✅ Supported | Sealed class declarations | `sealed class Result` | `CLASS_DEF_NAME` | ✅ Full |
-| **Top-Level Function** | ✅ Supported | Functions outside classes | `fun main()` | `FUNCTION_DEF_NAME` | ✅ Full |
+| **Top-Level Function** | ✅ Supported | Funedctions outside classes | `fun main()` | `FUNCTION_DEF_NAME` | ✅ Full |
 | **Top-Level Property** | ✅ Supported | Properties outside classes | `val VERSION = "1.0"` | `PROPERTY_DEF_NAME` | ✅ Full |
 
 ## Missing Definitions (Future Roadmap)
