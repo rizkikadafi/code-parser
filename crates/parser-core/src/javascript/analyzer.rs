@@ -112,10 +112,10 @@ mod tests {
         analyzer: &JavascriptAnalyzer,
         test_path: &str,
     ) -> crate::Result<JavascriptAnalysisResult> {
-        let parser = GenericParser::default_for_language(SupportedLanguage::JavaScript);
+        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let code = fs::read_to_string(test_path).expect("Error in reading JS file");
         let parse_result = parser.parse(&code, Some(test_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::JavaScript);
+        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some(test_path), &rule_manager);
         analyzer.analyze(&matches, &parse_result)
     }

@@ -8,7 +8,7 @@ pub const DEFINITIONS_YAML: &str = include_str!("./rules/definitions.yaml");
 pub static JAVASCRIPT_RULES: LazyLock<String> = LazyLock::new(|| format!("{}\n", DEFINITIONS_YAML));
 
 pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> =
-    LazyLock::new(|| load_rules_from_yaml(&JAVASCRIPT_RULES, SupportedLanguage::JavaScript));
+    LazyLock::new(|| load_rules_from_yaml(&JAVASCRIPT_RULES, SupportedLanguage::TypeScript));
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum JavaScriptMatchKind {
