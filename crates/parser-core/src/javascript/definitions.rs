@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::LazyLock;
 
 /// Type-safe constants for capture variable names used in JS rule definitions
-pub mod env_vars {
+pub mod meta_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
     pub const CLASS_EXPR_NAME: &str = "CLASS_EXPR_NAME";
     pub const CLASS_EXPR_BODY: &str = "CLASS_EXPR_BODY";
@@ -27,80 +27,52 @@ pub mod env_vars {
 struct DefinitionExtractor {
     definition_type: DefinitionType,
     extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
-    /// List of env_vars this extractor captures
-    env_vars: Vec<&'static str>,
+    /// List of meta_vars this extractor captures
+    meta_vars: Vec<&'static str>,
 }
 
 static DEFINITION_EXTRACTORS: LazyLock<Vec<DefinitionExtractor>> = LazyLock::new(|| {
-    use env_vars::*;
+    use meta_vars::*;
     vec![
         DefinitionExtractor {
             definition_type: DefinitionType::Function,
             extractor: |env| env.get(FUNCTION_DEF_NAME).map(|node| node.text.clone()),
-            env_vars: vec![FUNCTION_DEF_NAME],
+            meta_vars: vec![FUNCTION_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: DefinitionType::Class,
             extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
-            env_vars: vec![CLASS_DEF_NAME],
+            meta_vars: vec![CLASS_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: DefinitionType::NamedClassExpression,
-            extractor: |env| {
-                if let Some(name_node) = env.get(CLASS_EXPR_NAME) {
-                    Some(name_node.text.clone())
-                } else if let Some(body_node) = env.get(CLASS_EXPR_BODY) {
-                    Some(body_node.text.clone())
-                } else {
-                    None
-                }
-            },
-            env_vars: vec![CLASS_EXPR_NAME, CLASS_EXPR_BODY],
+            extractor: |env| env.get(CLASS_EXPR_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![CLASS_EXPR_NAME, CLASS_EXPR_BODY],
         },
         DefinitionExtractor {
             definition_type: DefinitionType::Method,
             extractor: |env| env.get(METHOD_DEF_NAME).map(|node| node.text.clone()),
-            env_vars: vec![METHOD_DEF_NAME],
+            meta_vars: vec![METHOD_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: DefinitionType::NamedArrowFunction,
-            extractor: |env| {
-                if let Some(name_node) = env.get(NAMED_ARROW_FUNC_DEF_NAME) {
-                    Some(name_node.text.clone())
-                } else if let Some(body_node) = env.get(NAMED_ARROW_FUNC_BODY) {
-                    Some(body_node.text.clone())
-                } else {
-                    None
-                }
-            },
-            env_vars: vec![NAMED_ARROW_FUNC_DEF_NAME, NAMED_ARROW_FUNC_BODY],
+            extractor: |env| env.get(NAMED_ARROW_FUNC_DEF_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![NAMED_ARROW_FUNC_DEF_NAME, NAMED_ARROW_FUNC_BODY],
         },
         DefinitionExtractor {
             definition_type: DefinitionType::NamedFunctionExpression,
-            extractor: |env| {
-                if let Some(name_node) = env.get(NAMED_FUNC_EXP_NAME) {
-                    Some(name_node.text.clone())
-                } else {
-                    None
-                }
-            },
-            env_vars: vec![NAMED_FUNC_EXP_NAME],
+            extractor: |env| env.get(NAMED_FUNC_EXP_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![NAMED_FUNC_EXP_NAME, NAMED_FUNC_EXP_BODY],
         },
         DefinitionExtractor {
             definition_type: DefinitionType::NamedGeneratorFunctionExpression,
-            extractor: |env| {
-                if let Some(name_node) = env.get(NAMED_GENERATOR_FUNC_DEF_NAME) {
-                    Some(name_node.text.clone())
-                } else {
-                    None
-                }
-            },
-            env_vars: vec![NAMED_GENERATOR_FUNC_DEF_NAME],
+            extractor: |env| env.get(NAMED_GENERATOR_FUNC_DEF_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![NAMED_GENERATOR_FUNC_DEF_NAME, NAMED_GENERATOR_FUNC_BODY],
         },
     ]
 });
 
-/// Represents a Ruby definition found in the code
+/// Represents a Javascript definition found in the code
 #[derive(Debug, Clone)]
 pub struct DefinitionInfo {
     /// The type of definition (class, method, etc.)
@@ -112,7 +84,7 @@ pub struct DefinitionInfo {
     /// The match information from the rule engine
     pub match_info: MatchInfo,
     /// All captured variables for this definition
-    pub captured_env_vars: HashMap<String, String>,
+    pub captured_meta_vars: HashMap<String, String>,
 }
 
 /// Types of definitions that can be found in Javascript code
@@ -142,14 +114,14 @@ impl DefinitionType {
 
     pub fn as_env_var(&self) -> &'static str {
         match &self {
-            DefinitionType::Class => env_vars::CLASS_DEF_NAME,
-            DefinitionType::NamedClassExpression => env_vars::CLASS_EXPR_NAME,
-            DefinitionType::Method => env_vars::METHOD_DEF_NAME,
-            DefinitionType::Function => env_vars::FUNCTION_DEF_NAME,
-            DefinitionType::NamedArrowFunction => env_vars::NAMED_ARROW_FUNC_DEF_NAME,
-            DefinitionType::NamedFunctionExpression => env_vars::NAMED_FUNC_EXP_NAME,
+            DefinitionType::Class => meta_vars::CLASS_DEF_NAME,
+            DefinitionType::NamedClassExpression => meta_vars::CLASS_EXPR_NAME,
+            DefinitionType::Method => meta_vars::METHOD_DEF_NAME,
+            DefinitionType::Function => meta_vars::FUNCTION_DEF_NAME,
+            DefinitionType::NamedArrowFunction => meta_vars::NAMED_ARROW_FUNC_DEF_NAME,
+            DefinitionType::NamedFunctionExpression => meta_vars::NAMED_FUNC_EXP_NAME,
             DefinitionType::NamedGeneratorFunctionExpression => {
-                env_vars::NAMED_GENERATOR_FUNC_DEF_NAME
+                meta_vars::NAMED_GENERATOR_FUNC_DEF_NAME
             }
         }
     }
@@ -171,7 +143,7 @@ impl DefinitionType {
 
 /// Unified entry point for finding definitions with FQN computation
 /// This function combines DefinitionExtractor functionality with FQN computation
-/// and ensures all env_vars are captured for each definition
+/// and ensures all meta_vars are captured for each definition
 pub fn find_definitions(
     matches: &[MatchWithNodes],
     js_node_fqn_map: &NodeFqnMap,
@@ -212,19 +184,19 @@ fn extract_definition_info(
     for extractor in DEFINITION_EXTRACTORS.iter() {
         if let Some(name) = (extractor.extractor)(env) {
             // Capture all variables for this definition type
-            let mut captured_env_vars = HashMap::new();
+            let mut captured_meta_vars = HashMap::new();
 
-            // Capture the primary env_vars for this extractor
-            for env_var in &extractor.env_vars {
+            // Capture the primary meta_vars for this extractor
+            for env_var in &extractor.meta_vars {
                 if let Some(env_node) = env.get(*env_var) {
-                    captured_env_vars.insert(env_var.to_string(), env_node.text.clone());
+                    captured_meta_vars.insert(env_var.to_string(), env_node.text.clone());
                 }
             }
 
-            // Capture any additional env_vars that might be present
+            // Capture any additional meta_vars that might be present
             for (key, env_node) in env {
-                if !captured_env_vars.contains_key(key) {
-                    captured_env_vars.insert(key.clone(), env_node.text.clone());
+                if !captured_meta_vars.contains_key(key) {
+                    captured_meta_vars.insert(key.clone(), env_node.text.clone());
                 }
             }
 
@@ -242,7 +214,7 @@ fn extract_definition_info(
                 name,
                 fqn,
                 match_info: match_item.match_info.clone(),
-                captured_env_vars,
+                captured_meta_vars,
             });
         }
     }
