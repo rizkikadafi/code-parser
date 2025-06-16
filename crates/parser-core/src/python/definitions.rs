@@ -8,7 +8,9 @@ use rustc_hash::FxHashMap;
 /// Type-safe constants for capture variable names used in the rule definitions
 pub mod meta_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
+    pub const DECORATED_CLASS_DEF_NAME: &str = "DECORATED_CLASS_DEF_NAME";
     pub const FUNCTION_DEF_NAME: &str = "FUNCTION_DEF_NAME";
+    pub const DECORATED_FUNCTION_DEF_NAME: &str = "DECORATED_FUNCTION_DEF_NAME";
     pub const LAMBDA_DEF: &str = "LAMBDA_DEF";
     pub const LAMBDA_VARIABLE_NAME: &str = "LAMBDA_VARIABLE_NAME";
     pub const LAMBDA_ATTRIBUTE_NAME: &str = "LAMBDA_ATTRIBUTE_NAME";
@@ -28,7 +30,9 @@ pub type PythonDefinitionInfo = DefinitionInfo<PythonDefinitionType, PythonFqn>;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PythonDefinitionType {
     Class,
+    DecoratedClass,
     Function,
+    DecoratedFunction,
     Lambda,
 }
 
@@ -37,7 +41,9 @@ impl DefinitionTypeInfo for PythonDefinitionType {
     fn as_str(&self) -> &str {
         match self {
             PythonDefinitionType::Class => "Class",
+            PythonDefinitionType::DecoratedClass => "DecoratedClass",
             PythonDefinitionType::Function => "Function",
+            PythonDefinitionType::DecoratedFunction => "DecoratedFunction",
             PythonDefinitionType::Lambda => "Lambda",
         }
     }
@@ -77,8 +83,16 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
             extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
         },
         DefinitionExtractor {
+            definition_type: PythonDefinitionType::DecoratedClass,
+            extractor: |env| env.get(DECORATED_CLASS_DEF_NAME).map(|node| node.text.clone()),
+        },
+        DefinitionExtractor {
             definition_type: PythonDefinitionType::Function,
             extractor: |env| env.get(FUNCTION_DEF_NAME).map(|node| node.text.clone()),
+        },
+        DefinitionExtractor {
+            definition_type: PythonDefinitionType::DecoratedFunction,
+            extractor: |env| env.get(DECORATED_FUNCTION_DEF_NAME).map(|node| node.text.clone()),
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::Lambda,
@@ -133,7 +147,9 @@ fn find_fqn_for_definition(
     // Try to find the capture variable for this definition type
     let meta_var_name = match def_type {
         PythonDefinitionType::Class => meta_vars::CLASS_DEF_NAME,
+        PythonDefinitionType::DecoratedClass => meta_vars::DECORATED_CLASS_DEF_NAME,
         PythonDefinitionType::Function => meta_vars::FUNCTION_DEF_NAME,
+        PythonDefinitionType::DecoratedFunction => meta_vars::DECORATED_FUNCTION_DEF_NAME,
         PythonDefinitionType::Lambda => {
             // For lambdas, find the assignment target
             find_lambda_meta_var(env)
@@ -277,7 +293,7 @@ def generator_function():
 def decorated_function():
     pass
         "#;
-        let expected_definitions = vec![("decorated_function", PythonDefinitionType::Function, "decorated_function")];
+        let expected_definitions = vec![("decorated_function", PythonDefinitionType::DecoratedFunction, "decorated_function")];
         test_definition_extraction(code, expected_definitions, "Decorated function definition");
     }
 
@@ -337,7 +353,7 @@ from dataclasses import dataclass
 class DecoratedClass:
     field: int
         "#;
-        let expected_definitions = vec![("DecoratedClass", PythonDefinitionType::Class, "DecoratedClass")];
+        let expected_definitions = vec![("DecoratedClass", PythonDefinitionType::DecoratedClass, "DecoratedClass")];
         test_definition_extraction(code, expected_definitions, "Decorated class definition");
     }
 
@@ -368,7 +384,7 @@ class MyClass:
             ("async_method", PythonDefinitionType::Function, "MyClass.async_method"),
             ("nested_method", PythonDefinitionType::Function, "MyClass.nested_method"),
             ("inner_function", PythonDefinitionType::Function, "MyClass.nested_method.inner_function"),
-            ("decorated_method", PythonDefinitionType::Function, "MyClass.decorated_method"),
+            ("decorated_method", PythonDefinitionType::DecoratedFunction, "MyClass.decorated_method"),
             ("lambda_method", PythonDefinitionType::Lambda, "MyClass.lambda_method"),
         ];
         test_definition_extraction(code, expected_definitions, "Class method definitions");

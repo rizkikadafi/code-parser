@@ -61,12 +61,20 @@ mod tests {
 
         // Verify all supported definition types are present
         assert!(
-            counts.get(&PythonDefinitionType::Class).unwrap_or(&0) >= &5,
-            "Should find at least 5 classes"
+            counts.get(&PythonDefinitionType::Class).unwrap_or(&0) >= &4,
+            "Should find at least 4 classes"
         );
         assert!(
-            counts.get(&PythonDefinitionType::Function).unwrap_or(&0) >= &11,
-            "Should find at least 11 functions"
+            counts.get(&PythonDefinitionType::DecoratedClass).unwrap_or(&0) >= &1,
+            "Should find at least 1 decorated class"
+        );
+        assert!(
+            counts.get(&PythonDefinitionType::Function).unwrap_or(&0) >= &9,
+            "Should find at least 9 functions"
+        );
+        assert!(
+            counts.get(&PythonDefinitionType::DecoratedFunction).unwrap_or(&0) >= &2,
+            "Should find at least 2 decorated functions"
         );
         assert!(
             counts.get(&PythonDefinitionType::Lambda).unwrap_or(&0) >= &4,

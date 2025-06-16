@@ -3,19 +3,47 @@ language: python
 
 rule:
   any:
-    # Class definition: capture class name
-    - kind: class_definition
-      has:
-        field: name
-        kind: identifier
-        pattern: $CLASS_DEF_NAME
+    # Non-decorated class definition: capture class name
+    - all:
+        - kind: class_definition
+        - not:
+            inside:
+              kind: decorated_definition
+        - has:
+            field: name
+            kind: identifier
+            pattern: $CLASS_DEF_NAME
 
-    # Function definition: capture function name (includes async functions)
-    - kind: function_definition
+    # Non-decorated function definition: capture function name (includes async functions)
+    - all:
+        - kind: function_definition
+        - not:
+            inside:
+              kind: decorated_definition
+        - has:
+            field: name
+            kind: identifier
+            pattern: $FUNCTION_DEF_NAME
+
+    # Decorated class definition: capture decorated class
+    - kind: decorated_definition
       has:
-        field: name
-        kind: identifier
-        pattern: $FUNCTION_DEF_NAME
+        field: definition
+        kind: class_definition
+        has:
+          field: name
+          kind: identifier
+          pattern: $DECORATED_CLASS_DEF_NAME
+
+    # Decorated function definition: capture decorated function
+    - kind: decorated_definition
+      has:
+        field: definition
+        kind: function_definition
+        has:
+          field: name
+          kind: identifier
+          pattern: $DECORATED_FUNCTION_DEF_NAME
 
     # Lambda definitions: capture lambda expressions assigned to variables
     - all:
