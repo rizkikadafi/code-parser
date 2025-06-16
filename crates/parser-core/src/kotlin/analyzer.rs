@@ -145,9 +145,9 @@ mod tests {
     #[test]
     fn test_jetbrains_extension_sample_code() {
         let analyzer = KotlinAnalyzer::new();
-        let fixture_path = "src/kotlin/fixtures/JetbrainsExtensionSample.kt";
+        let fixture_path = "src/kotlin/fixtures/JetBrainsExtensionSample.kt";
         let kotlin_code = std::fs::read_to_string(fixture_path)
-            .expect("Should be able to read JetbrainsExtensionSample.kt fixture");
+            .expect("Should be able to read JetBrainsExtensionSample.kt fixture");
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(&kotlin_code, Some(fixture_path)).unwrap();
