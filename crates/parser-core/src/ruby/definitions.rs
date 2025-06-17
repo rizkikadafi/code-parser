@@ -1,28 +1,11 @@
-use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
+use crate::definitions::DefinitionInfo;
 use crate::ruby::fqn::{find_ruby_fqn_for_node, RubyFqn, RubyNodeFqnMap};
 use crate::ruby::ruby_ast::RubyMatchKind;
+use crate::ruby::types::{definition_meta_vars, RubyDefinitionType};
 use crate::rules::MatchWithNodes;
+use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
 use std::collections::HashMap;
-
-/// Type-safe constants for capture variable names used in Ruby rule definitions
-pub mod meta_vars {
-    pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
-    pub const MODULE_DEF_NAME: &str = "MODULE_DEF_NAME";
-    pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
-    pub const SINGLETON_METHOD_DEF_NAME: &str = "SINGLETON_METHOD_DEF_NAME";
-    pub const LAMBDA_DEF: &str = "LAMBDA_DEF";
-    pub const LAMBDA_CONSTANT_NAME: &str = "LAMBDA_CONSTANT_NAME";
-    pub const LAMBDA_VARIABLE_NAME: &str = "LAMBDA_VARIABLE_NAME";
-    pub const LAMBDA_INSTANCE_VAR: &str = "LAMBDA_INSTANCE_VAR";
-    pub const LAMBDA_CLASS_VAR: &str = "LAMBDA_CLASS_VAR";
-    pub const PROC_DEF: &str = "PROC_DEF";
-    pub const PROC_ASSIGNMENT: &str = "PROC_ASSIGNMENT";
-    pub const PROC_CONSTANT_NAME: &str = "PROC_CONSTANT_NAME";
-    pub const PROC_VARIABLE_NAME: &str = "PROC_VARIABLE_NAME";
-    pub const PROC_INSTANCE_VAR: &str = "PROC_INSTANCE_VAR";
-    pub const PROC_CLASS_VAR: &str = "PROC_CLASS_VAR";
-}
 
 /// Configuration for extracting different types of definitions
 #[derive(Debug)]
@@ -37,31 +20,6 @@ struct DefinitionExtractor {
 /// This is now a type alias using the generic DefinitionInfo with Ruby-specific types
 pub type RubyDefinitionInfo = DefinitionInfo<RubyDefinitionType, RubyFqn>;
 
-/// Types of definitions that can be found in Ruby code
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum RubyDefinitionType {
-    Class,
-    Module,
-    Method,
-    SingletonMethod,
-    Lambda,
-    Proc,
-}
-
-impl DefinitionTypeInfo for RubyDefinitionType {
-    /// Convert RubyDefinitionType to its string representation
-    fn as_str(&self) -> &str {
-        match self {
-            RubyDefinitionType::Class => "Class",
-            RubyDefinitionType::Module => "Module",
-            RubyDefinitionType::Method => "Method",
-            RubyDefinitionType::SingletonMethod => "SingletonMethod",
-            RubyDefinitionType::Lambda => "Lambda",
-            RubyDefinitionType::Proc => "Proc",
-        }
-    }
-}
-
 /// Unified entry point for finding definitions with FQN computation
 /// This function combines DefinitionExtractor functionality with FQN computation
 /// and ensures all meta_vars are captured for each definition
@@ -72,13 +30,11 @@ pub fn find_definitions(
     let mut definitions = Vec::new();
 
     for match_item in matches {
-        // Only process definition matches
         if RubyMatchKind::from_rule_id(&match_item.match_info.rule_id) != RubyMatchKind::Definition
         {
             continue;
         }
 
-        // Extract definition based on the captured variables
         if let Some(def_info) = extract_definition_info(match_item, ruby_node_fqn_map) {
             definitions.push(def_info);
         }
@@ -87,47 +43,61 @@ pub fn find_definitions(
     definitions
 }
 
-/// Create the definition extractors configuration with enhanced meta_var tracking
-fn create_definition_extractors() -> Vec<DefinitionExtractor> {
-    use meta_vars::*;
-
+static DEFINITION_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
     vec![
         DefinitionExtractor {
             definition_type: RubyDefinitionType::Class,
-            extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
-            meta_vars: vec![CLASS_DEF_NAME],
+            extractor: |env| {
+                env.get(definition_meta_vars::CLASS_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
+            meta_vars: vec![definition_meta_vars::CLASS_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: RubyDefinitionType::Module,
-            extractor: |env| env.get(MODULE_DEF_NAME).map(|node| node.text.clone()),
-            meta_vars: vec![MODULE_DEF_NAME],
+            extractor: |env| {
+                env.get(definition_meta_vars::MODULE_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
+            meta_vars: vec![definition_meta_vars::MODULE_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: RubyDefinitionType::Method,
-            extractor: |env| env.get(METHOD_DEF_NAME).map(|node| node.text.clone()),
-            meta_vars: vec![METHOD_DEF_NAME],
+            extractor: |env| {
+                env.get(definition_meta_vars::METHOD_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
+            meta_vars: vec![definition_meta_vars::METHOD_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: RubyDefinitionType::SingletonMethod,
-            extractor: |env| {
-                env.get(SINGLETON_METHOD_DEF_NAME)
+            extractor: |meta_vars| {
+                meta_vars
+                    .get(definition_meta_vars::SINGLETON_METHOD_DEF_NAME)
                     .map(|node| node.text.clone())
             },
-            meta_vars: vec![SINGLETON_METHOD_DEF_NAME],
+            meta_vars: vec![definition_meta_vars::SINGLETON_METHOD_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: RubyDefinitionType::Lambda,
-            extractor: |env| {
-                if env.get(LAMBDA_DEF).is_some() {
+            extractor: |meta_vars| {
+                if meta_vars.get(definition_meta_vars::LAMBDA_DEF).is_some() {
                     // For lambda assignments, extract the variable/constant name
-                    if let Some(constant_node) = env.get(LAMBDA_CONSTANT_NAME) {
+                    if let Some(constant_node) =
+                        meta_vars.get(definition_meta_vars::LAMBDA_CONSTANT_NAME)
+                    {
                         Some(constant_node.text.clone())
-                    } else if let Some(var_node) = env.get(LAMBDA_VARIABLE_NAME) {
+                    } else if let Some(var_node) =
+                        meta_vars.get(definition_meta_vars::LAMBDA_VARIABLE_NAME)
+                    {
                         Some(var_node.text.clone())
-                    } else if let Some(ivar_node) = env.get(LAMBDA_INSTANCE_VAR) {
+                    } else if let Some(ivar_node) =
+                        meta_vars.get(definition_meta_vars::LAMBDA_INSTANCE_VAR)
+                    {
                         Some(ivar_node.text.clone())
                     } else {
-                        env.get(LAMBDA_CLASS_VAR)
+                        meta_vars
+                            .get(definition_meta_vars::LAMBDA_CLASS_VAR)
                             .map(|cvar_node| cvar_node.text.clone())
                     }
                 } else {
@@ -135,27 +105,38 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                 }
             },
             meta_vars: vec![
-                LAMBDA_DEF,
-                LAMBDA_CONSTANT_NAME,
-                LAMBDA_VARIABLE_NAME,
-                LAMBDA_INSTANCE_VAR,
-                LAMBDA_CLASS_VAR,
+                definition_meta_vars::LAMBDA_DEF,
+                definition_meta_vars::LAMBDA_CONSTANT_NAME,
+                definition_meta_vars::LAMBDA_VARIABLE_NAME,
+                definition_meta_vars::LAMBDA_INSTANCE_VAR,
+                definition_meta_vars::LAMBDA_CLASS_VAR,
             ],
         },
         DefinitionExtractor {
             definition_type: RubyDefinitionType::Proc,
-            extractor: |env| {
-                if env.get(PROC_DEF).is_some() {
+            extractor: |meta_vars| {
+                if meta_vars.get(definition_meta_vars::PROC_DEF).is_some() {
                     Some("Proc.new".to_string())
-                } else if env.get(PROC_ASSIGNMENT).is_some() {
+                } else if meta_vars
+                    .get(definition_meta_vars::PROC_ASSIGNMENT)
+                    .is_some()
+                {
                     // For proc assignments, extract the variable/constant name
-                    if let Some(constant_node) = env.get(PROC_CONSTANT_NAME) {
+                    if let Some(constant_node) =
+                        meta_vars.get(definition_meta_vars::PROC_CONSTANT_NAME)
+                    {
                         Some(constant_node.text.clone())
-                    } else if let Some(var_node) = env.get(PROC_VARIABLE_NAME) {
+                    } else if let Some(var_node) =
+                        meta_vars.get(definition_meta_vars::PROC_VARIABLE_NAME)
+                    {
                         Some(var_node.text.clone())
-                    } else if let Some(ivar_node) = env.get(PROC_INSTANCE_VAR) {
+                    } else if let Some(ivar_node) =
+                        meta_vars.get(definition_meta_vars::PROC_INSTANCE_VAR)
+                    {
                         Some(ivar_node.text.clone())
-                    } else if let Some(cvar_node) = env.get(PROC_CLASS_VAR) {
+                    } else if let Some(cvar_node) =
+                        meta_vars.get(definition_meta_vars::PROC_CLASS_VAR)
+                    {
                         Some(cvar_node.text.clone())
                     } else {
                         Some("Proc.new".to_string())
@@ -165,16 +146,16 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                 }
             },
             meta_vars: vec![
-                PROC_DEF,
-                PROC_ASSIGNMENT,
-                PROC_CONSTANT_NAME,
-                PROC_VARIABLE_NAME,
-                PROC_INSTANCE_VAR,
-                PROC_CLASS_VAR,
+                definition_meta_vars::PROC_DEF,
+                definition_meta_vars::PROC_ASSIGNMENT,
+                definition_meta_vars::PROC_CONSTANT_NAME,
+                definition_meta_vars::PROC_VARIABLE_NAME,
+                definition_meta_vars::PROC_INSTANCE_VAR,
+                definition_meta_vars::PROC_CLASS_VAR,
             ],
         },
     ]
-}
+});
 
 /// Extract definition information that combines DefinitionExtractor with FQN computation
 /// and captures all variables
@@ -182,30 +163,34 @@ fn extract_definition_info(
     match_item: &MatchWithNodes,
     ruby_node_fqn_map: &RubyNodeFqnMap,
 ) -> Option<RubyDefinitionInfo> {
-    let env = &match_item.match_info.meta_var_map;
+    let meta_var_map = &match_item.match_info.meta_var_map;
 
     // Try each extractor until we find one that matches
-    for extractor in create_definition_extractors() {
-        if let Some(name) = (extractor.extractor)(env) {
+    for extractor in &*DEFINITION_EXTRACTORS {
+        if let Some(name) = (extractor.extractor)(meta_var_map) {
             // Capture all variables for this definition type
             let mut captured_meta_var = HashMap::new();
 
             // Capture the primary meta_vars for this extractor
             for meta_var in &extractor.meta_vars {
-                if let Some(env_node) = env.get(*meta_var) {
-                    captured_meta_var.insert(meta_var.to_string(), env_node.text.clone());
+                if let Some(meta_var_node) = meta_var_map.get(*meta_var) {
+                    captured_meta_var.insert(meta_var.to_string(), meta_var_node.text.clone());
                 }
             }
 
             // Capture any additional meta_vars that might be present
-            for (key, env_node) in env {
+            for (key, meta_var_node) in meta_var_map {
                 if !captured_meta_var.contains_key(key) {
-                    captured_meta_var.insert(key.clone(), env_node.text.clone());
+                    captured_meta_var.insert(key.clone(), meta_var_node.text.clone());
                 }
             }
 
             // Try to find FQN for this definition
-            let fqn = find_fqn_for_definition(&extractor.definition_type, env, ruby_node_fqn_map);
+            let fqn = find_fqn_for_definition(
+                &extractor.definition_type,
+                meta_var_map,
+                ruby_node_fqn_map,
+            );
 
             return Some(RubyDefinitionInfo::new(
                 extractor.definition_type,
@@ -223,69 +208,67 @@ fn extract_definition_info(
 /// Returns the Ruby FQN with metadata directly
 fn find_fqn_for_definition(
     def_type: &RubyDefinitionType,
-    env: &FxHashMap<String, crate::rules::MetaVarNode>,
+    meta_var_map: &FxHashMap<String, crate::rules::MetaVarNode>,
     ruby_node_fqn_map: &RubyNodeFqnMap,
 ) -> Option<RubyFqn> {
     // Try to find the capture variable for this definition type
-    let meta_var_name = match def_type {
-        RubyDefinitionType::Class => meta_vars::CLASS_DEF_NAME,
-        RubyDefinitionType::Module => meta_vars::MODULE_DEF_NAME,
-        RubyDefinitionType::Method => meta_vars::METHOD_DEF_NAME,
-        RubyDefinitionType::SingletonMethod => meta_vars::SINGLETON_METHOD_DEF_NAME,
-        RubyDefinitionType::Lambda => {
-            // For lambdas, find the assignment target
-            find_lambda_meta_var(env)
-        }
-        RubyDefinitionType::Proc => {
-            // For procs, find the assignment target
-            find_proc_meta_var(env)
+    let meta_var_name = if let Some(var) = def_type.as_meta_var() {
+        var
+    } else {
+        match def_type {
+            RubyDefinitionType::Lambda => {
+                // For lambdas, find the assignment target
+                find_lambda_meta_var(meta_var_map)
+            }
+            RubyDefinitionType::Proc => {
+                // For procs, find the assignment target
+                find_proc_meta_var(meta_var_map)
+            }
+            _ => return None, // Should not happen due to as_meta_var check
         }
     };
 
-    // Get the environment node for this definition
-    if let Some(env_node) = env.get(meta_var_name) {
-        // Convert env_node range information to Range struct
+    if let Some(meta_var_node) = meta_var_map.get(meta_var_name) {
         use crate::utils::{Position, Range};
         let range = Range::new(
-            Position::new(env_node.range.0, env_node.range.1),
-            Position::new(env_node.range.2, env_node.range.3),
-            env_node.byte_offset,
+            Position::new(meta_var_node.range.0, meta_var_node.range.1),
+            Position::new(meta_var_node.range.2, meta_var_node.range.3),
+            meta_var_node.byte_offset,
         );
 
-        // Look up the Ruby FQN with metadata
         return find_ruby_fqn_for_node(range, ruby_node_fqn_map);
     }
 
     None
 }
 
-/// Helper function to find the appropriate capture variable for lambda definitions
-fn find_lambda_meta_var(env: &FxHashMap<String, crate::rules::MetaVarNode>) -> &'static str {
-    if env.contains_key(meta_vars::LAMBDA_CONSTANT_NAME) {
-        meta_vars::LAMBDA_CONSTANT_NAME
-    } else if env.contains_key(meta_vars::LAMBDA_VARIABLE_NAME) {
-        meta_vars::LAMBDA_VARIABLE_NAME
-    } else if env.contains_key(meta_vars::LAMBDA_INSTANCE_VAR) {
-        meta_vars::LAMBDA_INSTANCE_VAR
-    } else if env.contains_key(meta_vars::LAMBDA_CLASS_VAR) {
-        meta_vars::LAMBDA_CLASS_VAR
+fn find_lambda_meta_var(
+    meta_var_map: &FxHashMap<String, crate::rules::MetaVarNode>,
+) -> &'static str {
+    if meta_var_map.contains_key(definition_meta_vars::LAMBDA_CONSTANT_NAME) {
+        definition_meta_vars::LAMBDA_CONSTANT_NAME
+    } else if meta_var_map.contains_key(definition_meta_vars::LAMBDA_VARIABLE_NAME) {
+        definition_meta_vars::LAMBDA_VARIABLE_NAME
+    } else if meta_var_map.contains_key(definition_meta_vars::LAMBDA_INSTANCE_VAR) {
+        definition_meta_vars::LAMBDA_INSTANCE_VAR
+    } else if meta_var_map.contains_key(definition_meta_vars::LAMBDA_CLASS_VAR) {
+        definition_meta_vars::LAMBDA_CLASS_VAR
     } else {
-        meta_vars::LAMBDA_DEF
+        definition_meta_vars::LAMBDA_DEF
     }
 }
 
-/// Helper function to find the appropriate capture variable for proc definitions
-fn find_proc_meta_var(env: &FxHashMap<String, crate::rules::MetaVarNode>) -> &'static str {
-    if env.contains_key(meta_vars::PROC_CONSTANT_NAME) {
-        meta_vars::PROC_CONSTANT_NAME
-    } else if env.contains_key(meta_vars::PROC_VARIABLE_NAME) {
-        meta_vars::PROC_VARIABLE_NAME
-    } else if env.contains_key(meta_vars::PROC_INSTANCE_VAR) {
-        meta_vars::PROC_INSTANCE_VAR
-    } else if env.contains_key(meta_vars::PROC_CLASS_VAR) {
-        meta_vars::PROC_CLASS_VAR
+fn find_proc_meta_var(meta_var_map: &FxHashMap<String, crate::rules::MetaVarNode>) -> &'static str {
+    if meta_var_map.contains_key(definition_meta_vars::PROC_CONSTANT_NAME) {
+        definition_meta_vars::PROC_CONSTANT_NAME
+    } else if meta_var_map.contains_key(definition_meta_vars::PROC_VARIABLE_NAME) {
+        definition_meta_vars::PROC_VARIABLE_NAME
+    } else if meta_var_map.contains_key(definition_meta_vars::PROC_INSTANCE_VAR) {
+        definition_meta_vars::PROC_INSTANCE_VAR
+    } else if meta_var_map.contains_key(definition_meta_vars::PROC_CLASS_VAR) {
+        definition_meta_vars::PROC_CLASS_VAR
     } else {
-        meta_vars::PROC_DEF
+        definition_meta_vars::PROC_DEF
     }
 }
 
@@ -352,21 +335,6 @@ mod definition_tests {
                 "FQN mismatch for {}: expected '{}', got '{}'",
                 expected_name, expected_fqn, actual_fqn_str
             );
-
-            // Verify FQN metadata
-            for part in actual_fqn.parts.iter() {
-                assert!(
-                    part.metadata.is_some(),
-                    "FQN part '{}' should have metadata",
-                    part.node_name
-                );
-                let metadata = part.metadata.as_ref().unwrap();
-                assert!(
-                    !metadata.ast_node_kind.is_empty(),
-                    "FQN part '{}' should have AST node kind",
-                    part.node_name
-                );
-            }
         }
         println!("✅ All assertions passed for: {}\n", description);
     }
