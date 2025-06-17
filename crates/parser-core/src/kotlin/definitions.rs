@@ -88,8 +88,6 @@ pub fn find_definitions(
     definitions
 }
 
-/// Create the definition extractors configuration with enhanced meta_var tracking
-/// Each extractor is configured to handle a specific type of Kotlin definition
 static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
     use meta_vars::*;
 
