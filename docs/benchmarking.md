@@ -12,6 +12,9 @@ This document outlines how to use the benchmarking framework in this project, wh
   - [Using `xtask`](#using-xtask)
   - [Running Criterion Benchmarks](#running-criterion-benchmarks)
   - [Running Flamegraph Benchmarks](#running-flamegraph-benchmarks)
+- [Automated Benchmark Reporting and Deployment](#automated-benchmark-reporting-and-deployment)
+  - [CI/CD Workflow](#ci-cd-workflow)
+  - [Combining All Branch Artifacts with `xtask`](#combining-all-branch-artifacts-with-xtask)
 - [Writing Effective Benchmarks](#writing-effective-benchmarks)
 
 ## Overview
@@ -143,6 +146,36 @@ You can also run flamegraph generation for a specific package:
 ```bash
 cargo xtask run-flamegraph --package parser-core
 ```
+
+## Automated Benchmark Reporting and Deployment
+
+The project is configured to automatically run benchmarks and deploy them to GitLab Pages in a way that preserves reports from all branches.
+
+### CI/CD Workflow
+
+The `.gitlab-ci.yml` file defines a `pages` job that orchestrates this process:
+
+1.  **Run Benchmarks**: The `rust-criterion-benchmarks` and `rust-flamegraph-benchmarks` jobs run on every commit, saving their results (`target/criterion` and `target/flamegraphs`) as artifacts.
+2.  **Combine and Deploy**: The `pages` job then executes. It first copies the current branch's newly generated artifacts into the `public/` directory.
+3.  **Fetch All Artifacts**: It then runs the `combine-artifacts` `xtask` command, which fetches the latest benchmark artifacts from all other branches via the GitLab API and merges them into the `public/` directory.
+4.  **Publish**: The final `public/` directory, containing reports from all branches, is published to GitLab Pages.
+
+### Combining All Branch Artifacts with `xtask`
+
+The `combine-artifacts` command is the core of the automated deployment process. It can also be run locally, though it is primarily designed for CI.
+
+```bash
+# In CI, variables are supplied automatically
+cargo xtask combine-artifacts --output-dir public
+
+# For local execution, you must provide credentials
+cargo xtask combine-artifacts \
+  --gitlab-url <CI_SERVER_URL> \
+  --project-id <CI_PROJECT_ID> \
+  --token <YOUR_GITLAB_TOKEN>
+```
+
+This command generates a unified site with a root `index.html` file that links out to the reports for each individual branch.
 
 ## Writing Effective Benchmarks
 
