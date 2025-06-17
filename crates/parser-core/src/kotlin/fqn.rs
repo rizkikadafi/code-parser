@@ -439,7 +439,7 @@ mod tests {
             .next()
             .unwrap()
             .1
-            .1
+             .1
             .first()
             .unwrap();
         assert_eq!(fqn_part.node_name, "myExtensionMethod");
@@ -711,7 +711,7 @@ mod tests {
             .next()
             .unwrap()
             .1
-            .1
+             .1
             .first()
             .unwrap();
 
