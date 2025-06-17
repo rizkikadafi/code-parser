@@ -85,10 +85,10 @@ build-parser:
   stage: build
   extends: .rust-job-template
   script:
-    - cargo build --release
+    - cargo build
   artifacts:
     paths:
-      - target/release/
+      - target/debug/
     expire_in: 1 day
 
 rust-unit-tests:
