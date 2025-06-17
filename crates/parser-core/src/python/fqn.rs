@@ -6,26 +6,7 @@ use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Python-specific metadata for FQN parts
-/// Contains information about the AST node that created this FQN part
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct PythonFqnMetadata {
-    /// The AST node kind (e.g., "class_definition", "function_definition", etc.)
-    pub ast_node_kind: String,
-    /// The byte range of the original node (line/column and byte offsets)
-    pub range: Range,
-}
-
-impl PythonFqnMetadata {
-    pub fn new(ast_node_kind: String, range: Range) -> Self {
-        Self {
-            ast_node_kind,
-            range,
-        }
-    }
-}
-
-pub type PythonFqnPart = FQNPart<String, PythonFqnMetadata>;
+pub type PythonFqnPart = FQNPart<String>;
 pub type PythonFqn = Fqn<PythonFqnPart>;
 
 /// Returns the FQN with metadata as a string, joined by '.'
@@ -85,28 +66,22 @@ fn compute_fqns_and_index_recursive<'a>(
             let mut fqn_parts = current_scope.clone();
             
             // Make the FQN part
-            let metadata = PythonFqnMetadata::new(
-                node_kind.to_string(),
-                node_to_range(&name_node)
-            );
             let definition_type = match node_kind.as_ref() {
                 "class_definition" => "Class",
                 "function_definition" => "Function",
                 _ => "Unknown"
             };
-            new_scope_part = Some(PythonFqnPart::with_metadata(
+            new_scope_part = Some(PythonFqnPart::new(
                 definition_type.to_string(),
                 name.clone(),
                 node_to_range(&name_node),
-                metadata.clone()
             ));
 
             // Push FQN part to scope stack, then store in the map
-            fqn_parts.push(PythonFqnPart::with_metadata(
+            fqn_parts.push(PythonFqnPart::new(
                 definition_type.to_string(),
                 name,
                 node_to_range(&name_node),
-                metadata
             ));
             node_fqn_map.insert(node_to_range(&name_node), (name_node.clone(), Arc::new(fqn_parts)));
         }
@@ -124,23 +99,17 @@ fn compute_fqns_and_index_recursive<'a>(
 
                     // Make the FQN part
                     let definition_type = "Lambda";
-                    let metadata = PythonFqnMetadata::new(
-                        left_kind.to_string(),
-                        node_to_range(&left_node)
-                    );
-                    new_scope_part = Some(PythonFqnPart::with_metadata(
+                    new_scope_part = Some(PythonFqnPart::new(
                         definition_type.to_string(),
                         name.clone(),
                         node_to_range(&left_node),
-                        metadata.clone()
                     ));
 
                     // Push FQN part to scope stack, then store in the map
-                    fqn_parts.push(PythonFqnPart::with_metadata(
+                    fqn_parts.push(PythonFqnPart::new(
                         definition_type.to_string(),
                         name,
                         node_to_range(&left_node),
-                        metadata
                     ));
                     node_fqn_map.insert(node_to_range(&left_node), (left_node.clone(), Arc::new(fqn_parts)));
                 }
