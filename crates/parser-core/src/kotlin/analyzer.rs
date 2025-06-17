@@ -64,7 +64,7 @@ mod tests {
             result
                 .definitions_of_type(&KotlinDefinitionType::Property)
                 .len(),
-            8
+            9
         );
         assert_eq!(
             result
@@ -81,6 +81,12 @@ mod tests {
         assert_eq!(
             result
                 .definitions_of_type(&KotlinDefinitionType::Package)
+                .len(),
+            1
+        );
+        assert_eq!(
+            result
+                .definitions_of_type(&KotlinDefinitionType::Object)
                 .len(),
             1
         );
@@ -106,6 +112,9 @@ mod tests {
         );
 
         validate_definition_exists(&result, "com.project.access", KotlinDefinitionType::Package);
+
+        validate_definition_exists(&result, "Time", KotlinDefinitionType::Object);
+        validate_definition_exists(&result, "utcClock", KotlinDefinitionType::Property);
 
         validate_definition_exists(&result, "Project", KotlinDefinitionType::Class);
         validate_definition_exists(&result, "absolutePath", KotlinDefinitionType::Property);

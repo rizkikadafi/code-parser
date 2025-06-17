@@ -1,5 +1,9 @@
 package com.project.access;
 
+object Time {
+   val utcClock = Clock.systemUTC()
+}
+
 data class Project(
    private val absolutePath: String,
    private val name: String
@@ -31,7 +35,7 @@ class ProjectAccessService(
 
    constructor() : this(Project.default())
 
-   private val clock = Clock.SystemUTC()
+   private val clock = Time.clock
 
    fun validateAccess(target: String): AccessResult {
        val requestUrl = "$BASE_URL/access/${project.name}?target=$target&time=${clock.utc()}"

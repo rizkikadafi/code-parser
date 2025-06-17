@@ -12,6 +12,12 @@ rule:
         has:
           kind: type_identifier
           pattern: $CLASS_DEF_NAME
+
+    - all:
+        - kind: object_declaration
+          has:
+            kind: type_identifier
+            pattern: $OBJECT_DEF_NAME
     
     - all:
         - kind: function_declaration

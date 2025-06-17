@@ -14,6 +14,7 @@ pub mod meta_vars {
     pub const COMPANION_OBJECT_DEF: &str = "COMPANION_OBJECT_DEF";
     pub const CONSTRUCTOR_DEF: &str = "CONSTRUCTOR_DEF";
     pub const PACKAGE_NAME: &str = "PACKAGE_NAME";
+    pub const OBJECT_DEF_NAME: &str = "OBJECT_DEF_NAME";
 }
 
 /// Configuration for extracting different types of definitions
@@ -41,6 +42,7 @@ pub enum KotlinDefinitionType {
     Property,
     CompanionObject,
     Constructor,
+    Object,
 }
 
 impl DefinitionTypeInfo for KotlinDefinitionType {
@@ -53,6 +55,7 @@ impl DefinitionTypeInfo for KotlinDefinitionType {
             KotlinDefinitionType::Property => "Property",
             KotlinDefinitionType::CompanionObject => "CompanionObject",
             KotlinDefinitionType::Constructor => "Constructor",
+            KotlinDefinitionType::Object => "Object",
         }
     }
 }
@@ -131,6 +134,11 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
             },
             meta_vars: vec![CONSTRUCTOR_DEF],
         },
+        DefinitionExtractor {
+            definition_type: KotlinDefinitionType::Object,
+            extractor: |env| env.get(OBJECT_DEF_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![OBJECT_DEF_NAME],
+        },
     ]
 }
 
@@ -193,6 +201,7 @@ fn find_fqn_for_definition(
         KotlinDefinitionType::Property => meta_vars::PROPERTY_DEF_NAME,
         KotlinDefinitionType::CompanionObject => meta_vars::COMPANION_OBJECT_DEF,
         KotlinDefinitionType::Constructor => meta_vars::CONSTRUCTOR_DEF,
+        KotlinDefinitionType::Object => meta_vars::OBJECT_DEF_NAME,
     };
 
     // Get the environment node for this definition
@@ -534,6 +543,24 @@ mod tests {
                 ),
             ],
             "Interface with implementation",
+        );
+    }
+
+    #[test]
+    fn test_kotlin_code_with_object_declarations() {
+        test_definition_extraction(
+            r#"
+            object MyObject {
+                fun myMethod() {
+                    println("Hello, World!")
+                }
+            }
+            "#,
+            vec![
+                ("MyObject", KotlinDefinitionType::Object, "MyObject"),
+                ("myMethod", KotlinDefinitionType::Function, "MyObject.myMethod"),
+            ],
+            "Object declaration",
         );
     }
 }

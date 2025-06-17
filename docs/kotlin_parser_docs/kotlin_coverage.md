@@ -17,6 +17,7 @@ This document provides an overview of Kotlin definitions that are currently capt
 | **Constructor** | ✅ Supported | Constructor declarations | `constructor()` | `CONSTRUCTOR_DEF` | ✅ Full |
 | **Data Class** | ✅ Supported | Data class declarations | `data class User` | `CLASS_DEF_NAME` | ✅ Full |
 | **Sealed Class** | ✅ Supported | Sealed class declarations | `sealed class Result` | `CLASS_DEF_NAME` | ✅ Full |
+| **Object** | ✅ Supported | Object declarations | `object MyObject` | `OBJECT_DEF_NAME` | ✅ Full |
 | **Top-Level Function** | ✅ Supported | Funedctions outside classes | `fun main()` | `FUNCTION_DEF_NAME` | ✅ Full |
 | **Top-Level Property** | ✅ Supported | Properties outside classes | `val VERSION = "1.0"` | `PROPERTY_DEF_NAME` | ✅ Full |
 
@@ -24,7 +25,6 @@ This document provides an overview of Kotlin definitions that are currently capt
 
 | Definition Type | Description | Example | Complexity | Notes |
 |----------------|-------------|---------|------------|-------|
-| **Object** | Object declarations | `object Singleton` | Medium | Important for singleton pattern |
 | **Enum Class** | Enum class definitions | `enum class Status` | Medium | Important for enum resolution |
 | **Annotation Class** | Annotation class declarations | `annotation class Test` | Medium | Important for metadata and testing | 
 | **Extension Property** | Extension property declarations | `val String.lastChar: Char` | Medium | Similar to extension functions |

@@ -98,6 +98,7 @@ fn process_node<'a>(
 ) -> FQNResult {
     let (node_type, child_name_node, creates_scope) = match node.kind().as_ref() {
         "class_declaration" => ("class", "type_identifier", true),
+        "object_declaration" => ("object", "type_identifier", true),
         "function_declaration" => ("function", "simple_identifier", true),
         "variable_declaration" => ("property", "simple_identifier", false),
         "class_parameter" => ("parameter", "simple_identifier", false),
@@ -113,6 +114,7 @@ fn process_node<'a>(
         "function_declaration",
         "class_declaration",
         "companion_object",
+        "object_declaration",
     ]
     .contains(&node.kind().as_ref())
     {
@@ -601,6 +603,28 @@ mod tests {
         assert!(found_fqns.contains(&"UserRepository".to_string()));
         assert!(found_fqns.contains(&"UserRepository.findById".to_string()));
         assert!(found_fqns.contains(&"UserRepository.save".to_string()));
+    }
+
+    #[test]
+    fn object_declarations_are_included_in_fqn() {
+        let kotlin_code = r#"
+        object MyObject {
+            fun myMethod() {
+                println("Hello, World!")
+            }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
+        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
+
+        let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+
+        let found_fqns = kotlin_fqn_map_to_string(&kotlin_node_fqn_map);
+        assert_eq!(found_fqns.len(), 2);
+
+        assert!(found_fqns.contains(&"MyObject".to_string()));
+        assert!(found_fqns.contains(&"MyObject.myMethod".to_string()));
     }
 
     fn kotlin_fqn_map_to_string(node_fqn_map: &KotlinNodeFqnMap) -> Vec<String> {
