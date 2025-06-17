@@ -49,7 +49,11 @@ rule:
         - kind: primary_constructor
           pattern: $CONSTRUCTOR_DEF
     
-    # TODO: Add support for enums
+    - all:
+        - kind: enum_entry
+          has:
+            kind: simple_identifier
+            pattern: $ENUM_ENTRY_DEF_NAME
 
   not:
     inside:

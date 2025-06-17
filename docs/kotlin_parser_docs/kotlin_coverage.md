@@ -21,12 +21,13 @@ This document provides an overview of Kotlin definitions that are currently capt
 | **Top-Level Function** | ✅ Supported | Functions outside classes | `fun main()` | `FUNCTION_DEF_NAME` | ✅ Full |
 | **Top-Level Property** | ✅ Supported | Properties outside classes | `val VERSION = "1.0"` | `PROPERTY_DEF_NAME` | ✅ Full |
 | **Annotation Class** | ✅ Supported | Annotation class declarations | `annotation class MyAnnotation` | `CLASS_DEF_NAME` | ✅ Full |
+| **Enum Class** | ✅ Supported | Enum class declarations | `enum class Color` | `CLASS_DEF_NAME` | ✅ Full |
+| **Enum Entry** | ✅ Supported | Enum entry declarations | `RED, GREEN, BLUE` | `ENUM_ENTRY_DEF_NAME` | ✅ Full |
 
 ## Missing Definitions (Future Roadmap)
 
 | Definition Type | Description | Example | Complexity | Notes |
 |----------------|-------------|---------|------------|-------|
-| **Enum Class** | Enum class definitions | `enum class Status` | Medium | Important for enum resolution |
 | **Extension Property** | Extension property declarations | `val String.lastChar: Char` | Medium | Similar to extension functions |
 | **Type Alias** | Type alias declarations | `typealias UserId = String` | Low | Useful for type resolution |
 | **Method Overloading** | Multiple methods with same name | `fun add(a: Int)` and `fun add(a: String)` | High | Requires parameter type resolution |

@@ -90,6 +90,12 @@ mod tests {
                 .len(),
             1
         );
+        assert_eq!(
+            result
+                .definitions_of_type(&KotlinDefinitionType::EnumEntry)
+                .len(),
+            3
+        );
     }
 
     #[test]
@@ -129,6 +135,9 @@ mod tests {
 
         validate_definition_exists(&result, "AccessResult", KotlinDefinitionType::Class);
         validate_definition_exists(&result, "message", KotlinDefinitionType::Property);
+        validate_definition_exists(&result, "UNKNOWN_PROJECT", KotlinDefinitionType::EnumEntry);
+        validate_definition_exists(&result, "ACCESS_EXPIRED", KotlinDefinitionType::EnumEntry);
+        validate_definition_exists(&result, "ACCESS_OK", KotlinDefinitionType::EnumEntry);
 
         validate_definition_exists(&result, "ProjectAccessService", KotlinDefinitionType::Class);
         validate_definition_exists(&result, "project", KotlinDefinitionType::Property);

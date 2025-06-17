@@ -15,6 +15,7 @@ pub mod meta_vars {
     pub const CONSTRUCTOR_DEF: &str = "CONSTRUCTOR_DEF";
     pub const PACKAGE_NAME: &str = "PACKAGE_NAME";
     pub const OBJECT_DEF_NAME: &str = "OBJECT_DEF_NAME";
+    pub const ENUM_ENTRY_DEF_NAME: &str = "ENUM_ENTRY_DEF_NAME";
 }
 
 /// Configuration for extracting different types of definitions
@@ -43,6 +44,7 @@ pub enum KotlinDefinitionType {
     CompanionObject,
     Constructor,
     Object,
+    EnumEntry,
 }
 
 impl DefinitionTypeInfo for KotlinDefinitionType {
@@ -56,6 +58,7 @@ impl DefinitionTypeInfo for KotlinDefinitionType {
             KotlinDefinitionType::CompanionObject => "CompanionObject",
             KotlinDefinitionType::Constructor => "Constructor",
             KotlinDefinitionType::Object => "Object",
+            KotlinDefinitionType::EnumEntry => "EnumEntry",
         }
     }
 }
@@ -139,6 +142,11 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
             extractor: |env| env.get(OBJECT_DEF_NAME).map(|node| node.text.clone()),
             meta_vars: vec![OBJECT_DEF_NAME],
         },
+        DefinitionExtractor {
+            definition_type: KotlinDefinitionType::EnumEntry,
+            extractor: |env| env.get(ENUM_ENTRY_DEF_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![ENUM_ENTRY_DEF_NAME],
+        },
     ]
 }
 
@@ -202,6 +210,7 @@ fn find_fqn_for_definition(
         KotlinDefinitionType::CompanionObject => meta_vars::COMPANION_OBJECT_DEF,
         KotlinDefinitionType::Constructor => meta_vars::CONSTRUCTOR_DEF,
         KotlinDefinitionType::Object => meta_vars::OBJECT_DEF_NAME,
+        KotlinDefinitionType::EnumEntry => meta_vars::ENUM_ENTRY_DEF_NAME,
     };
 
     // Get the environment node for this definition
@@ -558,7 +567,11 @@ mod tests {
             "#,
             vec![
                 ("MyObject", KotlinDefinitionType::Object, "MyObject"),
-                ("myMethod", KotlinDefinitionType::Function, "MyObject.myMethod"),
+                (
+                    "myMethod",
+                    KotlinDefinitionType::Function,
+                    "MyObject.myMethod",
+                ),
             ],
             "Object declaration",
         );
@@ -581,12 +594,48 @@ mod tests {
             "#,
             vec![
                 ("MyAnnotation", KotlinDefinitionType::Class, "MyAnnotation"),
-                ("<init>", KotlinDefinitionType::Constructor, "MyAnnotation.<init>"),
-                ("myProperty", KotlinDefinitionType::Property, "MyAnnotation.myProperty"),
+                (
+                    "<init>",
+                    KotlinDefinitionType::Constructor,
+                    "MyAnnotation.<init>",
+                ),
+                (
+                    "myProperty",
+                    KotlinDefinitionType::Property,
+                    "MyAnnotation.myProperty",
+                ),
                 ("MyClass", KotlinDefinitionType::Class, "MyClass"),
-                ("myMethod", KotlinDefinitionType::Function, "MyClass.myMethod"),
+                (
+                    "myMethod",
+                    KotlinDefinitionType::Function,
+                    "MyClass.myMethod",
+                ),
             ],
             "Annotation class",
+        );
+    }
+
+    #[test]
+    fn test_kotlin_code_with_enum_entries() {
+        test_definition_extraction(
+            r#"
+            enum class MyEnum(val myProperty: Int) {
+                ENTRY1(1),
+                ENTRY2(2)
+            }
+            "#,
+            vec![
+                ("MyEnum", KotlinDefinitionType::Class, "MyEnum"),
+                ("<init>", KotlinDefinitionType::Constructor, "MyEnum.<init>"),
+                (
+                    "myProperty",
+                    KotlinDefinitionType::Property,
+                    "MyEnum.myProperty",
+                ),
+                ("ENTRY1", KotlinDefinitionType::EnumEntry, "MyEnum.ENTRY1"),
+                ("ENTRY2", KotlinDefinitionType::EnumEntry, "MyEnum.ENTRY2"),
+            ],
+            "Enum class with entries",
         );
     }
 }

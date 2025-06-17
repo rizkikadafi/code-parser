@@ -102,6 +102,7 @@ fn process_node<'a>(
         "function_declaration" => ("function", "simple_identifier", true),
         "variable_declaration" => ("property", "simple_identifier", false),
         "class_parameter" => ("parameter", "simple_identifier", false),
+        "enum_entry" => ("enum_entry", "simple_identifier", false),
         "companion_object" => ("companion", "", true),
         "primary_constructor" => ("constructor", "", false),
         "secondary_constructor" => ("constructor", "", false),
@@ -656,6 +657,30 @@ mod tests {
         assert!(found_fqns.contains(&"MyAnnotation.<init>".to_string()));
         assert!(found_fqns.contains(&"MyClass".to_string()));
         assert!(found_fqns.contains(&"MyClass.myMethod".to_string()));
+    }
+
+    #[test]
+    fn enum_entries_are_included_in_fqn() {
+        let kotlin_code = r#"
+        enum class MyEnum(val myProperty: Int) {
+            ENTRY1(1),
+            ENTRY2(2)
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
+        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
+
+        let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+
+        let found_fqns = kotlin_fqn_map_to_string(&kotlin_node_fqn_map);
+        assert_eq!(found_fqns.len(), 5);
+
+        assert!(found_fqns.contains(&"MyEnum".to_string()));
+        assert!(found_fqns.contains(&"MyEnum.<init>".to_string()));
+        assert!(found_fqns.contains(&"MyEnum.myProperty".to_string()));
+        assert!(found_fqns.contains(&"MyEnum.ENTRY1".to_string()));
+        assert!(found_fqns.contains(&"MyEnum.ENTRY2".to_string()));
     }
 
     fn kotlin_fqn_map_to_string(node_fqn_map: &KotlinNodeFqnMap) -> Vec<String> {
