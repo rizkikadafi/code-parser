@@ -2,11 +2,6 @@ id: kotlin-definitions
 language: Kotlin
 rule:
   any:
-    - all:
-      - kind: package_header
-        has: 
-          pattern: $PACKAGE_NAME
-
     - all: 
       - kind: class_declaration
         has:

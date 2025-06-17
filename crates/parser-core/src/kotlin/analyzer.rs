@@ -80,12 +80,6 @@ mod tests {
         );
         assert_eq!(
             result
-                .definitions_of_type(&KotlinDefinitionType::Package)
-                .len(),
-            1
-        );
-        assert_eq!(
-            result
                 .definitions_of_type(&KotlinDefinitionType::Object)
                 .len(),
             1
@@ -116,8 +110,6 @@ mod tests {
             "ComprehensiveKotlinDefinitions.kt analyzer counts: {:?}",
             result.count_by_type()
         );
-
-        validate_definition_exists(&result, "com.project.access", KotlinDefinitionType::Package);
 
         validate_definition_exists(&result, "Disposable", KotlinDefinitionType::Class);
 
@@ -178,11 +170,6 @@ mod tests {
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
 
-        validate_definition_exists(
-            &result,
-            "com.gitlab.plugin.lsp.services",
-            KotlinDefinitionType::Package,
-        );
         validate_definition_exists(
             &result,
             "GitLabLanguageServerService",
@@ -272,12 +259,6 @@ mod tests {
         let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
-
-        validate_definition_exists(
-            &result,
-            "com.gitlab.eclipse.lsp.plugins",
-            KotlinDefinitionType::Package,
-        );
 
         validate_definition_exists(&result, "PluginRegistry", KotlinDefinitionType::Class);
 

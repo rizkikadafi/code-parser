@@ -211,14 +211,6 @@ fn compute_fqns_and_index_iterative<'a>(
                 package_name.text().to_string(),
                 node_to_range(&package_name),
             ));
-
-            node_fqn_map.insert(
-                node_to_range(&package_name),
-                (
-                    package_name.clone(),
-                    Arc::new(current_scope.iter().cloned().collect::<Vec<_>>()),
-                ),
-            );
         }
     }
 
@@ -393,9 +385,8 @@ mod tests {
 
         let found_fqns = kotlin_fqn_map_to_string(&kotlin_node_fqn_map);
         println!("found_fqns: {:?}", found_fqns);
-        assert_eq!(found_fqns.len(), 10);
+        assert_eq!(found_fqns.len(), 9);
 
-        assert!(found_fqns.contains(&"com.example.test".to_string()));
         assert!(found_fqns.contains(&"com.example.test.MyClass".to_string()));
         assert!(found_fqns.contains(&"com.example.test.MyClass.<init>".to_string()));
         assert!(found_fqns.contains(&"com.example.test.MyClass.myConstructorProperty1".to_string()));

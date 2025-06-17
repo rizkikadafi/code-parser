@@ -37,7 +37,6 @@ pub type KotlinDefinitionInfo = DefinitionInfo<KotlinDefinitionType, KotlinFqn>;
 /// Types of definitions that can be found in Kotlin code
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum KotlinDefinitionType {
-    Package,
     Class,
     Function,
     Property,
@@ -51,7 +50,6 @@ impl DefinitionTypeInfo for KotlinDefinitionType {
     /// Convert KotlinDefinitionType to its string representation
     fn as_str(&self) -> &str {
         match self {
-            KotlinDefinitionType::Package => "Package",
             KotlinDefinitionType::Class => "Class",
             KotlinDefinitionType::Function => "Function",
             KotlinDefinitionType::Property => "Property",
@@ -95,11 +93,6 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
     use meta_vars::*;
 
     vec![
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::Package,
-            extractor: |env| env.get(PACKAGE_NAME).map(|node| node.text.clone()),
-            meta_vars: vec![PACKAGE_NAME],
-        },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Class,
             extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
@@ -203,7 +196,6 @@ fn find_fqn_for_definition(
 ) -> Option<KotlinFqn> {
     // Try to find the capture variable for this definition type
     let meta_var_name = match def_type {
-        KotlinDefinitionType::Package => meta_vars::PACKAGE_NAME,
         KotlinDefinitionType::Class => meta_vars::CLASS_DEF_NAME,
         KotlinDefinitionType::Function => meta_vars::FUNCTION_DEF_NAME,
         KotlinDefinitionType::Property => meta_vars::PROPERTY_DEF_NAME,
@@ -326,11 +318,6 @@ mod tests {
             }
             "#,
             vec![
-                (
-                    "com.example.test",
-                    KotlinDefinitionType::Package,
-                    "com.example.test",
-                ),
                 (
                     "MyClass",
                     KotlinDefinitionType::Class,
