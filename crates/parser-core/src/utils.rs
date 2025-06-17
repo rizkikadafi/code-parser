@@ -35,6 +35,14 @@ impl Range {
         }
     }
 
+    pub fn empty() -> Self {
+        Self {
+            start: Position::new(0, 0),
+            end: Position::new(0, 0),
+            byte_offset: (0, 0),
+        }
+    }
+
     /// Check if a position is within this range
     pub fn contains(&self, pos: &Position) -> bool {
         use std::cmp::Ordering;

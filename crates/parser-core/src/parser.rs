@@ -118,6 +118,11 @@ define_languages! {
         name: "python",
         extensions: ["py"],
         names: ["python"]
+    },
+    TypeScript {
+        name: "typescript",
+        extensions: ["js", "jsx", "ts", "tsx"],
+        names: ["typescript", "javascript"]
     }
 }
 
@@ -283,7 +288,6 @@ mod tests {
         // Test error case
         assert!(detect_language_from_extension("unknown").is_err());
         assert!(detect_language_from_extension("xyz").is_err());
-
         // Test that the result matches the path-based version
         assert_eq!(
             detect_language_from_extension("rb").unwrap(),

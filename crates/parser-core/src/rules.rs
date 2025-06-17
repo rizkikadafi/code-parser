@@ -235,8 +235,11 @@ impl RuleManager {
                 // Load Python-specific rules (class definitions, function definitions, etc.)
                 let python_rules = &*crate::python::python_ast::RULES_CONFIG;
                 python_rules.iter().collect()
+            },
+            SupportedLanguage::TypeScript => {
+                let ts_rules = &*crate::typescript::typescript_ast::RULES_CONFIG;
+                ts_rules.iter().collect()
             }
-
         }
     }
 

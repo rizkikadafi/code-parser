@@ -14,8 +14,9 @@ pub fn run_criterion(
     package_name: &str,
     commit_branch_opt: &Option<String>,
     default_branch_opt: &Option<String>,
+    skip_stable_toolchain: bool,
 ) -> Result<()> {
-    let paths = setup_environment_and_paths(package_name)?;
+    let paths = setup_environment_and_paths(package_name, skip_stable_toolchain)?;
 
     let criterion_benches =
         get_criterion_benches_from_package_toml(package_name, &paths.package_cargo_toml_path)?;
@@ -74,13 +75,18 @@ pub fn run_criterion(
     Ok(())
 }
 
-fn setup_environment_and_paths(package_name: &str) -> Result<BenchmarkPaths> {
-    info!("Ensuring stable toolchain...");
-    execute_command_with_desc(
-        "rustup",
-        &["default", "stable"],
-        "set rustup default to stable",
-    )?;
+fn setup_environment_and_paths(
+    package_name: &str,
+    skip_stable_toolchain: bool,
+) -> Result<BenchmarkPaths> {
+    if !skip_stable_toolchain {
+        info!("Ensuring stable toolchain...");
+        execute_command_with_desc(
+            "rustup",
+            &["default", "stable"],
+            "set rustup default to stable",
+        )?;
+    }
 
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
     let workspace_root_ref = manifest_dir

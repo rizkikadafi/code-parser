@@ -10,6 +10,7 @@ pub mod parser;
 pub mod ruby;
 pub mod python;
 pub mod rules;
+pub mod typescript;
 pub mod utils;
 
 // Re-export commonly used types

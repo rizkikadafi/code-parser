@@ -171,26 +171,20 @@ rust-flamegraph-benchmarks:
 
 pages:
   stage: deploy
+  extends: .rust-job-template
   script:
-    # GitLab Pages expects content in a directory named 'public'
-    # We'll copy the benchmark reports into public/BRANCH_NAME/criterion/
     - echo "Deploying benchmark reports to GitLab Pages..."
+    # Add current branch artifacts to public directory
     - mkdir -p public/$CI_COMMIT_REF_SLUG
-    # The rust-benchmarks job saves target/criterion/ as an artifact.
-    # This will be available here. We copy its contents into public/$CI_COMMIT_REF_SLUG/criterion
     - cp -r target/criterion public/$CI_COMMIT_REF_SLUG/
-    # The rust-flamegraph-benchmarks job saves target/flamegraphs/ as an artifact.
-    # This will be available here. We copy its contents into public/$CI_COMMIT_REF_SLUG/flamegraphs
     - cp -r target/flamegraphs public/$CI_COMMIT_REF_SLUG/
-    - echo "Criterion reports prepared at public/$CI_COMMIT_REF_SLUG/criterion"
-    - echo "Flamegraph reports prepared at public/$CI_COMMIT_REF_SLUG/flamegraphs"
-    - echo "Access Criterion reports at https://gitlab-org.gitlab.io/rust/gitlab-code-parser/$CI_COMMIT_REF_SLUG/criterion/report/index.html"
-    - echo "Access Flamegraph reports at https://gitlab-org.gitlab.io/rust/gitlab-code-parser/$CI_COMMIT_REF_SLUG/flamegraphs/index.html"
+    # Use xtask to fetch and combine artifacts from all branches
+    - cargo run --package xtask -- combine-artifacts --output-dir public
+    - echo "Reports available at https://gitlab-org.gitlab.io/rust/gitlab-code-parser/"
   artifacts:
     paths:
       - public
   needs:
-    # Ensure this job runs after rust-benchmarks and gets its artifacts
     - job: rust-criterion-benchmarks
       artifacts: true
     - job: rust-flamegraph-benchmarks
