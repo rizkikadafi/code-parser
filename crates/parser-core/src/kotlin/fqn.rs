@@ -22,6 +22,18 @@ fn node_to_range(node: &Node<StrDoc<SupportLang>>) -> Range {
     )
 }
 
+mod node_types {
+    pub const CLASS: &str = "class";
+    pub const OBJECT: &str = "object";
+    pub const FUNCTION: &str = "function";
+    pub const PROPERTY: &str = "property";
+    pub const COMPANION_OBJECT: &str = "companion_object";
+    pub const PACKAGE: &str = "package";
+    pub const ENUM_ENTRY: &str = "enum_entry";
+    pub const CLASS_PARAMETER: &str = "parameter";
+    pub const CONSTRUCTOR: &str = "constructor";
+}
+
 /// Kotlin-specific metadata for FQN parts
 /// Contains information about the AST node that created this FQN part
 #[derive(Clone, Default, Debug, PartialEq, Eq, Hash)]
@@ -97,30 +109,33 @@ fn process_node<'a>(
     node_fqn_map: &mut KotlinNodeFqnMap<'a>,
 ) -> FQNResult {
     let (node_type, path_to_name_node, creates_scope) = match node.kind().as_ref() {
-        "class_declaration" => ("class", "type_identifier", true),
-        "object_declaration" => ("object", "type_identifier", true),
-        "function_declaration" => ("function", "simple_identifier", true),
-        "class_parameter" => ("parameter", "simple_identifier", false),
-        "enum_entry" => ("enum_entry", "simple_identifier", false),
-        "property_declaration" => ("property", "variable_declaration, simple_identifier", false),
-        "companion_object" => ("companion", "", true),
-        "primary_constructor" => ("constructor", "", false),
-        "secondary_constructor" => ("constructor", "", false),
+        "class_declaration" => (node_types::CLASS, "type_identifier", true),
+        "object_declaration" => (node_types::OBJECT, "type_identifier", true),
+        "function_declaration" => (node_types::FUNCTION, "simple_identifier", true),
+        "class_parameter" => (node_types::CLASS_PARAMETER, "simple_identifier", false),
+        "enum_entry" => (node_types::ENUM_ENTRY, "simple_identifier", false),
+        "property_declaration" => (
+            node_types::PROPERTY,
+            "variable_declaration, simple_identifier",
+            false,
+        ),
+        "companion_object" => (node_types::COMPANION_OBJECT, "", true),
+        "primary_constructor" => (node_types::CONSTRUCTOR, "", false),
+        "secondary_constructor" => (node_types::CONSTRUCTOR, "", false),
         _ => return FQNResult::no_scope(),
     };
 
     // If the node is a property, function, or class declaration, and the last scope is a function, ignore it
     if [
-        "property_declaration",
-        "function_declaration",
-        "class_declaration",
-        "companion_object",
-        "object_declaration",
+        node_types::PROPERTY,
+        node_types::FUNCTION,
+        node_types::CLASS,
+        node_types::OBJECT,
     ]
-    .contains(&node.kind().as_ref())
+    .contains(&node_type)
     {
         if let Some(scope) = current_scope.last() {
-            if scope.node_type.as_str() == "function" {
+            if scope.node_type.as_str() == node_types::FUNCTION {
                 return FQNResult::no_scope();
             }
         }
@@ -129,7 +144,7 @@ fn process_node<'a>(
     let mut metadata = KotlinFqnMetadata::default();
 
     // Check if the function or property is an extension
-    if node_type == "function" || node_type == "property" {
+    if node_type == node_types::FUNCTION || node_type == node_types::PROPERTY {
         if let Some(extension_receiver_type) = get_children_by_kind(node, "user_type") {
             metadata = KotlinFqnMetadata::with_extension_receiver_type(
                 extension_receiver_type.text().to_string(),
@@ -144,8 +159,8 @@ fn process_node<'a>(
     };
 
     let node_name = match node_type {
-        "companion" => "Companion".to_string(),
-        "constructor" => "<init>".to_string(),
+        node_types::COMPANION_OBJECT => "Companion".to_string(),
+        node_types::CONSTRUCTOR => "<init>".to_string(),
         _ => get_children_by_kind(node, path_to_name_node)
             .map(|n| n.text().to_string())
             .unwrap_or_default(),
@@ -192,7 +207,7 @@ fn compute_fqns_and_index_iterative<'a>(
     {
         if let Some(package_name) = get_children_by_kind(&package_declaration, "identifier") {
             current_scope.push(KotlinFqnPart::new(
-                "package".to_string(),
+                node_types::PACKAGE.to_string(),
                 package_name.text().to_string(),
                 node_to_range(&package_name),
             ));
