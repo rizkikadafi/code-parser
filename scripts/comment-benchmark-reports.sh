@@ -29,6 +29,8 @@ Linux:
 - [Criterion Benchmark Report](${PROJECT_URL_BASE}/${CI_COMMIT_REF_SLUG}/criterion/report/index.html)
 - [Flamegraph Benchmark Report](${PROJECT_URL_BASE}/${CI_COMMIT_REF_SLUG}/flamegraphs/index.html)
 
+View all reports at: ${PROJECT_URL_BASE}
+
 Please review these reports and ensure that the changes do not negatively impact performance.
 
 > Windows & MacOS CI benchmarks are not yet available.
