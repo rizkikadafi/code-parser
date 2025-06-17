@@ -26,11 +26,7 @@ impl TypeScriptAnalyzer {
         Self {}
     }
 
-    pub fn fqn_separator(&self) -> &str {
-        TS_FQN_SEPARATOR
-    }
-
-    /// Analyze JS/TS code and extract definitions with FQN computation
+    /// Analyze Javascript code and extract definitions with FQN computation
     pub fn analyze(
         &self,
         matches: &[MatchWithNodes],
@@ -139,7 +135,7 @@ mod tests {
     #[test]
     fn test_analyze_simple_js_code() -> crate::Result<()> {
         let analyzer = TypeScriptAnalyzer::new();
-        let fqn_separator = analyzer.fqn_separator();
+        let fqn_separator = TS_FQN_SEPARATOR;
         let test_path = "src/typescript/fixtures/javascript/sample.js";
         let result = get_analysis_result(&analyzer, test_path)?;
 
@@ -203,9 +199,9 @@ mod tests {
     }
 
     #[test]
-    fn test_ts_analyze_edge_cases_functions() -> crate::Result<()> {
+    fn test_js_analyze_edge_cases_functions() -> crate::Result<()> {
         let analyzer = TypeScriptAnalyzer::new();
-        let fqn_separator = analyzer.fqn_separator();
+        let fqn_separator = TS_FQN_SEPARATOR;
         let test_path = "src/typescript/fixtures/javascript/functions.js";
         let result = get_analysis_result(&analyzer, test_path)?;
 
@@ -335,6 +331,38 @@ mod tests {
         println!("Methods: {:?}", methods.len());
         print_definitions(&methods);
         assert_eq!(methods.len(), 35, "Should find 35 class methods");
+
+        // assigned class fields (arrow funcs, func exprs, generator funcs)
+        let class_arrow_funcs = result.definitions_of_type(&DefinitionType::NamedArrowFunction);
+        println!("Class Arrow Functions: {:?}", class_arrow_funcs.len());
+        print_definitions(&class_arrow_funcs);
+        assert_eq!(
+            class_arrow_funcs.len(),
+            3,
+            "Should find 3 class arrow functions"
+        );
+
+        let class_func_exprs = result.definitions_of_type(&DefinitionType::NamedFunctionExpression);
+        println!("Class Function Expressions: {:?}", class_func_exprs.len());
+        print_definitions(&class_func_exprs);
+        assert_eq!(
+            class_func_exprs.len(),
+            1,
+            "Should find 1 class function expression"
+        );
+
+        let class_generator_funcs =
+            result.definitions_of_type(&DefinitionType::NamedGeneratorFunctionExpression);
+        println!(
+            "Class Generator Functions: {:?}",
+            class_generator_funcs.len()
+        );
+        print_definitions(&class_generator_funcs);
+        assert_eq!(
+            class_generator_funcs.len(),
+            1,
+            "Should find 1 class generator function"
+        );
 
         Ok(())
     }

@@ -78,17 +78,18 @@ fn compute_fqns_and_index_recursive<'a>(
         "arrow_function" | "function_expression" | "generator_function" => {
             if let Some(parent) = node.parent() {
                 let parent_kind = parent.kind();
-                if parent_kind == "variable_declarator" {
-                    if let Some(name_node) = parent.field("name") {
-                        let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
-                        is_new_scope = true;
-                        new_scope_part = handle_named_declaration(
-                            &name_node,
-                            def_type,
-                            current_scope,
-                            node_fqn_map,
-                        );
-                    }
+                let name_node = if parent_kind == "variable_declarator" {
+                    parent.field("name")
+                } else if parent_kind == "field_definition" {
+                    parent.field("property")
+                } else {
+                    None
+                };
+                if let Some(name_node) = name_node {
+                    let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                    is_new_scope = true;
+                    new_scope_part =
+                        handle_named_declaration(&name_node, def_type, current_scope, node_fqn_map);
                 }
             }
         }
