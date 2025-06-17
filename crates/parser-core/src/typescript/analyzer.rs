@@ -1,6 +1,6 @@
+use crate::rules::MatchWithNodes;
 use crate::typescript::definitions::{find_definitions, DefinitionInfo};
 use crate::typescript::fqn::build_fqn_and_node_indices;
-use crate::rules::MatchWithNodes;
 use crate::ParseResult;
 
 pub const TS_FQN_SEPARATOR: &str = "::";
@@ -101,7 +101,7 @@ mod tests {
     use super::*;
     use crate::parser::SupportedLanguage;
     use crate::rules::{run_rules, RuleManager};
-    use crate::{typescript::definitions::DefinitionType, parser::GenericParser, LanguageParser};
+    use crate::{parser::GenericParser, typescript::definitions::DefinitionType, LanguageParser};
     use std::fs;
 
     fn get_analysis_result(

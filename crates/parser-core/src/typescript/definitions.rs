@@ -1,7 +1,7 @@
 use crate::fqn::{FQNPart, Fqn};
+use crate::rules::{MatchInfo, MatchWithNodes};
 use crate::typescript::fqn::{ByteRange, NodeFqnMap};
 use crate::typescript::typescript_ast::TypeScriptMatchKind;
-use crate::rules::{MatchInfo, MatchWithNodes};
 use rustc_hash::FxHashMap;
 use std::collections::HashMap;
 use std::sync::Arc;
