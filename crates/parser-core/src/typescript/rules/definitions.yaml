@@ -1,5 +1,5 @@
-id: javascript-definitions
-language: javascript
+id: typescript-definitions
+language: typescript
 # This rule captures definitions and their signatures.
 
 rule:
@@ -9,18 +9,8 @@ rule:
         - kind: class_declaration
         - has:
             field: name
-            kind: identifier
+            kind: type_identifier
             pattern: $CLASS_DEF_NAME
-        # Note: commented out for now because we're not capturing inheritance relationships yet
-        # - any:
-        #     - has:
-        #         kind: class_heritage
-        #         has:
-        #           kind: identifier
-        #           pattern: $SUPERCLASS_NAME
-        #     - not:
-        #         has:
-        #           kind: class_heritage
 
     # Class expression: const ClassExpression = class {} or const NamedClassExpression = class NamedClass {}
     - all:
@@ -37,9 +27,9 @@ rule:
 
     # Static class field with class expression: static InnerStatic = class {}
     - all:
-        - kind: field_definition
+        - kind: public_field_definition
         - has:
-            field: property
+            field: name
             kind: property_identifier
             pattern: $CLASS_EXPR_NAME
         - has:
@@ -117,9 +107,9 @@ rule:
 
     # Class field: arrow function
     - all:
-        - kind: field_definition
+        - kind: public_field_definition
         - has:
-            field: property
+            field: name
             kind: property_identifier
             pattern: $NAMED_ARROW_FUNC_DEF_NAME
         - has:
@@ -130,9 +120,9 @@ rule:
 
     # Class field: function expression
     - all:
-        - kind: field_definition
+        - kind: public_field_definition
         - has:
-            field: property
+            field: name
             kind: property_identifier
             pattern: $NAMED_FUNC_EXP_NAME
         - has:
@@ -143,9 +133,9 @@ rule:
 
     # Class field: generator function
     - all:
-        - kind: field_definition
+        - kind: public_field_definition
         - has:
-            field: property
+            field: name
             kind: property_identifier
             pattern: $NAMED_GENERATOR_FUNC_DEF_NAME
         - has:
