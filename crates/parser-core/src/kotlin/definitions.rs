@@ -3,6 +3,7 @@ use crate::kotlin::fqn::{find_kotlin_fqn_for_node, KotlinFqn, KotlinNodeFqnMap};
 use crate::kotlin::kotlin_ast::KotlinMatchKind;
 use crate::rules::MatchWithNodes;
 use crate::utils::{Position, Range};
+use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
 use std::collections::HashMap;
 
@@ -35,7 +36,7 @@ struct DefinitionExtractor {
 pub type KotlinDefinitionInfo = DefinitionInfo<KotlinDefinitionType, KotlinFqn>;
 
 /// Types of definitions that can be found in Kotlin code
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum KotlinDefinitionType {
     Class,
     Function,
@@ -89,7 +90,7 @@ pub fn find_definitions(
 
 /// Create the definition extractors configuration with enhanced meta_var tracking
 /// Each extractor is configured to handle a specific type of Kotlin definition
-fn create_definition_extractors() -> Vec<DefinitionExtractor> {
+static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
     use meta_vars::*;
 
     vec![
@@ -141,7 +142,7 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
             meta_vars: vec![ENUM_ENTRY_DEF_NAME],
         },
     ]
-}
+});
 
 /// Extract definition information that combines DefinitionExtractor with FQN computation
 /// and captures all variables. This function handles the core logic of extracting
@@ -153,7 +154,7 @@ fn extract_definition_info(
     let env = &match_item.match_info.meta_var_map;
 
     // Try each extractor until we find one that matches
-    for extractor in create_definition_extractors() {
+    for extractor in &*DEFINITIONS_EXTRACTORS {
         if let Some(name) = (extractor.extractor)(env) {
             // Capture all variables for this definition type
             let mut captured_meta_var: HashMap<&str, String> = HashMap::new();
