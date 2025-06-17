@@ -156,19 +156,19 @@ fn extract_definition_info(
     for extractor in create_definition_extractors() {
         if let Some(name) = (extractor.extractor)(env) {
             // Capture all variables for this definition type
-            let mut captured_meta_var = HashMap::new();
+            let mut captured_meta_var: HashMap<&str, String> = HashMap::new();
 
             // Capture the primary meta_vars for this extractor
             for meta_var in &extractor.meta_vars {
                 if let Some(env_node) = env.get(*meta_var) {
-                    captured_meta_var.insert(meta_var.to_string(), env_node.text.clone());
+                    captured_meta_var.insert(meta_var, env_node.text.clone());
                 }
             }
 
             // Capture any additional meta_vars that might be present
             for (key, env_node) in env {
-                if !captured_meta_var.contains_key(key) {
-                    captured_meta_var.insert(key.clone(), env_node.text.clone());
+                if !captured_meta_var.contains_key(key.as_str()) {
+                    captured_meta_var.insert(key, env_node.text.clone());
                 }
             }
 
