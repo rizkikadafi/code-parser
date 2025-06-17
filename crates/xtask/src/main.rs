@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+mod artifacts;
 mod criterion;
 mod flamegraph;
 use anyhow::{anyhow, Context};
@@ -10,6 +11,7 @@ use std::sync::Mutex;
 use toml::Value;
 use tracing::{error, info};
 mod utils;
+use artifacts::fetcher::GitLabArtifactFetcher;
 use flamegraph::run_flamegraph;
 
 #[derive(Parser, Debug)]
@@ -34,6 +36,9 @@ enum Commands {
         /// The default branch of the repository.
         #[clap(long)]
         default_branch: Option<String>,
+        /// Skip ensuring a stable toolchain is used.
+        #[clap(long)]
+        skip_stable_toolchain: bool,
     },
     RunFlamegraph {
         /// The name of the package to benchmark.
@@ -42,6 +47,21 @@ enum Commands {
         /// Whether to use debug symbols.
         #[clap(long)]
         use_debug_symbols: bool,
+    },
+    /// Fetches and combines benchmark artifacts from all branches.
+    CombineArtifacts {
+        /// GitLab server URL.
+        #[clap(long)]
+        gitlab_url: Option<String>,
+        /// GitLab project ID.
+        #[clap(long)]
+        project_id: Option<String>,
+        /// GitLab access token.
+        #[clap(long)]
+        token: Option<String>,
+        /// Output directory for combined artifacts.
+        #[clap(long, default_value = "public")]
+        output_dir: PathBuf,
     },
     /// Verifies that all non-gitignored files end with newlines.
     VerifyNewlines {
@@ -54,7 +74,8 @@ enum Commands {
 // Entrypoint for the xtask CLI - A utility for performing project tasks.
 // Usage: cargo run --package xtask -- <command>
 // For help: cargo run --package xtask -- --help
-fn main() -> anyhow::Result<()> {
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     tracing_subscriber::fmt::init();
 
@@ -64,13 +85,53 @@ fn main() -> anyhow::Result<()> {
             package_name,
             commit_branch,
             default_branch,
-        } => run_criterion(&package_name, &commit_branch, &default_branch),
+            skip_stable_toolchain,
+        } => run_criterion(
+            &package_name,
+            &commit_branch,
+            &default_branch,
+            skip_stable_toolchain,
+        ),
         Commands::RunFlamegraph {
             package_name,
             use_debug_symbols,
         } => run_flamegraph(&package_name, use_debug_symbols),
+        Commands::CombineArtifacts {
+            gitlab_url,
+            project_id,
+            token,
+            output_dir,
+        } => combine_artifacts(gitlab_url, project_id, token, &output_dir).await,
         Commands::VerifyNewlines { exclude_files } => verify_newlines(exclude_files),
     }
+}
+
+async fn combine_artifacts(
+    gitlab_url: Option<String>,
+    project_id: Option<String>,
+    token: Option<String>,
+    output_dir: &Path,
+) -> anyhow::Result<()> {
+    info!("Combining artifacts from all branches...");
+
+    // Get values from CLI args or environment variables
+    let gitlab_url = gitlab_url
+        .or_else(|| std::env::var("CI_SERVER_URL").ok())
+        .ok_or_else(|| anyhow!("GitLab URL is required (--gitlab-url or CI_SERVER_URL)"))?;
+
+    let project_id = project_id
+        .or_else(|| std::env::var("CI_PROJECT_ID").ok())
+        .ok_or_else(|| anyhow!("Project ID is required (--project-id or CI_PROJECT_ID)"))?;
+
+    let token = token
+        .or_else(|| std::env::var("GITLAB_TOKEN").ok())
+        .ok_or_else(|| anyhow!("GitLab token is required (--token or GITLAB_TOKEN)"))?;
+
+    let fetcher = GitLabArtifactFetcher::new(&gitlab_url, &project_id, &token)?;
+    fetcher.fetch_and_combine_artifacts(output_dir).await?;
+
+    info!("Successfully combined artifacts from all branches");
+    Ok(())
 }
 
 fn check_versions() -> anyhow::Result<()> {

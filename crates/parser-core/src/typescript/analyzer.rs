@@ -1,27 +1,27 @@
-use crate::javascript::definitions::{find_definitions, DefinitionInfo};
-use crate::javascript::fqn::build_fqn_and_node_indices;
 use crate::rules::MatchWithNodes;
+use crate::typescript::definitions::{find_definitions, DefinitionInfo};
+use crate::typescript::fqn::build_fqn_and_node_indices;
 use crate::ParseResult;
 
-pub const JS_FQN_SEPARATOR: &str = "::";
+pub const TS_FQN_SEPARATOR: &str = "::";
 
-/// Main analyzer for Javascript code that extracts AST data
-pub struct JavascriptAnalyzer {}
+/// Main analyzer for JS/TS code that extracts AST data
+pub struct TypeScriptAnalyzer {}
 
-/// Result of analyzing Javascript code
-pub struct JavascriptAnalysisResult {
+/// Result of analyzing JS/TS code
+pub struct TypeScriptAnalysisResult {
     /// All definitions found in the code
     pub definitions: Vec<DefinitionInfo>,
 }
 
-impl Default for JavascriptAnalyzer {
+impl Default for TypeScriptAnalyzer {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl JavascriptAnalyzer {
-    /// Create a new Javascript analyzer
+impl TypeScriptAnalyzer {
+    /// Create a new TypeScript analyzer
     pub fn new() -> Self {
         Self {}
     }
@@ -31,20 +31,20 @@ impl JavascriptAnalyzer {
         &self,
         matches: &[MatchWithNodes],
         parser_result: &ParseResult,
-    ) -> crate::Result<JavascriptAnalysisResult> {
-        let js_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
+    ) -> crate::Result<TypeScriptAnalysisResult> {
+        let ts_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
         // Extract definitions using the unified function with FQN computation
-        let definitions = find_definitions(matches, &js_node_fqn_map);
+        let definitions = find_definitions(matches, &ts_node_fqn_map);
 
-        Ok(JavascriptAnalysisResult { definitions })
+        Ok(TypeScriptAnalysisResult { definitions })
     }
 }
 
-impl JavascriptAnalysisResult {
+impl TypeScriptAnalysisResult {
     /// Get definitions of a specific type
     pub fn definitions_of_type(
         &self,
-        def_type: &crate::javascript::definitions::DefinitionType,
+        def_type: &crate::typescript::definitions::DefinitionType,
     ) -> Vec<&DefinitionInfo> {
         self.definitions
             .iter()
@@ -63,7 +63,7 @@ impl JavascriptAnalysisResult {
     /// Count definitions by type
     pub fn count_by_type(
         &self,
-    ) -> std::collections::HashMap<crate::javascript::definitions::DefinitionType, usize> {
+    ) -> std::collections::HashMap<crate::typescript::definitions::DefinitionType, usize> {
         let mut counts = std::collections::HashMap::new();
         for def in &self.definitions {
             *counts.entry(def.definition_type).or_insert(0) += 1;
@@ -91,7 +91,7 @@ impl JavascriptAnalysisResult {
     pub fn fqn_strings(&self) -> Vec<String> {
         self.definitions
             .iter()
-            .filter_map(|def| def.fqn.as_ref().map(|fqn| fqn.to_string(JS_FQN_SEPARATOR)))
+            .filter_map(|def| def.fqn.as_ref().map(|fqn| fqn.to_string(TS_FQN_SEPARATOR)))
             .collect()
     }
 }
@@ -101,17 +101,17 @@ mod tests {
     use super::*;
     use crate::parser::SupportedLanguage;
     use crate::rules::{run_rules, RuleManager};
-    use crate::{javascript::definitions::DefinitionType, parser::GenericParser, LanguageParser};
+    use crate::{parser::GenericParser, typescript::definitions::DefinitionType, LanguageParser};
     use std::fs;
 
     fn get_analysis_result(
-        analyzer: &JavascriptAnalyzer,
+        analyzer: &TypeScriptAnalyzer,
         test_path: &str,
-    ) -> crate::Result<JavascriptAnalysisResult> {
-        let parser = GenericParser::default_for_language(SupportedLanguage::JavaScript);
+    ) -> crate::Result<TypeScriptAnalysisResult> {
+        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let code = fs::read_to_string(test_path).expect("Error in reading JS file");
         let parse_result = parser.parse(&code, Some(test_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::JavaScript);
+        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some(test_path), &rule_manager);
         analyzer.analyze(&matches, &parse_result)
     }
@@ -120,7 +120,7 @@ mod tests {
         let mut num_without_fqn = 0;
         for def in result {
             if let Some(fqn) = &def.fqn {
-                println!("Definition FQN: {:?}", fqn.to_string(JS_FQN_SEPARATOR));
+                println!("Definition FQN: {:?}", fqn.to_string(TS_FQN_SEPARATOR));
             } else {
                 // println!("Definition without FQN: {}", def.name);
                 num_without_fqn += 1;
@@ -134,9 +134,9 @@ mod tests {
 
     #[test]
     fn test_analyze_simple_js_code() -> crate::Result<()> {
-        let analyzer = JavascriptAnalyzer::new();
-        let fqn_separator = JS_FQN_SEPARATOR;
-        let test_path = "src/javascript/fixtures/sample.js";
+        let analyzer = TypeScriptAnalyzer::new();
+        let fqn_separator = TS_FQN_SEPARATOR;
+        let test_path = "src/typescript/fixtures/javascript/sample.js";
         let result = get_analysis_result(&analyzer, test_path)?;
 
         // Check that we found definitions
@@ -200,9 +200,9 @@ mod tests {
 
     #[test]
     fn test_js_analyze_edge_cases_functions() -> crate::Result<()> {
-        let analyzer = JavascriptAnalyzer::new();
-        let fqn_separator = JS_FQN_SEPARATOR;
-        let test_path = "src/javascript/fixtures/functions.js";
+        let analyzer = TypeScriptAnalyzer::new();
+        let fqn_separator = TS_FQN_SEPARATOR;
+        let test_path = "src/typescript/fixtures/javascript/functions.js";
         let result = get_analysis_result(&analyzer, test_path)?;
 
         // Check that we found definitions
@@ -308,8 +308,8 @@ mod tests {
 
     #[test]
     fn test_analyze_classes_js_code() -> crate::Result<()> {
-        let analyzer = JavascriptAnalyzer::new();
-        let test_path = "src/javascript/fixtures/classes.js";
+        let analyzer = TypeScriptAnalyzer::new();
+        let test_path = "src/typescript/fixtures/javascript/classes.js";
         let result = get_analysis_result(&analyzer, test_path)?;
 
         // Check that we found definitions

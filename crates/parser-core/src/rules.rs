@@ -232,9 +232,9 @@ impl RuleManager {
                 let ruby_rules = &*crate::ruby::ruby_ast::RULES_CONFIG;
                 ruby_rules.iter().collect()
             }
-            SupportedLanguage::JavaScript => {
-                let js_rules = &*crate::javascript::javascript_ast::RULES_CONFIG;
-                js_rules.iter().collect()
+            SupportedLanguage::TypeScript => {
+                let ts_rules = &*crate::typescript::typescript_ast::RULES_CONFIG;
+                ts_rules.iter().collect()
             }
             SupportedLanguage::Kotlin => {
                 let kotlin_rules = &*crate::kotlin::kotlin_ast::RULES_CONFIG;
