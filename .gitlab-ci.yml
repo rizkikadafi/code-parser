@@ -86,17 +86,6 @@ build-parser:
   extends: .rust-job-template
   script:
     - cargo build --release
-  cache:
-    key:
-      files:
-        - "**/Cargo.toml"
-        - "**/Cargo.lock"
-        - crates/**/*.rs
-        - mise.toml
-        - rust-toolchain.toml
-    paths:
-      - target/release/
-    policy: pull  # Only pull from cache, never push
   artifacts:
     paths:
       - target/release/
