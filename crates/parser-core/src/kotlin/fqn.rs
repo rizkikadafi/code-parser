@@ -102,31 +102,37 @@ fn store_fqn_mapping<'a>(
     node_fqn_map.insert(name_range, (name_node, Arc::new(fqn_parts)));
 }
 
-/// Process a single node and determine its FQN contribution
-fn process_node<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
-    current_scope: &ScopeStack,
-    node_fqn_map: &mut KotlinNodeFqnMap<'a>,
-) -> FQNResult {
-    let (node_type, path_to_name_node, creates_scope) = match node.kind().as_ref() {
-        "class_declaration" => (node_types::CLASS, "type_identifier", true),
-        "object_declaration" => (node_types::OBJECT, "type_identifier", true),
-        "function_declaration" => (node_types::FUNCTION, "simple_identifier", true),
-        "class_parameter" => (node_types::CLASS_PARAMETER, "simple_identifier", false),
-        "enum_entry" => (node_types::ENUM_ENTRY, "simple_identifier", false),
-        "property_declaration" => (
-            node_types::PROPERTY,
+fn get_node_information(node_kind: &str) -> Option<(String, &'static str, bool)> {
+    match node_kind {
+        "class_declaration" => Some((node_types::CLASS.to_string(), "type_identifier", true)),
+        "object_declaration" => Some((node_types::OBJECT.to_string(), "type_identifier", true)),
+        "function_declaration" => {
+            Some((node_types::FUNCTION.to_string(), "simple_identifier", true))
+        }
+        "class_parameter" => Some((
+            node_types::CLASS_PARAMETER.to_string(),
+            "simple_identifier",
+            false,
+        )),
+        "enum_entry" => Some((
+            node_types::ENUM_ENTRY.to_string(),
+            "simple_identifier",
+            false,
+        )),
+        "property_declaration" => Some((
+            node_types::PROPERTY.to_string(),
             "variable_declaration, simple_identifier",
             false,
-        ),
-        "companion_object" => (node_types::COMPANION_OBJECT, "", true),
-        "primary_constructor" => (node_types::CONSTRUCTOR, "", false),
-        "secondary_constructor" => (node_types::CONSTRUCTOR, "", false),
-        _ => return FQNResult::no_scope(),
-    };
+        )),
+        "companion_object" => Some((node_types::COMPANION_OBJECT.to_string(), "", true)),
+        "primary_constructor" => Some((node_types::CONSTRUCTOR.to_string(), "", false)),
+        "secondary_constructor" => Some((node_types::CONSTRUCTOR.to_string(), "", false)),
+        _ => None,
+    }
+}
 
-    // If the node is a property, function, or class declaration, and the last scope is a function, ignore it
-    if [
+fn should_ignore_node(node_type: &str, current_scope: &ScopeStack) -> bool {
+    if ![
         node_types::PROPERTY,
         node_types::FUNCTION,
         node_types::CLASS,
@@ -134,50 +140,78 @@ fn process_node<'a>(
     ]
     .contains(&node_type)
     {
-        if let Some(scope) = current_scope.last() {
-            if scope.node_type.as_str() == node_types::FUNCTION {
-                return FQNResult::no_scope();
-            }
-        }
+        return false;
     }
 
-    let mut metadata = KotlinFqnMetadata::default();
+    if let Some(scope) = current_scope.last() {
+        return scope.node_type.as_str() == node_types::FUNCTION;
+    }
+    false
+}
 
-    // Check if the function or property is an extension
-    if node_type == node_types::FUNCTION || node_type == node_types::PROPERTY {
-        if let Some(extension_receiver_type) = get_children_by_kind(node, "user_type") {
-            metadata = KotlinFqnMetadata::with_extension_receiver_type(
-                extension_receiver_type.text().to_string(),
-            );
-        }
+fn get_node_metadata<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    node_type: &str,
+) -> KotlinFqnMetadata {
+    if node_type != node_types::FUNCTION && node_type != node_types::PROPERTY {
+        return KotlinFqnMetadata::default();
     }
 
-    let name_node = if !path_to_name_node.is_empty() {
-        get_children_by_kind(node, path_to_name_node)
-    } else {
-        Some(node.clone())
-    };
+    if let Some(extension_receiver_type) = get_children_by_kind(node, "user_type") {
+        return KotlinFqnMetadata::with_extension_receiver_type(
+            extension_receiver_type.text().to_string(),
+        );
+    }
 
-    let node_name = match node_type {
+    KotlinFqnMetadata::default()
+}
+
+fn get_node_name<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    node_type: &str,
+    path_to_name_node: &str,
+) -> String {
+    match node_type {
         node_types::COMPANION_OBJECT => "Companion".to_string(),
         node_types::CONSTRUCTOR => "<init>".to_string(),
         _ => get_children_by_kind(node, path_to_name_node)
             .map(|n| n.text().to_string())
             .unwrap_or_default(),
+    }
+}
+
+fn process_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    node_fqn_map: &mut KotlinNodeFqnMap<'a>,
+) -> FQNResult {
+    let (node_type, path_to_name_node, creates_scope) =
+        match get_node_information(node.kind().as_ref()) {
+            Some(information) => information,
+            None => return FQNResult::no_scope(),
+        };
+
+    if should_ignore_node(&node_type, current_scope) {
+        return FQNResult::no_scope();
+    }
+
+    let metadata = get_node_metadata(node, &node_type);
+    let node_name = get_node_name(node, &node_type, path_to_name_node);
+
+    let definition_node = if !path_to_name_node.is_empty() {
+        get_children_by_kind(node, path_to_name_node)
+    } else {
+        Some(node.clone())
     };
 
     let mut fqn_parts = current_scope.iter().cloned().collect::<Vec<_>>();
 
-    let fqn_part = KotlinFqnPart::with_metadata(
-        node_type.to_string(),
-        node_name.clone(),
-        node_to_range(node),
-        metadata.clone(),
-    );
+    let fqn_part =
+        KotlinFqnPart::with_metadata(node_type, node_name, node_to_range(node), metadata);
 
     fqn_parts.push(fqn_part.clone());
 
-    if let Some(name_node) = name_node {
+    if let Some(name_node) = definition_node {
         store_fqn_mapping(name_node, fqn_parts, node_fqn_map);
     }
 
