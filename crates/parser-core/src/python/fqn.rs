@@ -181,15 +181,16 @@ pub fn find_python_fqn_for_node<'a>(
 /// Check if a node represents a lambda function assignment
 fn is_lambda_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
     let node_kind = node.kind();
-    if node_kind == "lambda" {
+
+    if node_kind == "call" {
+        // Handles cases like my_var = (lambda x: x)(1)
+        return false;
+    } else if node_kind == "lambda" {
         return true;
     } else if node_kind == "parenthesized_expression" {
-        // Handle cases like (lambda x: x)
-        // TODO: Confirm we ignore calls, like my_var = (lambda x: x)(1)
+        // Handles cases like my_fn = (lambda x: x)
         if let Some(inner) = node.child(1) {
             return is_lambda_assignment(&inner);
-        } else {
-            return false;
         }
     }
 
