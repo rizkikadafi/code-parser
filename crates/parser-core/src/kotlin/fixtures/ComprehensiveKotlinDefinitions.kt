@@ -25,7 +25,7 @@ const val BASE_URL = "localhost:8000"
 val String.urlAndPort: Pair<String, String> 
   get() = split(":").let { it[0] to it[1] }
 
-val httpClient = HttpClient()
+val httpClient by lazy { HttpClient() }
 
 enum class AccessResult(val message: String) {
    UNKNOWN_PROJECT("Unknown project"),

@@ -1,7 +1,8 @@
 use crate::{
     kotlin::{
-        definitions::{find_definitions, KotlinDefinitionType},
-        fqn::{build_fqn_and_node_indices, KotlinFqn},
+        definitions::find_definitions,
+        fqn::build_fqn_and_node_indices,
+        types::{KotlinDefinitionType, KotlinFqn},
     },
     rules::MatchWithNodes,
     AnalysisResult, Analyzer, ParseResult, Result,

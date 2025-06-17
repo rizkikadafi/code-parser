@@ -1,6 +1,8 @@
-use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
-use crate::kotlin::fqn::{find_kotlin_fqn_for_node, KotlinFqn, KotlinNodeFqnMap};
+use crate::kotlin::fqn::find_kotlin_fqn_for_node;
 use crate::kotlin::kotlin_ast::KotlinMatchKind;
+use crate::kotlin::types::{
+    KotlinDefinitionInfo, KotlinDefinitionType, KotlinFqn, KotlinNodeFqnMap,
+};
 use crate::rules::MatchWithNodes;
 use crate::utils::{Position, Range};
 use once_cell::sync::Lazy;
@@ -26,37 +28,6 @@ struct DefinitionExtractor {
     definition_type: KotlinDefinitionType,
     /// Function that extracts the definition name from captured meta variables
     extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
-}
-
-/// Represents a Kotlin definition found in the code
-/// This is now a type alias using the generic DefinitionInfo with Kotlin-specific types
-pub type KotlinDefinitionInfo = DefinitionInfo<KotlinDefinitionType, KotlinFqn>;
-
-/// Types of definitions that can be found in Kotlin code
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum KotlinDefinitionType {
-    Class,
-    Function,
-    Property,
-    CompanionObject,
-    Constructor,
-    Object,
-    EnumEntry,
-}
-
-impl DefinitionTypeInfo for KotlinDefinitionType {
-    /// Convert KotlinDefinitionType to its string representation
-    fn as_str(&self) -> &str {
-        match self {
-            KotlinDefinitionType::Class => "Class",
-            KotlinDefinitionType::Function => "Function",
-            KotlinDefinitionType::Property => "Property",
-            KotlinDefinitionType::CompanionObject => "CompanionObject",
-            KotlinDefinitionType::Constructor => "Constructor",
-            KotlinDefinitionType::Object => "Object",
-            KotlinDefinitionType::EnumEntry => "EnumEntry",
-        }
-    }
 }
 
 /// Unified entry point for finding definitions with FQN computation

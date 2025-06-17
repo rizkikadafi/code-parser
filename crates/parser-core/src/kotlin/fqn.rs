@@ -5,7 +5,7 @@ use ast_grep_core::{tree_sitter::StrDoc, AstGrep, Node};
 use ast_grep_language::SupportLang;
 use smallvec::{smallvec, SmallVec};
 
-use crate::fqn::{FQNPart, Fqn};
+use crate::kotlin::types::{KotlinFqn, KotlinFqnMetadata, KotlinFqnPart, KotlinNodeFqnMap};
 use crate::utils::{Position, Range};
 
 /// Helper function to convert a tree-sitter node to a Range
@@ -33,32 +33,6 @@ mod node_types {
     pub const CLASS_PARAMETER: &str = "parameter";
     pub const CONSTRUCTOR: &str = "constructor";
 }
-
-/// Kotlin-specific metadata for FQN parts
-/// Contains information about the AST node that created this FQN part
-#[derive(Clone, Default, Debug, PartialEq, Eq, Hash)]
-pub struct KotlinFqnMetadata {
-    /// Optional receiver type reference for extension functions
-    pub receiver_type_reference: Option<String>,
-}
-
-impl KotlinFqnMetadata {
-    pub fn with_extension_receiver_type(extension_receiver_type: String) -> Self {
-        Self {
-            receiver_type_reference: Some(extension_receiver_type),
-        }
-    }
-}
-
-/// Kotlin-specific FQN part with metadata
-pub type KotlinFqnPart = FQNPart<String, KotlinFqnMetadata>;
-
-/// Kotlin-specific FQN with rich metadata
-pub type KotlinFqn = Fqn<KotlinFqnPart>;
-
-/// Maps node ranges to their corresponding AST nodes and FQN parts
-pub type KotlinNodeFqnMap<'a> =
-    HashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<KotlinFqnPart>>)>;
 
 /// Stack entry for iterative traversal
 struct StackEntry<'a> {
