@@ -199,6 +199,11 @@ class ModernClass {
         this.initialized = true;
         this.setup();
     }
+
+    // Class fields (assigned functions)
+    classFieldArrowFunc = () => {}
+    classFieldFuncExpression = function() {}
+    classFieldGeneratorFunc = function*() {}
     
     // Private fields with complex types
     #users = new Map();
