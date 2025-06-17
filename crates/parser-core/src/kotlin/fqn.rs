@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use ast_grep_core::{tree_sitter::StrDoc, AstGrep, Node};
 use ast_grep_language::SupportLang;
+use smallvec::{smallvec, SmallVec};
 
 use crate::fqn::{FQNPart, Fqn};
 use crate::utils::{Position, Range};
@@ -30,15 +31,17 @@ pub struct KotlinFqnMetadata {
 }
 
 impl KotlinFqnMetadata {
-    pub fn new() -> Self {
-        Self {
-            receiver_type_reference: None,
-        }
-    }
-
     pub fn with_extension_receiver_type(extension_receiver_type: String) -> Self {
         Self {
             receiver_type_reference: Some(extension_receiver_type),
+        }
+    }
+}
+
+impl Default for KotlinFqnMetadata {
+    fn default() -> Self {
+        Self {
+            receiver_type_reference: None,
         }
     }
 }
@@ -53,42 +56,55 @@ pub type KotlinFqn = Fqn<KotlinFqnPart>;
 pub type KotlinNodeFqnMap<'a> =
     HashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<KotlinFqnPart>>)>;
 
-/// Build FQN and node indices by traversing the AST
-/// This function handles the core logic of building FQNs for all nodes in the AST
-pub fn build_fqn_and_node_indices<'a>(
-    ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> KotlinNodeFqnMap<'a> {
-    let mut node_fqn_map = HashMap::default();
-    let mut initial_scope: Vec<KotlinFqnPart> = Vec::new();
+/// Stack entry for iterative traversal
+struct StackEntry<'a> {
+    node: Node<'a, StrDoc<SupportLang>>,
+    scope_depth: usize,
+    is_exiting: bool, // is true when we're exiting the node
+}
 
-    if let Some(package_declaration) = get_children_by_kind(&ast.root(), "package_header") {
-        if let Some(package_name) = get_children_by_kind(&package_declaration, "identifier") {
-            initial_scope.push(KotlinFqnPart::new(
-                "package".to_string(),
-                package_name.text().to_string(),
-                node_to_range(&package_name),
-            ));
+/// Use SmallVec for scope stack since Kotlin nesting is typically shallow
+type ScopeStack = SmallVec<[KotlinFqnPart; 8]>;
 
-            node_fqn_map.insert(
-                node_to_range(&package_name),
-                (package_name.clone(), Arc::new(initial_scope.clone())),
-            );
+/// Result of processing a node
+struct FQNResult {
+    creates_scope: bool,
+    new_scope_part: Option<KotlinFqnPart>,
+}
+
+impl FQNResult {
+    fn no_scope() -> Self {
+        Self {
+            creates_scope: false,
+            new_scope_part: None,
         }
     }
 
-    compute_fqns_and_index_recursive(ast.root(), &mut initial_scope, &mut node_fqn_map);
-
-    node_fqn_map
+    fn with_scope(scope_part: KotlinFqnPart) -> Self {
+        Self {
+            creates_scope: true,
+            new_scope_part: Some(scope_part),
+        }
+    }
 }
 
-/// Recursively compute FQNs and build node indices
-/// This function traverses the AST and builds FQNs for each node
-fn compute_fqns_and_index_recursive<'a>(
-    node: Node<'a, StrDoc<SupportLang>>,
-    current_scope: &mut Vec<KotlinFqnPart>,
+/// Store an FQN mapping for a node
+fn store_fqn_mapping<'a>(
+    name_node: Node<'a, StrDoc<SupportLang>>,
+    fqn_parts: Vec<KotlinFqnPart>,
     node_fqn_map: &mut KotlinNodeFqnMap<'a>,
 ) {
-    let (node_type, path_to_name_node, creates_scope) = match node.kind().as_ref() {
+    let name_range = node_to_range(&name_node);
+    node_fqn_map.insert(name_range, (name_node, Arc::new(fqn_parts)));
+}
+
+/// Process a single node and determine its FQN contribution
+fn process_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    node_fqn_map: &mut KotlinNodeFqnMap<'a>,
+) -> FQNResult {
+    let (node_type, child_name_node, creates_scope) = match node.kind().as_ref() {
         "class_declaration" => ("class", "type_identifier", true),
         "function_declaration" => ("function", "simple_identifier", true),
         "variable_declaration" => ("property", "simple_identifier", false),
@@ -96,10 +112,10 @@ fn compute_fqns_and_index_recursive<'a>(
         "companion_object" => ("companion", "", true),
         "primary_constructor" => ("constructor", "", false),
         "secondary_constructor" => ("constructor", "", false),
-        _ => return traverse_children(&node, current_scope, node_fqn_map),
+        _ => return FQNResult::no_scope(),
     };
 
-    // If the node is a property, function, or class declaration, and the last scope is a function, ignore it as it cannot be referenced outside of the function.
+    // If the node is a property, function, or class declaration, and the last scope is a function, ignore it
     if [
         "variable_declaration",
         "function_declaration",
@@ -110,72 +126,138 @@ fn compute_fqns_and_index_recursive<'a>(
     {
         if let Some(scope) = current_scope.last() {
             if scope.node_type.as_str() == "function" {
-                return;
+                return FQNResult::no_scope();
             }
         }
     }
 
-    let range = node_to_range(&node);
-    let mut metadata = KotlinFqnMetadata::new();
+    let mut metadata = KotlinFqnMetadata::default();
 
     // Check if the function is an extension function
     if node_type == "function" {
-        if let Some(extension_receiver_type) = get_children_by_kind(&node, "user_type") {
+        if let Some(extension_receiver_type) = get_children_by_kind(node, "user_type") {
             metadata = KotlinFqnMetadata::with_extension_receiver_type(
                 extension_receiver_type.text().to_string(),
             );
         }
     }
 
-    let name_node = if !path_to_name_node.is_empty() {
-        get_children_by_kind(&node, path_to_name_node)
+    let name_node = if !child_name_node.is_empty() {
+        get_children_by_kind(node, child_name_node)
     } else {
-        None
+        Some(node.clone())
     };
 
     let node_name = match node_type {
         "companion" => "Companion".to_string(),
         "constructor" => "<init>".to_string(),
-        _ => get_children_by_kind(&node, path_to_name_node)
+        _ => get_children_by_kind(node, child_name_node)
             .map(|n| n.text().to_string())
             .unwrap_or_default(),
     };
 
-    let mut fqn_parts = current_scope.clone();
-    let name_range = name_node
-        .map(|n| node_to_range(&n))
-        .unwrap_or(range.clone());
+    let mut fqn_parts = current_scope.iter().cloned().collect::<Vec<_>>();
 
-    let fnq_part = KotlinFqnPart::with_metadata(
+    let fqn_part = KotlinFqnPart::with_metadata(
         node_type.to_string(),
         node_name.clone(),
-        node_to_range(&node),
+        node_to_range(node),
         metadata.clone(),
     );
 
-    fqn_parts.push(fnq_part.clone());
+    fqn_parts.push(fqn_part.clone());
 
-    node_fqn_map.insert(name_range.clone(), (node.clone(), Arc::new(fqn_parts)));
-
-    if creates_scope {
-        current_scope.push(fnq_part.clone());
+    if let Some(name_node) = name_node {
+        store_fqn_mapping(name_node, fqn_parts, node_fqn_map);
     }
 
-    traverse_children(&node, current_scope, node_fqn_map);
-
     if creates_scope {
-        current_scope.pop();
+        FQNResult::with_scope(fqn_part)
+    } else {
+        FQNResult::no_scope()
     }
 }
 
-/// Traverse all children of a node and compute their FQNs
-fn traverse_children<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
-    current_scope: &mut Vec<KotlinFqnPart>,
+fn compute_fqns_and_index_iterative<'a>(
+    root: Node<'a, StrDoc<SupportLang>>,
     node_fqn_map: &mut KotlinNodeFqnMap<'a>,
 ) {
-    for child in node.children() {
-        compute_fqns_and_index_recursive(child, current_scope, node_fqn_map);
+    let mut current_scope: ScopeStack = smallvec![];
+
+    // Use SmallVec for the traversal stack - most Kotlin files don't have deep nesting
+    let mut stack: SmallVec<[StackEntry; 32]> = smallvec![StackEntry {
+        node: root,
+        scope_depth: 0,
+        is_exiting: false,
+    }];
+
+    // Add the package name to the current scope if specified at the top level
+    if let Some(package_declaration) =
+        get_children_by_kind(&stack.last().unwrap().node, "package_header")
+    {
+        if let Some(package_name) = get_children_by_kind(&package_declaration, "identifier") {
+            current_scope.push(KotlinFqnPart::new(
+                "package".to_string(),
+                package_name.text().to_string(),
+                node_to_range(&package_name),
+            ));
+
+            node_fqn_map.insert(
+                node_to_range(&package_name),
+                (
+                    package_name.clone(),
+                    Arc::new(current_scope.iter().cloned().collect::<Vec<_>>()),
+                ),
+            );
+        }
+    }
+
+    while let Some(entry) = stack.pop() {
+        let StackEntry {
+            node,
+            scope_depth,
+            is_exiting,
+        } = entry;
+
+        if is_exiting {
+            // Restore scope when exiting a node that created a new scope
+            current_scope.truncate(scope_depth);
+            continue;
+        }
+
+        // Process the node and determine if it creates a new scope
+        let result = process_node(&node, &current_scope, node_fqn_map);
+
+        // If this node creates a new scope, push an exit marker first
+        if result.creates_scope {
+            stack.push(StackEntry {
+                node: node.clone(),
+                scope_depth: current_scope.len(), // Store current depth for restoration
+                is_exiting: true,
+            });
+        }
+
+        // Collect children and push to stack in reverse order for correct left-to-right traversal
+        let children: Vec<_> = node.children().collect();
+
+        // Helps to avoid reallocations
+        stack.reserve(children.len());
+
+        // Push children in reverse order
+        for child in children.into_iter().rev() {
+            stack.push(StackEntry {
+                node: child,
+                scope_depth: current_scope.len(),
+                is_exiting: false,
+            });
+        }
+
+        // Update current scope if this node creates a new scope
+        if result.creates_scope {
+            if let Some(scope_part) = result.new_scope_part {
+                current_scope.push(scope_part);
+            }
+        }
     }
 }
 
@@ -183,27 +265,22 @@ fn traverse_children<'a>(
 /// The path is specified as a comma-separated string of node kinds
 fn get_children_by_kind<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    path_to_name_node: &str,
+    child_name_node: &str,
 ) -> Option<Node<'a, StrDoc<SupportLang>>> {
-    let path_parts: Vec<&str> = path_to_name_node
-        .split(',')
-        .map(|part| part.trim())
-        .collect();
+    node.children()
+        .find(|child| child.kind().as_ref() == child_name_node)
+}
 
-    let mut current_node = Some(node.clone());
+/// Build FQN and node indices by traversing the AST
+/// This function handles the core logic of building FQNs for all nodes in the AST
+pub fn build_fqn_and_node_indices<'a>(
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
+) -> KotlinNodeFqnMap<'a> {
+    let mut node_fqn_map = HashMap::default();
 
-    for part in path_parts {
-        current_node = current_node
-            .unwrap()
-            .children()
-            .find(|child| child.kind().as_ref() == part);
+    compute_fqns_and_index_iterative(ast.root(), &mut node_fqn_map);
 
-        if current_node.is_none() {
-            return None;
-        }
-    }
-
-    current_node
+    node_fqn_map
 }
 
 /// Find FQN for a node by looking up its range in the FQN map
@@ -293,6 +370,7 @@ mod tests {
         let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
 
         let found_fqns = kotlin_fqn_map_to_string(&kotlin_node_fqn_map);
+        println!("found_fqns: {:?}", found_fqns);
         assert_eq!(found_fqns.len(), 10);
 
         assert!(found_fqns.contains(&"com.example.test".to_string()));
