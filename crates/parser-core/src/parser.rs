@@ -113,6 +113,11 @@ define_languages! {
         // eg. for typescript, we have both "typescript" and "javascript"
         // since the typescript parser can parse both javascript and typescript files
         names: ["ruby"]
+    },
+    JavaScript {
+        name: "javascript",
+        extensions: ["js"],
+        names: ["javascript"]
     }
 }
 
@@ -262,7 +267,6 @@ mod tests {
         // Test error case
         assert!(detect_language_from_extension("unknown").is_err());
         assert!(detect_language_from_extension("xyz").is_err());
-
         // Test that the result matches the path-based version
         assert_eq!(
             detect_language_from_extension("rb").unwrap(),
