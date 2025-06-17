@@ -270,14 +270,9 @@ fn get_children_by_kind<'a>(
     let mut current_node = Some(node.clone());
 
     for part in path_parts {
-        current_node = current_node
-            .unwrap()
+        current_node = current_node?
             .children()
             .find(|child| child.kind().as_ref() == part);
-
-        if current_node.is_none() {
-            return None;
-        }
     }
 
     current_node
