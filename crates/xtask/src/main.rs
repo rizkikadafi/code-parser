@@ -34,6 +34,9 @@ enum Commands {
         /// The default branch of the repository.
         #[clap(long)]
         default_branch: Option<String>,
+        /// Skip ensuring a stable toolchain is used.
+        #[clap(long)]
+        skip_stable_toolchain: bool,
     },
     RunFlamegraph {
         /// The name of the package to benchmark.
@@ -64,7 +67,13 @@ fn main() -> anyhow::Result<()> {
             package_name,
             commit_branch,
             default_branch,
-        } => run_criterion(&package_name, &commit_branch, &default_branch),
+            skip_stable_toolchain,
+        } => run_criterion(
+            &package_name,
+            &commit_branch,
+            &default_branch,
+            skip_stable_toolchain,
+        ),
         Commands::RunFlamegraph {
             package_name,
             use_debug_symbols,
