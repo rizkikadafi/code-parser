@@ -1,4 +1,5 @@
 use crate::fqn::{FQNPart, Fqn};
+use crate::ruby::types::RubyFqnPartType;
 use crate::utils::{Position, Range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -6,31 +7,6 @@ use ast_grep_language::SupportLang;
 use smallvec::{smallvec, SmallVec};
 use std::collections::HashMap;
 use std::sync::Arc;
-
-/// Represents different types of Ruby FQN parts
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RubyFqnPartType {
-    /// A Ruby class definition
-    Class,
-    /// A Ruby module definition
-    Module,
-    /// A Ruby method definition
-    Method,
-    /// A Ruby singleton method definition
-    SingletonMethod,
-    /// A Ruby lambda definition
-    Lambda,
-    /// A Ruby proc definition
-    Proc,
-    /// A Ruby constant
-    Constant,
-    /// A method call receiver
-    Receiver,
-    /// A Ruby block
-    Block,
-    /// Unknown or unrecognized construct
-    Unknown,
-}
 
 /// Helper function to convert a tree-sitter node to a Range
 /// This extracts both line/column information and byte offsets
