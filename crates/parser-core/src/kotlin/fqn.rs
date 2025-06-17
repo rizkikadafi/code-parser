@@ -24,7 +24,7 @@ fn node_to_range(node: &Node<StrDoc<SupportLang>>) -> Range {
 
 /// Kotlin-specific metadata for FQN parts
 /// Contains information about the AST node that created this FQN part
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Default, Debug, PartialEq, Eq, Hash)]
 pub struct KotlinFqnMetadata {
     /// Optional receiver type reference for extension functions
     pub receiver_type_reference: Option<String>,
@@ -34,14 +34,6 @@ impl KotlinFqnMetadata {
     pub fn with_extension_receiver_type(extension_receiver_type: String) -> Self {
         Self {
             receiver_type_reference: Some(extension_receiver_type),
-        }
-    }
-}
-
-impl Default for KotlinFqnMetadata {
-    fn default() -> Self {
-        Self {
-            receiver_type_reference: None,
         }
     }
 }
