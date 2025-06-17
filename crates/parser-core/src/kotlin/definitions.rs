@@ -5,7 +5,6 @@ use crate::rules::MatchWithNodes;
 use crate::utils::{Position, Range};
 use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
-use std::collections::HashMap;
 
 /// Type-safe constants for capture variable names used in Kotlin rule definitions
 pub mod meta_vars {
@@ -27,8 +26,6 @@ struct DefinitionExtractor {
     definition_type: KotlinDefinitionType,
     /// Function that extracts the definition name from captured meta variables
     extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
-    /// List of meta_vars this extractor captures
-    meta_vars: Vec<&'static str>,
 }
 
 /// Represents a Kotlin definition found in the code
@@ -95,17 +92,14 @@ static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Class,
             extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
-            meta_vars: vec![CLASS_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Function,
             extractor: |env| env.get(FUNCTION_DEF_NAME).map(|node| node.text.clone()),
-            meta_vars: vec![FUNCTION_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Property,
             extractor: |env| env.get(PROPERTY_DEF_NAME).map(|node| node.text.clone()),
-            meta_vars: vec![PROPERTY_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::CompanionObject,
@@ -116,7 +110,6 @@ static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
                     None
                 }
             },
-            meta_vars: vec![COMPANION_OBJECT_DEF],
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Constructor,
@@ -127,17 +120,14 @@ static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
                     None
                 }
             },
-            meta_vars: vec![CONSTRUCTOR_DEF],
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Object,
             extractor: |env| env.get(OBJECT_DEF_NAME).map(|node| node.text.clone()),
-            meta_vars: vec![OBJECT_DEF_NAME],
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::EnumEntry,
             extractor: |env| env.get(ENUM_ENTRY_DEF_NAME).map(|node| node.text.clone()),
-            meta_vars: vec![ENUM_ENTRY_DEF_NAME],
         },
     ]
 });
@@ -154,23 +144,6 @@ fn extract_definition_info(
     // Try each extractor until we find one that matches
     for extractor in &*DEFINITIONS_EXTRACTORS {
         if let Some(name) = (extractor.extractor)(env) {
-            // Capture all variables for this definition type
-            let mut captured_meta_var: HashMap<&str, String> = HashMap::new();
-
-            // Capture the primary meta_vars for this extractor
-            for meta_var in &extractor.meta_vars {
-                if let Some(env_node) = env.get(*meta_var) {
-                    captured_meta_var.insert(meta_var, env_node.text.clone());
-                }
-            }
-
-            // Capture any additional meta_vars that might be present
-            for (key, env_node) in env {
-                if !captured_meta_var.contains_key(key.as_str()) {
-                    captured_meta_var.insert(key, env_node.text.clone());
-                }
-            }
-
             // Try to find FQN for this definition
             let fqn = find_fqn_for_definition(&extractor.definition_type, env, kotlin_node_fqn_map);
 

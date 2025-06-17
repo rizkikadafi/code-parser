@@ -102,6 +102,16 @@ fn store_fqn_mapping<'a>(
     node_fqn_map.insert(name_range, (name_node, Arc::new(fqn_parts)));
 }
 
+/// Stores an FQN mapping for a node in the Kotlin AST.
+///
+/// Maps a name node to its full qualified name parts in the node-FQN mapping.
+/// The mapping uses the node's range as the key and stores both the node and its FQN parts.
+///
+/// # Arguments
+///
+/// * `name_node` - AST node containing the definition name
+/// * `fqn_parts` - Vector of FQN parts making up the full qualified name
+/// * `node_fqn_map` - Map storing node-to-FQN mappings
 fn get_node_information(node_kind: &str) -> Option<(String, &'static str, bool)> {
     match node_kind {
         "class_declaration" => Some((node_types::CLASS.to_string(), "type_identifier", true)),
@@ -131,6 +141,8 @@ fn get_node_information(node_kind: &str) -> Option<(String, &'static str, bool)>
     }
 }
 
+/// Returns whether a node should be ignored based on its type and current scope context.
+/// Nodes are ignored if they are properties, functions, classes, or objects defined within a function scope.
 fn should_ignore_node(node_type: &str, current_scope: &ScopeStack) -> bool {
     if ![
         node_types::PROPERTY,
@@ -149,6 +161,7 @@ fn should_ignore_node(node_type: &str, current_scope: &ScopeStack) -> bool {
     false
 }
 
+/// Returns the metadata for a node based on its type and children
 fn get_node_metadata<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     node_type: &str,
