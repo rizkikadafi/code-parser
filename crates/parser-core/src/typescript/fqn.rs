@@ -1,5 +1,5 @@
 use crate::fqn::FQNPart;
-use crate::javascript::definitions::DefinitionType;
+use crate::typescript::definitions::DefinitionType;
 use crate::utils::Range;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -11,7 +11,7 @@ pub type ByteRange = (usize, usize);
 
 pub type NodeFqnMap<'a> = HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
 
-/// FQN indexing and computation functionality for Javascript
+/// FQN indexing and computation functionality for JS/TS
 /// This handles the core logic for building FQN maps from AST traversal
 /// Returns a tuple of (js_node_fqn_map) where:
 /// - js_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)

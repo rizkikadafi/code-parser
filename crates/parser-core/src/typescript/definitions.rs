@@ -1,7 +1,7 @@
 use crate::fqn::{FQNPart, Fqn};
-use crate::javascript::fqn::{ByteRange, NodeFqnMap};
-use crate::javascript::javascript_ast::JavaScriptMatchKind;
 use crate::rules::{MatchInfo, MatchWithNodes};
+use crate::typescript::fqn::{ByteRange, NodeFqnMap};
+use crate::typescript::typescript_ast::TypeScriptMatchKind;
 use rustc_hash::FxHashMap;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -78,7 +78,7 @@ static DEFINITION_EXTRACTORS: LazyLock<Vec<DefinitionExtractor>> = LazyLock::new
     ]
 });
 
-/// Represents a Javascript definition found in the code
+/// Represents a TS/JS definition found in the code
 #[derive(Debug, Clone)]
 pub struct DefinitionInfo {
     /// The type of definition (class, method, etc.)
@@ -93,7 +93,7 @@ pub struct DefinitionInfo {
     pub captured_meta_vars: HashMap<String, String>,
 }
 
-/// Types of definitions that can be found in Javascript code
+/// Types of definitions that can be found in TS/JS code
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Copy)]
 pub enum DefinitionType {
     Class,
@@ -157,8 +157,8 @@ pub fn find_definitions(
     let mut definitions = Vec::new();
     for match_item in matches {
         // Only process definition matches
-        let match_kind = JavaScriptMatchKind::from_rule_id(&match_item.match_info.rule_id);
-        if match_kind == JavaScriptMatchKind::Definition {
+        let match_kind = TypeScriptMatchKind::from_rule_id(&match_item.match_info.rule_id);
+        if match_kind == TypeScriptMatchKind::Definition {
             // Extract definition based on the captured variables
             if let Some(def_info) = extract_definition_info(match_item, js_node_fqn_map) {
                 definitions.push(def_info);

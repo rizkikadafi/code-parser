@@ -114,10 +114,10 @@ define_languages! {
         // since the typescript parser can parse both javascript and typescript files
         names: ["ruby"]
     },
-    JavaScript {
-        name: "javascript",
-        extensions: ["js"],
-        names: ["javascript"]
+    TypeScript {
+        name: "typescript",
+        extensions: ["js", "jsx", "ts", "tsx"],
+        names: ["typescript", "javascript"]
     }
 }
 
