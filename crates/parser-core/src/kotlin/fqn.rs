@@ -436,12 +436,11 @@ mod tests {
 
         let fqn_part = kotlin_node_fqn_map
             .iter()
-            .nth(0)
+            .next()
             .unwrap()
             .1
-             .1
-            .iter()
-            .nth(0)
+            .1
+            .first()
             .unwrap();
         assert_eq!(fqn_part.node_name, "myExtensionMethod");
         assert_eq!(
@@ -709,12 +708,11 @@ mod tests {
 
         let fqn_part = kotlin_node_fqn_map
             .iter()
-            .nth(0)
+            .next()
             .unwrap()
             .1
-             .1
-            .iter()
-            .nth(0)
+            .1
+            .first()
             .unwrap();
 
         assert_eq!(fqn_part.node_name, "count");
