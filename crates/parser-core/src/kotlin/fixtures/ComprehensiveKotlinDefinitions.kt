@@ -4,6 +4,9 @@ object Time {
    val utcClock = Clock.systemUTC()
 }
 
+@Target(AnnotationTarget.CLASS)
+annotation class Disposable
+
 data class Project(
    private val absolutePath: String,
    private val name: String
@@ -26,6 +29,7 @@ enum class AccessResult(val message: String) {
    ACCESS_OK("Access ok")
 }
 
+@Disposable
 class ProjectAccessService(
    private val project: Project
 ) {

@@ -52,7 +52,7 @@ mod tests {
             result
                 .definitions_of_type(&KotlinDefinitionType::Class)
                 .len(),
-            3
+            4
         );
         assert_eq!(
             result
@@ -112,6 +112,8 @@ mod tests {
         );
 
         validate_definition_exists(&result, "com.project.access", KotlinDefinitionType::Package);
+
+        validate_definition_exists(&result, "Disposable", KotlinDefinitionType::Class);
 
         validate_definition_exists(&result, "Time", KotlinDefinitionType::Object);
         validate_definition_exists(&result, "utcClock", KotlinDefinitionType::Property);

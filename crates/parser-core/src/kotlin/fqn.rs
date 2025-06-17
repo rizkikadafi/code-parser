@@ -627,6 +627,37 @@ mod tests {
         assert!(found_fqns.contains(&"MyObject.myMethod".to_string()));
     }
 
+    #[test]
+    fn annotation_classes_are_included_in_fqn() {
+        let kotlin_code = r#"
+        @Target(AnnotationTarget.CLASS)
+        annotation class MyAnnotation(
+            val myProperty: Int
+        )
+
+        @MyAnnotation(1)
+        class MyClass {
+            fun myMethod() {
+                println("Hello, World!")
+            }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
+        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
+
+        let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+
+        let found_fqns = kotlin_fqn_map_to_string(&kotlin_node_fqn_map);
+        assert_eq!(found_fqns.len(), 5);
+
+        assert!(found_fqns.contains(&"MyAnnotation".to_string()));
+        assert!(found_fqns.contains(&"MyAnnotation.myProperty".to_string()));
+        assert!(found_fqns.contains(&"MyAnnotation.<init>".to_string()));
+        assert!(found_fqns.contains(&"MyClass".to_string()));
+        assert!(found_fqns.contains(&"MyClass.myMethod".to_string()));
+    }
+
     fn kotlin_fqn_map_to_string(node_fqn_map: &KotlinNodeFqnMap) -> Vec<String> {
         node_fqn_map
             .iter()

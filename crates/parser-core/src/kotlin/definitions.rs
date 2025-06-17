@@ -563,4 +563,30 @@ mod tests {
             "Object declaration",
         );
     }
+
+    #[test]
+    fn test_kotlin_code_with_annotation_classes() {
+        test_definition_extraction(
+            r#"
+            annotation class MyAnnotation(
+                val myProperty: Int
+            )
+
+            @MyAnnotation(1)
+            class MyClass {
+                fun myMethod() {
+                    println("Hello, World!")
+                }
+            }
+            "#,
+            vec![
+                ("MyAnnotation", KotlinDefinitionType::Class, "MyAnnotation"),
+                ("<init>", KotlinDefinitionType::Constructor, "MyAnnotation.<init>"),
+                ("myProperty", KotlinDefinitionType::Property, "MyAnnotation.myProperty"),
+                ("MyClass", KotlinDefinitionType::Class, "MyClass"),
+                ("myMethod", KotlinDefinitionType::Function, "MyClass.myMethod"),
+            ],
+            "Annotation class",
+        );
+    }
 }
