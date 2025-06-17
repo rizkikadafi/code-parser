@@ -13,6 +13,7 @@ This document provides an overview of Kotlin definitions that are currently capt
 | **Interface** | ✅ Supported | Interface declarations | `interface Repository<T>` | `CLASS_DEF_NAME` | ✅ Full |
 | **Function** | ✅ Supported | Function declarations | `fun myFunction()` | `FUNCTION_DEF_NAME` | ✅ Full |
 | **Property** | ✅ Supported | Property declarations | `val myProperty: Int` | `PROPERTY_DEF_NAME` | ✅ Full |
+| **Extension Property** | ✅ Supported | Extension property declarations | `val String.lastChar: Char` | `PROPERTY_DEF_NAME` | ✅ Full |
 | **Companion Object** | ✅ Supported | Companion object declarations | `companion object` | `COMPANION_OBJECT_DEF` | ✅ Full |
 | **Constructor** | ✅ Supported | Constructor declarations | `constructor()` | `CONSTRUCTOR_DEF` | ✅ Full |
 | **Data Class** | ✅ Supported | Data class declarations | `data class User` | `CLASS_DEF_NAME` | ✅ Full |
@@ -28,7 +29,6 @@ This document provides an overview of Kotlin definitions that are currently capt
 
 | Definition Type | Description | Example | Complexity | Notes |
 |----------------|-------------|---------|------------|-------|
-| **Extension Property** | Extension property declarations | `val String.lastChar: Char` | Medium | Similar to extension functions |
 | **Type Alias** | Type alias declarations | `typealias UserId = String` | Low | Useful for type resolution |
 | **Method Overloading** | Multiple methods with same name | `fun add(a: Int)` and `fun add(a: String)` | High | Requires parameter type resolution |
 | **Constructor Overloading** | Multiple constructors | `constructor(a: Int)` and `constructor(a: String)` | High | Requires parameter type resolution |

@@ -21,6 +21,10 @@ fun Project.display(): String {
 }
 
 const val BASE_URL = "localhost:8000"
+
+val String.urlAndPort: Pair<String, String> 
+  get() = split(":").let { it[0] to it[1] }
+
 val httpClient = HttpClient()
 
 enum class AccessResult(val message: String) {
@@ -64,7 +68,12 @@ class ProjectAccessService(
 
 fun main() {
    val project = Project("~/project", "sample")
-   val service = ProjectAccessService(project)
+   println("Loaded ${project.display()}.")
 
-   println(service.validateAccess(Project.default().display()))
+
+   val (url, port) = BASE_URL.urlAndPort
+   println("Service url: $url and port $port")
+
+   val service = ProjectAccessService(project)
+   println(service.validateAccess(Project.default()))
 }

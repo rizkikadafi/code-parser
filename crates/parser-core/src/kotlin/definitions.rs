@@ -295,7 +295,7 @@ mod tests {
                 expected_type
             );
 
-            let matching_def = matching_defs
+            matching_defs
                 .iter()
                 .find(|d| {
                     let actual_fqn = d.fqn.as_ref().unwrap_or_else(|| {
@@ -636,6 +636,18 @@ mod tests {
                 ("ENTRY2", KotlinDefinitionType::EnumEntry, "MyEnum.ENTRY2"),
             ],
             "Enum class with entries",
+        );
+    }
+
+    #[test]
+    fn test_kotlin_code_with_extension_property() {
+        test_definition_extraction(
+            r#"
+            val String.count: Int
+                get() = length
+            "#,
+            vec![("count", KotlinDefinitionType::Property, "count")],
+            "Extension property extraction",
         );
     }
 }

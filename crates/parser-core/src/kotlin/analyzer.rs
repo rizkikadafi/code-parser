@@ -64,7 +64,7 @@ mod tests {
             result
                 .definitions_of_type(&KotlinDefinitionType::Property)
                 .len(),
-            9
+            10
         );
         assert_eq!(
             result
@@ -131,6 +131,7 @@ mod tests {
         validate_definition_exists(&result, "display", KotlinDefinitionType::Function);
 
         validate_definition_exists(&result, "BASE_URL", KotlinDefinitionType::Property);
+        validate_definition_exists(&result, "urlAndPort", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "httpClient", KotlinDefinitionType::Property);
 
         validate_definition_exists(&result, "AccessResult", KotlinDefinitionType::Class);

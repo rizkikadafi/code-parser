@@ -96,13 +96,13 @@ fn process_node<'a>(
     current_scope: &ScopeStack,
     node_fqn_map: &mut KotlinNodeFqnMap<'a>,
 ) -> FQNResult {
-    let (node_type, child_name_node, creates_scope) = match node.kind().as_ref() {
+    let (node_type, path_to_name_node, creates_scope) = match node.kind().as_ref() {
         "class_declaration" => ("class", "type_identifier", true),
         "object_declaration" => ("object", "type_identifier", true),
         "function_declaration" => ("function", "simple_identifier", true),
-        "variable_declaration" => ("property", "simple_identifier", false),
         "class_parameter" => ("parameter", "simple_identifier", false),
         "enum_entry" => ("enum_entry", "simple_identifier", false),
+        "property_declaration" => ("property", "variable_declaration, simple_identifier", false),
         "companion_object" => ("companion", "", true),
         "primary_constructor" => ("constructor", "", false),
         "secondary_constructor" => ("constructor", "", false),
@@ -111,7 +111,7 @@ fn process_node<'a>(
 
     // If the node is a property, function, or class declaration, and the last scope is a function, ignore it
     if [
-        "variable_declaration",
+        "property_declaration",
         "function_declaration",
         "class_declaration",
         "companion_object",
@@ -128,8 +128,8 @@ fn process_node<'a>(
 
     let mut metadata = KotlinFqnMetadata::default();
 
-    // Check if the function is an extension function
-    if node_type == "function" {
+    // Check if the function or property is an extension
+    if node_type == "function" || node_type == "property" {
         if let Some(extension_receiver_type) = get_children_by_kind(node, "user_type") {
             metadata = KotlinFqnMetadata::with_extension_receiver_type(
                 extension_receiver_type.text().to_string(),
@@ -137,8 +137,8 @@ fn process_node<'a>(
         }
     }
 
-    let name_node = if !child_name_node.is_empty() {
-        get_children_by_kind(node, child_name_node)
+    let name_node = if !path_to_name_node.is_empty() {
+        get_children_by_kind(node, path_to_name_node)
     } else {
         Some(node.clone())
     };
@@ -146,7 +146,7 @@ fn process_node<'a>(
     let node_name = match node_type {
         "companion" => "Companion".to_string(),
         "constructor" => "<init>".to_string(),
-        _ => get_children_by_kind(node, child_name_node)
+        _ => get_children_by_kind(node, path_to_name_node)
             .map(|n| n.text().to_string())
             .unwrap_or_default(),
     };
@@ -260,10 +260,27 @@ fn compute_fqns_and_index_iterative<'a>(
 /// The path is specified as a comma-separated string of node kinds
 fn get_children_by_kind<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    child_name_node: &str,
+    path_to_name_node: &str,
 ) -> Option<Node<'a, StrDoc<SupportLang>>> {
-    node.children()
-        .find(|child| child.kind().as_ref() == child_name_node)
+    let path_parts: Vec<&str> = path_to_name_node
+        .split(',')
+        .map(|part| part.trim())
+        .collect();
+
+    let mut current_node = Some(node.clone());
+
+    for part in path_parts {
+        current_node = current_node
+            .unwrap()
+            .children()
+            .find(|child| child.kind().as_ref() == part);
+
+        if current_node.is_none() {
+            return None;
+        }
+    }
+
+    current_node
 }
 
 /// Build FQN and node indices by traversing the AST
@@ -681,6 +698,35 @@ mod tests {
         assert!(found_fqns.contains(&"MyEnum.myProperty".to_string()));
         assert!(found_fqns.contains(&"MyEnum.ENTRY1".to_string()));
         assert!(found_fqns.contains(&"MyEnum.ENTRY2".to_string()));
+    }
+
+    #[test]
+    fn extesnion_properties_are_included_in_fqn() {
+        let kotlin_code = r#"
+        val String.count: Int
+            get() = length
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
+        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
+
+        let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+
+        let fqn_part = kotlin_node_fqn_map
+            .iter()
+            .nth(0)
+            .unwrap()
+            .1
+             .1
+            .iter()
+            .nth(0)
+            .unwrap();
+
+        assert_eq!(fqn_part.node_name, "count");
+        assert_eq!(
+            fqn_part.metadata.as_ref().unwrap().receiver_type_reference,
+            Some("String".to_string())
+        );
     }
 
     fn kotlin_fqn_map_to_string(node_fqn_map: &KotlinNodeFqnMap) -> Vec<String> {
