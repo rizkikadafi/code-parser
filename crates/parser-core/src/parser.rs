@@ -116,8 +116,8 @@ define_languages! {
     },
     JavaScript {
         name: "javascript",
-        extensions: ["js", "jsx", "ts", "tsx"],
-        names: ["javascript", "typescript"]
+        extensions: ["js"],
+        names: ["javascript"]
     }
 }
 

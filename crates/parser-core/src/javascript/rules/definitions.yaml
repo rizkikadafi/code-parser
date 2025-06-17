@@ -114,3 +114,42 @@ rule:
             all:
                 - kind: generator_function
                   pattern: $NAMED_GENERATOR_FUNC_BODY
+
+    # Class field: arrow function
+    - all:
+        - kind: field_definition
+        - has:
+            field: property
+            kind: property_identifier
+            pattern: $NAMED_ARROW_FUNC_DEF_NAME
+        - has:
+            field: value
+            all:
+                - kind: arrow_function
+                  pattern: $NAMED_ARROW_FUNC_BODY
+
+    # Class field: function expression
+    - all:
+        - kind: field_definition
+        - has:
+            field: property
+            kind: property_identifier
+            pattern: $NAMED_FUNC_EXP_NAME
+        - has:
+            field: value
+            all:
+                - kind: function_expression
+                  pattern: $NAMED_FUNC_EXP_BODY
+
+    # Class field: generator function
+    - all:
+        - kind: field_definition
+        - has:
+            field: property
+            kind: property_identifier
+            pattern: $NAMED_GENERATOR_FUNC_DEF_NAME
+        - has:
+            field: value
+            all:
+                - kind: generator_function
+                  pattern: $NAMED_GENERATOR_FUNC_BODY
