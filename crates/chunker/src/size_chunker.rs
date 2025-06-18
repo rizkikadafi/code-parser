@@ -1,5 +1,7 @@
 use crate::types::{Chunk, ChunkError, StrChunker};
 
+/// `SizeChunker` divides source code into chunks of approximately equal size while attempting to
+/// break at reasonable boundaries (line breaks) to avoid splitting tokens or strings.
 pub struct SizeChunker {
     max_chunk_size: usize,
     chunk_overlap: usize,

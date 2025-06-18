@@ -8,6 +8,10 @@ struct SplitPoint {
     position: usize,
 }
 
+/// `SplitCodeChunker` analyzes source code to identify natural break points such as
+/// function boundaries, class definitions, and other syntactic structures. This approach
+/// ensures that chunks maintain semantic coherence and don't break in the middle of
+/// logical code units.
 pub struct SplitCodeChunker {
     max_chunk_size: usize,
     fallback: Option<Box<dyn StrChunker>>,
