@@ -10,14 +10,14 @@ This document provides an overview of Python definitions that are currently capt
 |----------------|-------------|---------|-------------------|
 | Class | Basic class definition | `class MyClass:` | `CLASS_DEF_NAME` |
 | Decorated class | Class with one or more decorators | `@dataclass`<br />`class MyClass:` | `DECORATED_CLASS_DEF_NAME` |
-| Method | Function inside a class | `def method(self):` | `FUNCTION_DEF_NAME` |
-| Decorated method | Method with one or more decorators | `@property`<br />`def method(self):` | `DECORATED_FUNCTION_DEF_NAME` |
-| Asynchronous method | Async method | `async def method(self):` | `FUNCTION_DEF_NAME` |
-| Decorated asynchronous method | Async method with one or more decorators  | `@cached`<br />`async def method(self):` | `DECORATED_FUNCTION_DEF_NAME` |
+| Method | Function inside a class | `def method(self):` | `METHOD_DEF_NAME` |
+| Decorated method | Method with one or more decorators | `@property`<br />`def method(self):` | `DECORATED_METHOD_DEF_NAME` |
+| Asynchronous method | Async method | `async def method(self):` | `ASYNC_METHOD_DEF_NAME` |
+| Decorated asynchronous method | Async method with one or more decorators  | `@cached`<br />`async def method(self):` | `DECORATED_ASYNC_METHOD_DEF_NAME` |
 | Function | Basic function definition | `def my_func():` | `FUNCTION_DEF_NAME` |
 | Decorated function | Function with one or more decorators | `@lru_cache`<br />`def my_func():` | `DECORATED_FUNCTION_DEF_NAME` |
-| Asynchronous function | Async function definition | `async def my_func():` | `FUNCTION_DEF_NAME` |
-| Decorated asynchronous function | Async function with decorators | `@retry`<br>`async def my_func():` | `DECORATED_FUNCTION_DEF_NAME` |
+| Asynchronous function | Async function definition | `async def my_func():` | `ASYNC_FUNCTION_DEF_NAME` |
+| Decorated asynchronous function | Async function with decorators | `@retry`<br>`async def my_func():` | `DECORATED_ASYNC_FUNCTION_DEF_NAME` |
 | Lambda | Named (not anonymous) lambda expression | `my_lambda = lambda x: x * 2` | `LAMBDA_DEF`, `LAMBDA_VARIABLE_NAME`, `LAMBDA_ATTRIBUTE_NAME` |
 
 ## Missing definitions and limitations

@@ -26,6 +26,11 @@ async def async_generator_function():
     yield 1
     yield 2
 
+# Decorated async function
+@staticmethod
+async def decorated_async_function():
+    pass
+
 # Lambda at module level
 module_lambda = lambda x: x * 2
 
@@ -63,6 +68,10 @@ class ClassWithMethods:
     
     @classmethod
     def class_method(cls):
+        pass
+
+    @classmethod
+    async def async_class_method(cls):
         pass
     
     lambda_method = lambda self: self.class_var * 2

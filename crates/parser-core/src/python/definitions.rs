@@ -9,8 +9,14 @@ use rustc_hash::FxHashMap;
 pub mod meta_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
     pub const DECORATED_CLASS_DEF_NAME: &str = "DECORATED_CLASS_DEF_NAME";
+    pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
+    pub const DECORATED_METHOD_DEF_NAME: &str = "DECORATED_METHOD_DEF_NAME";
+    pub const ASYNC_METHOD_DEF_NAME: &str = "ASYNC_METHOD_DEF_NAME";
+    pub const DECORATED_ASYNC_METHOD_DEF_NAME: &str = "DECORATED_ASYNC_METHOD_DEF_NAME";
     pub const FUNCTION_DEF_NAME: &str = "FUNCTION_DEF_NAME";
     pub const DECORATED_FUNCTION_DEF_NAME: &str = "DECORATED_FUNCTION_DEF_NAME";
+    pub const ASYNC_FUNCTION_DEF_NAME: &str = "ASYNC_FUNCTION_DEF_NAME";
+    pub const DECORATED_ASYNC_FUNCTION_DEF_NAME: &str = "DECORATED_ASYNC_FUNCTION_DEF_NAME";
     pub const LAMBDA_DEF: &str = "LAMBDA_DEF";
     pub const LAMBDA_VARIABLE_NAME: &str = "LAMBDA_VARIABLE_NAME";
     pub const LAMBDA_ATTRIBUTE_NAME: &str = "LAMBDA_ATTRIBUTE_NAME";
@@ -31,8 +37,14 @@ pub type PythonDefinitionInfo = DefinitionInfo<PythonDefinitionType, PythonFqn>;
 pub enum PythonDefinitionType {
     Class,
     DecoratedClass,
+    Method,
+    AsyncMethod,
+    DecoratedMethod,
+    DecoratedAsyncMethod,
     Function,
+    AsyncFunction,
     DecoratedFunction,
+    DecoratedAsyncFunction,
     Lambda,
 }
 
@@ -43,8 +55,14 @@ impl DefinitionTypeInfo for PythonDefinitionType {
             PythonDefinitionType::Class => "Class",
             PythonDefinitionType::DecoratedClass => "DecoratedClass",
             PythonDefinitionType::Function => "Function",
+            PythonDefinitionType::AsyncFunction => "AsyncFunction",
             PythonDefinitionType::DecoratedFunction => "DecoratedFunction",
-            PythonDefinitionType::Lambda => "Lambda",
+            PythonDefinitionType::DecoratedAsyncFunction => "DecoratedAsyncFunction",
+            PythonDefinitionType::Method => "Method",
+            PythonDefinitionType::AsyncMethod => "AsyncMethod",
+            PythonDefinitionType::DecoratedMethod => "DecoratedMethod",
+            PythonDefinitionType::DecoratedAsyncMethod => "DecoratedAsyncMethod",
+            PythonDefinitionType::Lambda => "Lambda"
         }
     }
 }
@@ -85,6 +103,30 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
         DefinitionExtractor {
             definition_type: PythonDefinitionType::DecoratedClass,
             extractor: |env| env.get(DECORATED_CLASS_DEF_NAME).map(|node| node.text.clone()),
+        },
+        DefinitionExtractor {
+            definition_type: PythonDefinitionType::Method,
+            extractor: |env| env.get(METHOD_DEF_NAME).map(|node| node.text.clone()),
+        },
+        DefinitionExtractor {
+            definition_type: PythonDefinitionType::DecoratedMethod,
+            extractor: |env| env.get(DECORATED_METHOD_DEF_NAME).map(|node| node.text.clone()),
+        },
+        DefinitionExtractor {
+            definition_type: PythonDefinitionType::AsyncMethod,
+            extractor: |env| env.get(ASYNC_METHOD_DEF_NAME).map(|node| node.text.clone()),
+        },
+        DefinitionExtractor {
+            definition_type: PythonDefinitionType::DecoratedAsyncMethod,
+            extractor: |env| env.get(DECORATED_ASYNC_METHOD_DEF_NAME).map(|node| node.text.clone()),
+        },
+        DefinitionExtractor {
+            definition_type: PythonDefinitionType::AsyncFunction,
+            extractor: |env| env.get(ASYNC_FUNCTION_DEF_NAME).map(|node| node.text.clone()),
+        },
+        DefinitionExtractor {
+            definition_type: PythonDefinitionType::DecoratedAsyncFunction,
+            extractor: |env| env.get(DECORATED_ASYNC_FUNCTION_DEF_NAME).map(|node| node.text.clone()),
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::Function,
@@ -150,6 +192,12 @@ fn find_fqn_for_definition(
         PythonDefinitionType::DecoratedClass => meta_vars::DECORATED_CLASS_DEF_NAME,
         PythonDefinitionType::Function => meta_vars::FUNCTION_DEF_NAME,
         PythonDefinitionType::DecoratedFunction => meta_vars::DECORATED_FUNCTION_DEF_NAME,
+        PythonDefinitionType::AsyncFunction => meta_vars::ASYNC_FUNCTION_DEF_NAME,
+        PythonDefinitionType::DecoratedAsyncFunction => meta_vars::DECORATED_ASYNC_FUNCTION_DEF_NAME,
+        PythonDefinitionType::Method => meta_vars::METHOD_DEF_NAME,
+        PythonDefinitionType::AsyncMethod => meta_vars::ASYNC_METHOD_DEF_NAME,
+        PythonDefinitionType::DecoratedMethod => meta_vars::DECORATED_METHOD_DEF_NAME,
+        PythonDefinitionType::DecoratedAsyncMethod => meta_vars::DECORATED_ASYNC_METHOD_DEF_NAME,
         PythonDefinitionType::Lambda => {
             // For lambdas, find the assignment target
             find_lambda_meta_var(env)
@@ -288,8 +336,19 @@ def decorated_function():
 async def async_function():
     pass
         "#;
-        let expected_definitions = vec![("async_function", PythonDefinitionType::Function, "async_function")];
+        let expected_definitions = vec![("async_function", PythonDefinitionType::AsyncFunction, "async_function")];
         test_definition_extraction(code, expected_definitions, "Asynchronous function definition");
+    }
+
+    #[test]
+    fn test_decorated_async_function_definition() {
+        let code = r#"
+@decorator
+async def decorated_async_function():
+    pass
+        "#;
+        let expected_definitions = vec![("decorated_async_function", PythonDefinitionType::DecoratedAsyncFunction, "decorated_async_function")];
+        test_definition_extraction(code, expected_definitions, "Decorated asynchronous function definition");
     }
 
     #[test]
@@ -306,10 +365,9 @@ module_lambda = lambda x: x * 2
         let code = r#"
 def outer_function():
     def inner_function():
-        return "inner"
+        pass
     
-    inner_lambda = lambda x: x * 2
-    
+    inner_lambda = lambda x: x
     return inner_function
         "#;
         let expected_definitions = vec![
@@ -360,16 +418,21 @@ class MyClass:
     def decorated_method(cls):
         pass
     
+    @classmethod
+    async def decorated_async_method(cls):
+        pass
+    
     lambda_method = lambda self: self.class_var * 2
         "#;
         let expected_definitions = vec![
             ("MyClass", PythonDefinitionType::Class, "MyClass"), 
-            ("method", PythonDefinitionType::Function, "MyClass.method"),
+            ("method", PythonDefinitionType::Method, "MyClass.method"),
             ("self.attr_lambda", PythonDefinitionType::Lambda, "MyClass.method.self.attr_lambda"),
-            ("async_method", PythonDefinitionType::Function, "MyClass.async_method"),
-            ("nested_method", PythonDefinitionType::Function, "MyClass.nested_method"),
+            ("async_method", PythonDefinitionType::AsyncMethod, "MyClass.async_method"),
+            ("nested_method", PythonDefinitionType::Method, "MyClass.nested_method"),
             ("inner_function", PythonDefinitionType::Function, "MyClass.nested_method.inner_function"),
-            ("decorated_method", PythonDefinitionType::DecoratedFunction, "MyClass.decorated_method"),
+            ("decorated_method", PythonDefinitionType::DecoratedMethod, "MyClass.decorated_method"),
+            ("decorated_async_method", PythonDefinitionType::DecoratedAsyncMethod, "MyClass.decorated_async_method"),
             ("lambda_method", PythonDefinitionType::Lambda, "MyClass.lambda_method"),
         ];
         test_definition_extraction(code, expected_definitions, "Class method definitions");

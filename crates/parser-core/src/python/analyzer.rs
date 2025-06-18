@@ -69,12 +69,36 @@ mod tests {
             "Should find at least 1 decorated class"
         );
         assert!(
-            counts.get(&PythonDefinitionType::Function).unwrap_or(&0) >= &9,
-            "Should find at least 9 functions"
+            counts.get(&PythonDefinitionType::Function).unwrap_or(&0) >= &5,
+            "Should find at least 5 functions"
         );
         assert!(
-            counts.get(&PythonDefinitionType::DecoratedFunction).unwrap_or(&0) >= &2,
-            "Should find at least 2 decorated functions"
+            counts.get(&PythonDefinitionType::DecoratedFunction).unwrap_or(&0) >= &1,
+            "Should find at least 1 decorated function"
+        );
+        assert!(
+            counts.get(&PythonDefinitionType::AsyncFunction).unwrap_or(&0) >= &2,
+            "Should find at least 2 async functions"
+        );
+        assert!(
+            counts.get(&PythonDefinitionType::DecoratedAsyncFunction).unwrap_or(&0) >= &1,
+            "Should find at least 1 decorated async function"
+        );
+        assert!(
+            counts.get(&PythonDefinitionType::Method).unwrap_or(&0) >= &2,
+            "Should find at least 2 methods"
+        );
+        assert!(
+            counts.get(&PythonDefinitionType::AsyncMethod).unwrap_or(&0) >= &1,
+            "Should find at least 1 async method"
+        );
+        assert!(
+            counts.get(&PythonDefinitionType::DecoratedMethod).unwrap_or(&0) >= &1,
+            "Should find at least 1 decorated method"
+        );
+        assert!(
+            counts.get(&PythonDefinitionType::DecoratedAsyncMethod).unwrap_or(&0) >= &1,
+            "Should find at least 1 decorated async method"
         );
         assert!(
             counts.get(&PythonDefinitionType::Lambda).unwrap_or(&0) >= &4,
@@ -89,6 +113,7 @@ mod tests {
             "decorated_function",
             "async_function",
             "async_generator_function",
+            "decorated_async_function",
             "module_lambda",
             "outer_function",
             "inner_function",
@@ -102,6 +127,7 @@ mod tests {
             "nested_method",
             "inner_method",
             "class_method",
+            "async_class_method",
             "lambda_method",
             "OuterClass",
             "InnerClass"
@@ -127,11 +153,27 @@ mod tests {
 
         // Verify we have good representation of each definition type
         let class_defs = result.definitions_of_type(&PythonDefinitionType::Class);
+        let decorated_class_defs = result.definitions_of_type(&PythonDefinitionType::DecoratedClass);
         let function_defs = result.definitions_of_type(&PythonDefinitionType::Function);
+        let decorated_function_defs = result.definitions_of_type(&PythonDefinitionType::DecoratedFunction);
+        let async_function_defs = result.definitions_of_type(&PythonDefinitionType::AsyncFunction);
+        let decorated_async_function_defs = result.definitions_of_type(&PythonDefinitionType::DecoratedAsyncFunction);
+        let method_defs = result.definitions_of_type(&PythonDefinitionType::Method);
+        let async_method_defs = result.definitions_of_type(&PythonDefinitionType::AsyncMethod);
+        let decorated_method_defs = result.definitions_of_type(&PythonDefinitionType::DecoratedMethod);
+        let decorated_async_method_defs = result.definitions_of_type(&PythonDefinitionType::DecoratedAsyncMethod);
         let lambda_defs = result.definitions_of_type(&PythonDefinitionType::Lambda);
 
         assert!(!class_defs.is_empty(), "Should find class definitions");
+        assert!(!decorated_class_defs.is_empty(), "Should find decorated class definitions");
         assert!(!function_defs.is_empty(), "Should find function definitions");
+        assert!(!decorated_function_defs.is_empty(), "Should find decorated function definitions");
+        assert!(!async_function_defs.is_empty(), "Should find async function definitions");
+        assert!(!decorated_async_function_defs.is_empty(), "Should find decorated async function definitions");
+        assert!(!method_defs.is_empty(), "Should find method definitions");
+        assert!(!async_method_defs.is_empty(), "Should find async method definitions");
+        assert!(!decorated_method_defs.is_empty(), "Should find decorated method definitions");
+        assert!(!decorated_async_method_defs.is_empty(), "Should find decorated async method definitions");
         assert!(!lambda_defs.is_empty(), "Should find lambda definitions");
         
         Ok(())
