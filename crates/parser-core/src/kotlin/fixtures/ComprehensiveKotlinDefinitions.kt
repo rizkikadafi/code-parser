@@ -70,7 +70,6 @@ fun main() {
    val project = Project("~/project", "sample")
    println("Loaded ${project.display()}.")
 
-
    val (url, port) = BASE_URL.urlAndPort
    println("Service url: $url and port $port")
 

@@ -115,26 +115,6 @@ fn get_node_information(node_kind: &str) -> Option<(String, &'static str, bool)>
     }
 }
 
-/// Returns whether a node should be ignored based on its type and current scope context.
-/// Nodes are ignored if they are properties, functions, classes, or objects defined within a function scope.
-fn should_ignore_node(node_type: &str, current_scope: &ScopeStack) -> bool {
-    if ![
-        node_types::PROPERTY,
-        node_types::FUNCTION,
-        node_types::CLASS,
-        node_types::OBJECT,
-    ]
-    .contains(&node_type)
-    {
-        return false;
-    }
-
-    if let Some(scope) = current_scope.last() {
-        return scope.node_type.as_str() == node_types::FUNCTION;
-    }
-    false
-}
-
 /// Returns the metadata for a node based on its type and children
 fn get_node_metadata<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
@@ -177,10 +157,6 @@ fn process_node<'a>(
             Some(information) => information,
             None => return FQNResult::no_scope(),
         };
-
-    if should_ignore_node(&node_type, current_scope) {
-        return FQNResult::no_scope();
-    }
 
     let metadata = get_node_metadata(node, &node_type);
     let node_name = get_node_name(node, &node_type, path_to_name_node);
@@ -420,17 +396,17 @@ mod tests {
     }
 
     #[test]
-    fn test_ignores_declarations_inside_functions() {
+    fn test_includes_declarations_inside_functions() {
         let kotlin_code = r#"
         fun main() {
             val myProperty = 1;
 
             fun myMethod() {
-                val myProperty = 1;
+                val myMethodProperty = 1;
             }
 
             class MyClass {
-                val myProperty = 1;
+                val myClassProperty = 1;
             }
 
             println(myProperty)
@@ -443,9 +419,14 @@ mod tests {
         let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
 
         let found_fqns = kotlin_fqn_map_to_string(&kotlin_node_fqn_map);
-        assert_eq!(found_fqns.len(), 1);
+        assert_eq!(found_fqns.len(), 6);
 
         assert!(found_fqns.contains(&"main".to_string()));
+        assert!(found_fqns.contains(&"main.myProperty".to_string()));
+        assert!(found_fqns.contains(&"main.myMethod".to_string()));
+        assert!(found_fqns.contains(&"main.myMethod.myMethodProperty".to_string()));
+        assert!(found_fqns.contains(&"main.MyClass".to_string()));
+        assert!(found_fqns.contains(&"main.MyClass.myClassProperty".to_string()));
     }
 
     #[test]

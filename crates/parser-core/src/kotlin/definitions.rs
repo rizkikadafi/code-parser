@@ -580,4 +580,46 @@ mod tests {
             "Extension property extraction",
         );
     }
+
+    #[test]
+    fn test_kotlin_code_with_nested_functions() {
+        test_definition_extraction(
+            r#"
+            fun main() {
+                val myProperty = 1
+
+                fun myMethod() {
+                    val myMethodProperty = 1
+                }
+
+                class MyClass {
+                    val myClassProperty = 1
+                }
+
+                println(myProperty)
+            }
+            "#,
+            vec![
+                ("main", KotlinDefinitionType::Function, "main"),
+                (
+                    "myProperty",
+                    KotlinDefinitionType::Property,
+                    "main.myProperty",
+                ),
+                ("myMethod", KotlinDefinitionType::Function, "main.myMethod"),
+                (
+                    "myMethodProperty",
+                    KotlinDefinitionType::Property,
+                    "main.myMethod.myMethodProperty",
+                ),
+                ("MyClass", KotlinDefinitionType::Class, "main.MyClass"),
+                (
+                    "myClassProperty",
+                    KotlinDefinitionType::Property,
+                    "main.MyClass.myClassProperty",
+                ),
+            ],
+            "Nested functions",
+        );
+    }
 }

@@ -49,8 +49,3 @@ rule:
           has:
             kind: simple_identifier
             pattern: $ENUM_ENTRY_DEF_NAME
-
-  not:
-    inside:
-      kind: function_declaration
-      stopBy: end
