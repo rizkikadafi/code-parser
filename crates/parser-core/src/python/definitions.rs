@@ -1,8 +1,8 @@
-use crate::utils::{Position, Range};
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
 use crate::python::fqn::{find_python_fqn_for_node, PythonFqn, PythonNodeFqnMap};
 use crate::python::python_ast::PythonMatchKind;
-use crate::rules::{MatchWithNodes};
+use crate::rules::MatchWithNodes;
+use crate::utils::{Position, Range};
 use rustc_hash::FxHashMap;
 
 /// Type-safe constants for capture variable names used in the rule definitions
@@ -33,7 +33,7 @@ struct DefinitionExtractor {
 pub type PythonDefinitionInfo = DefinitionInfo<PythonDefinitionType, PythonFqn>;
 
 /// Types of definitions that can be found in Python code
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PythonDefinitionType {
     Class,
     DecoratedClass,
@@ -62,7 +62,7 @@ impl DefinitionTypeInfo for PythonDefinitionType {
             PythonDefinitionType::AsyncMethod => "AsyncMethod",
             PythonDefinitionType::DecoratedMethod => "DecoratedMethod",
             PythonDefinitionType::DecoratedAsyncMethod => "DecoratedAsyncMethod",
-            PythonDefinitionType::Lambda => "Lambda"
+            PythonDefinitionType::Lambda => "Lambda",
         }
     }
 }
@@ -77,7 +77,8 @@ pub fn find_definitions(
 
     for match_item in matches {
         // Only process definition matches
-        if PythonMatchKind::from_rule_id(&match_item.match_info.rule_id) != PythonMatchKind::Definition
+        if PythonMatchKind::from_rule_id(&match_item.match_info.rule_id)
+            != PythonMatchKind::Definition
         {
             continue;
         }
@@ -102,7 +103,10 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::DecoratedClass,
-            extractor: |env| env.get(DECORATED_CLASS_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| {
+                env.get(DECORATED_CLASS_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::Method,
@@ -110,7 +114,10 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::DecoratedMethod,
-            extractor: |env| env.get(DECORATED_METHOD_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| {
+                env.get(DECORATED_METHOD_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::AsyncMethod,
@@ -118,15 +125,24 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::DecoratedAsyncMethod,
-            extractor: |env| env.get(DECORATED_ASYNC_METHOD_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| {
+                env.get(DECORATED_ASYNC_METHOD_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::AsyncFunction,
-            extractor: |env| env.get(ASYNC_FUNCTION_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| {
+                env.get(ASYNC_FUNCTION_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::DecoratedAsyncFunction,
-            extractor: |env| env.get(DECORATED_ASYNC_FUNCTION_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| {
+                env.get(DECORATED_ASYNC_FUNCTION_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::Function,
@@ -134,7 +150,10 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::DecoratedFunction,
-            extractor: |env| env.get(DECORATED_FUNCTION_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| {
+                env.get(DECORATED_FUNCTION_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
         },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::Lambda,
@@ -144,7 +163,8 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                     if let Some(var_node) = env.get(LAMBDA_VARIABLE_NAME) {
                         Some(var_node.text.clone())
                     } else {
-                        env.get(LAMBDA_ATTRIBUTE_NAME).map(|attr_node| attr_node.text.clone())
+                        env.get(LAMBDA_ATTRIBUTE_NAME)
+                            .map(|attr_node| attr_node.text.clone())
                     }
                 } else {
                     None
@@ -191,7 +211,9 @@ fn find_fqn_for_definition(
         PythonDefinitionType::Function => meta_vars::FUNCTION_DEF_NAME,
         PythonDefinitionType::DecoratedFunction => meta_vars::DECORATED_FUNCTION_DEF_NAME,
         PythonDefinitionType::AsyncFunction => meta_vars::ASYNC_FUNCTION_DEF_NAME,
-        PythonDefinitionType::DecoratedAsyncFunction => meta_vars::DECORATED_ASYNC_FUNCTION_DEF_NAME,
+        PythonDefinitionType::DecoratedAsyncFunction => {
+            meta_vars::DECORATED_ASYNC_FUNCTION_DEF_NAME
+        }
         PythonDefinitionType::Method => meta_vars::METHOD_DEF_NAME,
         PythonDefinitionType::AsyncMethod => meta_vars::ASYNC_METHOD_DEF_NAME,
         PythonDefinitionType::DecoratedMethod => meta_vars::DECORATED_METHOD_DEF_NAME,
@@ -207,7 +229,7 @@ fn find_fqn_for_definition(
         let range = Range::new(
             Position::new(env_node.range.0, env_node.range.1),
             Position::new(env_node.range.2, env_node.range.3),
-            env_node.byte_offset
+            env_node.byte_offset,
         );
 
         return find_python_fqn_for_node(range, node_fqn_map);
@@ -217,9 +239,7 @@ fn find_fqn_for_definition(
 }
 
 /// Find the appropriate capture variable for lambda definitions
-fn find_lambda_meta_var(
-    env: &FxHashMap<String, crate::rules::MetaVarNode>,
-) -> &'static str {
+fn find_lambda_meta_var(env: &FxHashMap<String, crate::rules::MetaVarNode>) -> &'static str {
     if env.contains_key(meta_vars::LAMBDA_VARIABLE_NAME) {
         meta_vars::LAMBDA_VARIABLE_NAME
     } else if env.contains_key(meta_vars::LAMBDA_ATTRIBUTE_NAME) {
@@ -301,7 +321,11 @@ mod definition_tests {
 def simple_function(x: int, y: str = "default") -> bool:
     return len(y) > x
         "#;
-        let expected_definitions = vec![("simple_function", PythonDefinitionType::Function, "simple_function")];
+        let expected_definitions = vec![(
+            "simple_function",
+            PythonDefinitionType::Function,
+            "simple_function",
+        )];
         test_definition_extraction(code, expected_definitions, "Simple function definition");
     }
 
@@ -312,7 +336,11 @@ def generator_function():
     yield 1
     yield 2
         "#;
-        let expected_definitions = vec![("generator_function", PythonDefinitionType::Function, "generator_function")];
+        let expected_definitions = vec![(
+            "generator_function",
+            PythonDefinitionType::Function,
+            "generator_function",
+        )];
         test_definition_extraction(code, expected_definitions, "Generator definition");
     }
 
@@ -324,7 +352,11 @@ def generator_function():
 def decorated_function():
     pass
         "#;
-        let expected_definitions = vec![("decorated_function", PythonDefinitionType::DecoratedFunction, "decorated_function")];
+        let expected_definitions = vec![(
+            "decorated_function",
+            PythonDefinitionType::DecoratedFunction,
+            "decorated_function",
+        )];
         test_definition_extraction(code, expected_definitions, "Decorated function definition");
     }
 
@@ -334,8 +366,16 @@ def decorated_function():
 async def async_function():
     pass
         "#;
-        let expected_definitions = vec![("async_function", PythonDefinitionType::AsyncFunction, "async_function")];
-        test_definition_extraction(code, expected_definitions, "Asynchronous function definition");
+        let expected_definitions = vec![(
+            "async_function",
+            PythonDefinitionType::AsyncFunction,
+            "async_function",
+        )];
+        test_definition_extraction(
+            code,
+            expected_definitions,
+            "Asynchronous function definition",
+        );
     }
 
     #[test]
@@ -345,8 +385,16 @@ async def async_function():
 async def decorated_async_function():
     pass
         "#;
-        let expected_definitions = vec![("decorated_async_function", PythonDefinitionType::DecoratedAsyncFunction, "decorated_async_function")];
-        test_definition_extraction(code, expected_definitions, "Decorated asynchronous function definition");
+        let expected_definitions = vec![(
+            "decorated_async_function",
+            PythonDefinitionType::DecoratedAsyncFunction,
+            "decorated_async_function",
+        )];
+        test_definition_extraction(
+            code,
+            expected_definitions,
+            "Decorated asynchronous function definition",
+        );
     }
 
     #[test]
@@ -354,7 +402,11 @@ async def decorated_async_function():
         let code = r#"
 module_lambda = lambda x: x * 2
         "#;
-        let expected_definitions = vec![("module_lambda", PythonDefinitionType::Lambda, "module_lambda")];
+        let expected_definitions = vec![(
+            "module_lambda",
+            PythonDefinitionType::Lambda,
+            "module_lambda",
+        )];
         test_definition_extraction(code, expected_definitions, "Module-level lambda definition");
     }
 
@@ -369,9 +421,21 @@ def outer_function():
     return inner_function
         "#;
         let expected_definitions = vec![
-            ("outer_function", PythonDefinitionType::Function, "outer_function"), 
-            ("inner_function", PythonDefinitionType::Function, "outer_function.inner_function"), 
-            ("inner_lambda", PythonDefinitionType::Lambda, "outer_function.inner_lambda")
+            (
+                "outer_function",
+                PythonDefinitionType::Function,
+                "outer_function",
+            ),
+            (
+                "inner_function",
+                PythonDefinitionType::Function,
+                "outer_function.inner_function",
+            ),
+            (
+                "inner_lambda",
+                PythonDefinitionType::Lambda,
+                "outer_function.inner_lambda",
+            ),
         ];
         test_definition_extraction(code, expected_definitions, "Nested function definitions");
     }
@@ -382,7 +446,8 @@ def outer_function():
 class SimpleClass:
     class_var = 42
         "#;
-        let expected_definitions = vec![("SimpleClass", PythonDefinitionType::Class, "SimpleClass")];
+        let expected_definitions =
+            vec![("SimpleClass", PythonDefinitionType::Class, "SimpleClass")];
         test_definition_extraction(code, expected_definitions, "Simple class definition");
     }
 
@@ -394,7 +459,11 @@ from dataclasses import dataclass
 class DecoratedClass:
     field: int
         "#;
-        let expected_definitions = vec![("DecoratedClass", PythonDefinitionType::DecoratedClass, "DecoratedClass")];
+        let expected_definitions = vec![(
+            "DecoratedClass",
+            PythonDefinitionType::DecoratedClass,
+            "DecoratedClass",
+        )];
         test_definition_extraction(code, expected_definitions, "Decorated class definition");
     }
 
@@ -423,15 +492,43 @@ class MyClass:
     lambda_method = lambda self: self.class_var * 2
         "#;
         let expected_definitions = vec![
-            ("MyClass", PythonDefinitionType::Class, "MyClass"), 
+            ("MyClass", PythonDefinitionType::Class, "MyClass"),
             ("method", PythonDefinitionType::Method, "MyClass.method"),
-            ("self.attr_lambda", PythonDefinitionType::Lambda, "MyClass.method.self#attr_lambda"),
-            ("async_method", PythonDefinitionType::AsyncMethod, "MyClass.async_method"),
-            ("nested_method", PythonDefinitionType::Method, "MyClass.nested_method"),
-            ("inner_function", PythonDefinitionType::Function, "MyClass.nested_method.inner_function"),
-            ("decorated_method", PythonDefinitionType::DecoratedMethod, "MyClass.decorated_method"),
-            ("decorated_async_method", PythonDefinitionType::DecoratedAsyncMethod, "MyClass.decorated_async_method"),
-            ("lambda_method", PythonDefinitionType::Lambda, "MyClass.lambda_method"),
+            (
+                "self.attr_lambda",
+                PythonDefinitionType::Lambda,
+                "MyClass.method.self#attr_lambda",
+            ),
+            (
+                "async_method",
+                PythonDefinitionType::AsyncMethod,
+                "MyClass.async_method",
+            ),
+            (
+                "nested_method",
+                PythonDefinitionType::Method,
+                "MyClass.nested_method",
+            ),
+            (
+                "inner_function",
+                PythonDefinitionType::Function,
+                "MyClass.nested_method.inner_function",
+            ),
+            (
+                "decorated_method",
+                PythonDefinitionType::DecoratedMethod,
+                "MyClass.decorated_method",
+            ),
+            (
+                "decorated_async_method",
+                PythonDefinitionType::DecoratedAsyncMethod,
+                "MyClass.decorated_async_method",
+            ),
+            (
+                "lambda_method",
+                PythonDefinitionType::Lambda,
+                "MyClass.lambda_method",
+            ),
         ];
         test_definition_extraction(code, expected_definitions, "Class method definitions");
     }
@@ -444,8 +541,12 @@ class NestedClass:
         class_var = 42
         "#;
         let expected_definitions = vec![
-            ("NestedClass", PythonDefinitionType::Class, "NestedClass"), 
-            ("InnerClass", PythonDefinitionType::Class, "NestedClass.InnerClass"),
+            ("NestedClass", PythonDefinitionType::Class, "NestedClass"),
+            (
+                "InnerClass",
+                PythonDefinitionType::Class,
+                "NestedClass.InnerClass",
+            ),
         ];
         test_definition_extraction(code, expected_definitions, "Class method definitions");
     }

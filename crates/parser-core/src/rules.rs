@@ -230,12 +230,12 @@ impl RuleManager {
                 // Load Ruby-specific rules (class definitions, method definitions, etc.)
                 let ruby_rules = &*crate::ruby::ruby_ast::RULES_CONFIG;
                 ruby_rules.iter().collect()
-            },
+            }
             SupportedLanguage::Python => {
                 // Load Python-specific rules (class definitions, function definitions, etc.)
                 let python_rules = &*crate::python::python_ast::RULES_CONFIG;
                 python_rules.iter().collect()
-            },
+            }
             SupportedLanguage::TypeScript => {
                 let ts_rules = &*crate::typescript::typescript_ast::RULES_CONFIG;
                 ts_rules.iter().collect()

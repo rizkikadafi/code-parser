@@ -1,9 +1,9 @@
 //! Common utilities and types for the parser core
 
-use serde::{Deserialize, Serialize};
-use ast_grep_core::{Node};
 use ast_grep_core::tree_sitter::StrDoc;
+use ast_grep_core::Node;
 use ast_grep_language::SupportLang;
+use serde::{Deserialize, Serialize};
 
 /// Represents a position in source code (line, column)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -1,12 +1,13 @@
 use crate::fqn::{FQNPart, Fqn};
-use crate::utils::{Range, node_to_range};
+use crate::python::definitions::PythonDefinitionType;
+use crate::utils::{node_to_range, Range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub type PythonFqnPart = FQNPart<String>;
+pub type PythonFqnPart = FQNPart<PythonDefinitionType>;
 pub type PythonFqn = Fqn<PythonFqnPart>;
 
 /// Returns the FQN with metadata as a string, joined by '.'
@@ -27,10 +28,7 @@ pub type PythonNodeFqnMap<'a> =
 /// - node_index_map: Maps byte ranges to Nodes for efficient lookup
 pub fn build_fqn_and_node_indices<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> (
-    PythonNodeFqnMap<'a>,
-    NodeIndexMap<'a>,
-) {
+) -> (PythonNodeFqnMap<'a>, NodeIndexMap<'a>) {
     let mut node_fqn_map = HashMap::new();
     let mut node_index_map = HashMap::new();
     let mut initial_scope: Vec<PythonFqnPart> = Vec::new(); // Scope stack
@@ -46,10 +44,10 @@ pub fn build_fqn_and_node_indices<'a>(
 }
 
 /// Helper function that recursively traverses the AST to compute FQNs and build
-/// the node index 
+/// the node index
 fn compute_fqns_and_index_recursive<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
-    current_scope: &mut Vec<PythonFqnPart>, 
+    current_scope: &mut Vec<PythonFqnPart>,
     node_fqn_map: &mut PythonNodeFqnMap<'a>,
     node_index_map: &mut NodeIndexMap<'a>,
 ) {
@@ -59,35 +57,85 @@ fn compute_fqns_and_index_recursive<'a>(
 
     let node_kind = node.kind();
     let mut new_scope_part: Option<PythonFqnPart> = None;
-    if ["class_definition", "function_definition"].contains(&&*node_kind) {
+
+    // Handle class definitions
+    if node_kind == "class_definition" {
         if let Some(name_node) = node.field("name") {
             let name = name_node.text().to_string();
             let mut fqn_parts = current_scope.clone();
-            
-            // Make the FQN part
-            let definition_type = match node_kind.as_ref() {
-                "class_definition" => "Class",
-                "function_definition" => "Function",
-                _ => "Unknown"
+
+            // Determine if class is decorated
+            let definition_type = if has_decorators(&node) {
+                PythonDefinitionType::DecoratedClass
+            } else {
+                PythonDefinitionType::Class
             };
+
             new_scope_part = Some(PythonFqnPart::new(
-                definition_type.to_string(),
+                definition_type,
                 name.clone(),
                 node_to_range(&name_node),
             ));
 
             // Push FQN part to scope stack, then store in the map
             fqn_parts.push(PythonFqnPart::new(
-                definition_type.to_string(),
+                definition_type,
                 name,
                 node_to_range(&name_node),
             ));
-            node_fqn_map.insert(node_to_range(&name_node), (name_node.clone(), Arc::new(fqn_parts)));
+            node_fqn_map.insert(
+                node_to_range(&name_node),
+                (name_node.clone(), Arc::new(fqn_parts)),
+            );
         }
-    } else if node_kind == "assignment" {
+    }
+    // Handle function definitions (including async)
+    else if ["function_definition"].contains(&&*node_kind) {
+        if let Some(name_node) = node.field("name") {
+            let name = name_node.text().to_string();
+            let mut fqn_parts = current_scope.clone();
+
+            // Determine the exact type of function/method
+            let is_async = node.children().any(|child| child.kind() == "async");
+            let has_decorator = has_decorators(&node);
+            let is_method = is_in_class_scope(current_scope);
+
+            let definition_type = match (is_method, is_async, has_decorator) {
+                (true, true, true) => PythonDefinitionType::DecoratedAsyncMethod,
+                (true, true, false) => PythonDefinitionType::AsyncMethod,
+                (true, false, true) => PythonDefinitionType::DecoratedMethod,
+                (true, false, false) => PythonDefinitionType::Method,
+                (false, true, true) => PythonDefinitionType::DecoratedAsyncFunction,
+                (false, true, false) => PythonDefinitionType::AsyncFunction,
+                (false, false, true) => PythonDefinitionType::DecoratedFunction,
+                (false, false, false) => PythonDefinitionType::Function,
+            };
+
+            new_scope_part = Some(PythonFqnPart::new(
+                definition_type,
+                name.clone(),
+                node_to_range(&name_node),
+            ));
+
+            // Push FQN part to scope stack, then store in the map
+            fqn_parts.push(PythonFqnPart::new(
+                definition_type,
+                name,
+                node_to_range(&name_node),
+            ));
+            node_fqn_map.insert(
+                node_to_range(&name_node),
+                (name_node.clone(), Arc::new(fqn_parts)),
+            );
+        }
+    }
+    // Handle lambda assignments
+    else if node_kind == "assignment" {
         if let (Some(left_node), Some(right_node)) = (node.field("left"), node.field("right")) {
             let left_kind = left_node.kind();
-            if ["identifier", "attribute"].contains(&&*left_kind) && is_lambda_assignment(&right_node) {
+            if ["identifier", "attribute"].contains(&&*left_kind)
+                && is_lambda_assignment(&right_node)
+            {
                 let name = if left_kind == "attribute" {
                     extract_attribute_path(&left_node)
                 } else {
@@ -95,21 +143,24 @@ fn compute_fqns_and_index_recursive<'a>(
                 };
                 let mut fqn_parts = current_scope.clone();
 
-                // Make the FQN part
-                let definition_type = "Lambda";
+                // Lambda type remains the same
+                let definition_type = PythonDefinitionType::Lambda;
                 new_scope_part = Some(PythonFqnPart::new(
-                    definition_type.to_string(),
+                    definition_type,
                     name.clone(),
                     node_to_range(&left_node),
                 ));
 
                 // Push FQN part to scope stack, then store in the map
                 fqn_parts.push(PythonFqnPart::new(
-                    definition_type.to_string(),
+                    definition_type,
                     name,
                     node_to_range(&left_node),
                 ));
-                node_fqn_map.insert(node_to_range(&left_node), (left_node.clone(), Arc::new(fqn_parts)));
+                node_fqn_map.insert(
+                    node_to_range(&left_node),
+                    (left_node.clone(), Arc::new(fqn_parts)),
+                );
             }
         }
     }
@@ -144,6 +195,28 @@ pub fn find_python_fqn_for_node<'a>(
         })
 }
 
+/// Helper function to check if we're in a class scope
+fn is_in_class_scope(current_scope: &[PythonFqnPart]) -> bool {
+    current_scope
+        .last()
+        .map(|part| {
+            part.node_type == PythonDefinitionType::Class
+                || part.node_type == PythonDefinitionType::DecoratedClass
+        })
+        .unwrap_or(false)
+}
+
+/// Helper function to check if a node has decorators
+fn has_decorators(node: &Node<StrDoc<SupportLang>>) -> bool {
+    if let Some(parent) = node.parent() {
+        if parent.kind() == "decorated_definition" {
+            return true;
+        }
+    }
+
+    false
+}
+
 /// Check if a node represents a lambda function assignment
 fn is_lambda_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
     let node_kind = node.kind();
@@ -170,17 +243,17 @@ fn extract_attribute_path(node: &Node<StrDoc<SupportLang>>) -> String {
     let node_kind = node.kind();
     if node_kind == "attribute" {
         let mut parts = Vec::new();
-        
+
         // Get the object part (left side of the dot)
         if let Some(object) = node.field("object") {
             parts.push(extract_attribute_path(&object));
         }
-        
+
         // Get the attribute part (right side of the dot)
         if let Some(attribute) = node.field("attribute") {
             parts.push(attribute.text().to_string());
         }
-        
+
         parts.join(".")
     } else {
         node.text().to_string()
