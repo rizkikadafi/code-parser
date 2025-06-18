@@ -1,6 +1,6 @@
 use crate::fqn::{FQNPart, Fqn};
 use crate::ruby::types::RubyFqnPartType;
-use crate::utils::{Position, Range};
+use crate::utils::{node_to_range, Range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
@@ -8,23 +8,11 @@ use smallvec::{smallvec, SmallVec};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Helper function to convert a tree-sitter node to a Range
-/// This extracts both line/column information and byte offsets
-fn node_to_range(node: &Node<StrDoc<SupportLang>>) -> Range {
-    let start_pos = node.start_pos();
-    let end_pos = node.end_pos();
-    let byte_range = node.range();
-
-    Range::new(
-        Position::new(start_pos.line(), start_pos.column(node)),
-        Position::new(end_pos.line(), end_pos.column(node)),
-        (byte_range.start, byte_range.end),
-    )
-}
-
 /// Ruby-specific FQN part with metadata
 pub type RubyFqnPart = FQNPart<RubyFqnPartType>;
 
+/// Ruby-specific metadata for FQN parts
+/// Contains information about the AST node that created this FQN part
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RubyFqn {
     /// Note: we use a SmallVec here because FQN parts shouldn't be too deep
@@ -557,6 +545,7 @@ fn is_lambda_block(node: &Node<StrDoc<SupportLang>>) -> bool {
 mod tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+    use crate::utils::Position;
 
     #[test]
     fn test_ruby_fqn_string_operations() {

@@ -220,7 +220,6 @@ impl RuleManager {
 
     /// Load all rules defined for a specific programming language
     ///
-    /// Currently supports Ruby with plans to expand to other languages.
     /// Rules are loaded from language-specific modules that define patterns
     /// for common code structures (classes, methods, etc.).
     fn load_rules_for_language(
@@ -231,6 +230,11 @@ impl RuleManager {
                 // Load Ruby-specific rules (class definitions, method definitions, etc.)
                 let ruby_rules = &*crate::ruby::ruby_ast::RULES_CONFIG;
                 ruby_rules.iter().collect()
+            }
+            SupportedLanguage::Python => {
+                // Load Python-specific rules (class definitions, function definitions, etc.)
+                let python_rules = &*crate::python::python_ast::RULES_CONFIG;
+                python_rules.iter().collect()
             }
             SupportedLanguage::TypeScript => {
                 let ts_rules = &*crate::typescript::typescript_ast::RULES_CONFIG;
