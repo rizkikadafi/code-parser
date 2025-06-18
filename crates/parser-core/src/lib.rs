@@ -6,6 +6,7 @@
 pub mod analyzer;
 pub mod definitions;
 pub mod fqn;
+pub mod kotlin;
 pub mod parser;
 pub mod python;
 pub mod ruby;
