@@ -427,7 +427,7 @@ class MyClass:
         let expected_definitions = vec![
             ("MyClass", PythonDefinitionType::Class, "MyClass"), 
             ("method", PythonDefinitionType::Method, "MyClass.method"),
-            ("self.attr_lambda", PythonDefinitionType::Lambda, "MyClass.method.self.attr_lambda"),
+            ("self.attr_lambda", PythonDefinitionType::Lambda, "MyClass.method.self#attr_lambda"),
             ("async_method", PythonDefinitionType::AsyncMethod, "MyClass.async_method"),
             ("nested_method", PythonDefinitionType::Method, "MyClass.nested_method"),
             ("inner_function", PythonDefinitionType::Function, "MyClass.nested_method.inner_function"),
