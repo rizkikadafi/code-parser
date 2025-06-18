@@ -1,0 +1,51 @@
+id: kotlin-definitions
+language: Kotlin
+rule:
+  any:
+    - all: 
+      - kind: class_declaration
+        has:
+          kind: type_identifier
+          pattern: $CLASS_DEF_NAME
+
+    - all:
+        - kind: object_declaration
+          has:
+            kind: type_identifier
+            pattern: $OBJECT_DEF_NAME
+    
+    - all:
+        - kind: function_declaration
+          has:
+            kind: simple_identifier
+            pattern: $FUNCTION_DEF_NAME
+
+    - all:
+        - kind: variable_declaration
+          has:
+            kind: simple_identifier
+            pattern: $PROPERTY_DEF_NAME
+
+    - all:
+        - kind: companion_object
+          pattern: $COMPANION_OBJECT_DEF
+
+    - all:
+        - kind: class_parameter
+          has:
+            kind: simple_identifier
+            pattern: $PROPERTY_DEF_NAME
+
+    - all:
+        - kind: secondary_constructor
+          pattern: $CONSTRUCTOR_DEF
+
+    - all:
+        - kind: primary_constructor
+          pattern: $CONSTRUCTOR_DEF
+    
+    - all:
+        - kind: enum_entry
+          has:
+            kind: simple_identifier
+            pattern: $ENUM_ENTRY_DEF_NAME
