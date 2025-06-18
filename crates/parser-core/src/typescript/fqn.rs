@@ -93,6 +93,16 @@ fn compute_fqns_and_index_recursive<'a>(
                 }
             }
         }
+
+        // Capture type declarations
+        "type_alias_declaration" | "interface_declaration" | "internal_module" => {
+            if let Some(name_node) = node.field("name") {
+                let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                is_new_scope = true;
+                new_scope_part =
+                    handle_named_declaration(&name_node, def_type, current_scope, node_fqn_map);
+            }
+        }
         _ => {}
     }
 

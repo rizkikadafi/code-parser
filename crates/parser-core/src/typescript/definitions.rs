@@ -20,6 +20,9 @@ pub mod meta_vars {
     pub const NAMED_FUNC_EXP_BODY: &str = "NAMED_FUNC_EXP_BODY";
     pub const NAMED_GENERATOR_FUNC_DEF_NAME: &str = "NAMED_GENERATOR_FUNC_DEF_NAME";
     pub const NAMED_GENERATOR_FUNC_BODY: &str = "NAMED_GENERATOR_FUNC_BODY";
+    pub const INTERFACE_DEF_NAME: &str = "INTERFACE_DEF_NAME";
+    pub const NAMESPACE_DEF_NAME: &str = "NAMESPACE_DEF_NAME";
+    pub const TYPE_DEF_NAME: &str = "TYPE_DEF_NAME";
 }
 
 /// Configuration for extracting different types of definitions
@@ -75,6 +78,21 @@ static DEFINITION_EXTRACTORS: LazyLock<Vec<DefinitionExtractor>> = LazyLock::new
             },
             meta_vars: vec![NAMED_GENERATOR_FUNC_DEF_NAME, NAMED_GENERATOR_FUNC_BODY],
         },
+        DefinitionExtractor {
+            definition_type: DefinitionType::Interface,
+            extractor: |env| env.get(INTERFACE_DEF_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![INTERFACE_DEF_NAME],
+        },
+        DefinitionExtractor {
+            definition_type: DefinitionType::Namespace,
+            extractor: |env| env.get(NAMESPACE_DEF_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![NAMESPACE_DEF_NAME],
+        },
+        DefinitionExtractor {
+            definition_type: DefinitionType::Type,
+            extractor: |env| env.get(TYPE_DEF_NAME).map(|node| node.text.clone()),
+            meta_vars: vec![TYPE_DEF_NAME],
+        },
     ]
 });
 
@@ -103,6 +121,9 @@ pub enum DefinitionType {
     NamedFunctionExpression,
     NamedArrowFunction,
     NamedGeneratorFunctionExpression,
+    Interface,
+    Namespace,
+    Type,
 }
 
 impl DefinitionType {
@@ -115,6 +136,9 @@ impl DefinitionType {
             DefinitionType::NamedArrowFunction => "NamedArrowFunction",
             DefinitionType::NamedFunctionExpression => "NamedFunctionExpression",
             DefinitionType::NamedGeneratorFunctionExpression => "NamedGeneratorFunctionExpression",
+            DefinitionType::Interface => "Interface",
+            DefinitionType::Namespace => "Namespace",
+            DefinitionType::Type => "Type",
         }
     }
 
@@ -129,6 +153,9 @@ impl DefinitionType {
             DefinitionType::NamedGeneratorFunctionExpression => {
                 meta_vars::NAMED_GENERATOR_FUNC_DEF_NAME
             }
+            DefinitionType::Interface => meta_vars::INTERFACE_DEF_NAME,
+            DefinitionType::Namespace => meta_vars::NAMESPACE_DEF_NAME,
+            DefinitionType::Type => meta_vars::TYPE_DEF_NAME,
         }
     }
 
@@ -142,6 +169,9 @@ impl DefinitionType {
             "arrow_function" => Some(DefinitionType::NamedArrowFunction),
             "function_expression" => Some(DefinitionType::NamedFunctionExpression),
             "generator_function" => Some(DefinitionType::NamedGeneratorFunctionExpression),
+            "interface_declaration" => Some(DefinitionType::Interface),
+            "type_alias_declaration" => Some(DefinitionType::Type),
+            "internal_module" => Some(DefinitionType::Namespace),
             _ => None,
         }
     }
