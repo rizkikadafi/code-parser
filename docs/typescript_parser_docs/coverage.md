@@ -1,8 +1,9 @@
-# JavaScript Definitions Coverage
+# TypeScript Definitions Coverage
 
-This document provides an overview of JavaScript definitions that are currently captured by our parser, along with definitions that should be added in future iterations.
+This document provides an overview of TypeScript definitions that are currently captured by our parser, along with definitions that should be added in future iterations.
+Do note that this also includes support for Javascript natively, as typescript is a superset of JS.
 
-> See the [JavaScript Parser](js_parser_overview.md) documentation for how the parser works.
+> See the [Typescript Parser](parser_overview.md) documentation for how the parser works.
 
 ## Currently Supported Definitions
 

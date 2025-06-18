@@ -4,6 +4,8 @@ language: typescript
 
 rule:
   any:
+    ####### JAVASCRIPT AND TYPESCRIPT COMMON #######
+
     # Class definition: capture class name and optional superclass
     - all:
         - kind: class_declaration
@@ -143,3 +145,38 @@ rule:
             all:
                 - kind: generator_function
                   pattern: $NAMED_GENERATOR_FUNC_BODY
+
+    ####### TYPESCRIPT SPECIFIC #######
+
+    # Interface declaration: interface Name {}
+    - all:
+        - kind: interface_declaration
+        - has:
+            field: name
+            kind: type_identifier
+            pattern: $INTERFACE_DEF_NAME
+
+    # # Interface method declaration: interface Name { methodName(): void }
+    # - all:
+    #     - kind: method_signature
+    #     - has:
+    #         field: name
+    #         kind: property_identifier
+    #         pattern: $INTERFACE_METHOD_DEF_NAME
+
+    # Type declaration: type Name = {}
+    - all:
+        - kind: type_alias_declaration
+        - has:
+            field: name
+            kind: type_identifier
+            pattern: $TYPE_DEF_NAME
+
+    # namespace declaration: namespace Name {}
+    - all:
+        - kind: internal_module
+        - has:
+            field: name
+            kind: identifier
+            pattern: $NAMESPACE_DEF_NAME
+
