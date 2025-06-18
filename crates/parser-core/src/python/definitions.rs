@@ -143,10 +143,8 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
                     // For lambda assignments, extract the variable/attribute name
                     if let Some(var_node) = env.get(LAMBDA_VARIABLE_NAME) {
                         Some(var_node.text.clone())
-                    } else if let Some(attr_node) = env.get(LAMBDA_ATTRIBUTE_NAME) {
-                        Some(attr_node.text.clone())
                     } else {
-                        None
+                        env.get(LAMBDA_ATTRIBUTE_NAME).map(|attr_node| attr_node.text.clone())
                     }
                 } else {
                     None

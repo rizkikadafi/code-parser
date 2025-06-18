@@ -1,5 +1,5 @@
 use crate::fqn::{FQNPart, Fqn};
-use crate::utils::{Position, Range, node_to_range};
+use crate::utils::{Range, node_to_range};
 use crate::ruby::types::RubyFqnPartType;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -545,6 +545,7 @@ fn is_lambda_block(node: &Node<StrDoc<SupportLang>>) -> bool {
 mod tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+    use crate::utils::{Position};
 
     #[test]
     fn test_ruby_fqn_string_operations() {

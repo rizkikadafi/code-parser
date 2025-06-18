@@ -87,31 +87,29 @@ fn compute_fqns_and_index_recursive<'a>(
     } else if node_kind == "assignment" {
         if let (Some(left_node), Some(right_node)) = (node.field("left"), node.field("right")) {
             let left_kind = left_node.kind();
-            if ["identifier", "attribute"].contains(&&*left_kind) {
-                if is_lambda_assignment(&right_node) {
-                    let name = if left_kind == "attribute" {
-                        extract_attribute_path(&left_node)
-                    } else {
-                        left_node.text().to_string()
-                    };
-                    let mut fqn_parts = current_scope.clone();
+            if ["identifier", "attribute"].contains(&&*left_kind) && is_lambda_assignment(&right_node) {
+                let name = if left_kind == "attribute" {
+                    extract_attribute_path(&left_node)
+                } else {
+                    left_node.text().to_string()
+                };
+                let mut fqn_parts = current_scope.clone();
 
-                    // Make the FQN part
-                    let definition_type = "Lambda";
-                    new_scope_part = Some(PythonFqnPart::new(
-                        definition_type.to_string(),
-                        name.clone(),
-                        node_to_range(&left_node),
-                    ));
+                // Make the FQN part
+                let definition_type = "Lambda";
+                new_scope_part = Some(PythonFqnPart::new(
+                    definition_type.to_string(),
+                    name.clone(),
+                    node_to_range(&left_node),
+                ));
 
-                    // Push FQN part to scope stack, then store in the map
-                    fqn_parts.push(PythonFqnPart::new(
-                        definition_type.to_string(),
-                        name,
-                        node_to_range(&left_node),
-                    ));
-                    node_fqn_map.insert(node_to_range(&left_node), (left_node.clone(), Arc::new(fqn_parts)));
-                }
+                // Push FQN part to scope stack, then store in the map
+                fqn_parts.push(PythonFqnPart::new(
+                    definition_type.to_string(),
+                    name,
+                    node_to_range(&left_node),
+                ));
+                node_fqn_map.insert(node_to_range(&left_node), (left_node.clone(), Arc::new(fqn_parts)));
             }
         }
     }
@@ -152,17 +150,19 @@ fn is_lambda_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
 
     if node_kind == "call" {
         // Handles cases like my_var = (lambda x: x)(1)
-        return false;
+        false
     } else if node_kind == "lambda" {
-        return true;
+        true
     } else if node_kind == "parenthesized_expression" {
         // Handles cases like my_fn = (lambda x: x)
         if let Some(inner) = node.child(1) {
-            return is_lambda_assignment(&inner);
+            is_lambda_assignment(&inner)
+        } else {
+            false
         }
+    } else {
+        false
     }
-
-    return false;
 }
 
 /// Extract attribute path (used for attributes in lambda assignments)
@@ -181,10 +181,8 @@ fn extract_attribute_path(node: &Node<StrDoc<SupportLang>>) -> String {
             parts.push(attribute.text().to_string());
         }
         
-        return parts.join(".");
-    } else if node_kind == "identifier" {
-        return node.text().to_string();
+        parts.join(".")
+    } else {
+        node.text().to_string()
     }
-
-    return node.text().to_string();
 }
