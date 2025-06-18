@@ -124,7 +124,7 @@ fn get_node_metadata<'a>(
         return KotlinFqnMetadata::default();
     }
 
-    if let Some(extension_receiver_type) = get_children_by_kind(node, "user_type") {
+    if let Some(extension_receiver_type) = get_child_by_kind(node, "user_type") {
         return KotlinFqnMetadata::with_extension_receiver_type(
             extension_receiver_type.text().to_string(),
         );
@@ -141,7 +141,7 @@ fn get_node_name<'a>(
     match node_type {
         node_types::COMPANION_OBJECT => "Companion".to_string(),
         node_types::CONSTRUCTOR => "<init>".to_string(),
-        _ => get_children_by_kind(node, path_to_name_node)
+        _ => get_child_by_kind(node, path_to_name_node)
             .map(|n| n.text().to_string())
             .unwrap_or_default(),
     }
@@ -158,11 +158,23 @@ fn process_node<'a>(
             None => return FQNResult::no_scope(),
         };
 
+    if node_type == node_types::PROPERTY {
+        if let Some(multi_declaration_node) = get_child_by_kind(node, "multi_variable_declaration")
+        {
+            return process_multi_variable_declaration_node(
+                node,
+                &multi_declaration_node,
+                current_scope,
+                node_fqn_map,
+            );
+        }
+    }
+
     let metadata = get_node_metadata(node, &node_type);
     let node_name = get_node_name(node, &node_type, path_to_name_node);
 
     let definition_node = if !path_to_name_node.is_empty() {
-        get_children_by_kind(node, path_to_name_node)
+        get_child_by_kind(node, path_to_name_node)
     } else {
         Some(node.clone())
     };
@@ -185,6 +197,33 @@ fn process_node<'a>(
     }
 }
 
+fn process_multi_variable_declaration_node<'a>(
+    property_node: &Node<'a, StrDoc<SupportLang>>,
+    multi_declaration_node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    node_fqn_map: &mut KotlinNodeFqnMap<'a>,
+) -> FQNResult {
+    let children = get_children_by_kind(multi_declaration_node, "variable_declaration");
+
+    for child in children {
+        let metadata = get_node_metadata(property_node, node_types::PROPERTY);
+        let node_name = get_node_name(&child, node_types::PROPERTY, "simple_identifier");
+
+        let mut fqn_parts = current_scope.iter().cloned().collect::<Vec<_>>();
+        let fqn_part = KotlinFqnPart::with_metadata(
+            node_types::PROPERTY.to_string(),
+            node_name,
+            node_to_range(property_node),
+            metadata,
+        );
+        fqn_parts.push(fqn_part);
+
+        store_fqn_mapping(child, fqn_parts, node_fqn_map);
+    }
+
+    FQNResult::no_scope()
+}
+
 fn compute_fqns_and_index_iterative<'a>(
     root: Node<'a, StrDoc<SupportLang>>,
     node_fqn_map: &mut KotlinNodeFqnMap<'a>,
@@ -200,9 +239,9 @@ fn compute_fqns_and_index_iterative<'a>(
 
     // Add the package name to the current scope if specified at the top level
     if let Some(package_declaration) =
-        get_children_by_kind(&stack.last().unwrap().node, "package_header")
+        get_child_by_kind(&stack.last().unwrap().node, "package_header")
     {
-        if let Some(package_name) = get_children_by_kind(&package_declaration, "identifier") {
+        if let Some(package_name) = get_child_by_kind(&package_declaration, "identifier") {
             current_scope.push(KotlinFqnPart::new(
                 node_types::PACKAGE.to_string(),
                 package_name.text().to_string(),
@@ -262,7 +301,7 @@ fn compute_fqns_and_index_iterative<'a>(
 
 /// Get a child node by following a path of node kinds
 /// The path is specified as a comma-separated string of node kinds
-fn get_children_by_kind<'a>(
+fn get_child_by_kind<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     path_to_name_node: &str,
 ) -> Option<Node<'a, StrDoc<SupportLang>>> {
@@ -280,6 +319,15 @@ fn get_children_by_kind<'a>(
     }
 
     current_node
+}
+
+fn get_children_by_kind<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    node_name: &str,
+) -> Vec<Node<'a, StrDoc<SupportLang>>> {
+    node.children()
+        .filter(|child| child.kind().as_ref() == node_name)
+        .collect()
 }
 
 /// Build FQN and node indices by traversing the AST
@@ -703,7 +751,7 @@ mod tests {
     }
 
     #[test]
-    fn extesnion_properties_are_included_in_fqn() {
+    fn extension_properties_are_included_in_fqn() {
         let kotlin_code = r#"
         val String.count: Int
             get() = length
@@ -728,6 +776,27 @@ mod tests {
             fqn_part.metadata.as_ref().unwrap().receiver_type_reference,
             Some("String".to_string())
         );
+    }
+
+    #[test]
+    fn destructuring_declarations_are_included_in_fqn() {
+        let kotlin_code = r#"
+        class MyClass {
+            val (a, b) = Pair(1, 2)
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
+        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
+
+        let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+
+        let found_fqns = kotlin_fqn_map_to_string(&kotlin_node_fqn_map);
+        assert_eq!(found_fqns.len(), 3);
+
+        assert!(found_fqns.contains(&"MyClass".to_string()));
+        assert!(found_fqns.contains(&"MyClass.a".to_string()));
+        assert!(found_fqns.contains(&"MyClass.b".to_string()));
     }
 
     fn kotlin_fqn_map_to_string(node_fqn_map: &KotlinNodeFqnMap) -> Vec<String> {

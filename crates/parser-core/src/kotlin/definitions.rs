@@ -622,4 +622,21 @@ mod tests {
             "Nested functions",
         );
     }
+
+    #[test]
+    fn test_kotlin_code_with_destructuring_declarations() {
+        test_definition_extraction(
+            r#"
+            class MyClass {
+                val (a, b) = Pair(1, 2)
+            }
+            "#,
+            vec![
+                ("MyClass", KotlinDefinitionType::Class, "MyClass"),
+                ("a", KotlinDefinitionType::Property, "MyClass.a"),
+                ("b", KotlinDefinitionType::Property, "MyClass.b"),
+            ],
+            "Destructuring declarations",
+        );
+    }
 }
