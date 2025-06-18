@@ -8,6 +8,7 @@ pub mod definitions;
 pub mod fqn;
 pub mod kotlin;
 pub mod parser;
+pub mod python;
 pub mod ruby;
 pub mod rules;
 pub mod typescript;

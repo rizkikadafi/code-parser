@@ -1,4 +1,4 @@
 root = true
 
-[*.{rs, toml, md, sh, yml, yaml}]
+[*]
 insert_final_newline = true

@@ -26,7 +26,7 @@ impl TypeScriptAnalyzer {
         Self {}
     }
 
-    /// Analyze Javascript code and extract definitions with FQN computation
+    /// Analyze Typescript code and extract definitions with FQN computation
     pub fn analyze(
         &self,
         matches: &[MatchWithNodes],
@@ -364,6 +364,31 @@ mod tests {
             "Should find 1 class generator function"
         );
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_analyze_typescript_code() -> crate::Result<()> {
+        let analyzer = TypeScriptAnalyzer::new();
+        let test_path = "src/typescript/fixtures/typescript/sample.ts";
+        let result = get_analysis_result(&analyzer, test_path)?;
+
+        // Check that we found definitions
+        assert!(!result.definitions.is_empty(), "Should find definitions");
+        println!("Total # of Definitions: {:?}", result.definitions.len());
+
+        // Check specific constructs
+        let types = result.definitions_of_type(&DefinitionType::Type);
+        println!("Types: {:?}", types.len());
+        print_definitions(&types);
+
+        let interfaces = result.definitions_of_type(&DefinitionType::Interface);
+        println!("Interfaces: {:?}", interfaces.len());
+        print_definitions(&interfaces);
+
+        let namespaces = result.definitions_of_type(&DefinitionType::Namespace);
+        println!("Namespaces: {:?}", namespaces.len());
+        print_definitions(&namespaces);
         Ok(())
     }
 }
