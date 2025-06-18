@@ -155,7 +155,7 @@ impl DefinitionType {
             }
             DefinitionType::Interface => meta_vars::INTERFACE_DEF_NAME,
             DefinitionType::Namespace => meta_vars::NAMESPACE_DEF_NAME,
-            DefinitionType::Type => meta_vars::TYPE_DEF_NAME
+            DefinitionType::Type => meta_vars::TYPE_DEF_NAME,
         }
     }
 
