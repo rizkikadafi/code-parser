@@ -117,10 +117,7 @@ fn process_multi_variable_declaration_node<'a>(
 
         let mut fqn_parts = current_scope.clone();
         fqn_parts.push(fqn_part);
-        node_fqn_map.insert(
-            node_to_range(&child),
-            (child, Arc::new(fqn_parts.clone())),
-        );
+        node_fqn_map.insert(node_to_range(&child), (child, Arc::new(fqn_parts.clone())));
     }
 }
 
