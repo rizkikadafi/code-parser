@@ -159,7 +159,7 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> CSharpNodeFqnMap {
                 }
 
                 // add the fqn to the map
-                node_fqn_map.insert(range, (node.to_owned(), Arc::new(current_scope.clone())));
+                node_fqn_map.insert(range, (node, Arc::new(current_scope.clone())));
             } else {
                 // this node kind does not create a scope just add children to the stack
                 for child in node.children() {
