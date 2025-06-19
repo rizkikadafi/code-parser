@@ -9,15 +9,27 @@ use crate::kotlin::types::{KotlinFqn, KotlinFqnMetadata, KotlinFqnPart, KotlinNo
 use crate::utils::{node_to_range, Range};
 
 mod node_types {
-    pub const CLASS: &str = "class";
-    pub const OBJECT: &str = "object";
-    pub const FUNCTION: &str = "function";
-    pub const PROPERTY: &str = "property";
+    pub const CLASS: &str = "class_declaration";
+    pub const OBJECT: &str = "object_declaration";
+    pub const FUNCTION: &str = "function_declaration";
+    pub const PROPERTY: &str = "property_declaration";
+    pub const MULTI_VARIABLE_DECLARATION: &str = "multi_variable_declaration";
     pub const COMPANION_OBJECT: &str = "companion_object";
-    pub const PACKAGE: &str = "package";
+    pub const PACKAGE: &str = "package_header";
     pub const ENUM_ENTRY: &str = "enum_entry";
-    pub const CLASS_PARAMETER: &str = "parameter";
-    pub const CONSTRUCTOR: &str = "constructor";
+    pub const CLASS_PARAMETER: &str = "class_parameter";
+    pub const PRIMARY_CONSTRUCTOR: &str = "primary_constructor";
+    pub const SECONDARY_CONSTRUCTOR: &str = "secondary_constructor";
+    pub const VARIABLE_DECLARATION: &str = "variable_declaration";
+    pub const SIMPLE_IDENTIFIER: &str = "simple_identifier";
+    pub const TYPE_IDENTIFIER: &str = "type_identifier";
+    pub const IDENTIFIER: &str = "identifier";
+    pub const USER_TYPE: &str = "user_type";
+}
+
+pub mod node_names {
+    pub const COMPANION_OBJECT: &str = "Companion";
+    pub const CONSTRUCTOR: &str = "<init>";
 }
 
 /// Use SmallVec for scope stack since Kotlin nesting is typically shallow
@@ -32,7 +44,7 @@ fn get_node_metadata<'a>(
         return KotlinFqnMetadata::default();
     }
 
-    if let Some(extension_receiver_type) = get_child_by_kind(node, "user_type") {
+    if let Some(extension_receiver_type) = get_child_by_kind(node, node_types::USER_TYPE) {
         return KotlinFqnMetadata::with_extension_receiver_type(
             extension_receiver_type.text().to_string(),
         );
@@ -47,8 +59,10 @@ fn get_node_name<'a>(
     path_to_name_node: &str,
 ) -> String {
     match node_type {
-        node_types::COMPANION_OBJECT => "Companion".to_string(),
-        node_types::CONSTRUCTOR => "<init>".to_string(),
+        node_types::COMPANION_OBJECT => node_names::COMPANION_OBJECT.to_string(),
+        node_types::PRIMARY_CONSTRUCTOR | node_types::SECONDARY_CONSTRUCTOR => {
+            node_names::CONSTRUCTOR.to_string()
+        }
         _ => get_child_by_kind(node, path_to_name_node)
             .map(|n| n.text().to_string())
             .unwrap_or_default(),
@@ -88,11 +102,11 @@ fn process_multi_variable_declaration_node<'a>(
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) {
-    let children = get_children_by_kind(multi_declaration_node, "variable_declaration");
+    let children = get_children_by_kind(multi_declaration_node, node_types::VARIABLE_DECLARATION);
 
     for child in children {
         let metadata = get_node_metadata(property_node, node_types::PROPERTY);
-        let node_name = get_node_name(&child, node_types::PROPERTY, "simple_identifier");
+        let node_name = get_node_name(&child, node_types::PROPERTY, node_types::SIMPLE_IDENTIFIER);
 
         let fqn_part = KotlinFqnPart::with_metadata(
             node_types::PROPERTY.to_string(),
@@ -117,7 +131,7 @@ fn process_property_declaration_node<'a>(
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) {
     if let Some(multi_variable_declaration_node) =
-        get_child_by_kind(node, "multi_variable_declaration")
+        get_child_by_kind(node, node_types::MULTI_VARIABLE_DECLARATION)
     {
         return process_multi_variable_declaration_node(
             node,
@@ -129,7 +143,11 @@ fn process_property_declaration_node<'a>(
 
     process_simple_node(
         node,
-        "variable_declaration, simple_identifier",
+        &format!(
+            "{}, {}",
+            node_types::VARIABLE_DECLARATION,
+            node_types::SIMPLE_IDENTIFIER
+        ),
         node_type,
         current_scope,
         node_fqn_map,
@@ -158,54 +176,55 @@ fn process_named_node<'a>(
 }
 
 // Process a node and returns the FQN part if the node creates a scope
+// Passes the current scope and the node_fqn_map because some node may create multiple fqn parts (ex: destructuring declarations)
 fn process_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) -> Option<KotlinFqnPart> {
     let new_scope: KotlinFqnPart = match node.kind().as_ref() {
-        "class_declaration" => process_simple_node(
+        node_types::CLASS => process_simple_node(
             node,
-            "type_identifier",
+            node_types::TYPE_IDENTIFIER,
             node_types::CLASS,
             current_scope,
             node_fqn_map,
         ),
-        "object_declaration" => process_simple_node(
+        node_types::OBJECT => process_simple_node(
             node,
-            "type_identifier",
+            node_types::TYPE_IDENTIFIER,
             node_types::OBJECT,
             current_scope,
             node_fqn_map,
         ),
-        "function_declaration" => process_simple_node(
+        node_types::FUNCTION => process_simple_node(
             node,
-            "simple_identifier",
+            node_types::SIMPLE_IDENTIFIER,
             node_types::FUNCTION,
             current_scope,
             node_fqn_map,
         ),
-        "class_parameter" => {
+        node_types::CLASS_PARAMETER => {
             process_simple_node(
                 node,
-                "simple_identifier",
+                node_types::SIMPLE_IDENTIFIER,
                 node_types::CLASS_PARAMETER,
                 current_scope,
                 node_fqn_map,
             );
             return None;
         }
-        "enum_entry" => {
+        node_types::ENUM_ENTRY => {
             process_simple_node(
                 node,
-                "simple_identifier",
+                node_types::SIMPLE_IDENTIFIER,
                 node_types::ENUM_ENTRY,
                 current_scope,
                 node_fqn_map,
             );
             return None;
         }
-        "property_declaration" => {
+        node_types::PROPERTY => {
             process_property_declaration_node(
                 node,
                 node_types::PROPERTY,
@@ -214,27 +233,27 @@ fn process_node<'a>(
             );
             return None;
         }
-        "companion_object" => process_named_node(
+        node_types::COMPANION_OBJECT => process_named_node(
             node,
-            "Companion",
+            node_names::COMPANION_OBJECT,
             node_types::COMPANION_OBJECT,
             current_scope,
             node_fqn_map,
         ),
-        "primary_constructor" => {
+        node_types::PRIMARY_CONSTRUCTOR => {
             process_named_node(
                 node,
-                "<init>",
-                node_types::CONSTRUCTOR,
+                node_names::CONSTRUCTOR,
+                node_types::PRIMARY_CONSTRUCTOR,
                 current_scope,
                 node_fqn_map,
             );
             return None;
         }
-        "secondary_constructor" => process_named_node(
+        node_types::SECONDARY_CONSTRUCTOR => process_named_node(
             node,
-            "<init>",
-            node_types::CONSTRUCTOR,
+            node_names::CONSTRUCTOR,
+            node_types::SECONDARY_CONSTRUCTOR,
             current_scope,
             node_fqn_map,
         ),
@@ -286,8 +305,9 @@ pub fn build_fqn_and_node_indices<'a>(
     // a stack of fqn parts for the current scope
     let mut current_scope: ScopeStack = smallvec![];
 
-    if let Some(package_declaration) = get_child_by_kind(&ast.root(), "package_header") {
-        if let Some(package_name) = get_child_by_kind(&package_declaration, "identifier") {
+    if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE) {
+        if let Some(package_name) = get_child_by_kind(&package_declaration, node_types::IDENTIFIER)
+        {
             current_scope.push(KotlinFqnPart::new(
                 node_types::PACKAGE.to_string(),
                 package_name.text().to_string(),
@@ -776,8 +796,6 @@ mod tests {
 
         let found_fqns = kotlin_fqn_map_to_string(&kotlin_node_fqn_map);
         assert_eq!(found_fqns.len(), 3);
-
-        println!("{:?}", found_fqns);
 
         assert!(found_fqns.contains(&"MyClass".to_string()));
         assert!(found_fqns.contains(&"MyClass.a".to_string()));
