@@ -77,7 +77,7 @@ pub fn find_definitions(
 
 fn find_fqn_for_definition<'a>(
     meta_var_node: &MetaVarNode,
-    kotlin_node_fqn_map: &'a CSharpNodeFqnMap,
+    node_fqn_map: &'a CSharpNodeFqnMap,
 ) -> Option<&'a CSharpFqn> {
     let range = Range::new(
         Position::new(meta_var_node.range.0, meta_var_node.range.1),
@@ -85,7 +85,7 @@ fn find_fqn_for_definition<'a>(
         meta_var_node.byte_offset,
     );
 
-    kotlin_node_fqn_map.get(&range).map(|(_, fqn)| fqn)
+    node_fqn_map.get(&range).map(|(_, fqn)| fqn)
 }
 
 fn extract_definition_info(
