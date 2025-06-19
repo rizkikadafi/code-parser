@@ -149,6 +149,24 @@ pub mod definition_meta_vars {
     pub const PROC_CLASS_VAR: &str = "PROC_CLASS_VAR";
 }
 
+/// Ruby AST node type constants from tree-sitter-ruby
+pub mod node_types {
+    pub const CLASS: &str = "class";
+    pub const MODULE: &str = "module";
+    pub const METHOD: &str = "method";
+    pub const SINGLETON_METHOD: &str = "singleton_method";
+    pub const ASSIGNMENT: &str = "assignment";
+    pub const CALL: &str = "call";
+    pub const DO_BLOCK: &str = "do_block";
+    pub const BLOCK: &str = "block";
+    pub const CONSTANT: &str = "constant";
+    pub const IDENTIFIER: &str = "identifier";
+    pub const INSTANCE_VARIABLE: &str = "instance_variable";
+    pub const CLASS_VARIABLE: &str = "class_variable";
+    pub const SELF: &str = "self";
+    pub const RECEIVER: &str = "receiver";
+}
+
 // Define the core definition types with their string representations and meta variables
 define_ruby_definition_types! {
     (Class, "Class", Some(definition_meta_vars::CLASS_DEF_NAME)),
