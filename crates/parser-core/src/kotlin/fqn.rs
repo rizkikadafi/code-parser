@@ -103,7 +103,11 @@ fn process_multi_variable_declaration_node<'a>(
 
     for child in children {
         let metadata = get_node_metadata(property_node.clone(), node_types::PROPERTY);
-        let node_name = get_node_name(child.clone(), node_types::PROPERTY, node_types::SIMPLE_IDENTIFIER);
+        let node_name = get_node_name(
+            child.clone(),
+            node_types::PROPERTY,
+            node_types::SIMPLE_IDENTIFIER,
+        );
 
         let fqn_part = KotlinFqnPart::with_metadata(
             node_types::PROPERTY.to_string(),
@@ -300,8 +304,7 @@ pub fn build_fqn_and_node_indices<'a>(
     let mut current_scope: ScopeStack = smallvec![];
 
     if let Some(package_declaration) = get_child_by_kind(ast.root(), node_types::PACKAGE) {
-        if let Some(package_name) = get_child_by_kind(package_declaration, node_types::IDENTIFIER)
-        {
+        if let Some(package_name) = get_child_by_kind(package_declaration, node_types::IDENTIFIER) {
             current_scope.push(KotlinFqnPart::new(
                 node_types::PACKAGE.to_string(),
                 package_name.text().to_string(),
