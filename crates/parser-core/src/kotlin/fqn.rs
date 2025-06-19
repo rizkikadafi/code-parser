@@ -37,7 +37,7 @@ type ScopeStack = SmallVec<[KotlinFqnPart; 8]>;
 
 /// Returns the metadata for a node based on its type and children
 fn get_node_metadata<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
+    node: Node<'a, StrDoc<SupportLang>>,
     node_type: &str,
 ) -> KotlinFqnMetadata {
     if node_type != node_types::FUNCTION && node_type != node_types::PROPERTY {
@@ -54,7 +54,7 @@ fn get_node_metadata<'a>(
 }
 
 fn get_node_name<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
+    node: Node<'a, StrDoc<SupportLang>>,
     node_type: &str,
     path_to_name_node: &str,
 ) -> String {
@@ -76,8 +76,8 @@ fn process_simple_node<'a>(
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) -> KotlinFqnPart {
-    let metadata = get_node_metadata(&node, node_type);
-    let identifier_node = get_child_by_kind(&node, path_to_name_node).unwrap();
+    let metadata = get_node_metadata(node.clone(), node_type);
+    let identifier_node = get_child_by_kind(node.clone(), path_to_name_node).unwrap();
 
     let mut fqn_parts = current_scope.clone();
     let fqn_part = KotlinFqnPart::with_metadata(
@@ -94,21 +94,21 @@ fn process_simple_node<'a>(
 }
 
 fn process_multi_variable_declaration_node<'a>(
-    property_node: &Node<'a, StrDoc<SupportLang>>,
-    multi_declaration_node: &Node<'a, StrDoc<SupportLang>>,
+    property_node: Node<'a, StrDoc<SupportLang>>,
+    multi_declaration_node: Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) {
     let children = get_children_by_kind(multi_declaration_node, node_types::VARIABLE_DECLARATION);
 
     for child in children {
-        let metadata = get_node_metadata(property_node, node_types::PROPERTY);
-        let node_name = get_node_name(&child, node_types::PROPERTY, node_types::SIMPLE_IDENTIFIER);
+        let metadata = get_node_metadata(property_node.clone(), node_types::PROPERTY);
+        let node_name = get_node_name(child.clone(), node_types::PROPERTY, node_types::SIMPLE_IDENTIFIER);
 
         let fqn_part = KotlinFqnPart::with_metadata(
             node_types::PROPERTY.to_string(),
             node_name,
-            node_to_range(property_node),
+            node_to_range(&property_node),
             metadata,
         );
 
@@ -125,11 +125,11 @@ fn process_property_declaration_node<'a>(
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) {
     if let Some(multi_variable_declaration_node) =
-        get_child_by_kind(&node, node_types::MULTI_VARIABLE_DECLARATION)
+        get_child_by_kind(node.clone(), node_types::MULTI_VARIABLE_DECLARATION)
     {
         return process_multi_variable_declaration_node(
-            &node,
-            &multi_variable_declaration_node,
+            node,
+            multi_variable_declaration_node,
             current_scope,
             node_fqn_map,
         );
@@ -260,7 +260,7 @@ fn process_node<'a>(
 /// Get a child node by following a path of node kinds
 /// The path is specified as a comma-separated string of node kinds
 fn get_child_by_kind<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
+    node: Node<'a, StrDoc<SupportLang>>,
     path_to_name_node: &str,
 ) -> Option<Node<'a, StrDoc<SupportLang>>> {
     let path_parts: Vec<&str> = path_to_name_node
@@ -268,7 +268,7 @@ fn get_child_by_kind<'a>(
         .map(|part| part.trim())
         .collect();
 
-    let mut current_node = Some(node.clone());
+    let mut current_node = Some(node);
 
     for part in path_parts {
         current_node = current_node?
@@ -280,7 +280,7 @@ fn get_child_by_kind<'a>(
 }
 
 fn get_children_by_kind<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
+    node: Node<'a, StrDoc<SupportLang>>,
     node_name: &str,
 ) -> Vec<Node<'a, StrDoc<SupportLang>>> {
     node.children()
@@ -299,8 +299,8 @@ pub fn build_fqn_and_node_indices<'a>(
     // a stack of fqn parts for the current scope
     let mut current_scope: ScopeStack = smallvec![];
 
-    if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE) {
-        if let Some(package_name) = get_child_by_kind(&package_declaration, node_types::IDENTIFIER)
+    if let Some(package_declaration) = get_child_by_kind(ast.root(), node_types::PACKAGE) {
+        if let Some(package_name) = get_child_by_kind(package_declaration, node_types::IDENTIFIER)
         {
             current_scope.push(KotlinFqnPart::new(
                 node_types::PACKAGE.to_string(),
