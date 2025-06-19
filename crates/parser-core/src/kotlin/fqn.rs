@@ -88,10 +88,7 @@ fn process_simple_node<'a>(
     );
 
     fqn_parts.push(fqn_part.clone());
-    node_fqn_map.insert(
-        node_to_range(&identifier_node),
-        (node, Arc::new(fqn_parts)),
-    );
+    node_fqn_map.insert(node_to_range(&identifier_node), (node, Arc::new(fqn_parts)));
 
     fqn_part
 }
@@ -117,10 +114,7 @@ fn process_multi_variable_declaration_node<'a>(
 
         let mut fqn_parts = current_scope.clone();
         fqn_parts.push(fqn_part);
-        node_fqn_map.insert(
-            node_to_range(&child),
-            (child, Arc::new(fqn_parts.clone())),
-        );
+        node_fqn_map.insert(node_to_range(&child), (child, Arc::new(fqn_parts.clone())));
     }
 }
 
@@ -274,7 +268,6 @@ fn get_child_by_kind<'a>(
         .map(|part| part.trim())
         .collect();
 
-    
     let mut current_node = Some(node.clone());
 
     for part in path_parts {
