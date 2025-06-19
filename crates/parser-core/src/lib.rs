@@ -12,6 +12,7 @@ pub mod python;
 pub mod ruby;
 pub mod rules;
 pub mod typescript;
+pub mod tsx;
 pub mod utils;
 
 // Re-export commonly used types

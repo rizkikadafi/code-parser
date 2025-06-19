@@ -240,6 +240,10 @@ impl RuleManager {
                 let ts_rules = &*crate::typescript::typescript_ast::RULES_CONFIG;
                 ts_rules.iter().collect()
             }
+            SupportedLanguage::Tsx => {
+                let tsx_rules = &*crate::tsx::tsx_ast::RULES_CONFIG;
+                tsx_rules.iter().collect()
+            }
             SupportedLanguage::Kotlin => {
                 let kotlin_rules = &*crate::kotlin::kotlin_ast::RULES_CONFIG;
                 kotlin_rules.iter().collect()
