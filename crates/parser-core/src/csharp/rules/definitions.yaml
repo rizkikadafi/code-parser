@@ -1,0 +1,87 @@
+id: csharp-definitions
+language: CSharp
+rule:
+  any:
+    - kind: namespace_declaration
+      all:
+        - has:
+            kind: identifier
+            pattern: $NAMESPACE_IDENTIFIER
+    - kind: file_scoped_namespace_declaration
+      all:
+        - has:
+            kind: identifier
+            pattern: $NAMESPACE_IDENTIFIER
+    - kind: interface_declaration
+      all:
+        - has:
+            kind: identifier
+            pattern: $INTERFACE_IDENTIFIER
+    - kind: class_declaration
+      all:
+        - has:
+            kind: identifier
+            pattern: $CLASS_IDENTIFIER
+    - kind: record_declaration
+      all:
+        - has:
+            kind: identifier
+            pattern: $RECORD_IDENTIFIER
+    - kind: struct_declaration
+      all:
+        - has:
+            kind: identifier
+            pattern: $STRUCT_IDENTIFIER
+    - kind: enum_declaration
+      all:
+        - has:
+            kind: identifier
+            pattern: $ENUM_IDENTIFIER
+    - kind: delegate_declaration
+      all:
+        - has:
+            kind: identifier
+            field: name
+            pattern: $DELEGATE_IDENTIFIER
+    - kind: property_declaration
+      all:
+        - has:
+            kind: identifier
+            value: name
+            pattern: $PROPERTY_IDENTIFIER
+    - kind: constructor_declaration
+      all:
+        - has:
+            kind: identifier
+            value: name
+            pattern: $CONSTRUCTOR
+    - kind: destructor_declaration
+      all:
+        - has:
+            kind: identifier
+            value: name
+            pattern: $FINALIZER
+    - kind: variable_declarator
+      all:
+        - has:
+            kind: identifier
+            pattern: $LAMBDA_LOCAL_NAME
+        - has:
+            kind: lambda_expression
+    - kind: method_declaration
+      all:
+        - has:
+            kind: modifier
+            regex: ^static$
+        - has:
+            kind: identifier
+            pattern: $STATIC_METHOD_IDENTIFIER
+    - kind: method_declaration
+      all:
+        - not:
+            has:
+              kind: modifier
+              regex: ^static$
+        - has:
+            kind: identifier
+            pattern: $INSTANCE_METHOD_IDENTIFIER
