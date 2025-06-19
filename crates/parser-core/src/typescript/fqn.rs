@@ -1,15 +1,14 @@
 use crate::fqn::FQNPart;
 use crate::typescript::definitions::DefinitionType;
-use crate::utils::Range;
+use crate::utils::{node_to_range, Range};
+
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub type ByteRange = (usize, usize);
-
-pub type NodeFqnMap<'a> = HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
+pub type NodeFqnMap<'a> = HashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
 
 /// FQN indexing and computation functionality for JS/TS
 /// This handles the core logic for building FQN maps from AST traversal
@@ -154,16 +153,17 @@ fn handle_named_declaration<'a>(
 
     // TODO: Add metadata to FQNPart
     let _metadata = compute_metadata(name_node, definition_type);
+    let name_range = node_to_range(name_node);
 
     let new_part = FQNPart::new(
         definition_type.as_str().to_string(),
         name.to_string(),
-        Range::empty(),
+        name_range,
     );
 
     fqn_parts.push(new_part.clone());
 
-    let name_range = (name_node.range().start, name_node.range().end);
+    let name_range = node_to_range(name_node);
     node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
 
     // Always return true to indicate a new scope part

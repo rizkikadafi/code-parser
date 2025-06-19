@@ -1,6 +1,7 @@
 use crate::fqn::{FQNPart, Fqn};
 use crate::rules::{MatchInfo, MatchWithNodes};
-use crate::typescript::fqn::{ByteRange, NodeFqnMap};
+use crate::typescript::fqn::NodeFqnMap;
+use crate::utils::{Position, Range};
 use crate::typescript::typescript_ast::TypeScriptMatchKind;
 use rustc_hash::FxHashMap;
 use std::collections::HashMap;
@@ -200,9 +201,9 @@ pub fn find_definitions(
 }
 
 /// Create a FQN from a byte range and a NodeFqnMap (lookup)
-fn from_node_fqn_map<'a>(byte_range: ByteRange, fqn_map: &NodeFqnMap<'a>) -> Option<Fqn<FQNPart>> {
+fn from_node_fqn_map<'a>(range: Range, fqn_map: &NodeFqnMap<'a>) -> Option<Fqn<FQNPart>> {
     fqn_map
-        .get(&byte_range)
+        .get(&range)
         .map(|(_name_node, fqn_parts_arc)| Fqn {
             parts: Arc::new((*fqn_parts_arc).iter().cloned().collect()),
         })
@@ -239,8 +240,12 @@ fn extract_definition_info(
             // Try to find FQN for this definition
             let env_var_name = extractor.definition_type.as_env_var();
             let fqn = if let Some(env_node) = env.get(env_var_name) {
-                let byte_range = env_node.byte_offset;
-                from_node_fqn_map(byte_range, js_node_fqn_map)
+                let range = Range::new(
+                    Position::new(env_node.range.0, env_node.range.1),
+                    Position::new(env_node.range.2, env_node.range.3),
+                    env_node.byte_offset,
+                );
+                from_node_fqn_map(range, js_node_fqn_map)
             } else {
                 None
             };
