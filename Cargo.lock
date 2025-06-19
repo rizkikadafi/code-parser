@@ -457,7 +457,7 @@ checksum = "baf1de4339761588bc0619e3cbc0120ee582ebb74b53b4efbf79117bd2da40fd"
 
 [[package]]
 name = "chunker"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ast-grep-core",
  "ast-grep-language",
@@ -1840,7 +1840,7 @@ dependencies = [
 
 [[package]]
 name = "parser-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ast-grep-config",
  "ast-grep-core",
@@ -3758,7 +3758,7 @@ checksum = "ea2f10b9bb0928dfb1b42b65e1f9e36f7f54dbdf08457afefb38afcdec4fa2bb"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
