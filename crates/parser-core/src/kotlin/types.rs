@@ -1,10 +1,12 @@
-use std::{collections::HashMap, sync::Arc};
+use rustc_hash::FxHashMap;
+use std::sync::Arc;
 
 use ast_grep_core::{tree_sitter::StrDoc, Node};
 use ast_grep_language::SupportLang;
+use smallvec::SmallVec;
 
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
-use crate::fqn::{FQNPart, Fqn};
+use crate::fqn::FQNPart;
 use crate::utils::Range;
 
 // FQN types
@@ -29,11 +31,10 @@ impl KotlinFqnMetadata {
 pub type KotlinFqnPart = FQNPart<String, KotlinFqnMetadata>;
 
 /// Kotlin-specific FQN with rich metadata
-pub type KotlinFqn = Fqn<KotlinFqnPart>;
+pub type KotlinFqn = Arc<SmallVec<[KotlinFqnPart; 8]>>;
 
 /// Maps node ranges to their corresponding AST nodes and FQN parts
-pub type KotlinNodeFqnMap<'a> =
-    HashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<KotlinFqnPart>>)>;
+pub type KotlinNodeFqnMap<'a> = FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, KotlinFqn)>;
 
 // Definition types
 
