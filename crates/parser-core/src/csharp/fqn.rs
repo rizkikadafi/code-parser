@@ -32,6 +32,18 @@ pub type CSharpNodeFqnMap<'a> = FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>,
 
 type ScopeStack = SmallVec<[CSharpFqnPart; 8]>;
 
+/// Helper function to add children to stack in reverse order
+fn push_children_reverse<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    stack: &mut Vec<Option<Node<'a, StrDoc<SupportLang>>>>,
+) {
+    let children: Vec<_> = node.children().collect();
+    stack.reserve(children.len());
+    for child in children.into_iter().rev() {
+        stack.push(Some(child));
+    }
+}
+
 // node to fqn part
 fn node_to_fqn_part(node: &Node<StrDoc<SupportLang>>, kind: &str) -> Option<CSharpFqnPart> {
     match kind {
@@ -57,12 +69,12 @@ fn process_simple_node(
     node: &Node<StrDoc<SupportLang>>,
     node_type: CSharpFqnPartType,
 ) -> Option<CSharpFqnPart> {
-    let identifier_node = get_identifier_node(node)?;
-    let name = get_node_name(&identifier_node);
+    let identifier_node = node.field("name")?;
+    let name = identifier_node.text().into_owned();
     Some(CSharpFqnPart {
         node_type,
         node_name: name,
-        range: node_to_range(&identifier_node),
+        range: node_to_range(node),
         metadata: None,
     })
 }
@@ -82,13 +94,13 @@ fn process_variable_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option
         return None; // Only interested in lambdas for now
     }
 
-    let identifier_node = get_identifier_node(&variable_declarator)?;
-    let name = get_node_name(&identifier_node);
+    let identifier_node = node.field("name")?;
+    let name = identifier_node.text().into_owned();
 
     Some(CSharpFqnPart {
         node_type: CSharpFqnPartType::Lambda,
         node_name: name,
-        range: node_to_range(&identifier_node),
+        range: node_to_range(node),
         metadata: None,
     })
 }
@@ -99,9 +111,9 @@ fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart
         .children()
         .any(|child| child.kind() == "modifier" && child.text().as_ref() == "static");
 
-    let identifier_node = get_identifier_node(node)?;
+    let identifier_node = node.field("name")?;
 
-    let name = get_node_name(&identifier_node);
+    let name = identifier_node.text().into_owned();
 
     Some(CSharpFqnPart {
         node_type: if has_static_modifier {
@@ -110,19 +122,9 @@ fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart
             CSharpFqnPartType::InstanceMethod
         },
         node_name: name,
-        range: node_to_range(&identifier_node),
+        range: node_to_range(node),
         metadata: None,
     })
-}
-
-fn get_identifier_node<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
-) -> Option<Node<'a, StrDoc<SupportLang>>> {
-    node.children().find(|child| child.kind() == "identifier")
-}
-
-fn get_node_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> String {
-    node.text().into_owned()
 }
 
 fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
@@ -139,32 +141,28 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> CSharpNodeFqnMap {
     let mut current_scope: ScopeStack = smallvec![];
 
     // a stack of nodes to process and their known fqn parts
-    let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = Vec::new();
+    let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = Vec::with_capacity(128);
 
     stack.push(Some(ast.root()));
 
     while let Some(node_option) = stack.pop() {
         if let Some(node) = node_option {
             if let Some(fqn_part) = process_node(&node) {
-                let range = fqn_part.range.clone();
-
                 current_scope.push(fqn_part);
 
                 // add a None to the stack to indicate the end of the scope
                 stack.push(None);
 
-                // add all children to the stack
-                for child in node.children() {
-                    stack.push(Some(child));
-                }
+                // add all children to the stack in reverse order
+                push_children_reverse(&node, &mut stack);
+
+                let range = node_to_range(&node);
 
                 // add the fqn to the map
                 node_fqn_map.insert(range, (node, Arc::new(current_scope.clone())));
             } else {
-                // this node kind does not create a scope just add children to the stack
-                for child in node.children() {
-                    stack.push(Some(child));
-                }
+                // this node kind does not create a scope just add children to the stack in reverse order
+                push_children_reverse(&node, &mut stack);
             }
         } else {
             // None indicates the end of a scope
