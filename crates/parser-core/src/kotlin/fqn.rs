@@ -157,7 +157,7 @@ fn process_named_node<'a>(
     fqn_part
 }
 
-// Process a node and return a boolean indicating if the node creates a scope
+// Process a node and returns the FQN part if the node creates a scope
 fn process_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut ScopeStack,
