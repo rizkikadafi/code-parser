@@ -70,27 +70,27 @@ fn get_node_name<'a>(
 }
 
 fn process_simple_node<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
+    node: Node<'a, StrDoc<SupportLang>>,
     path_to_name_node: &str,
     node_type: &str,
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) -> KotlinFqnPart {
-    let metadata = get_node_metadata(node, node_type);
-    let identifier_node = get_child_by_kind(node, path_to_name_node).unwrap();
+    let metadata = get_node_metadata(&node, node_type);
+    let identifier_node = get_child_by_kind(&node, path_to_name_node).unwrap();
 
     let mut fqn_parts = current_scope.clone();
     let fqn_part = KotlinFqnPart::with_metadata(
         node_type.to_string(),
         identifier_node.text().to_string(),
-        node_to_range(node),
+        node_to_range(&node),
         metadata,
     );
 
     fqn_parts.push(fqn_part.clone());
     node_fqn_map.insert(
         node_to_range(&identifier_node),
-        (node.clone(), Arc::new(fqn_parts)),
+        (node, Arc::new(fqn_parts)),
     );
 
     fqn_part
@@ -117,21 +117,24 @@ fn process_multi_variable_declaration_node<'a>(
 
         let mut fqn_parts = current_scope.clone();
         fqn_parts.push(fqn_part);
-        node_fqn_map.insert(node_to_range(&child), (child, Arc::new(fqn_parts.clone())));
+        node_fqn_map.insert(
+            node_to_range(&child),
+            (child, Arc::new(fqn_parts.clone())),
+        );
     }
 }
 
 fn process_property_declaration_node<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
+    node: Node<'a, StrDoc<SupportLang>>,
     node_type: &str,
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) {
     if let Some(multi_variable_declaration_node) =
-        get_child_by_kind(node, node_types::MULTI_VARIABLE_DECLARATION)
+        get_child_by_kind(&node, node_types::MULTI_VARIABLE_DECLARATION)
     {
         return process_multi_variable_declaration_node(
-            node,
+            &node,
             &multi_variable_declaration_node,
             current_scope,
             node_fqn_map,
@@ -152,7 +155,7 @@ fn process_property_declaration_node<'a>(
 }
 
 fn process_named_node<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
+    node: Node<'a, StrDoc<SupportLang>>,
     node_name: &str,
     node_type: &str,
     current_scope: &mut ScopeStack,
@@ -162,12 +165,12 @@ fn process_named_node<'a>(
     let fqn_part = KotlinFqnPart::with_metadata(
         node_type.to_string(),
         node_name.to_string(),
-        node_to_range(node),
+        node_to_range(&node),
         KotlinFqnMetadata::default(),
     );
 
     fqn_parts.push(fqn_part.clone());
-    node_fqn_map.insert(node_to_range(node), (node.clone(), Arc::new(fqn_parts)));
+    node_fqn_map.insert(node_to_range(&node), (node, Arc::new(fqn_parts)));
 
     fqn_part
 }
@@ -175,7 +178,7 @@ fn process_named_node<'a>(
 // Process a node and returns the FQN part if the node creates a scope
 // Passes the current scope and the node_fqn_map because some node may create multiple fqn parts (ex: destructuring declarations)
 fn process_node<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
+    node: Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) -> Option<KotlinFqnPart> {
@@ -271,6 +274,7 @@ fn get_child_by_kind<'a>(
         .map(|part| part.trim())
         .collect();
 
+    
     let mut current_node = Some(node.clone());
 
     for part in path_parts {
@@ -320,12 +324,14 @@ pub fn build_fqn_and_node_indices<'a>(
 
     while let Some(node_option) = stack.pop() {
         if let Some(node) = node_option {
-            if let Some(new_scope) = process_node(&node, &mut current_scope, &mut node_fqn_map) {
+            let children: Vec<_> = node.children().collect();
+
+            if let Some(new_scope) = process_node(node, &mut current_scope, &mut node_fqn_map) {
                 current_scope.push(new_scope);
                 stack.push(None);
             }
 
-            push_children_reverse(&node, &mut stack);
+            push_children_reverse(children, &mut stack);
         } else {
             // None indicates the end of a scope
             current_scope.pop();
@@ -337,11 +343,9 @@ pub fn build_fqn_and_node_indices<'a>(
 
 /// Helper function to add children to stack in reverse order
 fn push_children_reverse<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
+    children: Vec<Node<'a, StrDoc<SupportLang>>>,
     stack: &mut Vec<Option<Node<'a, StrDoc<SupportLang>>>>,
 ) {
-    let children: Vec<_> = node.children().collect();
-    stack.reserve(children.len());
     for child in children.into_iter().rev() {
         stack.push(Some(child));
     }
