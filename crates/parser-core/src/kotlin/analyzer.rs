@@ -1,7 +1,7 @@
 use crate::{
     kotlin::{
         definitions::find_definitions,
-        fqn::build_fqn_and_node_indices,
+        fqn::{build_fqn_and_node_indices, kotlin_fqn_to_string},
         types::{KotlinDefinitionType, KotlinFqn},
     },
     rules::MatchWithNodes,
@@ -22,6 +22,12 @@ impl KotlinAnalyzer {
         let definitions = find_definitions(matches, &node_fqn_map);
 
         Ok(KotlinAnalyzerResult { definitions })
+    }
+}
+
+impl KotlinAnalyzerResult {
+    pub fn kotlin_fqn_strings(&self) -> Vec<String> {
+        self.fqn_strings(kotlin_fqn_to_string)
     }
 }
 
