@@ -119,7 +119,7 @@ fn process_multi_variable_declaration_node<'a>(
         fqn_parts.push(fqn_part);
         node_fqn_map.insert(
             node_to_range(&child),
-            (child.clone(), Arc::new(fqn_parts.clone())),
+            (child, Arc::new(fqn_parts.clone())),
         );
     }
 }
