@@ -201,6 +201,7 @@ pages:
 
 comment-benchmark-reports:
   stage: deploy
+  allow_failure: true
   image: registry.gitlab.com/gitlab-org/cli:v${GLAB_VERSION} # Use an image with glab and jq
   needs:
     - job: rust-criterion-benchmarks
@@ -222,6 +223,7 @@ comment-benchmark-reports:
 
 set_milestone:
   stage: test
+  allow_failure: true
   image: registry.gitlab.com/gitlab-org/cli:v${GLAB_VERSION}
   rules:
     # Run on merge requests only
