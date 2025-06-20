@@ -85,6 +85,15 @@ mod tests {
         assert!(!result
             .definitions_of_type(&KotlinDefinitionType::EnumEntry)
             .is_empty());
+        assert!(!result
+            .definitions_of_type(&KotlinDefinitionType::Interface)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&KotlinDefinitionType::Enum)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&KotlinDefinitionType::AnnotationClass)
+            .is_empty());
     }
 
     #[test]
@@ -106,7 +115,7 @@ mod tests {
             result.count_by_type()
         );
 
-        validate_definition_exists(&result, "Disposable", KotlinDefinitionType::Class);
+        validate_definition_exists(&result, "Disposable", KotlinDefinitionType::AnnotationClass);
 
         validate_definition_exists(&result, "Time", KotlinDefinitionType::Object);
         validate_definition_exists(&result, "utcClock", KotlinDefinitionType::Property);
@@ -121,12 +130,17 @@ mod tests {
         validate_definition_exists(&result, "urlAndPort", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "httpClient", KotlinDefinitionType::Property);
 
-        validate_definition_exists(&result, "AccessResult", KotlinDefinitionType::Class);
+        validate_definition_exists(&result, "AccessResult", KotlinDefinitionType::Enum);
         validate_definition_exists(&result, "message", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "UNKNOWN_PROJECT", KotlinDefinitionType::EnumEntry);
         validate_definition_exists(&result, "ACCESS_EXPIRED", KotlinDefinitionType::EnumEntry);
         validate_definition_exists(&result, "ACCESS_OK", KotlinDefinitionType::EnumEntry);
 
+        validate_definition_exists(
+            &result,
+            "IProjectAccessService",
+            KotlinDefinitionType::Interface,
+        );
         validate_definition_exists(&result, "ProjectAccessService", KotlinDefinitionType::Class);
         validate_definition_exists(&result, "logger", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "clock", KotlinDefinitionType::Property);
