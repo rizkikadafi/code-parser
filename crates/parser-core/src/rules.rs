@@ -231,6 +231,10 @@ impl RuleManager {
                 let ruby_rules = &*crate::ruby::ruby_ast::RULES_CONFIG;
                 ruby_rules.iter().collect()
             }
+            SupportedLanguage::CSharp => {
+                let csharp_rules = &*crate::csharp::csharp_ast::RULES_CONFIG;
+                csharp_rules.iter().collect()
+            }
             SupportedLanguage::Python => {
                 // Load Python-specific rules (class definitions, function definitions, etc.)
                 let python_rules = &*crate::python::python_ast::RULES_CONFIG;
