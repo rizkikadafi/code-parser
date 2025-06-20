@@ -128,6 +128,11 @@ define_languages! {
         name: "kotlin",
         extensions: ["kt", "kts"],
         names: ["kotlin"]
+    },
+    CSharp {
+        name: "csharp",
+        extensions: ["cs"],
+        names: ["csharp"]
     }
 }
 
