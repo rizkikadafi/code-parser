@@ -1,7 +1,6 @@
 use crate::java::java_ast::JavaMatchKind;
 use crate::java::types::{JavaDefinitionInfo, JavaDefinitionType, JavaFqn, JavaNodeFqnMap};
 use crate::rules::{MatchWithNodes, MetaVarNode};
-use crate::utils::{Position, Range};
 use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
 
@@ -17,7 +16,6 @@ pub mod meta_vars {
     pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
     pub const CONSTRUCTOR_DEF_NAME: &str = "CONSTRUCTOR_DEF_NAME";
     pub const COMPACT_CONSTRUCTOR_DEF_NAME: &str = "COMPACT_CONSTRUCTOR_DEF_NAME";
-    pub const FORMAL_PARAMETER_DEF_NAME: &str = "FORMAL_PARAMETER_DEF_NAME";
 }
 
 /// Configuration for extracting different types of definitions
@@ -95,14 +93,6 @@ static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
             definition_type: JavaDefinitionType::Constructor,
             extractor: |env| env.get(CONSTRUCTOR_DEF_NAME),
         },
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::CompactConstructor,
-            extractor: |env| env.get(COMPACT_CONSTRUCTOR_DEF_NAME),
-        },
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::FormalParameter,
-            extractor: |env| env.get(FORMAL_PARAMETER_DEF_NAME),
-        },
     ]
 });
 
@@ -119,7 +109,7 @@ fn extract_definition_info(
     for extractor in &*DEFINITIONS_EXTRACTORS {
         if let Some(meta_var_node) = (extractor.extractor)(env) {
             // Try to find FQN for this definition
-            let fqn = find_fqn_for_definition(meta_var_node, java_node_fqn_map);
+            let fqn = find_fqn_for_definition(match_item, java_node_fqn_map);
 
             return Some(JavaDefinitionInfo::new(
                 extractor.definition_type,
@@ -136,14 +126,10 @@ fn extract_definition_info(
 /// Find FQN for a definition by looking up its name node in the Java FQN map
 /// Returns the Java FQN with metadata directly
 fn find_fqn_for_definition<'a>(
-    meta_var_node: &MetaVarNode,
+    match_item: &MatchWithNodes,
     node_fqn_map: &'a JavaNodeFqnMap,
 ) -> Option<&'a JavaFqn> {
-    let range = Range::new(
-        Position::new(meta_var_node.range.0, meta_var_node.range.1),
-        Position::new(meta_var_node.range.2, meta_var_node.range.3),
-        meta_var_node.byte_offset,
-    );
+    let range = match_item.match_info.range.clone();
 
     node_fqn_map.get(&range).map(|(_, fqn)| fqn)
 }
@@ -170,7 +156,6 @@ mod tests {
         let matches = run_rules(&parse_result.ast, Some("test.java"), &rule_manager);
 
         let java_node_fqn_map = build_fqn_index(&parse_result.ast);
-
         let definitions = find_definitions(&matches, &java_node_fqn_map);
 
         println!("Found {} definitions:", definitions.len());
@@ -387,13 +372,7 @@ mod tests {
             "#,
             vec![
                 ("Person", JavaDefinitionType::Record, "Person"),
-                (
-                    "Person",
-                    JavaDefinitionType::CompactConstructor,
-                    "Person.Person",
-                ),
-                ("name", JavaDefinitionType::FormalParameter, "Person.name"),
-                ("age", JavaDefinitionType::FormalParameter, "Person.age"),
+                ("Person", JavaDefinitionType::Constructor, "Person.Person"),
                 (
                     "getDisplayName",
                     JavaDefinitionType::Method,

@@ -1,5 +1,5 @@
 use crate::{
-    java::types::{JavaFqnPart, JavaFqnPartType, JavaNodeFqnMap},
+    java::types::{JavaFqn, JavaFqnPart, JavaFqnPartType, JavaNodeFqnMap},
     utils::node_to_range,
 };
 use ast_grep_core::{tree_sitter::StrDoc, AstGrep, Node};
@@ -18,8 +18,6 @@ mod node_types {
     pub const ANNOTATION_DECLARATION: &str = "annotation_type_element_declaration";
     pub const METHOD: &str = "method_declaration";
     pub const CONSTRUCTOR: &str = "constructor_declaration";
-    pub const COMPACT_CONSTRUCTOR: &str = "compact_constructor_declaration";
-    pub const FORMAL_PARAMETER: &str = "formal_parameter";
     pub const FORMAL_PARAMETER_LIST: &str = "formal_parameters";
     pub const PACKAGE: &str = "package_declaration";
     pub const SCOPED_IDENTIFIER: &str = "scoped_identifier";
@@ -42,25 +40,19 @@ fn process_simple_node(
     })
 }
 
-fn process_formal_parameter_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
-    let identifier_node = node.field("name")?;
-    let name = identifier_node.text().into_owned();
+fn process_formal_parameter_list_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
+    let record_declaration = node.parent()?;
 
-    if let Some(formal_parameters) = node.parent() {
-        if formal_parameters.kind().as_ref() != node_types::FORMAL_PARAMETER_LIST {
-            return None;
-        }
-
-        if let Some(record_declaration) = formal_parameters.parent() {
-            if record_declaration.kind().as_ref() != node_types::RECORD {
-                return None;
-            }
-        }
+    if record_declaration.kind().as_ref() != node_types::RECORD {
+        return None;
     }
 
+    let record_name = record_declaration.field("name")?;
+    let record_name_text = record_name.text().into_owned();
+
     Some(JavaFqnPart {
-        node_type: JavaFqnPartType::FormalParameter,
-        node_name: name,
+        node_type: JavaFqnPartType::Constructor,
+        node_name: record_name_text,
         range: node_to_range(node),
         metadata: None,
     })
@@ -79,10 +71,7 @@ fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
         }
         node_types::METHOD => process_simple_node(node, JavaFqnPartType::Method),
         node_types::CONSTRUCTOR => process_simple_node(node, JavaFqnPartType::Constructor),
-        node_types::COMPACT_CONSTRUCTOR => {
-            process_simple_node(node, JavaFqnPartType::CompactConstructor)
-        }
-        node_types::FORMAL_PARAMETER => process_formal_parameter_node(node),
+        node_types::FORMAL_PARAMETER_LIST => process_formal_parameter_list_node(node),
         _ => None,
     }
 }
@@ -113,8 +102,6 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> JavaNodeFqnMap {
         if let Some(node) = node_option {
             if let Some(fqn_part) = process_node(&node) {
                 current_scope.push(fqn_part);
-
-                // add a None to the stack to indicate the end of the scope
                 stack.push(None);
 
                 // add all children to the stack in reverse order
@@ -154,6 +141,15 @@ fn push_children_reverse<'a>(
     for child in children.into_iter().rev() {
         stack.push(Some(child));
     }
+}
+
+/// Convert a Java FQN to its string representation
+/// The parts are joined by '.' to form the full FQN string
+pub fn java_fqn_to_string(fqn: &JavaFqn) -> String {
+    fqn.iter()
+        .map(|part| part.node_name.clone())
+        .collect::<Vec<_>>()
+        .join(".")
 }
 
 #[cfg(test)]
@@ -381,12 +377,10 @@ mod tests {
         let java_node_fqn_map = build_fqn_index(&parse_result.ast);
 
         let found_fqns = java_fqn_map_to_string(&java_node_fqn_map);
-        assert_eq!(found_fqns.len(), 5);
+        assert_eq!(found_fqns.len(), 3);
 
         assert!(found_fqns.contains(&"Person".to_string()));
         assert!(found_fqns.contains(&"Person.Person".to_string()));
-        assert!(found_fqns.contains(&"Person.name".to_string()));
-        assert!(found_fqns.contains(&"Person.age".to_string()));
         assert!(found_fqns.contains(&"Person.getDisplayName".to_string()));
     }
 

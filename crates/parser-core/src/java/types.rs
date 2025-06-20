@@ -23,7 +23,6 @@ pub enum JavaFqnPartType {
     Method,
     Constructor,
     CompactConstructor,
-    FormalParameter,
     Package,
 }
 
@@ -59,8 +58,6 @@ pub enum JavaDefinitionType {
     AnnotationDeclaration,
     Method,
     Constructor,
-    CompactConstructor,
-    FormalParameter,
 }
 
 impl DefinitionTypeInfo for JavaDefinitionType {
@@ -76,8 +73,6 @@ impl DefinitionTypeInfo for JavaDefinitionType {
             JavaDefinitionType::AnnotationDeclaration => "AnnotationDeclaration",
             JavaDefinitionType::Method => "Method",
             JavaDefinitionType::Constructor => "Constructor",
-            JavaDefinitionType::CompactConstructor => "CompactConstructor",
-            JavaDefinitionType::FormalParameter => "FormalParameter",
         }
     }
 }

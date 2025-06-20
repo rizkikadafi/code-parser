@@ -2,12 +2,6 @@ id: java-definitions
 language: java
 rule:
   any:
-    # Package declaration: capture package name
-    - kind: package_declaration
-      has:
-        kind: scoped_identifier
-        pattern: $PACKAGE_DEF_NAME
-
     # Class declaration: capture class name
     - kind: class_declaration
       has:
@@ -71,14 +65,11 @@ rule:
         kind: identifier
         pattern: $CONSTRUCTOR_DEF_NAME
 
-    # Compact constructor declaration: capture compact constructor
-    - kind: compact_constructor_declaration
-      pattern: $COMPACT_CONSTRUCTOR_DEF_NAME
-
-    # Formal parameter: capture formal parameter name (only for record parameters)
+    # Formal parameter: capture record constructor
     - all:
-        - kind: formal_parameter
-        - has:
-            field: name
-            kind: identifier
-            pattern: $FORMAL_PARAMETER_DEF_NAME
+        - kind: formal_parameters
+          inside:
+            kind: record_declaration
+            has: 
+              kind: identifier
+              pattern: $CONSTRUCTOR_DEF_NAME
