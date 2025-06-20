@@ -44,7 +44,7 @@ impl TypeScriptAnalysisResult {
     /// Get definitions of a specific type
     pub fn definitions_of_type(
         &self,
-        def_type: &crate::typescript::definitions::DefinitionType,
+        def_type: &crate::typescript::types::TypeScriptDefinitionType,
     ) -> Vec<&DefinitionInfo> {
         self.definitions
             .iter()
@@ -63,7 +63,7 @@ impl TypeScriptAnalysisResult {
     /// Count definitions by type
     pub fn count_by_type(
         &self,
-    ) -> std::collections::HashMap<crate::typescript::definitions::DefinitionType, usize> {
+    ) -> std::collections::HashMap<crate::typescript::types::TypeScriptDefinitionType, usize> {
         let mut counts = std::collections::HashMap::new();
         for def in &self.definitions {
             *counts.entry(def.definition_type).or_insert(0) += 1;
@@ -102,7 +102,9 @@ mod tests {
     use crate::parser::SupportedLanguage;
     use crate::rules::{run_rules, RuleManager};
     use crate::utils::{Position, Range};
-    use crate::{parser::GenericParser, typescript::definitions::DefinitionType, LanguageParser};
+    use crate::{
+        parser::GenericParser, typescript::types::TypeScriptDefinitionType, LanguageParser,
+    };
     use std::fs;
 
     fn get_analysis_result(
@@ -150,7 +152,8 @@ mod tests {
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // Check specific constructs
-        let classes: Vec<&DefinitionInfo> = result.definitions_of_type(&DefinitionType::Class);
+        let classes: Vec<&DefinitionInfo> =
+            result.definitions_of_type(&TypeScriptDefinitionType::Class);
         println!("Classes: {:?}", classes.len());
         print_definitions(&classes);
 
@@ -175,7 +178,7 @@ mod tests {
         );
         assert_eq!(
             class_def.definition_type,
-            DefinitionType::Class,
+            TypeScriptDefinitionType::Class,
             "Class definition type should be Class"
         );
 
@@ -193,7 +196,7 @@ mod tests {
         );
         assert_eq!(
             class_def_2.definition_type,
-            DefinitionType::Method,
+            TypeScriptDefinitionType::Method,
             "Class definition type should be Method"
         );
         assert_eq!(
@@ -203,15 +206,17 @@ mod tests {
             class_def_2_range
         );
 
-        let methods = result.definitions_of_type(&DefinitionType::Method);
+        let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
         println!("Methods: {:?}", methods.len());
         print_definitions(&methods);
 
-        let functions: Vec<&DefinitionInfo> = result.definitions_of_type(&DefinitionType::Function);
+        let functions: Vec<&DefinitionInfo> =
+            result.definitions_of_type(&TypeScriptDefinitionType::Function);
         println!("Functions: {:?}", functions.len());
         print_definitions(&functions);
 
-        let arrow_functions = result.definitions_of_type(&DefinitionType::NamedArrowFunction);
+        let arrow_functions =
+            result.definitions_of_type(&TypeScriptDefinitionType::NamedArrowFunction);
         println!("Arrow Functions: {:?}", arrow_functions.len());
         print_definitions(&arrow_functions);
 
@@ -230,7 +235,8 @@ mod tests {
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // make sure we find all functions
-        let functions: Vec<&DefinitionInfo> = result.definitions_of_type(&DefinitionType::Function);
+        let functions: Vec<&DefinitionInfo> =
+            result.definitions_of_type(&TypeScriptDefinitionType::Function);
         println!("Functions: {:?}", functions.len());
         assert_eq!(functions.len(), 7, "Should find 7 functions");
         print_definitions(&functions);
@@ -250,7 +256,7 @@ mod tests {
         );
         assert_eq!(
             nested_def.definition_type,
-            DefinitionType::Function,
+            TypeScriptDefinitionType::Function,
             "Nested definition type should be Function"
         );
         // Nested definition range: Range { start: Position { line: 124, column: 4 }, end: Position { line: 126, column: 5 }, byte_offset: (3877, 3939) }
@@ -280,7 +286,7 @@ mod tests {
         );
         assert_eq!(
             mixed_nesting_def.definition_type,
-            DefinitionType::NamedFunctionExpression,
+            TypeScriptDefinitionType::NamedFunctionExpression,
             "Mixed nesting definition type should be Function"
         );
         // Mixed nesting definition range: Range { start: Position { line: 114, column: 6 }, end: Position { line: 120, column: 1 }, byte_offset: (3665, 3789) }
@@ -292,14 +298,15 @@ mod tests {
         );
 
         // make sure we find all arrow functions
-        let arrow_functions = result.definitions_of_type(&DefinitionType::NamedArrowFunction);
+        let arrow_functions =
+            result.definitions_of_type(&TypeScriptDefinitionType::NamedArrowFunction);
         println!("Arrow Functions: {:?}", arrow_functions.len());
         assert_eq!(arrow_functions.len(), 21, "Should find 21 arrow functions");
         print_definitions(&arrow_functions);
 
         // make sure we find all named function expressions
         let named_functions_exprs =
-            result.definitions_of_type(&DefinitionType::NamedFunctionExpression);
+            result.definitions_of_type(&TypeScriptDefinitionType::NamedFunctionExpression);
         println!(
             "Named Functions Expressions: {:?}",
             named_functions_exprs.len()
@@ -313,7 +320,7 @@ mod tests {
 
         // make sure we find all named generator functions
         let named_generator_functions =
-            result.definitions_of_type(&DefinitionType::NamedGeneratorFunctionExpression);
+            result.definitions_of_type(&TypeScriptDefinitionType::NamedGeneratorFunctionExpression);
         println!(
             "Named Generator Functions: {:?}",
             named_generator_functions.len()
@@ -326,7 +333,7 @@ mod tests {
         print_definitions(&named_generator_functions);
 
         // EXTRA: Test getters and setters
-        let methods = result.definitions_of_type(&DefinitionType::Method);
+        let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
         println!("Methods: {:?}", methods.len());
         assert_eq!(methods.len(), 5, "Should find 5 class methods");
         print_definitions(&methods);
@@ -353,23 +360,26 @@ mod tests {
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // Check specific constructs
-        let classes: Vec<&DefinitionInfo> = result.definitions_of_type(&DefinitionType::Class);
+        let classes: Vec<&DefinitionInfo> =
+            result.definitions_of_type(&TypeScriptDefinitionType::Class);
         println!("Classes: {:?}", classes.len());
         print_definitions(&classes);
         assert_eq!(classes.len(), 12, "Should find 12 classes");
 
-        let class_exprs = result.definitions_of_type(&DefinitionType::NamedClassExpression);
+        let class_exprs =
+            result.definitions_of_type(&TypeScriptDefinitionType::NamedClassExpression);
         println!("Class Expressions: {:?}", class_exprs.len());
         print_definitions(&class_exprs);
         assert_eq!(class_exprs.len(), 3, "Should find 3 class expressions");
 
-        let methods = result.definitions_of_type(&DefinitionType::Method);
+        let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
         println!("Methods: {:?}", methods.len());
         print_definitions(&methods);
         assert_eq!(methods.len(), 35, "Should find 35 class methods");
 
         // assigned class fields (arrow funcs, func exprs, generator funcs)
-        let class_arrow_funcs = result.definitions_of_type(&DefinitionType::NamedArrowFunction);
+        let class_arrow_funcs =
+            result.definitions_of_type(&TypeScriptDefinitionType::NamedArrowFunction);
         println!("Class Arrow Functions: {:?}", class_arrow_funcs.len());
         print_definitions(&class_arrow_funcs);
         assert_eq!(
@@ -378,7 +388,8 @@ mod tests {
             "Should find 3 class arrow functions"
         );
 
-        let class_func_exprs = result.definitions_of_type(&DefinitionType::NamedFunctionExpression);
+        let class_func_exprs =
+            result.definitions_of_type(&TypeScriptDefinitionType::NamedFunctionExpression);
         println!("Class Function Expressions: {:?}", class_func_exprs.len());
         print_definitions(&class_func_exprs);
         assert_eq!(
@@ -388,7 +399,7 @@ mod tests {
         );
 
         let class_generator_funcs =
-            result.definitions_of_type(&DefinitionType::NamedGeneratorFunctionExpression);
+            result.definitions_of_type(&TypeScriptDefinitionType::NamedGeneratorFunctionExpression);
         println!(
             "Class Generator Functions: {:?}",
             class_generator_funcs.len()
@@ -414,7 +425,7 @@ mod tests {
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // Check specific constructs
-        let types = result.definitions_of_type(&DefinitionType::Type);
+        let types = result.definitions_of_type(&TypeScriptDefinitionType::Type);
         println!("Types: {:?}", types.len());
         print_definitions(&types);
 
@@ -438,7 +449,7 @@ mod tests {
             type_def_range
         );
 
-        let interfaces = result.definitions_of_type(&DefinitionType::Interface);
+        let interfaces = result.definitions_of_type(&TypeScriptDefinitionType::Interface);
         println!("Interfaces: {:?}", interfaces.len());
         print_definitions(&interfaces);
 
@@ -482,7 +493,7 @@ mod tests {
             }
         }
 
-        let namespaces = result.definitions_of_type(&DefinitionType::Namespace);
+        let namespaces = result.definitions_of_type(&TypeScriptDefinitionType::Namespace);
         print_definitions(&namespaces);
         // Namespace definition FQN: "MyNamespace"
         let namespace_defs = result.definitions_by_name("MyNamespace");

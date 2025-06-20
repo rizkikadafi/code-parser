@@ -1,5 +1,5 @@
 use crate::fqn::FQNPart;
-use crate::typescript::definitions::DefinitionType;
+use crate::typescript::types::TypeScriptDefinitionType;
 use crate::typescript::types::TypeScriptNodeFqnMap;
 use crate::utils::node_to_range;
 
@@ -54,7 +54,8 @@ fn compute_fqns_and_index_recursive<'a>(
 
                 if let Some(name_node) = name_node {
                     is_new_scope = true;
-                    let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                    let def_type =
+                        TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                     new_scope_part = handle_named_declaration(
                         &name_node,
                         node,
@@ -72,7 +73,8 @@ fn compute_fqns_and_index_recursive<'a>(
         | "function_declaration"
         | "generator_function_declaration" => {
             if let Some(name_node) = node.field("name") {
-                let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                let def_type =
+                    TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 is_new_scope = true;
                 new_scope_part = handle_named_declaration(
                     &name_node,
@@ -96,7 +98,8 @@ fn compute_fqns_and_index_recursive<'a>(
                     None
                 };
                 if let Some(name_node) = name_node {
-                    let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                    let def_type =
+                        TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                     is_new_scope = true;
                     new_scope_part = handle_named_declaration(
                         &name_node,
@@ -112,7 +115,8 @@ fn compute_fqns_and_index_recursive<'a>(
         // Capture type declarations
         "type_alias_declaration" | "interface_declaration" | "internal_module" => {
             if let Some(name_node) = node.field("name") {
-                let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                let def_type =
+                    TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 is_new_scope = true;
                 new_scope_part = handle_named_declaration(
                     &name_node,
@@ -146,9 +150,9 @@ fn compute_fqns_and_index_recursive<'a>(
 
 fn compute_metadata<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
-    definition_type: DefinitionType,
+    definition_type: TypeScriptDefinitionType,
 ) -> Option<&'a str> {
-    if definition_type == DefinitionType::Method {
+    if definition_type == TypeScriptDefinitionType::Method {
         let parent = name_node.parent().unwrap();
         if parent.text().starts_with("get ") {
             // println!("Parent text: {:?}", parent.text());
@@ -166,7 +170,7 @@ fn compute_metadata<'a>(
 fn handle_named_declaration<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
     definition_node: &Node<'a, StrDoc<SupportLang>>,
-    definition_type: DefinitionType,
+    definition_type: TypeScriptDefinitionType,
     current_scope: &mut [FQNPart],
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
 ) -> Option<FQNPart> {
