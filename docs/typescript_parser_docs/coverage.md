@@ -30,3 +30,6 @@ Do note that this also includes support for Javascript natively, as typescript i
 | **Class Factory Functions** | Functions that return class definitions | `const ClassFactory = (base) => class extends base {}` | High | Essential for higher-order component patterns |
 | **Dynamic Method Names** | Methods with computed property names | `[`dynamic${Date.now()}`]() {}` | Medium | Important for meta-programming |
 | **Named IIFEs** | Named Immediately Invoked Function Expressions | `(function namedIIFE() {})()` | Low | Useful for debugging and stack traces |
+| **Ambient Declarations** | Declarations using the `declare` keyword | `declare class ExternalClass {}` | Medium | Important for type definitions and module augmentation |
+| **Enums** | Enumerated type definitions | `enum Direction { Up, Down }` | Low | Common in TypeScript for defining constants |
+| **Interface Method Declarations** | Method signatures in interfaces | `interface Name { methodName(): void }` | Low | Essential for interface definitions and type contracts |
