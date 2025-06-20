@@ -40,7 +40,7 @@ rule:
                 - kind: class
                   pattern: $CLASS_EXPR_BODY
 
-    # Function declaration: capture function name and parameters
+    # Function declaration: function func() {}
     - kind: function_declaration
       has:
         field: name
@@ -107,7 +107,7 @@ rule:
                 - kind: generator_function
                   pattern: $NAMED_GENERATOR_FUNC_BODY
 
-    # Class field: arrow function
+    # Class field: arrow function: class Test { arrowFunc = () => {} }
     - all:
         - kind: public_field_definition
         - has:
@@ -120,7 +120,7 @@ rule:
                 - kind: arrow_function
                   pattern: $NAMED_ARROW_FUNC_BODY
 
-    # Class field: function expression
+    # Class field: function expression: class Test { func = function() {} }
     - all:
         - kind: public_field_definition
         - has:
@@ -133,7 +133,7 @@ rule:
                 - kind: function_expression
                   pattern: $NAMED_FUNC_EXP_BODY
 
-    # Class field: generator function
+    # Class field: generator function: class Test { func = function*() {} }
     - all:
         - kind: public_field_definition
         - has:
@@ -179,4 +179,3 @@ rule:
             field: name
             kind: identifier
             pattern: $NAMESPACE_DEF_NAME
-
