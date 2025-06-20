@@ -44,7 +44,9 @@ fn compute_fqns_and_index_recursive<'a>(
         "class" => {
             if let Some(parent) = node.parent() {
                 let parent_kind = parent.kind();
-                let name_node = if parent_kind == "variable_declarator" || parent_kind == "public_field_definition" {
+                let name_node = if parent_kind == "variable_declarator"
+                    || parent_kind == "public_field_definition"
+                {
                     parent.field("name")
                 } else {
                     None
@@ -86,7 +88,9 @@ fn compute_fqns_and_index_recursive<'a>(
         "arrow_function" | "function_expression" | "generator_function" => {
             if let Some(parent) = node.parent() {
                 let parent_kind = parent.kind();
-                let name_node = if parent_kind == "variable_declarator" || parent_kind == "public_field_definition" {
+                let name_node = if parent_kind == "variable_declarator"
+                    || parent_kind == "public_field_definition"
+                {
                     parent.field("name")
                 } else {
                     None
