@@ -135,7 +135,7 @@ end
             }
         }
 
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("Counts by type: {:?}", counts);
 
         Ok(())
@@ -190,7 +190,7 @@ end
         // Verify we found various types of definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
 
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("Complex code counts: {:?}", counts);
 
         // Should find nested structures - updated for callable-only design
@@ -301,7 +301,7 @@ end
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("sample.rb analyzer counts: {:?}", counts);
 
         // Test specific filtering
@@ -392,7 +392,7 @@ end
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("monolith_sample_1.rb analyzer counts: {:?}", counts);
 
         assert_eq!(
@@ -463,7 +463,7 @@ end
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("references_test_rails.rb analyzer counts: {:?}", counts);
 
         // Should find multiple classes, modules, and methods
@@ -518,7 +518,7 @@ end
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("references_test_tracing.rb analyzer counts: {:?}", counts);
 
         assert!(
@@ -591,7 +591,7 @@ end
             total_definitions += result.definitions.len();
 
             // Accumulate counts
-            let counts = result.count_by_type();
+            let counts = result.count_definitions_by_type();
             for (def_type, count) in counts {
                 *total_counts.entry(def_type).or_insert(0) += count;
             }
@@ -712,8 +712,8 @@ end
             assert_eq!(def.name, "AuthenticationService");
         }
 
-        // Test count_by_type
-        let counts = result.count_by_type();
+        // Test count_definitions_by_type
+        let counts = result.count_definitions_by_type();
         let manual_module_count = result
             .definitions
             .iter()
@@ -766,7 +766,7 @@ end
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("comprehensive_definitions.rb analyzer counts: {:?}", counts);
 
         // Verify all supported definition types are present

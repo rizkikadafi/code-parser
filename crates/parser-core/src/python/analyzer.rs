@@ -56,7 +56,7 @@ mod tests {
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("definitions.py analyzer counts: {:?}", counts);
 
         // Verify all supported definition types are present

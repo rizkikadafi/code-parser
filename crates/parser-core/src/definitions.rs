@@ -83,7 +83,7 @@ pub trait DefinitionLookup<T, F> {
     fn definitions_by_name(&self, name: &str) -> Vec<&DefinitionInfo<T, F>>;
 
     /// Count definitions by type
-    fn count_by_type(&self) -> HashMap<T, usize>
+    fn count_definitions_by_type(&self) -> HashMap<T, usize>
     where
         T: Clone + std::hash::Hash + Eq;
 
@@ -112,7 +112,7 @@ where
             .collect()
     }
 
-    fn count_by_type(&self) -> HashMap<T, usize> {
+    fn count_definitions_by_type(&self) -> HashMap<T, usize> {
         let mut counts = HashMap::new();
         for def in &self.definitions {
             *counts.entry(def.definition_type.clone()).or_insert(0) += 1;

@@ -61,7 +61,7 @@ impl TypeScriptAnalysisResult {
     }
 
     /// Count definitions by type
-    pub fn count_by_type(
+    pub fn count_definitions_by_type(
         &self,
     ) -> std::collections::HashMap<crate::typescript::definitions::DefinitionType, usize> {
         let mut counts = std::collections::HashMap::new();
