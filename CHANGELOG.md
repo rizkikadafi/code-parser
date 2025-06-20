@@ -1,3 +1,10 @@
+# [0.3.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.2.0...v0.3.0) (2025-06-20)
+
+
+### Features
+
+* **kotlin:** differentiate annotation, enum and interface in Kotlin ([1287995a793efa3186ecbb911d6e1191f236c197](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/1287995a793efa3186ecbb911d6e1191f236c197)) by Jean-Gabriel Doyon* **release:** add slackbot integration ([670bad0020cb2c9eb7be02d419253d61462253cd](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/670bad0020cb2c9eb7be02d419253d61462253cd)) by Michael Angelo Rivera
+
 # [0.2.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.1.0...v0.2.0) (2025-06-20)
 
 
