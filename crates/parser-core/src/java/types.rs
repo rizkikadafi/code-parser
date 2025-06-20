@@ -63,7 +63,6 @@ pub enum JavaDefinitionType {
     FormalParameter,
 }
 
-
 impl DefinitionTypeInfo for JavaDefinitionType {
     /// Convert JavaDefinitionType to its string representation
     fn as_str(&self) -> &str {

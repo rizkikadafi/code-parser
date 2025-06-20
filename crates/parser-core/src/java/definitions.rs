@@ -41,7 +41,8 @@ pub fn find_definitions(
 
     for match_item in matches {
         // Only process definition matches
-        if JavaMatchKind::from_rule_id(&match_item.match_info.rule_id) != JavaMatchKind::Definition {
+        if JavaMatchKind::from_rule_id(&match_item.match_info.rule_id) != JavaMatchKind::Definition
+        {
             continue;
         }
 
@@ -101,7 +102,7 @@ static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
         DefinitionExtractor {
             definition_type: JavaDefinitionType::FormalParameter,
             extractor: |env| env.get(FORMAL_PARAMETER_DEF_NAME),
-        }
+        },
     ]
 });
 
@@ -283,11 +284,7 @@ mod tests {
                     JavaDefinitionType::Constructor,
                     "MyClass.MyClass",
                 ),
-                (
-                    "myMethod",
-                    JavaDefinitionType::Method,
-                    "MyClass.myMethod",
-                ),
+                ("myMethod", JavaDefinitionType::Method, "MyClass.myMethod"),
             ],
             "Basic class with constructor and method",
         );
@@ -332,11 +329,7 @@ mod tests {
                     JavaDefinitionType::Method,
                     "UserRepository.findById",
                 ),
-                (
-                    "save",
-                    JavaDefinitionType::Method,
-                    "UserRepository.save",
-                ),
+                ("save", JavaDefinitionType::Method, "UserRepository.save"),
             ],
             "Interface with implementation",
         );
@@ -364,13 +357,13 @@ mod tests {
             vec![
                 ("Status", JavaDefinitionType::Enum, "Status"),
                 ("ACTIVE", JavaDefinitionType::EnumConstant, "Status.ACTIVE"),
-                ("INACTIVE", JavaDefinitionType::EnumConstant, "Status.INACTIVE"),
-                ("Status", JavaDefinitionType::Constructor, "Status.Status"),
                 (
-                    "getValue",
-                    JavaDefinitionType::Method,
-                    "Status.getValue",
+                    "INACTIVE",
+                    JavaDefinitionType::EnumConstant,
+                    "Status.INACTIVE",
                 ),
+                ("Status", JavaDefinitionType::Constructor, "Status.Status"),
+                ("getValue", JavaDefinitionType::Method, "Status.getValue"),
             ],
             "Enum class with entries",
         );
@@ -394,7 +387,11 @@ mod tests {
             "#,
             vec![
                 ("Person", JavaDefinitionType::Record, "Person"),
-                ("Person", JavaDefinitionType::CompactConstructor, "Person.Person"),
+                (
+                    "Person",
+                    JavaDefinitionType::CompactConstructor,
+                    "Person.Person",
+                ),
                 ("name", JavaDefinitionType::FormalParameter, "Person.name"),
                 ("age", JavaDefinitionType::FormalParameter, "Person.age"),
                 (
@@ -426,7 +423,11 @@ mod tests {
             }
             "#,
             vec![
-                ("MyAnnotation", JavaDefinitionType::Annotation, "MyAnnotation"),
+                (
+                    "MyAnnotation",
+                    JavaDefinitionType::Annotation,
+                    "MyAnnotation",
+                ),
                 (
                     "value",
                     JavaDefinitionType::AnnotationDeclaration,

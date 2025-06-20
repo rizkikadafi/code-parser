@@ -1,9 +1,12 @@
-use crate::{java::types::{JavaFqnPart, JavaFqnPartType, JavaNodeFqnMap}, utils::node_to_range};
+use crate::{
+    java::types::{JavaFqnPart, JavaFqnPartType, JavaNodeFqnMap},
+    utils::node_to_range,
+};
 use ast_grep_core::{tree_sitter::StrDoc, AstGrep, Node};
 use ast_grep_language::SupportLang;
-use rustc_hash::{FxHashMap};
-use std::sync::Arc;
+use rustc_hash::FxHashMap;
 use smallvec::{smallvec, SmallVec};
+use std::sync::Arc;
 
 mod node_types {
     pub const CLASS: &str = "class_declaration";
@@ -24,10 +27,13 @@ mod node_types {
 
 type ScopeStack = SmallVec<[JavaFqnPart; 8]>;
 
-fn process_simple_node(node: &Node<StrDoc<SupportLang>>, node_type: JavaFqnPartType) -> Option<JavaFqnPart> {
+fn process_simple_node(
+    node: &Node<StrDoc<SupportLang>>,
+    node_type: JavaFqnPartType,
+) -> Option<JavaFqnPart> {
     let identifier_node = node.field("name")?;
     let name = identifier_node.text().into_owned();
-    
+
     Some(JavaFqnPart {
         node_type,
         node_name: name,
@@ -51,7 +57,7 @@ fn process_formal_parameter_node(node: &Node<StrDoc<SupportLang>>) -> Option<Jav
             }
         }
     }
-    
+
     Some(JavaFqnPart {
         node_type: JavaFqnPartType::FormalParameter,
         node_name: name,
@@ -68,30 +74,35 @@ fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
         node_types::ENUM_CONSTANT => process_simple_node(node, JavaFqnPartType::EnumConstant),
         node_types::RECORD => process_simple_node(node, JavaFqnPartType::Record),
         node_types::ANNOTATION => process_simple_node(node, JavaFqnPartType::Annotation),
-        node_types::ANNOTATION_DECLARATION => process_simple_node(node, JavaFqnPartType::Annotation),
+        node_types::ANNOTATION_DECLARATION => {
+            process_simple_node(node, JavaFqnPartType::Annotation)
+        }
         node_types::METHOD => process_simple_node(node, JavaFqnPartType::Method),
         node_types::CONSTRUCTOR => process_simple_node(node, JavaFqnPartType::Constructor),
-        node_types::COMPACT_CONSTRUCTOR => process_simple_node(node, JavaFqnPartType::CompactConstructor),
+        node_types::COMPACT_CONSTRUCTOR => {
+            process_simple_node(node, JavaFqnPartType::CompactConstructor)
+        }
         node_types::FORMAL_PARAMETER => process_formal_parameter_node(node),
         _ => None,
     }
 }
 
 pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> JavaNodeFqnMap {
-    let mut node_fqn_map: JavaNodeFqnMap = FxHashMap::with_capacity_and_hasher(128, Default::default());
+    let mut node_fqn_map: JavaNodeFqnMap =
+        FxHashMap::with_capacity_and_hasher(128, Default::default());
 
     let mut current_scope: ScopeStack = smallvec![];
 
     if let Some(package_declaration) = get_child_by_kind(ast.root(), node_types::PACKAGE) {
-        if let Some(package_name) = get_child_by_kind(package_declaration, node_types::SCOPED_IDENTIFIER) {
-            current_scope.push(
-                JavaFqnPart {
-                    node_type: JavaFqnPartType::Package,
-                    node_name: package_name.text().to_string(),
-                    range: node_to_range(&package_name),
-                    metadata: None,
-                }
-            );
+        if let Some(package_name) =
+            get_child_by_kind(package_declaration, node_types::SCOPED_IDENTIFIER)
+        {
+            current_scope.push(JavaFqnPart {
+                node_type: JavaFqnPartType::Package,
+                node_name: package_name.text().to_string(),
+                range: node_to_range(&package_name),
+                metadata: None,
+            });
         }
     }
 
@@ -111,13 +122,11 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> JavaNodeFqnMap {
 
                 let range = node_to_range(&node);
                 node_fqn_map.insert(range, (node, Arc::new(current_scope.clone())));
-            }
-            else {
+            } else {
                 // add all children to the stack in reverse order
                 push_children_reverse(&node, &mut stack);
             }
-        }
-        else {
+        } else {
             // pop the current scope
             current_scope.pop();
         }
@@ -126,13 +135,13 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> JavaNodeFqnMap {
     node_fqn_map
 }
 
-
 // Helper function to get a child node by kind
 fn get_child_by_kind<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
     name_node: &str,
 ) -> Option<Node<'a, StrDoc<SupportLang>>> {
-    node.children().find(|child| child.kind().as_ref() == name_node)
+    node.children()
+        .find(|child| child.kind().as_ref() == name_node)
 }
 
 /// Helper function to add children to stack in reverse order
@@ -551,4 +560,3 @@ mod tests {
             .collect()
     }
 }
-
