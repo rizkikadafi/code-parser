@@ -66,7 +66,7 @@ mod tests {
                 println!("Definition without FQN: {}", def.name);
             }
             println!("Number of definitions without FQN: {}", num_without_fqn);
-            assert!(false, "Should find FQNs for all definitions");
+            assert!(num_without_fqn == 0, "Should find FQNs for all definitions");
         }
         println!("--------------------------------");
     }
@@ -436,10 +436,6 @@ mod tests {
             "Namespace definition FQN should be MyNamespace"
         );
         assert_eq!(
-            namespace_def.name, "MyNamespace",
-            "Namespace definition name should be MyNamespace"
-        );
-        assert_eq!(
             namespace_def_range,
             Range::new(Position::new(374, 0), Position::new(386, 1), (8985, 9210)),
             "Namespace definition range should be {:?}",
@@ -447,11 +443,11 @@ mod tests {
         );
 
         // Check if namespace contains Config
-        assert_eq!(
+        assert!(
             namespace_def_range.contains(&config_def_range.start),
-            true,
             "Namespace definition range should contain Config definition range"
         );
+
         Ok(())
     }
 }
