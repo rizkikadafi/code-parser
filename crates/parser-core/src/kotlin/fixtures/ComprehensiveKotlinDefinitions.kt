@@ -33,10 +33,12 @@ enum class AccessResult(val message: String) {
    ACCESS_OK("Access ok")
 }
 
+internal interface IProjectAccessService
+
 @Disposable
 class ProjectAccessService(
    private val project: Project
-) {
+): IProjectAccessService {
    companion object {
        private val logger: Logger = logger<ProjectAccessService>()
    }

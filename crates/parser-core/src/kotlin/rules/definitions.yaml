@@ -2,12 +2,38 @@ id: kotlin-definitions
 language: Kotlin
 rule:
   any:
+    - all:
+      - kind: class_declaration
+        regex: ((internal|public|private) )?enum class .*
+        has:
+          kind: type_identifier
+          pattern: $ENUM_DEF_NAME
+     
+    - all:
+      - kind: class_declaration
+        regex: ((internal|public|private) )?((sealed|open) )?interface .*
+        has:
+          kind: type_identifier
+          pattern: $INTERFACE_DEF_NAME
+
+    - all:
+      - kind: class_declaration
+        all:
+          - has:
+              kind: type_identifier
+              pattern: $ANNOTATION_CLASS_DEF_NAME
+          - has:
+              kind: modifiers
+              has:
+                kind: class_modifier
+                regex: annotation
+
     - all: 
       - kind: class_declaration
         has:
           kind: type_identifier
-          pattern: $CLASS_DEF_NAME
-
+          pattern: $CLASS_DEF_NAME  
+      
     - all:
         - kind: object_declaration
           has:
