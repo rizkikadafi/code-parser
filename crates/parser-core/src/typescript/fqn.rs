@@ -55,7 +55,7 @@ fn compute_fqns_and_index_recursive<'a>(
                     is_new_scope = true;
                     let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                     new_scope_part =
-                        handle_named_declaration(&name_node, def_type, current_scope, node_fqn_map);
+                        handle_named_declaration(&name_node, &node, def_type, current_scope, node_fqn_map);
                 }
             }
         }
@@ -69,7 +69,7 @@ fn compute_fqns_and_index_recursive<'a>(
                 let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 is_new_scope = true;
                 new_scope_part =
-                    handle_named_declaration(&name_node, def_type, current_scope, node_fqn_map);
+                    handle_named_declaration(&name_node, &node, def_type, current_scope, node_fqn_map);
             }
         }
 
@@ -88,7 +88,7 @@ fn compute_fqns_and_index_recursive<'a>(
                     let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                     is_new_scope = true;
                     new_scope_part =
-                        handle_named_declaration(&name_node, def_type, current_scope, node_fqn_map);
+                        handle_named_declaration(&name_node, &node, def_type, current_scope, node_fqn_map);
                 }
             }
         }
@@ -99,7 +99,7 @@ fn compute_fqns_and_index_recursive<'a>(
                 let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 is_new_scope = true;
                 new_scope_part =
-                    handle_named_declaration(&name_node, def_type, current_scope, node_fqn_map);
+                    handle_named_declaration(&name_node, &node, def_type, current_scope, node_fqn_map);
             }
         }
         _ => {}
@@ -144,6 +144,7 @@ fn compute_metadata<'a>(
 /// Helper function to create and insert FQN parts for a named node
 fn handle_named_declaration<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
+    definition_node: &Node<'a, StrDoc<SupportLang>>,
     definition_type: DefinitionType,
     current_scope: &mut [FQNPart],
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
@@ -153,12 +154,12 @@ fn handle_named_declaration<'a>(
 
     // TODO: Add metadata to FQNPart
     let _metadata = compute_metadata(name_node, definition_type);
-    let name_range = node_to_range(name_node);
+    let definition_range = node_to_range(definition_node);
 
     let new_part = FQNPart::new(
         definition_type.as_str().to_string(),
         name.to_string(),
-        name_range,
+        definition_range,
     );
 
     fqn_parts.push(new_part.clone());
