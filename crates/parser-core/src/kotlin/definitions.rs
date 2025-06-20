@@ -18,6 +18,9 @@ pub mod meta_vars {
     pub const PACKAGE_NAME: &str = "PACKAGE_NAME";
     pub const OBJECT_DEF_NAME: &str = "OBJECT_DEF_NAME";
     pub const ENUM_ENTRY_DEF_NAME: &str = "ENUM_ENTRY_DEF_NAME";
+    pub const INTERFACE_DEF_NAME: &str = "INTERFACE_DEF_NAME";
+    pub const ENUM_DEF_NAME: &str = "ENUM_DEF_NAME";
+    pub const ANNOTATION_CLASS_DEF_NAME: &str = "ANNOTATION_CLASS_DEF_NAME";
 }
 
 /// Configuration for extracting different types of definitions
@@ -100,6 +103,21 @@ static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
             definition_type: KotlinDefinitionType::EnumEntry,
             extractor: |env| env.get(ENUM_ENTRY_DEF_NAME).map(|node| node.text.clone()),
         },
+        DefinitionExtractor {
+            definition_type: KotlinDefinitionType::Interface,
+            extractor: |env| env.get(INTERFACE_DEF_NAME).map(|node| node.text.clone()),
+        },
+        DefinitionExtractor {
+            definition_type: KotlinDefinitionType::Enum,
+            extractor: |env| env.get(ENUM_DEF_NAME).map(|node| node.text.clone()),
+        },
+        DefinitionExtractor {
+            definition_type: KotlinDefinitionType::AnnotationClass,
+            extractor: |env| {
+                env.get(ANNOTATION_CLASS_DEF_NAME)
+                    .map(|node| node.text.clone())
+            },
+        },
     ]
 });
 
@@ -146,6 +164,9 @@ fn find_fqn_for_definition(
         KotlinDefinitionType::Constructor => meta_vars::CONSTRUCTOR_DEF,
         KotlinDefinitionType::Object => meta_vars::OBJECT_DEF_NAME,
         KotlinDefinitionType::EnumEntry => meta_vars::ENUM_ENTRY_DEF_NAME,
+        KotlinDefinitionType::Interface => meta_vars::INTERFACE_DEF_NAME,
+        KotlinDefinitionType::Enum => meta_vars::ENUM_DEF_NAME,
+        KotlinDefinitionType::AnnotationClass => meta_vars::ANNOTATION_CLASS_DEF_NAME,
     };
 
     // Get the environment node for this definition
@@ -458,7 +479,7 @@ mod tests {
             }
             "#,
             vec![
-                ("Repository", KotlinDefinitionType::Class, "Repository"),
+                ("Repository", KotlinDefinitionType::Interface, "Repository"),
                 (
                     "findById",
                     KotlinDefinitionType::Function,
@@ -523,7 +544,11 @@ mod tests {
             }
             "#,
             vec![
-                ("MyAnnotation", KotlinDefinitionType::Class, "MyAnnotation"),
+                (
+                    "MyAnnotation",
+                    KotlinDefinitionType::AnnotationClass,
+                    "MyAnnotation",
+                ),
                 (
                     "<init>",
                     KotlinDefinitionType::Constructor,
@@ -555,7 +580,7 @@ mod tests {
             }
             "#,
             vec![
-                ("MyEnum", KotlinDefinitionType::Class, "MyEnum"),
+                ("MyEnum", KotlinDefinitionType::Enum, "MyEnum"),
                 ("<init>", KotlinDefinitionType::Constructor, "MyEnum.<init>"),
                 (
                     "myProperty",
