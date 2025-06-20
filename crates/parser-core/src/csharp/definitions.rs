@@ -32,7 +32,6 @@ pub mod meta_vars {
 struct DefinitionExtractor {
     definition_type: CSharpDefinitionType,
     extractor: fn(&FxHashMap<String, MetaVarNode>) -> Option<&MetaVarNode>,
-    meta_vars: Vec<&'static str>, // Not used for now, will be used to capture additional properties like access modifiers, etc.
 }
 
 pub type CSharpDefinitionInfo = DefinitionInfo<CSharpDefinitionType, CSharpFqn>;
@@ -97,30 +96,13 @@ fn extract_definition_info(
     // Try each extractor until we find one that matches
     for extractor in &*DEFINITION_EXTRACTORS {
         if let Some(meta_var_node) = (extractor.extractor)(meta_var_map) {
-            // Capture all variables for this definition type
-            let mut captured_meta_var = FxHashMap::default();
-
-            // Capture the primary meta_vars for this extractor
-            for meta_var in &extractor.meta_vars {
-                if let Some(meta_var_node) = meta_var_map.get(*meta_var) {
-                    captured_meta_var.insert(meta_var.to_string(), meta_var_node.text.clone());
-                }
-            }
-
-            // Capture any additional meta_vars that might be present
-            for (key, meta_var_node) in meta_var_map {
-                if !captured_meta_var.contains_key(key) {
-                    captured_meta_var.insert(key.clone(), meta_var_node.text.clone());
-                }
-            }
-
             // Try to find FQN for this definition
             let fqn = find_fqn_for_definition(meta_var_node, fqn_map);
 
             return Some(CSharpDefinitionInfo::new(
                 extractor.definition_type,
                 meta_var_node.text.clone(),
-                fqn.cloned(), // all of these can probably avoid cloning if we change all our types to be references
+                fqn.cloned(),
                 match_item.match_info.clone(),
             ));
         }
@@ -134,62 +116,50 @@ static DEFINITION_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Namespace,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::NAMESPACE_IDENTIFIER),
-            meta_vars: vec![meta_vars::NAMESPACE_IDENTIFIER],
         },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Class,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::CLASS_IDENTIFIER),
-            meta_vars: vec![meta_vars::CLASS_IDENTIFIER],
         },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Interface,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::INTERFACE_IDENTIFIER),
-            meta_vars: vec![meta_vars::INTERFACE_IDENTIFIER],
         },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Record,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::RECORD_IDENTIFIER),
-            meta_vars: vec![meta_vars::RECORD_IDENTIFIER],
         },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Struct,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::STRUCT_IDENTIFIER),
-            meta_vars: vec![meta_vars::STRUCT_IDENTIFIER],
         },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Enum,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::ENUM_IDENTIFIER),
-            meta_vars: vec![meta_vars::ENUM_IDENTIFIER],
         },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Property,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::PROPERTY_IDENTIFIER),
-            meta_vars: vec![meta_vars::PROPERTY_IDENTIFIER],
         },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::InstanceMethod,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::INSTANCE_METHOD_IDENTIFIER),
-            meta_vars: vec![meta_vars::INSTANCE_METHOD_IDENTIFIER],
         },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::StaticMethod,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::STATIC_METHOD_IDENTIFIER),
-            meta_vars: vec![meta_vars::STATIC_METHOD_IDENTIFIER],
         },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Constructor,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::CONSTRUCTOR),
-            meta_vars: vec![meta_vars::CONSTRUCTOR],
         },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Finalizer,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::FINALIZER),
-            meta_vars: vec![meta_vars::FINALIZER],
         },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Lambda,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::LAMBDA_LOCAL_NAME),
-            meta_vars: vec![meta_vars::LAMBDA_LOCAL_NAME],
         },
     ]
 });
