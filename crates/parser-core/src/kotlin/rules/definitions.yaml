@@ -11,7 +11,7 @@ rule:
      
     - all:
       - kind: class_declaration
-        regex: ((internal|public|private) )?interface .*
+        regex: ((internal|public|private) )?((sealed|open) )?interface .*
         has:
           kind: type_identifier
           pattern: $INTERFACE_DEF_NAME
