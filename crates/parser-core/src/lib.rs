@@ -4,9 +4,12 @@
 //! using `ast-grep` and `tree-sitter` for pattern matching and AST analysis.
 
 pub mod analyzer;
+pub mod csharp;
 pub mod definitions;
 pub mod fqn;
+pub mod kotlin;
 pub mod parser;
+pub mod python;
 pub mod ruby;
 pub mod rules;
 pub mod typescript;

@@ -4,6 +4,8 @@ language: typescript
 
 rule:
   any:
+    ####### JAVASCRIPT AND TYPESCRIPT COMMON #######
+
     # Class definition: capture class name and optional superclass
     - all:
         - kind: class_declaration
@@ -38,7 +40,7 @@ rule:
                 - kind: class
                   pattern: $CLASS_EXPR_BODY
 
-    # Function declaration: capture function name and parameters
+    # Function declaration: function func() {}
     - kind: function_declaration
       has:
         field: name
@@ -105,7 +107,7 @@ rule:
                 - kind: generator_function
                   pattern: $NAMED_GENERATOR_FUNC_BODY
 
-    # Class field: arrow function
+    # Class field: arrow function: class Test { arrowFunc = () => {} }
     - all:
         - kind: public_field_definition
         - has:
@@ -118,7 +120,7 @@ rule:
                 - kind: arrow_function
                   pattern: $NAMED_ARROW_FUNC_BODY
 
-    # Class field: function expression
+    # Class field: function expression: class Test { func = function() {} }
     - all:
         - kind: public_field_definition
         - has:
@@ -131,7 +133,7 @@ rule:
                 - kind: function_expression
                   pattern: $NAMED_FUNC_EXP_BODY
 
-    # Class field: generator function
+    # Class field: generator function: class Test { func = function*() {} }
     - all:
         - kind: public_field_definition
         - has:
@@ -143,3 +145,37 @@ rule:
             all:
                 - kind: generator_function
                   pattern: $NAMED_GENERATOR_FUNC_BODY
+
+    ####### TYPESCRIPT SPECIFIC #######
+
+    # Interface declaration: interface Name {}
+    - all:
+        - kind: interface_declaration
+        - has:
+            field: name
+            kind: type_identifier
+            pattern: $INTERFACE_DEF_NAME
+
+    # # Interface method declaration: interface Name { methodName(): void }
+    # - all:
+    #     - kind: method_signature
+    #     - has:
+    #         field: name
+    #         kind: property_identifier
+    #         pattern: $INTERFACE_METHOD_DEF_NAME
+
+    # Type declaration: type Name = {}
+    - all:
+        - kind: type_alias_declaration
+        - has:
+            field: name
+            kind: type_identifier
+            pattern: $TYPE_DEF_NAME
+
+    # namespace declaration: namespace Name {}
+    - all:
+        - kind: internal_module
+        - has:
+            field: name
+            kind: identifier
+            pattern: $NAMESPACE_DEF_NAME

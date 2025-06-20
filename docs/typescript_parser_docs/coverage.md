@@ -1,8 +1,9 @@
-# JavaScript Definitions Coverage
+# TypeScript Definitions Coverage
 
-This document provides an overview of JavaScript definitions that are currently captured by our parser, along with definitions that should be added in future iterations.
+This document provides an overview of TypeScript definitions that are currently captured by our parser, along with definitions that should be added in future iterations.
+Do note that this also includes support for Javascript natively, as typescript is a superset of JS.
 
-> See the [JavaScript Parser](js_parser_overview.md) documentation for how the parser works.
+> See the [Typescript Parser](parser_overview.md) documentation for how the parser works.
 
 ## Currently Supported Definitions
 
@@ -29,3 +30,6 @@ This document provides an overview of JavaScript definitions that are currently 
 | **Class Factory Functions** | Functions that return class definitions | `const ClassFactory = (base) => class extends base {}` | High | Essential for higher-order component patterns |
 | **Dynamic Method Names** | Methods with computed property names | `[`dynamic${Date.now()}`]() {}` | Medium | Important for meta-programming |
 | **Named IIFEs** | Named Immediately Invoked Function Expressions | `(function namedIIFE() {})()` | Low | Useful for debugging and stack traces |
+| **Ambient Declarations** | Declarations using the `declare` keyword | `declare class ExternalClass {}` | Medium | Important for type definitions and module augmentation |
+| **Enums** | Enumerated type definitions | `enum Direction { Up, Down }` | Low | Common in TypeScript for defining constants |
+| **Interface Method Declarations** | Method signatures in interfaces | `interface Name { methodName(): void }` | Low | Essential for interface definitions and type contracts |

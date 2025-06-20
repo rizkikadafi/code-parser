@@ -1,6 +1,6 @@
 use crate::fqn::{FQNPart, Fqn};
-use crate::ruby::types::RubyFqnPartType;
-use crate::utils::{Position, Range};
+use crate::ruby::types::{node_types, RubyFqnPartType};
+use crate::utils::{node_to_range, Range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
@@ -8,23 +8,11 @@ use smallvec::{smallvec, SmallVec};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Helper function to convert a tree-sitter node to a Range
-/// This extracts both line/column information and byte offsets
-fn node_to_range(node: &Node<StrDoc<SupportLang>>) -> Range {
-    let start_pos = node.start_pos();
-    let end_pos = node.end_pos();
-    let byte_range = node.range();
-
-    Range::new(
-        Position::new(start_pos.line(), start_pos.column(node)),
-        Position::new(end_pos.line(), end_pos.column(node)),
-        (byte_range.start, byte_range.end),
-    )
-}
-
 /// Ruby-specific FQN part with metadata
 pub type RubyFqnPart = FQNPart<RubyFqnPartType>;
 
+/// Ruby-specific metadata for FQN parts
+/// Contains information about the AST node that created this FQN part
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RubyFqn {
     /// Note: we use a SmallVec here because FQN parts shouldn't be too deep
@@ -47,23 +35,6 @@ impl RubyFqn {
     pub fn is_empty(&self) -> bool {
         self.parts.is_empty()
     }
-}
-
-/// AST node type constants
-mod node_types {
-    pub const CLASS: &str = "class";
-    pub const MODULE: &str = "module";
-    pub const METHOD: &str = "method";
-    pub const SINGLETON_METHOD: &str = "singleton_method";
-    pub const ASSIGNMENT: &str = "assignment";
-    pub const CALL: &str = "call";
-    pub const DO_BLOCK: &str = "do_block";
-    pub const BLOCK: &str = "block";
-    pub const CONSTANT: &str = "constant";
-    pub const IDENTIFIER: &str = "identifier";
-    pub const INSTANCE_VARIABLE: &str = "instance_variable";
-    pub const CLASS_VARIABLE: &str = "class_variable";
-    pub const SELF: &str = "self";
 }
 
 /// Use SmallVec for scope stack since Ruby nesting is typically shallow (usually < 8 levels)
@@ -92,13 +63,13 @@ fn store_fqn_mapping<'a>(
     node_fqn_map.insert(name_range, (name_node, Arc::new(fqn_parts)));
 }
 
-/// Create a standard FQN part with metadata
+/// Create an FQN part with the entire definition range
 fn create_fqn_part(
     fqn_part_type: RubyFqnPartType,
     name: String,
-    name_node: &Node<StrDoc<SupportLang>>,
+    definition_node: &Node<StrDoc<SupportLang>>,
 ) -> RubyFqnPart {
-    RubyFqnPart::new(fqn_part_type, name, node_to_range(name_node))
+    RubyFqnPart::new(fqn_part_type, name, node_to_range(definition_node))
 }
 
 /// Result of processing a node
@@ -248,7 +219,7 @@ fn process_class_module_method_node<'a>(
         }
     }
 
-    let fqn_part = create_fqn_part(fqn_part_type, name.clone(), &name_node);
+    let fqn_part = create_fqn_part(fqn_part_type, name.clone(), node);
 
     fqn_parts.push(fqn_part.clone());
     store_fqn_mapping(name_node, fqn_parts, node_fqn_map);
@@ -311,7 +282,8 @@ fn process_constant_assignment<'a>(
         RubyFqnPartType::Constant
     };
 
-    let fqn_part = create_fqn_part(fqn_part_type, name, left_node);
+    let assignment_node = left_node.parent().expect("Assignment should have parent");
+    let fqn_part = create_fqn_part(fqn_part_type, name, &assignment_node);
 
     fqn_parts.push(fqn_part);
     store_fqn_mapping(left_node.clone(), fqn_parts, node_fqn_map);
@@ -339,7 +311,8 @@ fn process_variable_assignment<'a>(
         RubyFqnPartType::Proc
     };
 
-    let fqn_part = create_fqn_part(fqn_part_type, name, left_node);
+    let assignment_node = left_node.parent().expect("Assignment should have parent");
+    let fqn_part = create_fqn_part(fqn_part_type, name, &assignment_node);
 
     fqn_parts.push(fqn_part);
     store_fqn_mapping(left_node.clone(), fqn_parts, node_fqn_map);
@@ -382,9 +355,9 @@ fn process_call_node<'a>(
         return FQNResult::no_scope();
     }
 
-    // Create standalone Proc.new FQN part
+    // Create standalone Proc.new FQN part using the entire call node
     let mut fqn_parts = current_scope.clone();
-    let fqn_part = create_fqn_part(RubyFqnPartType::Proc, "Proc.new".to_string(), &method_node);
+    let fqn_part = create_fqn_part(RubyFqnPartType::Proc, "Proc.new".to_string(), node);
 
     fqn_parts.push(fqn_part);
     store_fqn_mapping(method_node, fqn_parts, node_fqn_map);
@@ -516,7 +489,7 @@ pub fn find_ruby_fqn_for_node<'a>(
 
 fn is_lambda_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
     if node.kind() == node_types::CALL {
-        if let Some(method_node) = node.field("method") {
+        if let Some(method_node) = node.field(node_types::METHOD) {
             method_node.text() == "lambda"
         } else {
             false
@@ -528,24 +501,28 @@ fn is_lambda_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
 
 fn is_proc_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
     if node.kind() == node_types::CALL {
-        if let (Some(receiver), Some(method_node)) = (node.field("receiver"), node.field("method"))
-        {
-            receiver.kind() == node_types::CONSTANT
-                && receiver.text() == "Proc"
-                && method_node.text() == "new"
-        } else {
-            false
+        if let Some(method_node) = node.field(node_types::METHOD) {
+            // Handle lowercase "proc" kernel method
+            if method_node.text() == "proc" && node.field(node_types::RECEIVER).is_none() {
+                return true;
+            }
+
+            // Handle "Proc.new" class method
+            if let Some(receiver) = node.field(node_types::RECEIVER) {
+                return receiver.kind() == node_types::CONSTANT
+                    && receiver.text() == "Proc"
+                    && method_node.text() == "new";
+            }
         }
-    } else {
-        false
     }
+    false
 }
 
 fn is_lambda_block(node: &Node<StrDoc<SupportLang>>) -> bool {
     // check if this block's parent is a lambda call
     if let Some(parent) = node.parent() {
         if parent.kind() == node_types::CALL {
-            if let Some(method_node) = parent.field("method") {
+            if let Some(method_node) = parent.field(node_types::METHOD) {
                 return method_node.text() == "lambda";
             }
         }
@@ -557,6 +534,7 @@ fn is_lambda_block(node: &Node<StrDoc<SupportLang>>) -> bool {
 mod tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+    use crate::utils::Position;
 
     #[test]
     fn test_ruby_fqn_string_operations() {
@@ -743,5 +721,281 @@ end
             assert!(!fqn_string.is_empty(), "FQN string should not be empty");
             println!("Found FQN with metadata: {}", fqn_string);
         }
+    }
+
+    #[test]
+    fn test_fqn_captures_whole_definition_range() {
+        let ruby_code = r#"
+module TestModule
+  class TestClass
+    def test_method(param)
+      puts "hello"
+    end
+    
+    def self.class_method
+      puts "class method"
+    end
+    
+    def receiver_obj.receiver_method
+      puts "receiver method"
+    end
+  end
+  
+  # Constant assignments
+  MY_CONSTANT = "regular constant"
+  MY_PROC = proc do |x|
+    x * 2
+  end
+  MY_LAMBDA = lambda do |x|
+    x * 3
+  end
+  
+  # Variable assignments (lambda/proc)
+  lambda_var = lambda do |x|
+    x * 2
+  end
+  
+  proc_var = proc do |x|
+    x * 4
+  end
+  
+  # Instance variable assignments
+  @lambda_instance_var = lambda do |x|
+    x * 5
+  end
+  
+  @proc_instance_var = proc do |x|
+    x * 6
+  end
+  
+  # Class variable assignments
+  @@lambda_class_var = lambda do |x|
+    x * 7
+  end
+  
+  @@proc_class_var = proc do |x|
+    x * 8
+  end
+  
+  # Standalone Proc.new call
+  Proc.new do |x|
+    x * 9
+  end
+  
+  # Block with parameters
+  [1, 2, 3].each do |item|
+    puts item
+  end
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
+        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+
+        // Find all FQN entries and check their ranges
+        let mut found_entries = Vec::new();
+        for (range, (_node, fqn_parts)) in &ruby_node_fqn_map {
+            let ruby_fqn = RubyFqn::new((**fqn_parts).clone());
+            let fqn_string = ruby_fqn_to_string(&ruby_fqn);
+
+            // Get the last part (the actual definition)
+            if let Some(last_part) = ruby_fqn.parts.last() {
+                found_entries.push((fqn_string.clone(), last_part.range, range));
+            }
+        }
+
+        // Test that the ranges are correct (span multiple lines)
+        let module_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule")
+            .expect("Should find TestModule");
+
+        assert!(
+            module_entry.1.line_span() > 1,
+            "Module range should span multiple lines, got {} lines. Range: {:?}",
+            module_entry.1.line_span(),
+            module_entry.1
+        );
+
+        let class_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::TestClass")
+            .expect("Should find TestClass");
+
+        assert!(
+            class_entry.1.line_span() > 1,
+            "Class range should span multiple lines, got {} lines. Range: {:?}",
+            class_entry.1.line_span(),
+            class_entry.1
+        );
+
+        let method_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::TestClass::test_method")
+            .expect("Should find test_method");
+
+        assert!(
+            method_entry.1.line_span() > 1,
+            "Method range should span multiple lines, got {} lines. Range: {:?}",
+            method_entry.1.line_span(),
+            method_entry.1
+        );
+
+        let singleton_method_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::TestClass::.class_method")
+            .expect("Should find class_method");
+
+        assert!(
+            singleton_method_entry.1.line_span() > 1,
+            "Singleton method range should span multiple lines, got {} lines. Range: {:?}",
+            singleton_method_entry.1.line_span(),
+            singleton_method_entry.1
+        );
+
+        let receiver_method_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::TestClass::receiver_obj::.receiver_method")
+            .expect("Should find receiver_method");
+
+        assert!(
+            receiver_method_entry.1.line_span() > 1,
+            "Receiver method range should span multiple lines, got {} lines. Range: {:?}",
+            receiver_method_entry.1.line_span(),
+            receiver_method_entry.1
+        );
+
+        let constant_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::MY_CONSTANT")
+            .expect("Should find MY_CONSTANT");
+
+        assert!(
+            constant_entry.1.line_span() >= 1,
+            "Constant range should span at least one line, got {} lines. Range: {:?}",
+            constant_entry.1.line_span(),
+            constant_entry.1
+        );
+
+        let proc_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::MY_PROC")
+            .expect("Should find MY_PROC");
+
+        assert!(
+            proc_entry.1.line_span() > 1,
+            "Proc constant range should span multiple lines, got {} lines. Range: {:?}",
+            proc_entry.1.line_span(),
+            proc_entry.1
+        );
+
+        let lambda_constant_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::MY_LAMBDA")
+            .expect("Should find MY_LAMBDA");
+
+        assert!(
+            lambda_constant_entry.1.line_span() > 1,
+            "Lambda constant range should span multiple lines, got {} lines. Range: {:?}",
+            lambda_constant_entry.1.line_span(),
+            lambda_constant_entry.1
+        );
+
+        let lambda_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::lambda_var")
+            .expect("Should find lambda_var");
+
+        assert!(
+            lambda_entry.1.line_span() > 1,
+            "Lambda variable range should span multiple lines, got {} lines. Range: {:?}",
+            lambda_entry.1.line_span(),
+            lambda_entry.1
+        );
+
+        let proc_var_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::proc_var")
+            .expect("Should find proc_var");
+
+        assert!(
+            proc_var_entry.1.line_span() > 1,
+            "Proc variable range should span multiple lines, got {} lines. Range: {:?}",
+            proc_var_entry.1.line_span(),
+            proc_var_entry.1
+        );
+
+        let lambda_instance_var_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::@lambda_instance_var")
+            .expect("Should find @lambda_instance_var");
+
+        assert!(
+            lambda_instance_var_entry.1.line_span() > 1,
+            "Lambda instance variable range should span multiple lines, got {} lines. Range: {:?}",
+            lambda_instance_var_entry.1.line_span(),
+            lambda_instance_var_entry.1
+        );
+
+        let proc_instance_var_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::@proc_instance_var")
+            .expect("Should find @proc_instance_var");
+
+        assert!(
+            proc_instance_var_entry.1.line_span() > 1,
+            "Proc instance variable range should span multiple lines, got {} lines. Range: {:?}",
+            proc_instance_var_entry.1.line_span(),
+            proc_instance_var_entry.1
+        );
+
+        let lambda_class_var_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::@@lambda_class_var")
+            .expect("Should find @@lambda_class_var");
+
+        assert!(
+            lambda_class_var_entry.1.line_span() > 1,
+            "Lambda class variable range should span multiple lines, got {} lines. Range: {:?}",
+            lambda_class_var_entry.1.line_span(),
+            lambda_class_var_entry.1
+        );
+
+        let proc_class_var_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::@@proc_class_var")
+            .expect("Should find @@proc_class_var");
+
+        assert!(
+            proc_class_var_entry.1.line_span() > 1,
+            "Proc class variable range should span multiple lines, got {} lines. Range: {:?}",
+            proc_class_var_entry.1.line_span(),
+            proc_class_var_entry.1
+        );
+
+        let standalone_proc_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::Proc.new")
+            .expect("Should find standalone Proc.new");
+
+        assert!(
+            standalone_proc_entry.1.line_span() > 1,
+            "Standalone Proc.new range should span multiple lines, got {} lines. Range: {:?}",
+            standalone_proc_entry.1.line_span(),
+            standalone_proc_entry.1
+        );
+
+        let block_entry = found_entries
+            .iter()
+            .find(|(fqn, _, _)| fqn == "TestModule::block")
+            .expect("Should find block");
+
+        assert!(
+            block_entry.1.line_span() > 1,
+            "Block range should span multiple lines, got {} lines. Range: {:?}",
+            block_entry.1.line_span(),
+            block_entry.1
+        );
     }
 }

@@ -2,4 +2,4 @@ target
 .DS_Store
 report.xml
 public
-
+node_modules
