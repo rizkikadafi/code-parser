@@ -1,6 +1,6 @@
 use crate::fqn::{FQNPart, Fqn};
 use crate::rules::{MatchInfo, MatchWithNodes};
-use crate::typescript::fqn::NodeFqnMap;
+use crate::typescript::types::TypeScriptNodeFqnMap;
 use crate::utils::{Position, Range};
 use crate::typescript::typescript_ast::TypeScriptMatchKind;
 use rustc_hash::FxHashMap;
@@ -183,7 +183,7 @@ impl DefinitionType {
 /// and ensures all meta_vars are captured for each definition
 pub fn find_definitions(
     matches: &[MatchWithNodes],
-    js_node_fqn_map: &NodeFqnMap,
+    js_node_fqn_map: &TypeScriptNodeFqnMap,
 ) -> Vec<DefinitionInfo> {
     let mut definitions = Vec::new();
     for match_item in matches {
@@ -201,7 +201,7 @@ pub fn find_definitions(
 }
 
 /// Create a FQN from a byte range and a NodeFqnMap (lookup)
-fn from_node_fqn_map<'a>(range: Range, fqn_map: &NodeFqnMap<'a>) -> Option<Fqn<FQNPart>> {
+fn from_node_fqn_map<'a>(range: Range, fqn_map: &TypeScriptNodeFqnMap<'a>) -> Option<Fqn<FQNPart>> {
     fqn_map
         .get(&range)
         .map(|(_name_node, fqn_parts_arc)| Fqn {
@@ -213,7 +213,7 @@ fn from_node_fqn_map<'a>(range: Range, fqn_map: &NodeFqnMap<'a>) -> Option<Fqn<F
 /// and captures all variables
 fn extract_definition_info(
     match_item: &MatchWithNodes,
-    js_node_fqn_map: &NodeFqnMap,
+    js_node_fqn_map: &TypeScriptNodeFqnMap,
 ) -> Option<DefinitionInfo> {
     let env = &match_item.match_info.meta_var_map;
 

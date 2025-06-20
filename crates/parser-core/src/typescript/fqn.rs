@@ -1,6 +1,7 @@
 use crate::fqn::FQNPart;
 use crate::typescript::definitions::DefinitionType;
-use crate::utils::{node_to_range, Range};
+use crate::typescript::types::TypeScriptNodeFqnMap;
+use crate::utils::node_to_range;
 
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -8,13 +9,12 @@ use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub type NodeFqnMap<'a> = HashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
 
 /// FQN indexing and computation functionality for JS/TS
 /// This handles the core logic for building FQN maps from AST traversal
 /// Returns a tuple of (js_node_fqn_map) where:
 /// - js_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)
-pub fn build_fqn_and_node_indices<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> NodeFqnMap<'a> {
+pub fn build_fqn_and_node_indices<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> TypeScriptNodeFqnMap<'a> {
     let mut node_fqn_map = HashMap::new();
     let mut initial_scope: Vec<FQNPart> = Vec::new(); // Start with empty scope
 
@@ -28,7 +28,7 @@ pub fn build_fqn_and_node_indices<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> 
 fn compute_fqns_and_index_recursive<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut Vec<FQNPart>,
-    node_fqn_map: &mut NodeFqnMap<'a>,
+    node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
 ) {
     // 1. Index all nodes by byte range
     // let node_range = (node.range().start, node.range().end);
@@ -146,7 +146,7 @@ fn handle_named_declaration<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
     definition_type: DefinitionType,
     current_scope: &mut [FQNPart],
-    node_fqn_map: &mut NodeFqnMap<'a>,
+    node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
 ) -> Option<FQNPart> {
     let name = name_node.text();
     let mut fqn_parts = current_scope.to_owned();
