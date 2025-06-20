@@ -1,7 +1,7 @@
 use crate::fqn::{FQNPart, Fqn};
-use crate::rules::{MatchInfo, MatchWithNodes};
-use crate::typescript::types::TypeScriptDefinitionType;
+use crate::rules::MatchWithNodes;
 use crate::typescript::types::TypeScriptNodeFqnMap;
+use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType};
 use crate::typescript::typescript_ast::TypeScriptMatchKind;
 use crate::utils::{Position, Range};
 
@@ -68,26 +68,13 @@ static DEFINITION_EXTRACTORS: LazyLock<Vec<DefinitionExtractor>> = LazyLock::new
     ]
 });
 
-/// Represents a TS/JS definition found in the code
-#[derive(Debug, Clone)]
-pub struct DefinitionInfo {
-    /// The type of definition (class, method, etc.)
-    pub definition_type: TypeScriptDefinitionType,
-    /// The name of the definition
-    pub name: String,
-    /// The fully qualified name of the definition with metadata
-    pub fqn: Option<Fqn<FQNPart>>,
-    /// The match information from the rule engine
-    pub match_info: MatchInfo,
-}
-
 /// Unified entry point for finding definitions with FQN computation
 /// This function combines DefinitionExtractor functionality with FQN computation
 /// and ensures all meta_vars are captured for each definition
 pub fn find_definitions(
     matches: &[MatchWithNodes],
     js_node_fqn_map: &TypeScriptNodeFqnMap,
-) -> Vec<DefinitionInfo> {
+) -> Vec<TypeScriptDefinitionInfo> {
     let mut definitions = Vec::new();
     for match_item in matches {
         // Only process definition matches
@@ -115,7 +102,7 @@ fn from_node_fqn_map<'a>(range: Range, fqn_map: &TypeScriptNodeFqnMap<'a>) -> Op
 fn extract_definition_info(
     match_item: &MatchWithNodes,
     js_node_fqn_map: &TypeScriptNodeFqnMap,
-) -> Option<DefinitionInfo> {
+) -> Option<TypeScriptDefinitionInfo> {
     let env = &match_item.match_info.meta_var_map;
 
     // Try each extractor until we find one that matches
@@ -134,7 +121,7 @@ fn extract_definition_info(
                 None
             };
 
-            return Some(DefinitionInfo {
+            return Some(TypeScriptDefinitionInfo {
                 definition_type: extractor.definition_type,
                 name,
                 fqn,

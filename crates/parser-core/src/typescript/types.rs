@@ -5,7 +5,8 @@ use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::Node;
 use ast_grep_language::SupportLang;
 
-use crate::fqn::FQNPart;
+use crate::definitions::DefinitionInfo;
+use crate::fqn::{FQNPart, Fqn};
 use crate::utils::Range;
 
 // typescript/fqn.rs
@@ -14,6 +15,7 @@ pub type TypeScriptNodeFqnMap<'a> =
     HashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
 
 // typescript/definitions.rs
+pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, Fqn<FQNPart>>;
 
 /// Type-safe constants for capture variable names used in JS rule definitions
 pub mod ts_meta_vars {

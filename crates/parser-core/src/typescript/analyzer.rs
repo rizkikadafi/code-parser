@@ -1,31 +1,18 @@
+use crate::analyzer::{AnalysisResult, Analyzer};
+use crate::fqn::{FQNPart, Fqn};
+use crate::parser::ParseResult;
 use crate::rules::MatchWithNodes;
-use crate::typescript::definitions::{find_definitions, DefinitionInfo};
+use crate::typescript::definitions::find_definitions;
 use crate::typescript::fqn::build_fqn_and_node_indices;
-use crate::ParseResult;
+use crate::typescript::types::TypeScriptDefinitionType;
 
 pub const TS_FQN_SEPARATOR: &str = "::";
 
-/// Main analyzer for JS/TS code that extracts AST data
-pub struct TypeScriptAnalyzer {}
-
-/// Result of analyzing JS/TS code
-pub struct TypeScriptAnalysisResult {
-    /// All definitions found in the code
-    pub definitions: Vec<DefinitionInfo>,
-}
-
-impl Default for TypeScriptAnalyzer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+/// Type aliases for Typescript-specific analyzer and analysis result
+pub type TypeScriptAnalyzer = Analyzer<TypeScriptDefinitionType, Fqn<FQNPart>>;
+pub type TypeScriptAnalysisResult = AnalysisResult<TypeScriptDefinitionType, Fqn<FQNPart>>;
 
 impl TypeScriptAnalyzer {
-    /// Create a new TypeScript analyzer
-    pub fn new() -> Self {
-        Self {}
-    }
-
     /// Analyze Typescript code and extract definitions with FQN computation
     pub fn analyze(
         &self,
@@ -40,71 +27,15 @@ impl TypeScriptAnalyzer {
     }
 }
 
-impl TypeScriptAnalysisResult {
-    /// Get definitions of a specific type
-    pub fn definitions_of_type(
-        &self,
-        def_type: &crate::typescript::types::TypeScriptDefinitionType,
-    ) -> Vec<&DefinitionInfo> {
-        self.definitions
-            .iter()
-            .filter(|def| &def.definition_type == def_type)
-            .collect()
-    }
-
-    /// Get definitions by name (case-sensitive)
-    pub fn definitions_by_name(&self, name: &str) -> Vec<&DefinitionInfo> {
-        self.definitions
-            .iter()
-            .filter(|def| def.name == name)
-            .collect()
-    }
-
-    /// Count definitions by type
-    pub fn count_by_type(
-        &self,
-    ) -> std::collections::HashMap<crate::typescript::types::TypeScriptDefinitionType, usize> {
-        let mut counts = std::collections::HashMap::new();
-        for def in &self.definitions {
-            *counts.entry(def.definition_type).or_insert(0) += 1;
-        }
-        counts
-    }
-
-    /// Get all definition names
-    pub fn definition_names(&self) -> Vec<&str> {
-        self.definitions
-            .iter()
-            .map(|def| def.name.as_str())
-            .collect()
-    }
-
-    /// Get all definitions with FQNs
-    pub fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo> {
-        self.definitions
-            .iter()
-            .filter(|def| def.fqn.is_some())
-            .collect()
-    }
-
-    /// Get FQN strings for all definitions that have them
-    pub fn fqn_strings(&self) -> Vec<String> {
-        self.definitions
-            .iter()
-            .filter_map(|def| def.fqn.as_ref().map(|fqn| fqn.to_string(TS_FQN_SEPARATOR)))
-            .collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::definitions::DefinitionLookup;
     use crate::parser::SupportedLanguage;
+    use crate::parser::{GenericParser, LanguageParser};
     use crate::rules::{run_rules, RuleManager};
+    use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType};
     use crate::utils::{Position, Range};
-    use crate::{
-        parser::GenericParser, typescript::types::TypeScriptDefinitionType, LanguageParser,
-    };
     use std::fs;
 
     fn get_analysis_result(
@@ -119,7 +50,7 @@ mod tests {
         analyzer.analyze(&matches, &parse_result)
     }
 
-    fn print_definitions(result: &Vec<&DefinitionInfo>) {
+    fn print_definitions(result: &Vec<&TypeScriptDefinitionInfo>) {
         let mut num_without_fqn = 0;
         let mut defns_without_fqn = Vec::new();
         for def in result {
@@ -152,8 +83,7 @@ mod tests {
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // Check specific constructs
-        let classes: Vec<&DefinitionInfo> =
-            result.definitions_of_type(&TypeScriptDefinitionType::Class);
+        let classes = result.definitions_of_type(&TypeScriptDefinitionType::Class);
         println!("Classes: {:?}", classes.len());
         print_definitions(&classes);
 
@@ -210,8 +140,7 @@ mod tests {
         println!("Methods: {:?}", methods.len());
         print_definitions(&methods);
 
-        let functions: Vec<&DefinitionInfo> =
-            result.definitions_of_type(&TypeScriptDefinitionType::Function);
+        let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
         println!("Functions: {:?}", functions.len());
         print_definitions(&functions);
 
@@ -235,8 +164,7 @@ mod tests {
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // make sure we find all functions
-        let functions: Vec<&DefinitionInfo> =
-            result.definitions_of_type(&TypeScriptDefinitionType::Function);
+        let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
         println!("Functions: {:?}", functions.len());
         assert_eq!(functions.len(), 7, "Should find 7 functions");
         print_definitions(&functions);
@@ -268,7 +196,7 @@ mod tests {
         );
 
         // mixed nesting FQN (making sure anonymous functions are not included)
-        let mixed_nesting_defs: Vec<&DefinitionInfo> = result.definitions_by_name("mixedNesting");
+        let mixed_nesting_defs = result.definitions_by_name("mixedNesting");
         let mixed_nesting_def = mixed_nesting_defs.first().unwrap();
         let mixed_nesting_def_fqn = mixed_nesting_def
             .fqn
@@ -360,8 +288,7 @@ mod tests {
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // Check specific constructs
-        let classes: Vec<&DefinitionInfo> =
-            result.definitions_of_type(&TypeScriptDefinitionType::Class);
+        let classes = result.definitions_of_type(&TypeScriptDefinitionType::Class);
         println!("Classes: {:?}", classes.len());
         print_definitions(&classes);
         assert_eq!(classes.len(), 12, "Should find 12 classes");
