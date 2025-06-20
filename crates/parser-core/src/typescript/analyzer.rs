@@ -164,12 +164,9 @@ mod tests {
         );
         assert_eq!(
             class_def_range,
-            Range::new(
-                Position::new(11, 0),
-                Position::new(40, 1),
-                (236, 1183)
-            ),
-            "Class definition range should be {:?}", class_def_range
+            Range::new(Position::new(11, 0), Position::new(40, 1), (236, 1183)),
+            "Class definition range should be {:?}",
+            class_def_range
         );
         assert_eq!(
             class_def.definition_type,
@@ -197,12 +194,9 @@ mod tests {
         );
         assert_eq!(
             class_def_2_range,
-            Range::new(
-                Position::new(146, 4),
-                Position::new(174, 5),
-                (4645, 5540)
-            ),
-            "Class definition range should be {:?}", class_def_2_range
+            Range::new(Position::new(146, 4), Position::new(174, 5), (4645, 5540)),
+            "Class definition range should be {:?}",
+            class_def_2_range
         );
 
         let methods = result.definitions_of_type(&DefinitionType::Method);
@@ -259,12 +253,9 @@ mod tests {
         // Nested definition range: Range { start: Position { line: 124, column: 4 }, end: Position { line: 126, column: 5 }, byte_offset: (3877, 3939) }
         assert_eq!(
             nested_def_range,
-            Range::new(
-                Position::new(124, 4),
-                Position::new(126, 5),
-                (3877, 3939)
-            ),
-            "Nested definition range should be {:?}", nested_def_range
+            Range::new(Position::new(124, 4), Position::new(126, 5), (3877, 3939)),
+            "Nested definition range should be {:?}",
+            nested_def_range
         );
 
         // mixed nesting FQN (making sure anonymous functions are not included)
@@ -276,7 +267,10 @@ mod tests {
             .unwrap()
             .to_string(fqn_separator);
         let mixed_nesting_def_range = mixed_nesting_def.match_info.range.clone();
-        println!("Mixed nesting definition range: {:?}", mixed_nesting_def_range);
+        println!(
+            "Mixed nesting definition range: {:?}",
+            mixed_nesting_def_range
+        );
         assert_eq!(
             mixed_nesting_def_fqn, "mixedNesting",
             "Mixed nesting definition FQN should be mixedNesting"
@@ -293,12 +287,9 @@ mod tests {
         // Mixed nesting definition range: Range { start: Position { line: 114, column: 6 }, end: Position { line: 120, column: 1 }, byte_offset: (3665, 3789) }
         assert_eq!(
             mixed_nesting_def_range,
-            Range::new(
-                Position::new(114, 6),
-                Position::new(120, 1),
-                (3665, 3789)
-            ),
-            "Mixed nesting definition range should be {:?}", mixed_nesting_def_range
+            Range::new(Position::new(114, 6), Position::new(120, 1), (3665, 3789)),
+            "Mixed nesting definition range should be {:?}",
+            mixed_nesting_def_range
         );
 
         // make sure we find all arrow functions
@@ -433,9 +424,20 @@ mod tests {
         let type_def = type_defs.first().unwrap();
         let type_def_fqn = type_def.fqn.as_ref().unwrap().to_string(TS_FQN_SEPARATOR);
         let type_def_range = type_def.match_info.range.clone();
-        assert_eq!(type_def_fqn, "MyNamespace::Nested::NestedType", "Type definition FQN should be MyNamespace::Nested::NestedType");
-        assert_eq!(type_def.name, "NestedType", "Type definition name should be NestedType");
-        assert_eq!(type_def_range, Range::new(Position::new(384, 11), Position::new(384, 36), (9179, 9204)), "Type definition range should be {:?}", type_def_range);
+        assert_eq!(
+            type_def_fqn, "MyNamespace::Nested::NestedType",
+            "Type definition FQN should be MyNamespace::Nested::NestedType"
+        );
+        assert_eq!(
+            type_def.name, "NestedType",
+            "Type definition name should be NestedType"
+        );
+        assert_eq!(
+            type_def_range,
+            Range::new(Position::new(384, 11), Position::new(384, 36), (9179, 9204)),
+            "Type definition range should be {:?}",
+            type_def_range
+        );
 
         let interfaces = result.definitions_of_type(&DefinitionType::Interface);
         println!("Interfaces: {:?}", interfaces.len());
@@ -446,10 +448,20 @@ mod tests {
         let config_def = config_defs.first().unwrap();
         let config_def_fqn = config_def.fqn.as_ref().unwrap().to_string(TS_FQN_SEPARATOR);
         let config_def_range = config_def.match_info.range.clone();
-        assert_eq!(config_def_fqn, "MyNamespace::Config", "Config definition FQN should be MyNamespace::Config");
-        assert_eq!(config_def.name, "Config", "Config definition name should be Config");
-        assert_eq!(config_def_range, Range::new(Position::new(375, 9), Position::new(377, 3), (9018, 9061)), "Config definition range should be {:?}", config_def_range);
-
+        assert_eq!(
+            config_def_fqn, "MyNamespace::Config",
+            "Config definition FQN should be MyNamespace::Config"
+        );
+        assert_eq!(
+            config_def.name, "Config",
+            "Config definition name should be Config"
+        );
+        assert_eq!(
+            config_def_range,
+            Range::new(Position::new(375, 9), Position::new(377, 3), (9018, 9061)),
+            "Config definition range should be {:?}",
+            config_def_range
+        );
 
         let namespaces = result.definitions_of_type(&DefinitionType::Namespace);
         println!("Namespaces: {:?}", namespaces.len());
@@ -457,14 +469,33 @@ mod tests {
         // Namespace definition FQN: "MyNamespace"
         let namespace_defs = result.definitions_by_name("MyNamespace");
         let namespace_def = namespace_defs.first().unwrap();
-        let namespace_def_fqn = namespace_def.fqn.as_ref().unwrap().to_string(TS_FQN_SEPARATOR);
+        let namespace_def_fqn = namespace_def
+            .fqn
+            .as_ref()
+            .unwrap()
+            .to_string(TS_FQN_SEPARATOR);
         let namespace_def_range = namespace_def.match_info.range.clone();
-        assert_eq!(namespace_def_fqn, "MyNamespace", "Namespace definition FQN should be MyNamespace");
-        assert_eq!(namespace_def.name, "MyNamespace", "Namespace definition name should be MyNamespace");
-        assert_eq!(namespace_def_range, Range::new(Position::new(374, 0), Position::new(386, 1), (8985, 9210)), "Namespace definition range should be {:?}", namespace_def_range);
+        assert_eq!(
+            namespace_def_fqn, "MyNamespace",
+            "Namespace definition FQN should be MyNamespace"
+        );
+        assert_eq!(
+            namespace_def.name, "MyNamespace",
+            "Namespace definition name should be MyNamespace"
+        );
+        assert_eq!(
+            namespace_def_range,
+            Range::new(Position::new(374, 0), Position::new(386, 1), (8985, 9210)),
+            "Namespace definition range should be {:?}",
+            namespace_def_range
+        );
 
         // Check if namespace contains Config
-        assert_eq!(namespace_def_range.contains(&config_def_range.start), true, "Namespace definition range should contain Config definition range");
+        assert_eq!(
+            namespace_def_range.contains(&config_def_range.start),
+            true,
+            "Namespace definition range should contain Config definition range"
+        );
         Ok(())
     }
 }

@@ -1,8 +1,8 @@
 use crate::fqn::{FQNPart, Fqn};
 use crate::rules::{MatchInfo, MatchWithNodes};
 use crate::typescript::types::TypeScriptNodeFqnMap;
-use crate::utils::{Position, Range};
 use crate::typescript::typescript_ast::TypeScriptMatchKind;
+use crate::utils::{Position, Range};
 use rustc_hash::FxHashMap;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -202,11 +202,9 @@ pub fn find_definitions(
 
 /// Create a FQN from a byte range and a NodeFqnMap (lookup)
 fn from_node_fqn_map<'a>(range: Range, fqn_map: &TypeScriptNodeFqnMap<'a>) -> Option<Fqn<FQNPart>> {
-    fqn_map
-        .get(&range)
-        .map(|(_name_node, fqn_parts_arc)| Fqn {
-            parts: Arc::new((*fqn_parts_arc).iter().cloned().collect()),
-        })
+    fqn_map.get(&range).map(|(_name_node, fqn_parts_arc)| Fqn {
+        parts: Arc::new((*fqn_parts_arc).iter().cloned().collect()),
+    })
 }
 
 /// Extract definition information that combines DefinitionExtractor with FQN computation

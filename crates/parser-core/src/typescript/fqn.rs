@@ -9,12 +9,13 @@ use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-
 /// FQN indexing and computation functionality for JS/TS
 /// This handles the core logic for building FQN maps from AST traversal
 /// Returns a tuple of (js_node_fqn_map) where:
 /// - js_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)
-pub fn build_fqn_and_node_indices<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> TypeScriptNodeFqnMap<'a> {
+pub fn build_fqn_and_node_indices<'a>(
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
+) -> TypeScriptNodeFqnMap<'a> {
     let mut node_fqn_map = HashMap::new();
     let mut initial_scope: Vec<FQNPart> = Vec::new(); // Start with empty scope
 
@@ -54,8 +55,13 @@ fn compute_fqns_and_index_recursive<'a>(
                 if let Some(name_node) = name_node {
                     is_new_scope = true;
                     let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
-                    new_scope_part =
-                        handle_named_declaration(&name_node, &node, def_type, current_scope, node_fqn_map);
+                    new_scope_part = handle_named_declaration(
+                        &name_node,
+                        node,
+                        def_type,
+                        current_scope,
+                        node_fqn_map,
+                    );
                 }
             }
         }
@@ -68,8 +74,13 @@ fn compute_fqns_and_index_recursive<'a>(
             if let Some(name_node) = node.field("name") {
                 let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 is_new_scope = true;
-                new_scope_part =
-                    handle_named_declaration(&name_node, &node, def_type, current_scope, node_fqn_map);
+                new_scope_part = handle_named_declaration(
+                    &name_node,
+                    node,
+                    def_type,
+                    current_scope,
+                    node_fqn_map,
+                );
             }
         }
 
@@ -87,8 +98,13 @@ fn compute_fqns_and_index_recursive<'a>(
                 if let Some(name_node) = name_node {
                     let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                     is_new_scope = true;
-                    new_scope_part =
-                        handle_named_declaration(&name_node, &node, def_type, current_scope, node_fqn_map);
+                    new_scope_part = handle_named_declaration(
+                        &name_node,
+                        node,
+                        def_type,
+                        current_scope,
+                        node_fqn_map,
+                    );
                 }
             }
         }
@@ -98,8 +114,13 @@ fn compute_fqns_and_index_recursive<'a>(
             if let Some(name_node) = node.field("name") {
                 let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 is_new_scope = true;
-                new_scope_part =
-                    handle_named_declaration(&name_node, &node, def_type, current_scope, node_fqn_map);
+                new_scope_part = handle_named_declaration(
+                    &name_node,
+                    node,
+                    def_type,
+                    current_scope,
+                    node_fqn_map,
+                );
             }
         }
         _ => {}
