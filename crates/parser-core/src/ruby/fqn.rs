@@ -801,7 +801,7 @@ end
 
             // Get the last part (the actual definition)
             if let Some(last_part) = ruby_fqn.parts.last() {
-                found_entries.push((fqn_string.clone(), last_part.range.clone(), range.clone()));
+                found_entries.push((fqn_string.clone(), last_part.range, range));
             }
         }
 
