@@ -46,12 +46,15 @@ pub type KotlinDefinitionInfo = DefinitionInfo<KotlinDefinitionType, KotlinFqn>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum KotlinDefinitionType {
     Class,
+    Interface,
+    Enum,
+    EnumEntry,
+    AnnotationClass,
     Function,
     Property,
     CompanionObject,
     Constructor,
     Object,
-    EnumEntry,
 }
 
 impl DefinitionTypeInfo for KotlinDefinitionType {
@@ -59,12 +62,15 @@ impl DefinitionTypeInfo for KotlinDefinitionType {
     fn as_str(&self) -> &str {
         match self {
             KotlinDefinitionType::Class => "Class",
+            KotlinDefinitionType::Interface => "Interface",
+            KotlinDefinitionType::Enum => "Enum",
+            KotlinDefinitionType::EnumEntry => "EnumEntry",
+            KotlinDefinitionType::AnnotationClass => "AnnotationClass",
             KotlinDefinitionType::Function => "Function",
             KotlinDefinitionType::Property => "Property",
             KotlinDefinitionType::CompanionObject => "CompanionObject",
             KotlinDefinitionType::Constructor => "Constructor",
             KotlinDefinitionType::Object => "Object",
-            KotlinDefinitionType::EnumEntry => "EnumEntry",
         }
     }
 }
