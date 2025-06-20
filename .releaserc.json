@@ -2,7 +2,14 @@
   "branches": "main",
   "plugins": [
     "@semantic-release/commit-analyzer",
-    "@semantic-release/release-notes-generator",
+    [
+      "@semantic-release/release-notes-generator",
+      {
+        "writerOpts": {
+          "commitPartial": "* {{#if scope}}**{{scope}}:** {{/if}}{{subject}}{{#if hash}} ([{{hash}}]({{@root.host}}/{{@root.owner}}/{{@root.repository}}/commit/{{hash}})){{/if}}{{#if author.name}} by {{author.name}}{{/if}}"
+        }
+      }
+    ],
     [
       "@semantic-release/changelog",
       {
@@ -28,6 +35,26 @@
         "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
       }
     ],
-    "@semantic-release/gitlab"
+    "@semantic-release/gitlab",
+    [
+      "semantic-release-slack-bot",
+      {
+        "notifyOnSuccess": false,
+        "notifyOnFail": false,
+        "markdownReleaseNotes": true,
+        "slackWebhookEnVar": "SLACK_WEBHOOK",
+        "branchesConfig": [
+          {
+            "pattern": "main",
+            "notifyOnSuccess": true,
+            "notifyOnFail": true
+          }
+        ],
+        "onSuccessTemplate": {
+          "text": "🚀 New version of $package_name released: $npm_package_version 🚀 \n\n$release_notes"
+        }
+      }
+    ]
+
   ]
 }
