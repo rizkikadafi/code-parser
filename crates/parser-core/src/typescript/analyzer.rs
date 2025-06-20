@@ -462,6 +462,26 @@ mod tests {
             config_def_range
         );
 
+        // FQN part range validation
+        for part in config_def.fqn.as_ref().unwrap().parts.iter() {
+            if part.node_type == "Namespace" {
+                assert_eq!(
+                    part.range,
+                    Range::new(Position::new(374, 0), Position::new(386, 1), (8985, 9210)),
+                    "Config definition range should be {:?}",
+                    part.range
+                );
+            }
+            if part.node_type == "Interface" {
+                assert_eq!(
+                    part.range,
+                    Range::new(Position::new(375, 9), Position::new(377, 3), (9018, 9061)),
+                    "Config definition range should be {:?}",
+                    part.range
+                );
+            }
+        }
+
         let namespaces = result.definitions_of_type(&DefinitionType::Namespace);
         print_definitions(&namespaces);
         // Namespace definition FQN: "MyNamespace"
