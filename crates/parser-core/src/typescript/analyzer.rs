@@ -119,16 +119,21 @@ mod tests {
 
     fn print_definitions(result: &Vec<&DefinitionInfo>) {
         let mut num_without_fqn = 0;
+        let mut defns_without_fqn = Vec::new();
         for def in result {
             if let Some(fqn) = &def.fqn {
                 println!("Definition FQN: {:?}", fqn.to_string(TS_FQN_SEPARATOR));
             } else {
-                // println!("Definition without FQN: {}", def.name);
                 num_without_fqn += 1;
+                defns_without_fqn.push(def);
             }
         }
         if num_without_fqn > 0 {
+            for def in defns_without_fqn {
+                println!("Definition without FQN: {}", def.name);
+            }
             println!("Number of definitions without FQN: {}", num_without_fqn);
+            assert!(false, "Should find FQNs for all definitions");
         }
         println!("--------------------------------");
     }
@@ -178,7 +183,6 @@ mod tests {
         let class_def_2 = class_defs_2.first().unwrap();
         let class_def_2_fqn = class_def_2.fqn.as_ref().unwrap().to_string(fqn_separator);
         let class_def_2_range = class_def_2.match_info.range.clone();
-        println!("Class definition 2 range: {:?}", class_def_2_range);
         assert_eq!(
             class_def_2_fqn, "JwtController::findForGitClient",
             "Class definition FQN should be JwtController::findForGitClient"
@@ -236,7 +240,6 @@ mod tests {
         let nested_def = nested_defs.first().unwrap();
         let nested_def_fqn = nested_def.fqn.as_ref().unwrap().to_string(fqn_separator);
         let nested_def_range = nested_def.match_info.range.clone();
-        println!("Nested definition range: {:?}", nested_def_range);
         assert_eq!(
             nested_def_fqn, "withNestedDeclaration::nested",
             "Nested definition FQN should be withNestedDeclaration::nested"
@@ -267,10 +270,6 @@ mod tests {
             .unwrap()
             .to_string(fqn_separator);
         let mixed_nesting_def_range = mixed_nesting_def.match_info.range.clone();
-        println!(
-            "Mixed nesting definition range: {:?}",
-            mixed_nesting_def_range
-        );
         assert_eq!(
             mixed_nesting_def_fqn, "mixedNesting",
             "Mixed nesting definition FQN should be mixedNesting"
@@ -464,7 +463,6 @@ mod tests {
         );
 
         let namespaces = result.definitions_of_type(&DefinitionType::Namespace);
-        println!("Namespaces: {:?}", namespaces.len());
         print_definitions(&namespaces);
         // Namespace definition FQN: "MyNamespace"
         let namespace_defs = result.definitions_by_name("MyNamespace");
