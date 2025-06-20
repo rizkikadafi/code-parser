@@ -11,6 +11,7 @@ pub mod kotlin;
 pub mod parser;
 pub mod python;
 pub mod ruby;
+pub mod java;
 pub mod rules;
 pub mod typescript;
 pub mod utils;
