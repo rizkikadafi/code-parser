@@ -1,3 +1,25 @@
+# [0.2.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.1.0...v0.2.0) (2025-06-20)
+
+
+### Bug Fixes
+
+* **ci:** add artifact fetcher to combine benchmark results ([4fe6c2a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/4fe6c2a2716dc2a8f3d328844c014a8367ec25b3))
+* **ruby:** expand FQN ranges to cover full definitions ([754870a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/754870a9712e6a4c4e7120783144c08fd8d9c6bc))
+
+
+### Features
+
+* **chunker:** initial code parsing chunker ([b2c087c](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/b2c087cd1f97e3a9cdac706e482a14d96933a5fa))
+* **csharp:** add C# definitions ([7ce83c7](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/7ce83c7c3a03e65264b22f96286c7de76abc1616))
+* **js:** implement JS definitions ([4704f70](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/4704f700d7b493364fcc255028d6c418fe2ff4ee))
+* **kotlin:** add Kotlin definitions ([f2afb0a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/f2afb0aae1273404677e9136262b6b301e33df0b))
+* **parser:** setup initial library ([dc112e1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/dc112e19a6442a04e52cbf55b308d1cabfb5316e))
+* **py:** added parsing for Python definitions ([fbdffcf](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/fbdffcfe1f5c8eff09ab1f906688a13712894641))
+* **ruby:** implement ruby definitions ([99d241b](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/99d241b530f21a12c21056bd5b8cb7d165a431fc))
+* **ts:** support for TS specific definitions + TS tests ([68e1781](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/68e1781c606c64180a394090cff500480a34282c))
+* **ts:** use ast-grep TS parser for both JS and TS ([b18e6e0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/b18e6e0d2ef92898cab9b1c6e1231a65a177f4dc))
+* **xtask:** add flag to skip setting a stable toolchain ([a4f8213](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/a4f821364f6669263c1c5569bbab909eb14684aa))
+
 # [0.2.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.1.0...v0.2.0) (2025-06-19)
 
 
