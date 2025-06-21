@@ -178,3 +178,229 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> CSharpNodeFqnMap {
     }
     node_fqn_map
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        parser::GenericParser,
+        utils::{Position, Range},
+        LanguageParser, SupportedLanguage,
+    };
+
+    fn assert_fqn_range(
+        code: &str,
+        name: &str,
+        expected_type: CSharpFqnPartType,
+        expected_range: Range,
+    ) {
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let ast = parser.parse(code, None).unwrap().ast;
+        let fqn_index = build_fqn_index(&ast);
+
+        println!("--- Testing for {} ---", name);
+        for (range, (node, fqn)) in &fqn_index {
+            println!(
+                "Found FQN: {:?}, range: {:?}, node kind: {}, node text: '{}'",
+                fqn.iter().map(|p| &p.node_name).collect::<Vec<_>>(),
+                range,
+                node.kind(),
+                node.text()
+            );
+        }
+
+        let found_entry = fqn_index.iter().find(|(_, (_node, fqn))| {
+            if let Some(part) = fqn.last() {
+                part.node_name == name && part.node_type == expected_type
+            } else {
+                false
+            }
+        });
+
+        match found_entry {
+            Some((range, (_node, fqn))) => {
+                assert_eq!(
+                    *range, expected_range,
+                    "Range mismatch for FQN of '{}': {:?}",
+                    name, fqn
+                );
+            }
+            None => panic!(
+                "FQN part with name '{}' and type {:?} not found in index.",
+                name, expected_type
+            ),
+        }
+    }
+
+    #[test]
+    fn test_namespace_fqn() {
+        let code = "namespace My.Test.App { }";
+        assert_fqn_range(
+            code,
+            "My.Test.App",
+            CSharpFqnPartType::Namespace,
+            Range::new(Position::new(0, 10), Position::new(0, 21), (10, 21)),
+        );
+    }
+
+    #[test]
+    fn test_class_fqn() {
+        let code = "class MyClass { }";
+        assert_fqn_range(
+            code,
+            "MyClass",
+            CSharpFqnPartType::Class,
+            Range::new(Position::new(0, 6), Position::new(0, 13), (6, 13)),
+        );
+    }
+
+    #[test]
+    fn test_interface_fqn() {
+        let code = "interface IMyInterface { }";
+        assert_fqn_range(
+            code,
+            "IMyInterface",
+            CSharpFqnPartType::Interface,
+            Range::new(Position::new(0, 10), Position::new(0, 22), (10, 22)),
+        );
+    }
+
+    #[test]
+    fn test_enum_fqn() {
+        let code = "enum MyEnum { One, Two }";
+        assert_fqn_range(
+            code,
+            "MyEnum",
+            CSharpFqnPartType::Enum,
+            Range::new(Position::new(0, 5), Position::new(0, 11), (5, 11)),
+        );
+    }
+
+    #[test]
+    fn test_struct_fqn() {
+        let code = "struct MyStruct { }";
+        assert_fqn_range(
+            code,
+            "MyStruct",
+            CSharpFqnPartType::Struct,
+            Range::new(Position::new(0, 7), Position::new(0, 15), (7, 15)),
+        );
+    }
+
+    #[test]
+    fn test_record_fqn() {
+        let code = "public record Person(string Name);";
+        assert_fqn_range(
+            code,
+            "Person",
+            CSharpFqnPartType::Record,
+            Range::new(Position::new(0, 14), Position::new(0, 20), (14, 20)),
+        );
+    }
+
+    #[test]
+    fn test_constructor_fqn() {
+        let code = "class MyClass { public MyClass() {} }";
+        assert_fqn_range(
+            code,
+            "MyClass",
+            CSharpFqnPartType::Constructor,
+            Range::new(Position::new(0, 23), Position::new(0, 30), (23, 30)),
+        );
+    }
+
+    #[test]
+    fn test_finalizer_fqn() {
+        let code = "class MyClass { ~MyClass() {} }";
+        assert_fqn_range(
+            code,
+            "MyClass",
+            CSharpFqnPartType::Finalizer,
+            Range::new(Position::new(0, 17), Position::new(0, 24), (17, 24)),
+        );
+    }
+
+    #[test]
+    fn test_delegate_fqn() {
+        let code = "public delegate void MyDelegate(int arg);";
+        assert_fqn_range(
+            code,
+            "MyDelegate",
+            CSharpFqnPartType::Delegate,
+            Range::new(Position::new(0, 21), Position::new(0, 31), (21, 31)),
+        );
+    }
+
+    #[test]
+    fn test_property_fqn() {
+        let code = "class C { public int MyProperty { get; set; } }";
+        assert_fqn_range(
+            code,
+            "MyProperty",
+            CSharpFqnPartType::Property,
+            Range::new(Position::new(0, 21), Position::new(0, 31), (21, 31)),
+        );
+    }
+
+    #[test]
+    fn test_instancemethod_fqn() {
+        let code = "class C { void MyMethod() {} }";
+        assert_fqn_range(
+            code,
+            "MyMethod",
+            CSharpFqnPartType::InstanceMethod,
+            Range::new(Position::new(0, 15), Position::new(0, 23), (15, 23)),
+        );
+    }
+
+    #[test]
+    fn test_staticmethod_fqn() {
+        let code = "class C { static void MyStaticMethod() {} }";
+        assert_fqn_range(
+            code,
+            "MyStaticMethod",
+            CSharpFqnPartType::StaticMethod,
+            Range::new(Position::new(0, 22), Position::new(0, 36), (22, 36)),
+        );
+    }
+
+    #[test]
+    fn test_lambda_fqn() {
+        let code = "class C { Action a = () => {}; }";
+        assert_fqn_range(
+            code,
+            "a",
+            CSharpFqnPartType::Lambda,
+            Range::new(Position::new(0, 17), Position::new(0, 18), (17, 18)),
+        );
+    }
+
+    #[test]
+    fn test_nested_fqn() {
+        let code = r#"
+namespace N {
+    class C {
+        void M() { }
+    }
+}
+        "#;
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let ast = parser.parse(code, None).unwrap().ast;
+        let fqn_index = build_fqn_index(&ast);
+
+        let method_entry = fqn_index
+            .iter()
+            .find(|(_, (_node, fqn))| {
+                if let Some(part) = fqn.last() {
+                    part.node_name == "M"
+                } else {
+                    false
+                }
+            })
+            .expect("Could not find method M");
+
+        let fqn = &method_entry.1 .1;
+        let fqn_parts: Vec<_> = fqn.iter().map(|p| p.node_name.as_str()).collect();
+        assert_eq!(fqn_parts, vec!["N", "C", "M"]);
+    }
+}
