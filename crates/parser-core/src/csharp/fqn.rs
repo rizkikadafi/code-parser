@@ -44,8 +44,11 @@ fn push_children_reverse<'a>(
     }
 }
 
-// node to fqn part
-fn node_to_fqn_part(node: &Node<StrDoc<SupportLang>>, kind: &str) -> Option<CSharpFqnPart> {
+// get the range of node identifier and build the fqn part
+fn node_to_fqn_part(
+    node: &Node<StrDoc<SupportLang>>,
+    kind: &str,
+) -> Option<(Range, CSharpFqnPart)> {
     match kind {
         "namespace_declaration" | "file_scoped_namespace_declaration" => {
             process_simple_node(node, CSharpFqnPartType::Namespace)
@@ -60,7 +63,7 @@ fn node_to_fqn_part(node: &Node<StrDoc<SupportLang>>, kind: &str) -> Option<CSha
         "delegate_declaration" => process_simple_node(node, CSharpFqnPartType::Delegate),
         "property_declaration" => process_simple_node(node, CSharpFqnPartType::Property),
         "method_declaration" => process_method_node(node),
-        "variable_declaration" => process_variable_declaration_node(node),
+        "variable_declarator" => process_variable_declarator_node(node),
         _ => None,
     }
 }
@@ -68,25 +71,25 @@ fn node_to_fqn_part(node: &Node<StrDoc<SupportLang>>, kind: &str) -> Option<CSha
 fn process_simple_node(
     node: &Node<StrDoc<SupportLang>>,
     node_type: CSharpFqnPartType,
-) -> Option<CSharpFqnPart> {
+) -> Option<(Range, CSharpFqnPart)> {
     let identifier_node = node.field("name")?;
     let name = identifier_node.text().into_owned();
-    Some(CSharpFqnPart {
-        node_type,
-        node_name: name,
-        range: node_to_range(node),
-        metadata: None,
-    })
+    Some((
+        node_to_range(&identifier_node),
+        CSharpFqnPart {
+            node_type,
+            node_name: name,
+            range: node_to_range(node),
+            metadata: None,
+        },
+    ))
 }
 
-fn process_variable_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
-    // Look for variable_declarator child that contains a lambda_expression
-    let variable_declarator = node
-        .children()
-        .find(|child| child.kind() == "variable_declarator")?;
-
+fn process_variable_declarator_node(
+    node: &Node<StrDoc<SupportLang>>,
+) -> Option<(Range, CSharpFqnPart)> {
     // Check if this variable declarator contains a lambda_expression
-    let has_lambda = variable_declarator
+    let has_lambda = node
         .children()
         .any(|child| child.kind() == "lambda_expression");
 
@@ -97,15 +100,18 @@ fn process_variable_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option
     let identifier_node = node.field("name")?;
     let name = identifier_node.text().into_owned();
 
-    Some(CSharpFqnPart {
-        node_type: CSharpFqnPartType::Lambda,
-        node_name: name,
-        range: node_to_range(node),
-        metadata: None,
-    })
+    Some((
+        node_to_range(&identifier_node),
+        CSharpFqnPart {
+            node_type: CSharpFqnPartType::Lambda,
+            node_name: name,
+            range: node_to_range(node),
+            metadata: None,
+        },
+    ))
 }
 
-fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
+fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<(Range, CSharpFqnPart)> {
     // Check if method has static modifier
     let has_static_modifier = node
         .children()
@@ -115,19 +121,22 @@ fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart
 
     let name = identifier_node.text().into_owned();
 
-    Some(CSharpFqnPart {
-        node_type: if has_static_modifier {
-            CSharpFqnPartType::StaticMethod
-        } else {
-            CSharpFqnPartType::InstanceMethod
+    Some((
+        node_to_range(&identifier_node),
+        CSharpFqnPart {
+            node_type: if has_static_modifier {
+                CSharpFqnPartType::StaticMethod
+            } else {
+                CSharpFqnPartType::InstanceMethod
+            },
+            node_name: name,
+            range: node_to_range(node),
+            metadata: None,
         },
-        node_name: name,
-        range: node_to_range(node),
-        metadata: None,
-    })
+    ))
 }
 
-fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
+fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<(Range, CSharpFqnPart)> {
     let node_kind = node.kind();
     let kind_str = node_kind.as_ref();
     node_to_fqn_part(node, kind_str)
@@ -147,7 +156,7 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> CSharpNodeFqnMap {
 
     while let Some(node_option) = stack.pop() {
         if let Some(node) = node_option {
-            if let Some(fqn_part) = process_node(&node) {
+            if let Some((range, fqn_part)) = process_node(&node) {
                 current_scope.push(fqn_part);
 
                 // add a None to the stack to indicate the end of the scope
@@ -155,8 +164,6 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> CSharpNodeFqnMap {
 
                 // add all children to the stack in reverse order
                 push_children_reverse(&node, &mut stack);
-
-                let range = node_to_range(&node);
 
                 // add the fqn to the map
                 node_fqn_map.insert(range, (node, Arc::new(current_scope.clone())));

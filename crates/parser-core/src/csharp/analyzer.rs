@@ -18,7 +18,28 @@ impl CSharpAnalyzer {
         parser_result: &ParseResult,
     ) -> crate::Result<CSharpAnalysisResult> {
         let fqn_index = build_fqn_index(&parser_result.ast);
+
+        // print range -> fqn map
+        fqn_index.iter().for_each(|(range, (_node, fqn))| {
+            println!("\n\nRange: {:?}\nFQN: {:?}", range, fqn);
+        });
+
         let definitions = find_definitions(matches, &fqn_index);
+
+        definitions
+            .iter()
+            .map(|d| {
+                let name = d.name.clone();
+                let fqn = d.fqn.as_ref().map(|fqn| fqn.as_ref());
+                (name, fqn)
+            })
+            .for_each(|name_fqn| {
+                if let Some(fqn) = name_fqn.1 {
+                    println!("Name: {}\nFQN: {:?}", name_fqn.0, fqn);
+                } else {
+                    println!("Name: {}\nNo FQN", name_fqn.0);
+                }
+            });
 
         Ok(CSharpAnalysisResult::new(definitions))
     }
