@@ -419,9 +419,9 @@ suspend fun main() {
     let analysis_result = analyzer.analyze(&matches, &parse_result).unwrap();
 
     let _definition_count = analysis_result.definitions.len();
-    let _counts_by_type = analysis_result.count_by_type();
+    let _counts_by_type = analysis_result.count_definitions_by_type();
     let _definitions_with_fqn = analysis_result.definitions_with_fqn();
-    let _fqn_strings = analysis_result.kotlin_fqn_strings();
+    let _fqn_strings = analysis_result.kotlin_definition_fqn_strings();
     let _definition_names = analysis_result.definition_names();
 
     println!(
