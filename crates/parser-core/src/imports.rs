@@ -27,6 +27,7 @@ pub struct ImportIdentifier {
 ///
 /// ```rust
 /// use parser_core::imports::ImportedSymbolInfo;
+/// use parser_core::python::fqn::PythonFqn;
 ///
 /// // For a language-specific import type
 /// #[derive(Debug, Clone, PartialEq)]
@@ -38,7 +39,6 @@ pub struct ImportIdentifier {
 ///     Wildcard,                  // from module import *
 ///     RelativeFromImport,        // from .. import symbol
 ///     AliasedRelativeFromImport, // from .. import symbol as alias
-///     AliasedRelativeImport,     // import .module as alias (uncommon)
 /// }
 ///
 /// // Python-specific import with Python FQN
