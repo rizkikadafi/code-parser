@@ -15,7 +15,6 @@ pub mod meta_vars {
     pub const ANNOTATION_DECLARATION_DEF_NAME: &str = "ANNOTATION_DECLARATION_DEF_NAME";
     pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
     pub const CONSTRUCTOR_DEF_NAME: &str = "CONSTRUCTOR_DEF_NAME";
-    pub const COMPACT_CONSTRUCTOR_DEF_NAME: &str = "COMPACT_CONSTRUCTOR_DEF_NAME";
 }
 
 /// Configuration for extracting different types of definitions

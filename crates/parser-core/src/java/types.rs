@@ -22,7 +22,6 @@ pub enum JavaFqnPartType {
     AnnotationDeclaration,
     Method,
     Constructor,
-    CompactConstructor,
     Package,
 }
 
