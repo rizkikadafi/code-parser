@@ -13,12 +13,8 @@ use crate::AnalysisResult;
 /// Generic Definition Information structure
 ///
 /// This represents a definition found in source code with its metadata.
-/// It is generic over both the definition type (`T`) and the FQN type (`F`)
-/// to allow language-specific implementations while maintaining a common structure.
-///
-/// # Type Parameters
-/// - `T`: The definition type enum (language-specific)
-/// - `F`: The FQN type (defaults to `Fqn<String>` but can be language-specific)
+/// It is generic over both the definition type and the FQN type to allow 
+/// language-specific implementations while maintaining a common structure.
 ///
 /// # Examples
 ///
@@ -41,20 +37,20 @@ use crate::AnalysisResult;
 /// type RubyDefinitionInfo = DefinitionInfo<RubyDefinitionType, RubyFqn>;
 /// ```
 #[derive(Debug, Clone)]
-pub struct DefinitionInfo<T, F = Fqn<String>> {
+pub struct DefinitionInfo<DefinitionType, FqnType = Fqn<String>> {
     /// The type of definition (class, method, etc.) - language-specific
-    pub definition_type: T,
+    pub definition_type: DefinitionType,
     /// The name of the definition
     pub name: String,
     /// The fully qualified name of the definition (language-specific)
-    pub fqn: Option<F>,
+    pub fqn: Option<FqnType>,
     /// The match information from the rule engine
     pub match_info: MatchInfo,
 }
 
-impl<T, F> DefinitionInfo<T, F> {
+impl<DefinitionType, FqnType> DefinitionInfo<DefinitionType, FqnType> {
     /// Create a new definition info with the specified parameters
-    pub fn new(definition_type: T, name: String, fqn: Option<F>, match_info: MatchInfo) -> Self {
+    pub fn new(definition_type: DefinitionType, name: String, fqn: Option<FqnType>, match_info: MatchInfo) -> Self {
         Self {
             definition_type,
             name,
@@ -75,44 +71,44 @@ pub trait DefinitionTypeInfo {
 ///
 /// This trait provides common operations for working with collections of definitions,
 /// allowing for easy filtering and searching of definitions by type or name.
-pub trait DefinitionLookup<T, F> {
+pub trait DefinitionLookup<FqnType, DefinitionType, ImportType> {
     /// Get definitions of a specific type
-    fn definitions_of_type(&self, def_type: &T) -> Vec<&DefinitionInfo<T, F>>;
+    fn definitions_of_type(&self, def_type: &DefinitionType) -> Vec<&DefinitionInfo<DefinitionType, FqnType>>;
 
     /// Get definitions by name (case-sensitive)
-    fn definitions_by_name(&self, name: &str) -> Vec<&DefinitionInfo<T, F>>;
+    fn definitions_by_name(&self, name: &str) -> Vec<&DefinitionInfo<DefinitionType, FqnType>>;
 
     /// Count definitions by type
-    fn count_definitions_by_type(&self) -> HashMap<T, usize>
+    fn count_definitions_by_type(&self) -> HashMap<DefinitionType, usize>
     where
-        T: Clone + std::hash::Hash + Eq;
+        DefinitionType: Clone + std::hash::Hash + Eq;
 
     /// Get all definition names
     fn definition_names(&self) -> Vec<&str>;
 
     /// Get all definitions with FQNs
-    fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo<T, F>>;
+    fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo<DefinitionType, FqnType>>;
 }
 
-impl<T, F> DefinitionLookup<T, F> for AnalysisResult<T, F>
+impl<FqnType, DefinitionType, ImportType> DefinitionLookup<FqnType, DefinitionType, ImportType> for AnalysisResult<FqnType, DefinitionType, ImportType>
 where
-    T: PartialEq + Clone + std::hash::Hash + Eq,
+    DefinitionType: PartialEq + Clone + std::hash::Hash + Eq,
 {
-    fn definitions_of_type(&self, def_type: &T) -> Vec<&DefinitionInfo<T, F>> {
+    fn definitions_of_type(&self, def_type: &DefinitionType) -> Vec<&DefinitionInfo<DefinitionType, FqnType>> {
         self.definitions
             .iter()
             .filter(|def| &def.definition_type == def_type)
             .collect()
     }
 
-    fn definitions_by_name(&self, name: &str) -> Vec<&DefinitionInfo<T, F>> {
+    fn definitions_by_name(&self, name: &str) -> Vec<&DefinitionInfo<DefinitionType, FqnType>> {
         self.definitions
             .iter()
             .filter(|def| def.name == name)
             .collect()
     }
 
-    fn count_definitions_by_type(&self) -> HashMap<T, usize> {
+    fn count_definitions_by_type(&self) -> HashMap<DefinitionType, usize> {
         let mut counts = HashMap::new();
         for def in &self.definitions {
             *counts.entry(def.definition_type.clone()).or_insert(0) += 1;
@@ -127,7 +123,7 @@ where
             .collect()
     }
 
-    fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo<T, F>> {
+    fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo<DefinitionType, FqnType>> {
         self.definitions
             .iter()
             .filter(|def| def.fqn.is_some())

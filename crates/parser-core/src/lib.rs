@@ -5,6 +5,7 @@
 
 pub mod analyzer;
 pub mod definitions;
+pub mod imports;
 pub mod fqn;
 pub mod parser;
 pub mod python;
