@@ -6,8 +6,8 @@
 pub mod analyzer;
 pub mod csharp;
 pub mod definitions;
-pub mod imports;
 pub mod fqn;
+pub mod imports;
 pub mod kotlin;
 pub mod parser;
 pub mod python;

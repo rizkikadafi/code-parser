@@ -23,7 +23,10 @@ impl TypeScriptAnalyzer {
         let definitions = find_definitions(matches, &ts_node_fqn_map);
         let imports = Vec::new();
 
-        Ok(TypeScriptAnalysisResult { definitions, imports })
+        Ok(TypeScriptAnalysisResult {
+            definitions,
+            imports,
+        })
     }
 }
 

@@ -13,7 +13,7 @@ use crate::AnalysisResult;
 /// Generic Definition Information structure
 ///
 /// This represents a definition found in source code with its metadata.
-/// It is generic over both the definition type and the FQN type to allow 
+/// It is generic over both the definition type and the FQN type to allow
 /// language-specific implementations while maintaining a common structure.
 ///
 /// # Examples
@@ -50,7 +50,12 @@ pub struct DefinitionInfo<DefinitionType, FqnType = Fqn<String>> {
 
 impl<DefinitionType, FqnType> DefinitionInfo<DefinitionType, FqnType> {
     /// Create a new definition info with the specified parameters
-    pub fn new(definition_type: DefinitionType, name: String, fqn: Option<FqnType>, match_info: MatchInfo) -> Self {
+    pub fn new(
+        definition_type: DefinitionType,
+        name: String,
+        fqn: Option<FqnType>,
+        match_info: MatchInfo,
+    ) -> Self {
         Self {
             definition_type,
             name,
@@ -73,7 +78,10 @@ pub trait DefinitionTypeInfo {
 /// allowing for easy filtering and searching of definitions by type or name.
 pub trait DefinitionLookup<FqnType, DefinitionType, ImportType> {
     /// Get definitions of a specific type
-    fn definitions_of_type(&self, def_type: &DefinitionType) -> Vec<&DefinitionInfo<DefinitionType, FqnType>>;
+    fn definitions_of_type(
+        &self,
+        def_type: &DefinitionType,
+    ) -> Vec<&DefinitionInfo<DefinitionType, FqnType>>;
 
     /// Get definitions by name (case-sensitive)
     fn definitions_by_name(&self, name: &str) -> Vec<&DefinitionInfo<DefinitionType, FqnType>>;
@@ -90,11 +98,15 @@ pub trait DefinitionLookup<FqnType, DefinitionType, ImportType> {
     fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo<DefinitionType, FqnType>>;
 }
 
-impl<FqnType, DefinitionType, ImportType> DefinitionLookup<FqnType, DefinitionType, ImportType> for AnalysisResult<FqnType, DefinitionType, ImportType>
+impl<FqnType, DefinitionType, ImportType> DefinitionLookup<FqnType, DefinitionType, ImportType>
+    for AnalysisResult<FqnType, DefinitionType, ImportType>
 where
     DefinitionType: PartialEq + Clone + std::hash::Hash + Eq,
 {
-    fn definitions_of_type(&self, def_type: &DefinitionType) -> Vec<&DefinitionInfo<DefinitionType, FqnType>> {
+    fn definitions_of_type(
+        &self,
+        def_type: &DefinitionType,
+    ) -> Vec<&DefinitionInfo<DefinitionType, FqnType>> {
         self.definitions
             .iter()
             .filter(|def| &def.definition_type == def_type)

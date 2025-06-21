@@ -35,7 +35,9 @@ impl<FqnType, DefinitionType, ImportType> Analyzer<DefinitionType, FqnType, Impo
     }
 }
 
-impl<FqnType, DefinitionType, ImportType> Default for Analyzer<FqnType, DefinitionType, ImportType> {
+impl<FqnType, DefinitionType, ImportType> Default
+    for Analyzer<FqnType, DefinitionType, ImportType>
+{
     fn default() -> Self {
         Self::new()
     }
@@ -47,8 +49,14 @@ where
     ImportType: Clone + PartialEq + Eq + std::hash::Hash,
 {
     /// Create a new analysis result
-    pub fn new(definitions: Vec<DefinitionInfo<DefinitionType, FqnType>>, imports: Vec<ImportedSymbolInfo<ImportType, FqnType>>) -> Self {
-        Self { definitions, imports }
+    pub fn new(
+        definitions: Vec<DefinitionInfo<DefinitionType, FqnType>>,
+        imports: Vec<ImportedSymbolInfo<ImportType, FqnType>>,
+    ) -> Self {
+        Self {
+            definitions,
+            imports,
+        }
     }
 
     /// Get FQN strings for all definitions that have them

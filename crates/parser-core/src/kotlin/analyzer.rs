@@ -21,7 +21,10 @@ impl KotlinAnalyzer {
         let definitions = find_definitions(matches, &node_fqn_map);
         let imports = Vec::new();
 
-        Ok(KotlinAnalyzerResult { definitions, imports })
+        Ok(KotlinAnalyzerResult {
+            definitions,
+            imports,
+        })
     }
 }
 
