@@ -1,0 +1,298 @@
+use crate::analyzer::{AnalysisResult, Analyzer};
+use crate::csharp::definitions::{find_definitions, CSharpDefinitionType};
+use crate::csharp::fqn::{build_fqn_index, CSharpFqn};
+use crate::rules::MatchWithNodes;
+use crate::ParseResult;
+
+/// Type alias for CSharp-specific analyzer
+pub type CSharpAnalyzer = Analyzer<CSharpDefinitionType, CSharpFqn>;
+
+/// Type alias for CSharp-specific analysis result
+pub type CSharpAnalysisResult = AnalysisResult<CSharpDefinitionType, CSharpFqn>;
+
+impl CSharpAnalyzer {
+    /// Analyze CSharp code and extract definitions with FQN computation
+    pub fn analyze(
+        &self,
+        matches: &[MatchWithNodes],
+        parser_result: &ParseResult,
+    ) -> crate::Result<CSharpAnalysisResult> {
+        let fqn_index = build_fqn_index(&parser_result.ast);
+        let definitions = find_definitions(matches, &fqn_index);
+
+        Ok(CSharpAnalysisResult::new(definitions))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        csharp::analyzer::CSharpAnalyzer, parser::GenericParser, rules::run_rules,
+        DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage,
+    };
+
+    use super::*;
+
+    #[test]
+    fn test_comprehensive_definitions_fixture() {
+        let analyzer = CSharpAnalyzer::new();
+        let fixture_path = "src/csharp/fixtures/ComprehensiveCSharp.cs";
+        let csharp_code = std::fs::read_to_string(fixture_path)
+            .expect("Should be able to read ComprehensiveCSharp.cs fixture");
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let parse_result = parser.parse(&csharp_code, Some(fixture_path)).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::CSharp);
+        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
+
+        let result = analyzer.analyze(&matches, &parse_result).unwrap();
+
+        println!(
+            "ComprehensiveCSharp.cs analyzer counts: {:?}",
+            result.count_by_type()
+        );
+
+        // Test that all major definition types are found
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Namespace)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Class)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Interface)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Struct)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Enum)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Record)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Property)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::InstanceMethod)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Constructor)
+            .is_empty());
+
+        // Validate the file-scoped namespace
+        validate_definition_exists(
+            &result,
+            "ComprehensiveLanguageFeatures",
+            CSharpDefinitionType::Namespace,
+        );
+
+        // Validate interfaces with different features
+        validate_definition_exists(&result, "IBasicInterface", CSharpDefinitionType::Interface);
+        validate_definition_exists(
+            &result,
+            "IGenericInterface",
+            CSharpDefinitionType::Interface,
+        );
+        validate_definition_exists(&result, "IModernInterface", CSharpDefinitionType::Interface);
+        validate_definition_exists(&result, "INestedInterface", CSharpDefinitionType::Interface);
+
+        // Validate enums (simple, flags, and nested)
+        validate_definition_exists(&result, "SimpleEnum", CSharpDefinitionType::Enum);
+        validate_definition_exists(&result, "FlagsEnum", CSharpDefinitionType::Enum);
+        validate_definition_exists(&result, "NestedEnum", CSharpDefinitionType::Enum);
+
+        // Validate structs (simple, record, readonly, ref, and nested)
+        validate_definition_exists(&result, "SimpleStruct", CSharpDefinitionType::Struct);
+        validate_definition_exists(&result, "ImmutablePoint", CSharpDefinitionType::Struct);
+        validate_definition_exists(&result, "SpanWrapper", CSharpDefinitionType::Struct);
+        validate_definition_exists(&result, "NestedStruct", CSharpDefinitionType::Struct);
+
+        // Validate records (basic, positional, with inheritance, and custom equality)
+        validate_definition_exists(&result, "Person", CSharpDefinitionType::Record);
+        validate_definition_exists(&result, "Employee", CSharpDefinitionType::Record);
+        validate_definition_exists(&result, "Point", CSharpDefinitionType::Record);
+        validate_definition_exists(&result, "CustomRecord", CSharpDefinitionType::Record);
+
+        // Validate classes (attribute, abstract, sealed, generic, partial, static, nested, and specialized)
+        validate_definition_exists(&result, "CustomAttribute", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "AbstractBase", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "SealedClass", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "GenericClass", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "PartialClass", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "FeatureDemonstration", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "NestedClass", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "LambdaExamples", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "ExceptionExamples", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "CustomException", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "LinqExamples", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "UnsafeExamples", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "PreprocessorExamples", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "Program", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "FileLocalClass", CSharpDefinitionType::Class);
+
+        // Validate properties (auto, init-only, required, computed, mixed access, static, abstract)
+        validate_definition_exists(&result, "AutoProperty", CSharpDefinitionType::Property);
+        validate_definition_exists(&result, "InitOnlyProperty", CSharpDefinitionType::Property);
+        validate_definition_exists(&result, "RequiredProperty", CSharpDefinitionType::Property);
+        validate_definition_exists(
+            &result,
+            "PropertyWithBackingField",
+            CSharpDefinitionType::Property,
+        );
+        validate_definition_exists(&result, "ComputedProperty", CSharpDefinitionType::Property);
+        validate_definition_exists(
+            &result,
+            "MixedAccessProperty",
+            CSharpDefinitionType::Property,
+        );
+        validate_definition_exists(&result, "StaticProperty", CSharpDefinitionType::Property);
+        validate_definition_exists(&result, "AbstractProperty", CSharpDefinitionType::Property);
+
+        // Validate instance methods (interface implementations, overrides, async, generic, expression-bodied)
+        validate_definition_exists(
+            &result,
+            "AbstractMethod",
+            CSharpDefinitionType::InstanceMethod,
+        );
+        validate_definition_exists(&result, "Method", CSharpDefinitionType::InstanceMethod);
+        validate_definition_exists(&result, "GetValue", CSharpDefinitionType::InstanceMethod);
+        validate_definition_exists(&result, "SetValue", CSharpDefinitionType::InstanceMethod);
+        validate_definition_exists(&result, "AsyncMethod", CSharpDefinitionType::InstanceMethod);
+        validate_definition_exists(
+            &result,
+            "ExpressionBodiedMethod",
+            CSharpDefinitionType::InstanceMethod,
+        );
+        validate_definition_exists(
+            &result,
+            "ParameterModifiers",
+            CSharpDefinitionType::InstanceMethod,
+        );
+        validate_definition_exists(
+            &result,
+            "PatternMatchingExamples",
+            CSharpDefinitionType::InstanceMethod,
+        );
+
+        // Validate static methods (entry points and utility methods)
+        validate_definition_exists(&result, "Main", CSharpDefinitionType::StaticMethod);
+        validate_definition_exists(&result, "MainAsync", CSharpDefinitionType::StaticMethod);
+        validate_definition_exists(
+            &result,
+            "ExtensionMethod",
+            CSharpDefinitionType::StaticMethod,
+        );
+        validate_definition_exists(
+            &result,
+            "StaticAbstractMethod",
+            CSharpDefinitionType::StaticMethod,
+        );
+
+        // Validate constructors are found across different classes
+        let constructors = result.definitions_of_type(&CSharpDefinitionType::Constructor);
+        assert!(
+            constructors.len() > 3,
+            "Should find multiple constructors, found {}",
+            constructors.len()
+        );
+
+        // Validate nested and file-local definitions
+        validate_definition_exists(
+            &result,
+            "NestedMethod",
+            CSharpDefinitionType::InstanceMethod,
+        );
+        validate_definition_exists(
+            &result,
+            "NestedInterfaceMethod",
+            CSharpDefinitionType::InstanceMethod,
+        );
+        validate_definition_exists(
+            &result,
+            "FileLocalMethod",
+            CSharpDefinitionType::InstanceMethod,
+        );
+
+        // Validate lambda definitions
+        validate_definition_exists(&result, "square", CSharpDefinitionType::Lambda);
+        validate_definition_exists(&result, "print", CSharpDefinitionType::Lambda);
+        validate_definition_exists(&result, "add", CSharpDefinitionType::Lambda);
+
+        // Validate that we found the finalizer/destructor
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Finalizer)
+            .is_empty());
+    }
+
+    #[test]
+    fn test_definition_grouping_and_filtering() {
+        let analyzer = CSharpAnalyzer::new();
+        let fixture_path = "src/csharp/fixtures/ComprehensiveCSharp.cs";
+        let csharp_code = std::fs::read_to_string(fixture_path)
+            .expect("Should be able to read ComprehensiveCSharp.cs fixture");
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let parse_result = parser.parse(&csharp_code, Some(fixture_path)).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::CSharp);
+        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
+
+        let result = analyzer.analyze(&matches, &parse_result).unwrap();
+
+        // Test that we can filter definitions by type and they're not empty
+        for definition_type in [
+            CSharpDefinitionType::Namespace,
+            CSharpDefinitionType::Class,
+            CSharpDefinitionType::Interface,
+            CSharpDefinitionType::Struct,
+            CSharpDefinitionType::Enum,
+            CSharpDefinitionType::Record,
+            CSharpDefinitionType::Property,
+            CSharpDefinitionType::InstanceMethod,
+            CSharpDefinitionType::Constructor,
+        ] {
+            let defs = result.definitions_of_type(&definition_type);
+            assert!(
+                !defs.is_empty(),
+                "Should find {:?} definitions",
+                definition_type
+            );
+        }
+
+        // Test count_by_type returns reasonable counts
+        let counts = result.count_by_type();
+        assert!(
+            counts.get(&CSharpDefinitionType::Class).unwrap_or(&0) > &10,
+            "Should find multiple classes"
+        );
+        assert!(
+            counts
+                .get(&CSharpDefinitionType::InstanceMethod)
+                .unwrap_or(&0)
+                > &20,
+            "Should find multiple instance methods"
+        );
+        assert!(
+            counts.get(&CSharpDefinitionType::Property).unwrap_or(&0) > &10,
+            "Should find multiple properties"
+        );
+    }
+
+    fn validate_definition_exists(
+        result: &CSharpAnalysisResult,
+        name: &str,
+        expected_type: CSharpDefinitionType,
+    ) {
+        let defs = result.definitions_by_name(name);
+
+        assert!(!defs.is_empty(), "Should find {} definition", name);
+        assert!(
+            defs.iter().any(|d| d.definition_type == expected_type),
+            "Should find {} with type {:?}, found types: {:?}",
+            name,
+            expected_type,
+            defs.iter().map(|d| d.definition_type).collect::<Vec<_>>()
+        );
+    }
+}

@@ -1,21 +1,21 @@
 use crate::fqn::FQNPart;
-use crate::typescript::definitions::DefinitionType;
-use crate::utils::Range;
+use crate::typescript::types::TypeScriptDefinitionType;
+use crate::typescript::types::TypeScriptNodeFqnMap;
+use crate::utils::node_to_range;
+
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub type ByteRange = (usize, usize);
-
-pub type NodeFqnMap<'a> = HashMap<ByteRange, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
-
 /// FQN indexing and computation functionality for JS/TS
 /// This handles the core logic for building FQN maps from AST traversal
 /// Returns a tuple of (js_node_fqn_map) where:
 /// - js_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)
-pub fn build_fqn_and_node_indices<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> NodeFqnMap<'a> {
+pub fn build_fqn_and_node_indices<'a>(
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
+) -> TypeScriptNodeFqnMap<'a> {
     let mut node_fqn_map = HashMap::new();
     let mut initial_scope: Vec<FQNPart> = Vec::new(); // Start with empty scope
 
@@ -29,7 +29,7 @@ pub fn build_fqn_and_node_indices<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> 
 fn compute_fqns_and_index_recursive<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut Vec<FQNPart>,
-    node_fqn_map: &mut NodeFqnMap<'a>,
+    node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
 ) {
     // 1. Index all nodes by byte range
     // let node_range = (node.range().start, node.range().end);
@@ -44,19 +44,25 @@ fn compute_fqns_and_index_recursive<'a>(
         "class" => {
             if let Some(parent) = node.parent() {
                 let parent_kind = parent.kind();
-                let name_node = if parent_kind == "variable_declarator" {
+                let name_node = if parent_kind == "variable_declarator"
+                    || parent_kind == "public_field_definition"
+                {
                     parent.field("name")
-                } else if parent_kind == "field_definition" {
-                    parent.field("property")
                 } else {
                     None
                 };
 
                 if let Some(name_node) = name_node {
                     is_new_scope = true;
-                    let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
-                    new_scope_part =
-                        handle_named_declaration(&name_node, def_type, current_scope, node_fqn_map);
+                    let def_type =
+                        TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                    new_scope_part = handle_named_declaration(
+                        &name_node,
+                        node,
+                        def_type,
+                        current_scope,
+                        node_fqn_map,
+                    );
                 }
             }
         }
@@ -67,10 +73,16 @@ fn compute_fqns_and_index_recursive<'a>(
         | "function_declaration"
         | "generator_function_declaration" => {
             if let Some(name_node) = node.field("name") {
-                let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                let def_type =
+                    TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 is_new_scope = true;
-                new_scope_part =
-                    handle_named_declaration(&name_node, def_type, current_scope, node_fqn_map);
+                new_scope_part = handle_named_declaration(
+                    &name_node,
+                    node,
+                    def_type,
+                    current_scope,
+                    node_fqn_map,
+                );
             }
         }
 
@@ -78,19 +90,41 @@ fn compute_fqns_and_index_recursive<'a>(
         "arrow_function" | "function_expression" | "generator_function" => {
             if let Some(parent) = node.parent() {
                 let parent_kind = parent.kind();
-                let name_node = if parent_kind == "variable_declarator" {
+                let name_node = if parent_kind == "variable_declarator"
+                    || parent_kind == "public_field_definition"
+                {
                     parent.field("name")
-                } else if parent_kind == "field_definition" {
-                    parent.field("property")
                 } else {
                     None
                 };
                 if let Some(name_node) = name_node {
-                    let def_type = DefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                    let def_type =
+                        TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                     is_new_scope = true;
-                    new_scope_part =
-                        handle_named_declaration(&name_node, def_type, current_scope, node_fqn_map);
+                    new_scope_part = handle_named_declaration(
+                        &name_node,
+                        node,
+                        def_type,
+                        current_scope,
+                        node_fqn_map,
+                    );
                 }
+            }
+        }
+
+        // Capture type declarations
+        "type_alias_declaration" | "interface_declaration" | "internal_module" => {
+            if let Some(name_node) = node.field("name") {
+                let def_type =
+                    TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                is_new_scope = true;
+                new_scope_part = handle_named_declaration(
+                    &name_node,
+                    node,
+                    def_type,
+                    current_scope,
+                    node_fqn_map,
+                );
             }
         }
         _ => {}
@@ -116,9 +150,9 @@ fn compute_fqns_and_index_recursive<'a>(
 
 fn compute_metadata<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
-    definition_type: DefinitionType,
+    definition_type: TypeScriptDefinitionType,
 ) -> Option<&'a str> {
-    if definition_type == DefinitionType::Method {
+    if definition_type == TypeScriptDefinitionType::Method {
         let parent = name_node.parent().unwrap();
         if parent.text().starts_with("get ") {
             // println!("Parent text: {:?}", parent.text());
@@ -135,25 +169,27 @@ fn compute_metadata<'a>(
 /// Helper function to create and insert FQN parts for a named node
 fn handle_named_declaration<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
-    definition_type: DefinitionType,
+    definition_node: &Node<'a, StrDoc<SupportLang>>,
+    definition_type: TypeScriptDefinitionType,
     current_scope: &mut [FQNPart],
-    node_fqn_map: &mut NodeFqnMap<'a>,
+    node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
 ) -> Option<FQNPart> {
     let name = name_node.text();
     let mut fqn_parts = current_scope.to_owned();
 
     // TODO: Add metadata to FQNPart
     let _metadata = compute_metadata(name_node, definition_type);
+    let definition_range = node_to_range(definition_node);
 
     let new_part = FQNPart::new(
         definition_type.as_str().to_string(),
         name.to_string(),
-        Range::empty(),
+        definition_range,
     );
 
     fqn_parts.push(new_part.clone());
 
-    let name_range = (name_node.range().start, name_node.range().end);
+    let name_range = node_to_range(name_node);
     node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
 
     // Always return true to indicate a new scope part

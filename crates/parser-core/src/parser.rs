@@ -123,6 +123,16 @@ define_languages! {
         name: "typescript",
         extensions: ["js", "jsx", "ts", "tsx"],
         names: ["typescript", "javascript"]
+    },
+    Kotlin {
+        name: "kotlin",
+        extensions: ["kt", "kts"],
+        names: ["kotlin"]
+    },
+    CSharp {
+        name: "csharp",
+        extensions: ["cs"],
+        names: ["csharp"]
     }
 }
 

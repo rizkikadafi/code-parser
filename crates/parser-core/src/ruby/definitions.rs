@@ -1021,4 +1021,236 @@ end
             "Anonymous blocks should not be captured"
         );
     }
+
+    #[test]
+    fn test_definition_ranges_capture_entire_definitions() {
+        let code = r#"
+class User
+  def initialize(name)
+    @name = name
+  end
+
+  def self.find_by_email(email)
+    # Implementation
+  end
+end
+
+module Authentication
+  TIMEOUT = 30.minutes
+  
+  def self.authenticate(credentials)
+    # Authentication logic
+  end
+end
+
+LAMBDA_CONSTANT = lambda { |x| x * 2 }
+proc_variable = Proc.new { |data| data.process }
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+
+        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+
+        for def in &definitions {
+            let start_byte = def.match_info.range.byte_offset.0;
+            let end_byte = def.match_info.range.byte_offset.1;
+            let definition_text = &code[start_byte..end_byte];
+
+            match def.definition_type {
+                RubyDefinitionType::Class => {
+                    assert!(
+                        definition_text.trim_start().starts_with("class"),
+                        "Class definition should start with 'class', but got: '{}'",
+                        definition_text
+                    );
+                    assert!(
+                        definition_text.trim_end().ends_with("end"),
+                        "Class definition should end with 'end', but got: '{}'",
+                        definition_text
+                    );
+                }
+                RubyDefinitionType::Module => {
+                    assert!(
+                        definition_text.trim_start().starts_with("module"),
+                        "Module definition should start with 'module', but got: '{}'",
+                        definition_text
+                    );
+                    assert!(
+                        definition_text.trim_end().ends_with("end"),
+                        "Module definition should end with 'end', but got: '{}'",
+                        definition_text
+                    );
+                }
+                RubyDefinitionType::Method => {
+                    assert!(
+                        definition_text.trim_start().starts_with("def"),
+                        "Method definition should start with 'def', but got: '{}'",
+                        definition_text
+                    );
+                    assert!(
+                        definition_text.trim_end().ends_with("end"),
+                        "Method definition should end with 'end', but got: '{}'",
+                        definition_text
+                    );
+                }
+                RubyDefinitionType::SingletonMethod => {
+                    assert!(
+                        definition_text.trim_start().starts_with("def"),
+                        "Singleton method definition should start with 'def', but got: '{}'",
+                        definition_text
+                    );
+                    assert!(
+                        definition_text.trim_end().ends_with("end"),
+                        "Singleton method definition should end with 'end', but got: '{}'",
+                        definition_text
+                    );
+                }
+                RubyDefinitionType::Lambda => {
+                    assert!(
+                        definition_text.starts_with("LAMBDA_CONSTANT"),
+                        "Lambda definition should start with 'LAMBDA_CONSTANT', but got: '{}'",
+                        definition_text
+                    );
+                    assert!(
+                        definition_text.ends_with("}"),
+                        "Lambda definition should end with '}}', but got: '{}'",
+                        definition_text
+                    );
+                }
+                RubyDefinitionType::Proc => {
+                    assert!(
+                        definition_text.starts_with("proc_variable"),
+                        "Proc definition should start with 'proc_variable', but got: '{}'",
+                        definition_text
+                    );
+                    assert!(
+                        definition_text.ends_with("}"),
+                        "Proc definition should end with '}}', but got: '{}'",
+                        definition_text
+                    );
+                }
+            }
+        }
+
+        let user_class = definitions
+            .iter()
+            .find(|d| d.name == "User" && d.definition_type == RubyDefinitionType::Class);
+        assert!(user_class.is_some(), "Should find User class");
+
+        let auth_module = definitions.iter().find(|d| {
+            d.name == "Authentication" && d.definition_type == RubyDefinitionType::Module
+        });
+        assert!(auth_module.is_some(), "Should find Authentication module");
+    }
+
+    #[test]
+    fn test_nested_definition_ranges() {
+        let code = r#"
+module Outer
+  class Inner
+    def method_one
+      puts "hello"
+    end
+
+    def self.class_method
+      puts "class method"
+    end
+
+    CONSTANT = lambda do |x|
+      x.process
+    end
+  end
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+
+        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+
+        // Verify that nested definitions don't overlap incorrectly
+        for (i, def1) in definitions.iter().enumerate() {
+            for (j, def2) in definitions.iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+
+                let range1 = &def1.match_info.range.byte_offset;
+                let range2 = &def2.match_info.range.byte_offset;
+
+                // Check if ranges overlap incorrectly
+                let overlaps = !(range1.1 <= range2.0 || range2.1 <= range1.0);
+
+                if overlaps {
+                    // If they overlap, one should be completely contained within the other
+                    let def1_contains_def2 = range1.0 <= range2.0 && range2.1 <= range1.1;
+                    let def2_contains_def1 = range2.0 <= range1.0 && range1.1 <= range2.1;
+
+                    assert!(
+                        def1_contains_def2 || def2_contains_def1,
+                        "Definitions {} ({:?}) and {} ({:?}) have invalid overlapping ranges: {}-{} vs {}-{}",
+                        def1.name, def1.definition_type, def2.name, def2.definition_type,
+                        range1.0, range1.1, range2.0, range2.1
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_single_line_definition_ranges() {
+        let code = r#"
+class SingleLine; end
+module SingleMod; end
+def single_method; end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+
+        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+
+        for def in &definitions {
+            let start_byte = def.match_info.range.byte_offset.0;
+            let end_byte = def.match_info.range.byte_offset.1;
+            let definition_text = &code[start_byte..end_byte];
+
+            println!("Single-line definition {}: '{}'", def.name, definition_text);
+
+            match def.definition_type {
+                RubyDefinitionType::Class => {
+                    assert!(
+                        definition_text.contains("class") && definition_text.contains("end"),
+                        "Single-line class should contain both 'class' and 'end': '{}'",
+                        definition_text
+                    );
+                }
+                RubyDefinitionType::Module => {
+                    assert!(
+                        definition_text.contains("module") && definition_text.contains("end"),
+                        "Single-line module should contain both 'module' and 'end': '{}'",
+                        definition_text
+                    );
+                }
+                RubyDefinitionType::Method => {
+                    assert!(
+                        definition_text.contains("def") && definition_text.contains("end"),
+                        "Single-line method should contain both 'def' and 'end': '{}'",
+                        definition_text
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
 }
