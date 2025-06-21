@@ -128,7 +128,7 @@ fn find_fqn_for_definition<'a>(
     match_item: &MatchWithNodes,
     node_fqn_map: &'a JavaNodeFqnMap,
 ) -> Option<&'a JavaFqn> {
-    let range = match_item.match_info.range.clone();
+    let range = match_item.match_info.range;
 
     node_fqn_map.get(&range).map(|(_, fqn)| fqn)
 }
