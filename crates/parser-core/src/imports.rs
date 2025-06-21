@@ -12,9 +12,9 @@ use crate::AnalysisResult;
 #[derive(Debug, Clone)]
 pub struct ImportIdentifier {
     /// Original name, e.g. "foo" in `from module import foo as bar`
-    pub name: String, 
+    pub name: String,
     /// Alias, e.g. "bar" in `from module import foo as bar`
-    pub alias: Option<String>
+    pub alias: Option<String>,
 }
 
 /// Generic imported symbol information structure
