@@ -37,6 +37,11 @@ path = "benches/criterion/parser_benchmark_kotlin_e2e.rs"
 harness = false
 
 [[bench]]
+name = "parser_benchmark_java_e2e"
+path = "benches/criterion/parser_benchmark_java_e2e.rs"
+harness = false
+
+[[bench]]
 name = "parser_benchmark_csharp_e2e"
 path = "benches/criterion/parser_benchmark_csharp_e2e.rs"
 harness = false
@@ -50,6 +55,11 @@ harness = false
 [[bench]]
 name = "parser_flamegraph_kotlin"
 path = "benches/flamegraph/parser_flamegraph_kotlin.rs"
+harness = false
+
+[[bench]]
+name = "parser_flamegraph_java"
+path = "benches/flamegraph/parser_flamegraph_java.rs"
 harness = false
 
 [[bench]]
