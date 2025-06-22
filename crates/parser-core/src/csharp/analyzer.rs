@@ -5,10 +5,10 @@ use crate::rules::MatchWithNodes;
 use crate::ParseResult;
 
 /// Type alias for CSharp-specific analyzer
-pub type CSharpAnalyzer = Analyzer<CSharpDefinitionType, CSharpFqn>;
+pub type CSharpAnalyzer = Analyzer<CSharpFqn, CSharpDefinitionType>;
 
 /// Type alias for CSharp-specific analysis result
-pub type CSharpAnalysisResult = AnalysisResult<CSharpDefinitionType, CSharpFqn>;
+pub type CSharpAnalysisResult = AnalysisResult<CSharpFqn, CSharpDefinitionType>;
 
 impl CSharpAnalyzer {
     /// Analyze CSharp code and extract definitions with FQN computation
@@ -19,8 +19,9 @@ impl CSharpAnalyzer {
     ) -> crate::Result<CSharpAnalysisResult> {
         let fqn_index = build_fqn_index(&parser_result.ast);
         let definitions = find_definitions(matches, &fqn_index);
+        let imports = Vec::new();
 
-        Ok(CSharpAnalysisResult::new(definitions))
+        Ok(CSharpAnalysisResult::new(definitions, imports))
     }
 }
 
@@ -49,7 +50,7 @@ mod tests {
 
         println!(
             "ComprehensiveCSharp.cs analyzer counts: {:?}",
-            result.count_by_type()
+            result.count_definitions_by_type()
         );
 
         // Test that all major definition types are found
@@ -260,8 +261,8 @@ mod tests {
             );
         }
 
-        // Test count_by_type returns reasonable counts
-        let counts = result.count_by_type();
+        // Test count_definitions_by_type returns reasonable counts
+        let counts = result.count_definitions_by_type();
         assert!(
             counts.get(&CSharpDefinitionType::Class).unwrap_or(&0) > &10,
             "Should find multiple classes"

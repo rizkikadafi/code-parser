@@ -8,9 +8,8 @@ use crate::{
     AnalysisResult, Analyzer, ParseResult, Result,
 };
 
-pub type KotlinAnalyzer = Analyzer<KotlinDefinitionType, KotlinFqn>;
-
-pub type KotlinAnalyzerResult = AnalysisResult<KotlinDefinitionType, KotlinFqn>;
+pub type KotlinAnalyzer = Analyzer<KotlinFqn, KotlinDefinitionType>;
+pub type KotlinAnalyzerResult = AnalysisResult<KotlinFqn, KotlinDefinitionType>;
 
 impl KotlinAnalyzer {
     pub fn analyze(
@@ -20,14 +19,18 @@ impl KotlinAnalyzer {
     ) -> Result<KotlinAnalyzerResult> {
         let node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
         let definitions = find_definitions(matches, &node_fqn_map);
+        let imports = Vec::new();
 
-        Ok(KotlinAnalyzerResult { definitions })
+        Ok(KotlinAnalyzerResult {
+            definitions,
+            imports,
+        })
     }
 }
 
 impl KotlinAnalyzerResult {
-    pub fn kotlin_fqn_strings(&self) -> Vec<String> {
-        self.fqn_strings(kotlin_fqn_to_string)
+    pub fn kotlin_definition_fqn_strings(&self) -> Vec<String> {
+        self.definition_fqn_strings(kotlin_fqn_to_string)
     }
 }
 
@@ -112,7 +115,7 @@ mod tests {
 
         println!(
             "ComprehensiveKotlinDefinitions.kt analyzer counts: {:?}",
-            result.count_by_type()
+            result.count_definitions_by_type()
         );
 
         validate_definition_exists(&result, "Disposable", KotlinDefinitionType::AnnotationClass);

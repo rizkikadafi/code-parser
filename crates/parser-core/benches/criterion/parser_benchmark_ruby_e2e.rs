@@ -322,8 +322,8 @@ fn bench_different_complexity(c: &mut Criterion, code_samples: &Vec<(&str, &str)
 
                     black_box((
                         analysis_result.definitions.len(),
-                        analysis_result.count_by_type().len(),
-                        analysis_result.ruby_fqn_strings().len(),
+                        analysis_result.count_definitions_by_type().len(),
+                        analysis_result.ruby_definition_fqn_strings().len(),
                     ))
                 },
                 BatchSize::SmallInput,
