@@ -39,6 +39,14 @@ Please review these reports and ensure that the changes do not negatively impact
 
 <!-- BENCHMARK_COMMENT_MARKER -->"
 
+create_new_comment() {
+  echo "Creating a new comment..."
+  glab api "/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}/notes" \
+    -X POST \
+    -f "body=${COMMENT_BODY}"
+  echo "Comment posted successfully."
+}
+
 echo "Logging into GitLab..."
 glab auth login --hostname "$CI_SERVER_HOST" --token "$GITLAB_TOKEN"
 
@@ -54,15 +62,18 @@ else
 fi
 
 if [ -n "$EXISTING_NOTE_ID" ]; then
-  echo "Found existing benchmark comment (Note ID: $EXISTING_NOTE_ID). Updating it..."
-  glab api "/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}/notes/${EXISTING_NOTE_ID}" \
+  echo "Found existing benchmark comment (Note ID: $EXISTING_NOTE_ID). Attempting to update it..."
+  if glab api "/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}/notes/${EXISTING_NOTE_ID}" \
     -X PUT \
-    -f "body=${COMMENT_BODY}"
-  echo "Comment updated successfully."
+    -f "body=${COMMENT_BODY}" 2>/dev/null; then
+    echo "Comment updated successfully."
+  else
+    UPDATE_EXIT_CODE=$?
+    echo "Failed to update existing comment (exit code: $UPDATE_EXIT_CODE). This might be due to token rotation or permission issues."
+    echo "Creating a new comment instead..."
+    create_new_comment
+  fi
 else
-  echo "No existing benchmark comment found. Creating a new one..."
-  glab api "/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}/notes" \
-    -X POST \
-    -f "body=${COMMENT_BODY}"
-  echo "Comment posted successfully."
+  echo "No existing benchmark comment found."
+  create_new_comment
 fi 
