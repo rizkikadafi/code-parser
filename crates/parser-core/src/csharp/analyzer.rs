@@ -18,6 +18,7 @@ impl CSharpAnalyzer {
         parser_result: &ParseResult,
     ) -> crate::Result<CSharpAnalysisResult> {
         let fqn_index = build_fqn_index(&parser_result.ast);
+
         let definitions = find_definitions(matches, &fqn_index);
 
         Ok(CSharpAnalysisResult::new(definitions))
@@ -46,6 +47,18 @@ mod tests {
         let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
+
+        // Ensure all definitions have an FQN.
+        let definitions_without_fqn: Vec<_> = result
+            .definitions
+            .iter()
+            .filter(|d| d.fqn.is_none())
+            .collect();
+        assert!(
+            definitions_without_fqn.is_empty(),
+            "Found definitions without FQN: {:?}",
+            definitions_without_fqn
+        );
 
         println!(
             "ComprehensiveCSharp.cs analyzer counts: {:?}",
@@ -240,6 +253,18 @@ mod tests {
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
 
+        // Test that all definitions have an FQN, which is critical for references.
+        let definitions_without_fqn: Vec<_> = result
+            .definitions
+            .iter()
+            .filter(|d| d.fqn.is_none())
+            .collect();
+        assert!(
+            definitions_without_fqn.is_empty(),
+            "Found definitions without FQN: {:?}",
+            definitions_without_fqn
+        );
+
         // Test that we can filter definitions by type and they're not empty
         for definition_type in [
             CSharpDefinitionType::Namespace,
@@ -286,13 +311,33 @@ mod tests {
     ) {
         let defs = result.definitions_by_name(name);
 
-        assert!(!defs.is_empty(), "Should find {} definition", name);
         assert!(
-            defs.iter().any(|d| d.definition_type == expected_type),
-            "Should find {} with type {:?}, found types: {:?}",
+            !defs.is_empty(),
+            "Should find definition with name '{}'",
+            name
+        );
+
+        let matching_defs: Vec<_> = defs
+            .iter()
+            .filter(|d| d.definition_type == expected_type)
+            .collect();
+
+        assert!(
+            !matching_defs.is_empty(),
+            "Should find '{}' with type {:?}, found types for this name: {:?}",
             name,
             expected_type,
             defs.iter().map(|d| d.definition_type).collect::<Vec<_>>()
         );
+
+        for def in matching_defs {
+            assert!(
+                def.fqn.is_some(),
+                "Definition '{}' ({:?}) should have an FQN but doesn't: {:?}",
+                name,
+                expected_type,
+                def
+            );
+        }
     }
 }
