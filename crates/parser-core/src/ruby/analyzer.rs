@@ -6,10 +6,10 @@ use crate::rules::MatchWithNodes;
 use crate::ParseResult;
 
 /// Type alias for Ruby-specific analyzer
-pub type RubyAnalyzer = Analyzer<RubyDefinitionType, RubyFqn>;
+pub type RubyAnalyzer = Analyzer<RubyFqn, RubyDefinitionType>;
 
 /// Type alias for Ruby-specific analysis result
-pub type RubyAnalysisResult = AnalysisResult<RubyDefinitionType, RubyFqn>;
+pub type RubyAnalysisResult = AnalysisResult<RubyFqn, RubyDefinitionType>;
 
 impl RubyAnalyzer {
     /// Analyze Ruby code and extract definitions with FQN computation
@@ -19,17 +19,17 @@ impl RubyAnalyzer {
         parser_result: &ParseResult,
     ) -> crate::Result<RubyAnalysisResult> {
         let (ruby_node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parser_result.ast);
-        // Extract definitions using the unified function with FQN computation
         let definitions = find_definitions(matches, &ruby_node_fqn_map);
+        let imports = Vec::new(); // Implement find_imports
 
-        Ok(RubyAnalysisResult::new(definitions))
+        Ok(RubyAnalysisResult::new(definitions, imports))
     }
 }
 
 impl RubyAnalysisResult {
     /// Get FQN strings for all definitions that have them
-    pub fn ruby_fqn_strings(&self) -> Vec<String> {
-        self.fqn_strings(ruby_fqn_to_string)
+    pub fn ruby_definition_fqn_strings(&self) -> Vec<String> {
+        self.definition_fqn_strings(ruby_fqn_to_string)
     }
 }
 
@@ -111,7 +111,7 @@ end
         );
 
         // Check FQN functionality
-        let fqn_strings = result.ruby_fqn_strings();
+        let fqn_strings = result.ruby_definition_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
 
         println!("Found FQN strings: {:?}", fqn_strings);
@@ -135,7 +135,7 @@ end
             }
         }
 
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("Counts by type: {:?}", counts);
 
         Ok(())
@@ -190,7 +190,7 @@ end
         // Verify we found various types of definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
 
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("Complex code counts: {:?}", counts);
 
         // Should find nested structures - updated for callable-only design
@@ -255,7 +255,7 @@ end
         );
 
         // Test fqn_strings
-        let fqn_strings = result.ruby_fqn_strings();
+        let fqn_strings = result.ruby_definition_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
 
         for fqn_string in &fqn_strings {
@@ -301,7 +301,7 @@ end
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("sample.rb analyzer counts: {:?}", counts);
 
         // Test specific filtering
@@ -345,7 +345,7 @@ end
             "Should have definitions with FQNs"
         );
 
-        let fqn_strings = result.ruby_fqn_strings();
+        let fqn_strings = result.ruby_definition_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
 
         println!(
@@ -392,7 +392,7 @@ end
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("monolith_sample_1.rb analyzer counts: {:?}", counts);
 
         assert_eq!(
@@ -463,7 +463,7 @@ end
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("references_test_rails.rb analyzer counts: {:?}", counts);
 
         // Should find multiple classes, modules, and methods
@@ -518,7 +518,7 @@ end
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("references_test_tracing.rb analyzer counts: {:?}", counts);
 
         assert!(
@@ -591,7 +591,7 @@ end
             total_definitions += result.definitions.len();
 
             // Accumulate counts
-            let counts = result.count_by_type();
+            let counts = result.count_definitions_by_type();
             for (def_type, count) in counts {
                 *total_counts.entry(def_type).or_insert(0) += count;
             }
@@ -602,7 +602,7 @@ end
             }
 
             // Collect all FQN strings
-            for fqn_string in result.ruby_fqn_strings() {
+            for fqn_string in result.ruby_definition_fqn_strings() {
                 all_fqn_strings.insert(fqn_string);
             }
 
@@ -712,8 +712,8 @@ end
             assert_eq!(def.name, "AuthenticationService");
         }
 
-        // Test count_by_type
-        let counts = result.count_by_type();
+        // Test count_definitions_by_type
+        let counts = result.count_definitions_by_type();
         let manual_module_count = result
             .definitions
             .iter()
@@ -733,7 +733,7 @@ end
 
         // Test FQN functionality
         let definitions_with_fqn = result.definitions_with_fqn();
-        let fqn_strings = result.ruby_fqn_strings();
+        let fqn_strings = result.ruby_definition_fqn_strings();
 
         assert_eq!(
             definitions_with_fqn.len(),
@@ -766,7 +766,7 @@ end
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("comprehensive_definitions.rb analyzer counts: {:?}", counts);
 
         // Verify all supported definition types are present
@@ -829,7 +829,7 @@ end
             "Should have definitions with FQNs"
         );
 
-        let fqn_strings = result.ruby_fqn_strings();
+        let fqn_strings = result.ruby_definition_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
 
         // Verify we have good representation of each definition type

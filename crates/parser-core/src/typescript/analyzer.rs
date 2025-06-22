@@ -9,8 +9,8 @@ use crate::typescript::types::TypeScriptDefinitionType;
 pub const TS_FQN_SEPARATOR: &str = "::";
 
 /// Type aliases for Typescript-specific analyzer and analysis result
-pub type TypeScriptAnalyzer = Analyzer<TypeScriptDefinitionType, Fqn<FQNPart>>;
-pub type TypeScriptAnalysisResult = AnalysisResult<TypeScriptDefinitionType, Fqn<FQNPart>>;
+pub type TypeScriptAnalyzer = Analyzer<Fqn<FQNPart>, TypeScriptDefinitionType>;
+pub type TypeScriptAnalysisResult = AnalysisResult<Fqn<FQNPart>, TypeScriptDefinitionType>;
 
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
@@ -20,10 +20,13 @@ impl TypeScriptAnalyzer {
         parser_result: &ParseResult,
     ) -> crate::Result<TypeScriptAnalysisResult> {
         let ts_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
-        // Extract definitions using the unified function with FQN computation
         let definitions = find_definitions(matches, &ts_node_fqn_map);
+        let imports = Vec::new();
 
-        Ok(TypeScriptAnalysisResult { definitions })
+        Ok(TypeScriptAnalysisResult {
+            definitions,
+            imports,
+        })
     }
 }
 
