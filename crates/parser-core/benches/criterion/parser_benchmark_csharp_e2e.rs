@@ -1,10 +1,11 @@
-use criterion::{black_box, criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
+use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
 use parser_core::{
     csharp::analyzer::CSharpAnalyzer,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
     rules::{run_rules, RuleManager},
     DefinitionLookup,
 };
+use std::hint::black_box;
 
 fn bench_e2e(c: &mut Criterion) {
     let code_samples = vec![
