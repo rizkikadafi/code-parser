@@ -248,6 +248,10 @@ impl RuleManager {
                 let kotlin_rules = &*crate::kotlin::kotlin_ast::RULES_CONFIG;
                 kotlin_rules.iter().collect()
             }
+            SupportedLanguage::Java => {
+                let java_rules = &*crate::java::java_ast::RULES_CONFIG;
+                java_rules.iter().collect()
+            }
         }
     }
 
