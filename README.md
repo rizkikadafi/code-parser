@@ -87,3 +87,4 @@ Format the codebase using [rustfmt](https://github.com/rust-lang/rustfmt):
 ```bash
 cargo fmt --all
 ```
+
