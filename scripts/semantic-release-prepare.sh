@@ -17,34 +17,43 @@ echo "📝 Updating version to: $NEW_VERSION"
 echo "$NEW_VERSION" > VERSION
 echo "✅ Updated VERSION file"
 
-# Update root Cargo.toml workspace dependencies if they exist
+# Update Cargo workspace packages
+echo "🦀 Updating Cargo workspace packages..."
+
+# Update root Cargo.toml workspace package version
 if [ -f "Cargo.toml" ]; then
-    # Update any version references in workspace dependencies
-    if grep -q "parser-core.*version.*=" Cargo.toml; then
-        sed -i.bak "s/parser-core.*version.*=.*/parser-core = { path = \"crates\/parser-core\", version = \"$NEW_VERSION\" }/" Cargo.toml
-        echo "✅ Updated parser-core version reference in root Cargo.toml"
-    fi
+    echo "📦 Updating root Cargo.toml workspace package version..."
+    sed -i.bak "s/^version = \".*\"/version = \"$NEW_VERSION\"/" Cargo.toml
+    rm -f Cargo.toml.bak
+    echo "✅ Updated root Cargo.toml workspace package to version $NEW_VERSION"
 fi
 
-# Update all crate versions in the workspace
-for crate_dir in crates/*/; do
-    if [ -f "${crate_dir}Cargo.toml" ]; then
-        crate_name=$(basename "$crate_dir")
-        echo "📦 Updating $crate_name version..."
-        
-        # Update the version field in each Cargo.toml
-        sed -i.bak "s/^version = \".*\"/version = \"$NEW_VERSION\"/" "${crate_dir}Cargo.toml"
-        
-        # Remove backup files
-        rm -f "${crate_dir}Cargo.toml.bak"
-        
-        echo "✅ Updated $crate_name to version $NEW_VERSION"
+# Update workspace members manually
+if [ -f "Cargo.toml" ]; then
+    echo "📦 Updating Cargo workspace members..."
+    
+    # Update parser-core
+    if [ -f "crates/parser-core/Cargo.toml" ]; then
+        echo "📦 Updating parser-core version..."
+        sed -i.bak "s/^version = \".*\"/version = \"$NEW_VERSION\"/" "crates/parser-core/Cargo.toml"
+        rm -f "crates/parser-core/Cargo.toml.bak"
+        echo "✅ Updated parser-core to version $NEW_VERSION"
     fi
-done
-
-# Update Cargo.lock to reflect new versions
-echo "🔄 Updating Cargo.lock..."
-cargo update --workspace
-echo "✅ Updated Cargo.lock"
+    
+    # Update chunker
+    if [ -f "crates/chunker/Cargo.toml" ]; then
+        echo "📦 Updating chunker version..."
+        sed -i.bak "s/^version = \".*\"/version = \"$NEW_VERSION\"/" "crates/chunker/Cargo.toml"
+        rm -f "crates/chunker/Cargo.toml.bak"
+        echo "✅ Updated chunker to version $NEW_VERSION"
+    fi
+    
+    # Update Cargo.lock with new workspace versions
+    echo "🔄 Updating Cargo.lock..."
+    cargo update --workspace
+    echo "✅ Updated Cargo.lock"
+else
+    echo "⚠️  Cargo.toml not found, skipping Cargo updates"
+fi
 
 echo "🎉 All Cargo versions updated to $NEW_VERSION!" 
