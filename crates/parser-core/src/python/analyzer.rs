@@ -5,8 +5,8 @@ use crate::rules::MatchWithNodes;
 use crate::ParseResult;
 
 /// Type aliases for Python-specific analyzer and analysis result
-pub type PythonAnalyzer = Analyzer<PythonDefinitionType, PythonFqn>;
-pub type PythonAnalysisResult = AnalysisResult<PythonDefinitionType, PythonFqn>;
+pub type PythonAnalyzer = Analyzer<PythonFqn, PythonDefinitionType>;
+pub type PythonAnalysisResult = AnalysisResult<PythonFqn, PythonDefinitionType>;
 
 impl PythonAnalyzer {
     pub fn analyze(
@@ -16,15 +16,16 @@ impl PythonAnalyzer {
     ) -> crate::Result<PythonAnalysisResult> {
         let (node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parser_result.ast);
         let definitions = find_definitions(matches, &node_fqn_map);
+        let imports = Vec::new(); // Placeholder
 
-        Ok(PythonAnalysisResult::new(definitions))
+        Ok(PythonAnalysisResult::new(definitions, imports))
     }
 }
 
 impl PythonAnalysisResult {
     /// Get FQN strings for all definitions that have them
-    pub fn python_fqn_strings(&self) -> Vec<String> {
-        self.fqn_strings(python_fqn_to_string)
+    pub fn python_definition_fqn_strings(&self) -> Vec<String> {
+        self.definition_fqn_strings(python_fqn_to_string)
     }
 }
 
@@ -56,7 +57,7 @@ mod tests {
         );
 
         // Count by type
-        let counts = result.count_by_type();
+        let counts = result.count_definitions_by_type();
         println!("definitions.py analyzer counts: {:?}", counts);
 
         // Verify all supported definition types are present
@@ -166,7 +167,7 @@ mod tests {
             "Should have definitions with FQNs"
         );
 
-        let fqn_strings = result.python_fqn_strings();
+        let fqn_strings = result.python_definition_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
 
         // Verify we have good representation of each definition type
