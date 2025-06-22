@@ -6,36 +6,43 @@ rule:
       all:
         - has:
             kind: identifier
+            field: name
             pattern: $NAMESPACE_IDENTIFIER
     - kind: file_scoped_namespace_declaration
       all:
         - has:
             kind: identifier
+            field: name
             pattern: $NAMESPACE_IDENTIFIER
     - kind: interface_declaration
       all:
         - has:
             kind: identifier
+            field: name
             pattern: $INTERFACE_IDENTIFIER
     - kind: class_declaration
       all:
         - has:
             kind: identifier
+            field: name
             pattern: $CLASS_IDENTIFIER
     - kind: record_declaration
       all:
         - has:
             kind: identifier
+            field: name
             pattern: $RECORD_IDENTIFIER
     - kind: struct_declaration
       all:
         - has:
             kind: identifier
+            field: name
             pattern: $STRUCT_IDENTIFIER
     - kind: enum_declaration
       all:
         - has:
             kind: identifier
+            field: name
             pattern: $ENUM_IDENTIFIER
     - kind: delegate_declaration
       all:
@@ -47,19 +54,19 @@ rule:
       all:
         - has:
             kind: identifier
-            value: name
+            field: name
             pattern: $PROPERTY_IDENTIFIER
     - kind: constructor_declaration
       all:
         - has:
             kind: identifier
-            value: name
+            field: name
             pattern: $CONSTRUCTOR
     - kind: destructor_declaration
       all:
         - has:
             kind: identifier
-            value: name
+            field: name
             pattern: $FINALIZER
     - kind: variable_declarator
       all:
@@ -75,6 +82,7 @@ rule:
             regex: ^static$
         - has:
             kind: identifier
+            field: name
             pattern: $STATIC_METHOD_IDENTIFIER
     - kind: method_declaration
       all:
@@ -84,4 +92,5 @@ rule:
               regex: ^static$
         - has:
             kind: identifier
+            field: name
             pattern: $INSTANCE_METHOD_IDENTIFIER
