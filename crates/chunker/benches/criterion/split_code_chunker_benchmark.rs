@@ -1,5 +1,6 @@
 use chunker::{split_code_chunker::SplitCodeChunker, types::StrChunker};
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use criterion::{criterion_group, criterion_main, Criterion};
+use std::hint::black_box;
 
 fn bench_split_code_chunker(c: &mut Criterion) {
     c.bench_function("split_code_chunker", |b| {

@@ -1,6 +1,6 @@
 [package]
 name = "parser-core"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 
 [lib]
@@ -41,6 +41,11 @@ name = "parser_benchmark_java_e2e"
 path = "benches/criterion/parser_benchmark_java_e2e.rs"
 harness = false
 
+[[bench]]
+name = "parser_benchmark_csharp_e2e"
+path = "benches/criterion/parser_benchmark_csharp_e2e.rs"
+harness = false
+
 # Flamegraph benchmarks
 [[bench]]
 name = "parser_flamegraph_ruby"
@@ -55,4 +60,9 @@ harness = false
 [[bench]]
 name = "parser_flamegraph_java"
 path = "benches/flamegraph/parser_flamegraph_java.rs"
+harness = false
+
+[[bench]]
+name = "parser_flamegraph_csharp"
+path = "benches/flamegraph/parser_flamegraph_csharp.rs"
 harness = false
