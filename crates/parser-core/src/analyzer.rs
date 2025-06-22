@@ -5,33 +5,28 @@
 //! language-specific extensions through generics.
 
 use crate::definitions::DefinitionInfo;
+use crate::imports::ImportedSymbolInfo;
 
 /// Generic analyzer for extracting definitions from source code
 ///
 /// This analyzer is generic over the definition type and FQN type to allow
 /// language-specific implementations while maintaining a common interface.
-///
-/// # Type Parameters
-/// - `T`: The definition type enum (language-specific)
-/// - `F`: The FQN type (language-specific)
-pub struct Analyzer<T, F> {
-    _phantom: std::marker::PhantomData<(T, F)>,
+pub struct Analyzer<FqnType, DefinitionType = (), ImportType = ()> {
+    _phantom: std::marker::PhantomData<(FqnType, DefinitionType, ImportType)>,
 }
 
 /// Generic result of analyzing source code
 ///
 /// Contains all definitions found during analysis with methods for filtering
 /// and accessing the results.
-///
-/// # Type Parameters
-/// - `T`: The definition type enum (language-specific)
-/// - `F`: The FQN type (language-specific)
-pub struct AnalysisResult<T, F> {
+pub struct AnalysisResult<FqnType, DefinitionType = (), ImportType = ()> {
     /// All definitions found in the code
-    pub definitions: Vec<DefinitionInfo<T, F>>,
+    pub definitions: Vec<DefinitionInfo<DefinitionType, FqnType>>,
+    /// All imported symbols found in the code
+    pub imports: Vec<ImportedSymbolInfo<ImportType, FqnType>>,
 }
 
-impl<T, F> Analyzer<T, F> {
+impl<FqnType, DefinitionType, ImportType> Analyzer<DefinitionType, FqnType, ImportType> {
     /// Create a new analyzer
     pub fn new() -> Self {
         Self {
@@ -40,26 +35,35 @@ impl<T, F> Analyzer<T, F> {
     }
 }
 
-impl<T, F> Default for Analyzer<T, F> {
+impl<FqnType, DefinitionType, ImportType> Default
+    for Analyzer<FqnType, DefinitionType, ImportType>
+{
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<T, F> AnalysisResult<T, F>
+impl<FqnType, DefinitionType, ImportType> AnalysisResult<FqnType, DefinitionType, ImportType>
 where
-    T: Clone + PartialEq + Eq + std::hash::Hash,
+    DefinitionType: Clone + PartialEq + Eq + std::hash::Hash,
+    ImportType: Clone + PartialEq + Eq + std::hash::Hash,
 {
-    /// Create a new analysis result with the given definitions
-    pub fn new(definitions: Vec<DefinitionInfo<T, F>>) -> Self {
-        Self { definitions }
+    /// Create a new analysis result
+    pub fn new(
+        definitions: Vec<DefinitionInfo<DefinitionType, FqnType>>,
+        imports: Vec<ImportedSymbolInfo<ImportType, FqnType>>,
+    ) -> Self {
+        Self {
+            definitions,
+            imports,
+        }
     }
 
     /// Get FQN strings for all definitions that have them
     /// Takes a function to convert FQN to string representation
-    pub fn fqn_strings<ToString>(&self, fqn_to_string: ToString) -> Vec<String>
+    pub fn definition_fqn_strings<ToString>(&self, fqn_to_string: ToString) -> Vec<String>
     where
-        ToString: Fn(&F) -> String,
+        ToString: Fn(&FqnType) -> String,
     {
         self.definitions
             .iter()

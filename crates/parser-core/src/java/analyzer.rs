@@ -8,9 +8,9 @@ use crate::{
     AnalysisResult, Analyzer, ParseResult, Result,
 };
 
-pub type JavaAnalyzer = Analyzer<JavaDefinitionType, JavaFqn>;
+pub type JavaAnalyzer = Analyzer<JavaFqn, JavaDefinitionType>;
 
-pub type JavaAnalyzerResult = AnalysisResult<JavaDefinitionType, JavaFqn>;
+pub type JavaAnalyzerResult = AnalysisResult<JavaFqn, JavaDefinitionType>;
 
 impl JavaAnalyzer {
     pub fn analyze(
@@ -20,14 +20,15 @@ impl JavaAnalyzer {
     ) -> Result<JavaAnalyzerResult> {
         let node_fqn_map = build_fqn_index(&parser_result.ast);
         let definitions = find_definitions(matches, &node_fqn_map);
+        let imports = Vec::new();
 
-        Ok(JavaAnalyzerResult { definitions })
+        Ok(JavaAnalyzerResult::new(definitions, imports))
     }
 }
 
 impl JavaAnalyzerResult {
-    pub fn java_fqn_strings(&self) -> Vec<String> {
-        self.fqn_strings(java_fqn_to_string)
+    pub fn java_definition_fqn_strings(&self) -> Vec<String> {
+        self.definition_fqn_strings(java_fqn_to_string)
     }
 }
 
@@ -100,7 +101,7 @@ mod tests {
 
         println!(
             "ComprehensiveJavaDefinitions.java analyzer counts: {:?}",
-            result.count_by_type()
+            result.count_definitions_by_type()
         );
 
         validate_definition_exists(&result, "Disposable", JavaDefinitionType::Annotation);
