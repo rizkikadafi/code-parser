@@ -131,3 +131,18 @@ rule:
         - inside:
             kind: future_import_statement
             pattern: $IMPORT_STATEMENT
+    
+    # Aliased future imports (from __future__ import symbol as alias)
+    - all:
+        - kind: aliased_import
+        - has:
+            field: name
+            kind: dotted_name
+            pattern: $ALIASED_FUTURE_IMPORT_SYMBOL
+        - has:
+            field: alias
+            kind: identifier
+            pattern: $ALIASED_FUTURE_IMPORT_ALIAS
+        - inside:
+            kind: future_import_statement
+            pattern: $IMPORT_STATEMENT
