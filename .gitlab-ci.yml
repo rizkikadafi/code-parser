@@ -1,4 +1,5 @@
 stages:
+  - build
   - test
   - bench
   - tag
@@ -56,9 +57,12 @@ lint:mr-title:
     - ./scripts/check-mr-title.sh
 
 .rust-job-template:
+  tags:
+    - saas-linux-large-amd64
   image: ${GITLAB_DEPENDENCY_PROXY}rust:latest
   needs: []
   before_script:
+    - rustup default stable  # Explicitly set stable as default
     - rustc --version && cargo --version
     - export PATH=$PATH:$CARGO_HOME/bin
   only:
@@ -75,23 +79,39 @@ lint:mr-title:
       - .cargo/bin
       - .cargo/registry/index
       - .cargo/registry/cache
-      - target/debug/deps
-      - target/debug/build
+      - target/
     policy: pull-push
+
+build-parser:
+  stage: build
+  extends: .rust-job-template
+  script:
+    - cargo build
+  artifacts:
+    paths:
+      - target/
+    expire_in: 1 day
 
 rust-unit-tests:
   stage: test
+  needs:
+    - job: build-parser
+      artifacts: true
   script:
-    - cargo test -- --nocapture
+    - cargo test --no-build -- --nocapture
   extends: .rust-job-template
 
 rust-unit-test-report:
   stage: test
+  needs:
+    - job: build-parser
+      artifacts: true
   before_script:
-    - rustup toolchain install nightly
+    - rustup default stable  # Ensure stable is default first
+    - rustup toolchain install nightly --profile minimal  # Only install what's needed
     - cargo install --root . cargo2junit
   script:
-    - cargo +nightly test -- -Z unstable-options --format json --report-time | bin/cargo2junit > report.xml
+    - cargo +nightly test --no-build -- -Z unstable-options --format json --report-time | bin/cargo2junit > report.xml
   extends: .rust-job-template
   artifacts:
     when: always
@@ -107,21 +127,30 @@ lint:rust-fmt-check:
 
 lint:rust-lint-check:
   stage: test
+  needs:
+    - job: build-parser
+      artifacts: true
   script:
     - rustup component add clippy
-    - cargo clippy --all-targets --all-features -- -D warnings
+    - cargo clippy --no-build --all-targets --all-features -- -D warnings
   extends: .rust-job-template
 
 lint:xtask-version-check:
   stage: test
+  needs:
+    - job: build-parser
+      artifacts: true
   script:
-    - cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- check-versions
+    - cargo run --no-build --package xtask --manifest-path crates/xtask/Cargo.toml -- check-versions
   extends: .rust-job-template
 
 lint:xtask-newlines-check:
   stage: test
+  needs:
+    - job: build-parser
+      artifacts: true
   script:
-    - cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- verify-newlines
+    - cargo run --no-build --package xtask --manifest-path crates/xtask/Cargo.toml -- verify-newlines
   extends: .rust-job-template
 
 publish-release::manual:
@@ -157,10 +186,13 @@ publish-release::manual:
 
 rust-criterion-benchmarks:
   stage: bench
+  needs:
+    - job: build-parser
+      artifacts: true
   script:
     # Note: the xtask cli will detect if the branch is `main` and save the benchmark results to `target/criterion/main`
     # This will allow subsequent benchmark jobs on other branches to compare against the main branch as a baseline.
-    - cargo run --package xtask -- run-criterion --package-name parser-core --commit-branch "$CI_COMMIT_BRANCH" --default-branch "$CI_DEFAULT_BRANCH"
+    - cargo run --package xtask --no-build -- run-criterion --package-name parser-core --commit-branch "$CI_COMMIT_BRANCH" --default-branch "$CI_DEFAULT_BRANCH"
   extends: .rust-job-template
   artifacts:
     paths:
@@ -168,11 +200,14 @@ rust-criterion-benchmarks:
       
 rust-flamegraph-benchmarks:
   stage: bench
+  needs:
+    - job: build-parser
+      artifacts: true
   before_script:
     - apt-get update && apt-get install -y linux-perf
     - cargo install flamegraph --force
   script:
-    - cargo run --package xtask -- run-flamegraph --package-name parser-core --use-debug-symbols
+    - cargo run --no-build --package xtask -- run-flamegraph --package-name parser-core --use-debug-symbols
   extends: .rust-job-template
   artifacts:
     paths:
@@ -181,6 +216,13 @@ rust-flamegraph-benchmarks:
 pages:
   stage: deploy
   extends: .rust-job-template
+  needs:
+    - job: build-parser
+      artifacts: true
+    - job: rust-criterion-benchmarks
+      artifacts: true
+    - job: rust-flamegraph-benchmarks
+      artifacts: true
   script:
     - echo "Deploying benchmark reports to GitLab Pages..."
     # Add current branch artifacts to public directory
@@ -188,16 +230,11 @@ pages:
     - cp -r target/criterion public/$CI_COMMIT_REF_SLUG/
     - cp -r target/flamegraphs public/$CI_COMMIT_REF_SLUG/
     # Use xtask to fetch and combine artifacts from all branches
-    - cargo run --package xtask -- combine-artifacts --output-dir public
+    - cargo run --no-build --package xtask -- combine-artifacts --output-dir public
     - echo "Reports available at https://gitlab-org.gitlab.io/rust/gitlab-code-parser/"
   artifacts:
     paths:
       - public
-  needs:
-    - job: rust-criterion-benchmarks
-      artifacts: true
-    - job: rust-flamegraph-benchmarks
-      artifacts: true
 
 comment-benchmark-reports:
   stage: deploy
