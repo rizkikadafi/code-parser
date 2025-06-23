@@ -163,13 +163,15 @@ fn compute_fqns_and_index_recursive<'a>(
                 );
             }
         }
-    }
-    else if ["import_statement", "import_from_statement", "future_import_statement"].contains(&&*node_kind) {
+    } else if [
+        "import_statement",
+        "import_from_statement",
+        "future_import_statement",
+    ]
+    .contains(&&*node_kind)
+    {
         let fqn_parts = current_scope.clone();
-        node_fqn_map.insert(
-            node_to_range(&node),
-            (node.clone(), Arc::new(fqn_parts)),
-        );
+        node_fqn_map.insert(node_to_range(&node), (node.clone(), Arc::new(fqn_parts)));
     }
 
     // If new scope is created, push to stack

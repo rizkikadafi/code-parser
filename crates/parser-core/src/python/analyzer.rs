@@ -258,10 +258,7 @@ mod tests {
             "Should find at least 3 regular imports"
         );
         assert!(
-            counts
-                .get(&PythonImportType::AliasedImport)
-                .unwrap_or(&0)
-                >= &3,
+            counts.get(&PythonImportType::AliasedImport).unwrap_or(&0) >= &3,
             "Should find at least 3 aliased imports"
         );
         assert!(
@@ -276,32 +273,29 @@ mod tests {
             "Should find at least 4 aliased from imports"
         );
         assert!(
-            counts
-                .get(&PythonImportType::WildcardImport)
-                .unwrap_or(&0)
-                >= &1,
+            counts.get(&PythonImportType::WildcardImport).unwrap_or(&0) >= &1,
             "Should find at least 1 wildcard import"
         );
         assert!(
-            counts
-                .get(&PythonImportType::RelativeImport)
-                .unwrap_or(&0)
-                >= &3,
+            counts.get(&PythonImportType::RelativeImport).unwrap_or(&0) >= &3,
             "Should find at least 3 relative imports"
         );
         assert!(
-            counts.get(&PythonImportType::AliasedRelativeImport).unwrap_or(&0) >= &3,
+            counts
+                .get(&PythonImportType::AliasedRelativeImport)
+                .unwrap_or(&0)
+                >= &3,
             "Should find at least 3 aliased relative imports"
         );
         assert!(
-            counts.get(&PythonImportType::RelativeWildcardImport).unwrap_or(&0) >= &1,
+            counts
+                .get(&PythonImportType::RelativeWildcardImport)
+                .unwrap_or(&0)
+                >= &1,
             "Should find at least 1 relative wildcard import"
         );
         assert!(
-            counts
-                .get(&PythonImportType::FutureImport)
-                .unwrap_or(&0)
-                >= &3,
+            counts.get(&PythonImportType::FutureImport).unwrap_or(&0) >= &3,
             "Should find at least 3 future imports"
         );
         assert!(
