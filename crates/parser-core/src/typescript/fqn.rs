@@ -71,7 +71,8 @@ fn compute_fqns_and_index_recursive<'a>(
         "class_declaration"
         | "method_definition"
         | "function_declaration"
-        | "generator_function_declaration" => {
+        | "generator_function_declaration"
+        | "enum_declaration" => {
             if let Some(name_node) = node.field("name") {
                 let def_type =
                     TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
