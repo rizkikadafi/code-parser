@@ -8,6 +8,7 @@ use ast_grep_language::{LanguageExt, SupportLang};
 use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::fmt;
 
@@ -101,8 +102,8 @@ macro_rules! define_languages {
                 )))
         }
 
-        pub fn get_supported_extensions() -> Vec<&'static str> {
-            let mut extensions = Vec::new();
+        pub fn get_supported_extensions() -> SmallVec<[&'static str; 11]> {
+            let mut extensions = SmallVec::new();
             $(
                 extensions.extend_from_slice(paste::paste! { [<$variant:upper _EXTENSIONS>] });
             )+
@@ -491,7 +492,9 @@ rule:
     fn test_get_supported_extensions() {
         let extensions = get_supported_extensions();
 
+        // NOTE: Make sure to also update the count in the macro when updating this test.
         assert_eq!(extensions.len(), 11);
+
         assert!(extensions.contains(&"rb"));
         assert!(extensions.contains(&"rbw"));
         assert!(extensions.contains(&"rake"));
