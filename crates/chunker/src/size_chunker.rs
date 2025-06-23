@@ -43,6 +43,7 @@ impl StrChunker for SizeChunker {
                     file_path,
                     start_byte,
                     end_byte: total_length,
+                    language: None,
                 });
                 break;
             }
@@ -57,6 +58,7 @@ impl StrChunker for SizeChunker {
                 file_path,
                 start_byte,
                 end_byte,
+                language: None,
             });
 
             if self.chunk_overlap > 0 {

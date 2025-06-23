@@ -1,3 +1,21 @@
+# [0.3.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.2.0...v0.3.0) (2025-06-23)
+
+
+### Bug Fixes
+
+* **changelog:** use shortHash in commit links and add newline ([68b9ac7](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/68b9ac7f373cfc4a2c8e375743365fc8d7c7a2d8)) by michaelangeloio
+* **csharp:** benches, tests and fixes ([c4373b2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/c4373b265863740b922612c6c1cf272037487f00)) by Bohdan Parkhomchuk
+* **releases:** release prepare script ([0ff4d60](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/0ff4d60261f6a5f1d1b6caa0b600b74c7b6e1be1)) by Michael Angelo Rivera
+
+
+### Features
+
+* **chunker:** add language to chunks ([2051a7c](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/2051a7c442fe81ce03caca5f53050aa6e85d7226)) by James Fargher
+* **java:** parse Java callable definitions ([80429aa](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/80429aa272ad838e1de3cd7edfcbf9be0027c7c7)) by Jean-Gabriel Doyon
+* **kotlin:** differentiate annotation, enum and interface in Kotlin ([1287995](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/1287995a793efa3186ecbb911d6e1191f236c197)) by Jean-Gabriel Doyon
+* **parser:** setup initial import generics ([f388495](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/f3884950406d7db55e175a4a7371ed84ea14c09c)) by Jonathan Shobrook
+* **release:** add slackbot integration ([670bad0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/670bad0020cb2c9eb7be02d419253d61462253cd)) by Michael Angelo Rivera
+
 # [0.3.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.2.0...v0.3.0) (2025-06-20)
 
 

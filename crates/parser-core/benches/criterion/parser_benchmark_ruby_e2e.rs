@@ -1,10 +1,11 @@
-use criterion::{black_box, criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
+use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
 use parser_core::{
     parser::{GenericParser, LanguageParser, SupportedLanguage},
     ruby::analyzer::RubyAnalyzer,
     rules::{run_rules, RuleManager},
     DefinitionLookup,
 };
+use std::hint::black_box;
 
 fn bench_e2e(c: &mut Criterion) {
     let code_samples = vec![
