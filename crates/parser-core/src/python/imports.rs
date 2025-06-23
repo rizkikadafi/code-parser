@@ -44,16 +44,16 @@ pub type PythonImportedSymbolInfo = ImportedSymbolInfo<PythonImportType, PythonF
 /// Types of imported symbols that can be found in Python code
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PythonImportType {
-    Import,                // import module
-    AliasedImport,         // import module as alias
-    FromImport,            // from module import symbol
-    AliasedFromImport,     // from module import symbol as alias
-    Wildcard,              // from module import *
-    RelativeWildcard,      // from . import *
-    RelativeImport,        // from . import symbol
-    AliasedRelativeImport, // from . import symbol as alias
-    FutureImport,          // from __future__ import symbol
-    AliasedFutureImport    // from __future__ import symbol as alias
+    Import,                 // import module
+    AliasedImport,          // import module as alias
+    FromImport,             // from module import symbol
+    AliasedFromImport,      // from module import symbol as alias
+    WildcardImport,         // from module import *
+    RelativeWildcardImport, // from . import *
+    RelativeImport,         // from . import symbol
+    AliasedRelativeImport,  // from . import symbol as alias
+    FutureImport,           // from __future__ import symbol
+    AliasedFutureImport     // from __future__ import symbol as alias
 }
 
 impl ImportTypeInfo for PythonImportType {
@@ -63,8 +63,8 @@ impl ImportTypeInfo for PythonImportType {
             PythonImportType::AliasedImport => "AliasedImport",
             PythonImportType::FromImport => "FromImport",
             PythonImportType::AliasedFromImport => "AliasedFromImport",
-            PythonImportType::Wildcard => "Wildcard",
-            PythonImportType::RelativeWildcard => "RelativeWildcard",
+            PythonImportType::WildcardImport => "WildcardImport",
+            PythonImportType::RelativeWildcardImport => "RelativeWildcardImport",
             PythonImportType::RelativeImport => "RelativeImport",
             PythonImportType::AliasedRelativeImport => "AliasedRelativeImport",
             PythonImportType::FutureImport => "FutureImport",
@@ -159,7 +159,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
             }
         },
         ImportedSymbolExtractor {
-            import_type: PythonImportType::Wildcard,
+            import_type: PythonImportType::WildcardImport,
             import_path: |env| env.get(WILDCARD_IMPORT_PATH).map(|node| node.text.clone()),
             identifier: |env| {
                 if let Some(_import_path) = env.get(WILDCARD_IMPORT_PATH).map(|node| node.text.clone()) {
@@ -173,7 +173,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
             }
         },
         ImportedSymbolExtractor {
-            import_type: PythonImportType::RelativeWildcard,
+            import_type: PythonImportType::RelativeWildcardImport,
             import_path: |env| env.get(RELATIVE_WILDCARD_IMPORT_PATH).map(|node| node.text.clone()),
             identifier: |env| {
                 if let Some(_import_path) = env.get(RELATIVE_WILDCARD_IMPORT_PATH).map(|node| node.text.clone()) {
@@ -286,4 +286,412 @@ fn extract_imported_symbol_info(
     }
 
     None
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+    use crate::python::fqn::{build_fqn_and_node_indices};
+    use crate::rules::{run_rules, RuleManager};
+
+    fn test_import_extraction(
+        code: &str,
+        expected_imported_symbols: Vec<(PythonImportType, &str, ImportIdentifier)>, // (import_type, import_path, identifier)
+        description: &str
+    ) {
+        println!("\n=== Testing: {} ===", description);
+        println!("Code snippet:\n{}", code);
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Python);
+        let parse_result = parser.parse(code, Some("test.py")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Python);
+        let matches = run_rules(&parse_result.ast, Some("test.py"), &rule_manager);
+
+        let (node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let imported_symbols = find_imports(&matches, &node_fqn_map);
+        
+        assert_eq!(
+            imported_symbols.len(),
+            expected_imported_symbols.len(),
+            "Expected {} imported symbols, found {}",
+            expected_imported_symbols.len(),
+            imported_symbols.len()
+        );
+
+        println!("Found {} imported symbols:", imported_symbols.len());
+        for (expected_type, expected_path, expected_identifier) in expected_imported_symbols {
+            let _matching_symbol = imported_symbols.iter().find(|i| i.import_type == expected_type && i.import_path == expected_path && i.identifier == Some(expected_identifier.clone())).unwrap_or_else(|| {
+                panic!(
+                    "Could not find: type={:?}, path={}, name={:?}, alias={:?}",
+                    expected_type, expected_path, expected_identifier.name, expected_identifier.alias
+                )
+            });
+            
+            println!(
+                "Found: type={:?}, path={}, name={:?}, alias={:?}",
+                expected_type, expected_path, expected_identifier.name, expected_identifier.alias
+            );
+        }
+        println!("✅ All assertions passed for: {}\n", description);
+    }
+
+    #[test]
+    fn test_regular_imports() {
+        let code = r#"
+import this.is.deeply.nested
+import numpy, torch.nn
+`       "#;
+        let expected_imported_symbols = vec![
+            (
+                PythonImportType::Import, 
+                "this.is.deeply.nested", 
+                ImportIdentifier { 
+                    name: "this.is.deeply.nested".to_string(), 
+                    alias: None
+                }
+            ),
+            (
+                PythonImportType::Import, 
+                "numpy", 
+                ImportIdentifier { 
+                    name: "numpy".to_string(), 
+                    alias: None
+                }
+            ),
+            (
+                PythonImportType::Import, 
+                "torch.nn", 
+                ImportIdentifier { 
+                    name: "torch.nn".to_string(), 
+                    alias: None
+                }
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Regular imports");
+    }
+
+    #[test]
+    fn test_aliased_regular_imports() {
+        let code = r#"
+import xml.etree.ElementTree as ET
+import numpy as np, torch as pytorch
+`       "#;
+        let expected_imported_symbols = vec![
+            (
+                PythonImportType::AliasedImport, 
+                "xml.etree.ElementTree", 
+                ImportIdentifier { 
+                    name: "xml.etree.ElementTree".to_string(), 
+                    alias: Some("ET".to_string()) 
+                }
+            ),
+            (
+                PythonImportType::AliasedImport, 
+                "numpy", 
+                ImportIdentifier { 
+                    name: "numpy".to_string(), 
+                    alias: Some("np".to_string()) 
+                }
+            ),
+            (
+                PythonImportType::AliasedImport, 
+                "torch", 
+                ImportIdentifier { 
+                    name: "torch".to_string(), 
+                    alias: Some("pytorch".to_string()) 
+                }
+            )
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Aliased imports");
+    }
+
+    #[test]
+    fn test_from_imports() {
+        let code = r#"
+from os.path import join
+from numpy import array, matrix
+`       "#;
+        let expected_imported_symbols = vec![
+            (
+                PythonImportType::FromImport, 
+                "os.path", 
+                ImportIdentifier { 
+                    name: "join".to_string(), 
+                    alias: None
+                }
+            ),
+            (
+                PythonImportType::FromImport, 
+                "numpy", 
+                ImportIdentifier { 
+                    name: "array".to_string(), 
+                    alias: None
+                }
+            ),
+            (
+                PythonImportType::FromImport, 
+                "numpy", 
+                ImportIdentifier { 
+                    name: "matrix".to_string(), 
+                    alias: None
+                }
+            )
+        ];
+        test_import_extraction(code, expected_imported_symbols, "From imports");
+    }
+
+    #[test]
+    fn test_aliased_from_imports() {
+        let code = r#"
+from urllib.parse import quote as url_quote
+from typing import List as ListType, Dict as DictType
+`       "#;
+        let expected_imported_symbols = vec![
+            (
+                PythonImportType::AliasedFromImport, 
+                "urllib.parse", 
+                ImportIdentifier { 
+                    name: "quote".to_string(), 
+                    alias: Some("url_quote".to_string()) 
+                }
+            ),
+            (
+                PythonImportType::AliasedFromImport, 
+                "typing", 
+                ImportIdentifier { 
+                    name: "List".to_string(), 
+                    alias: Some("ListType".to_string()) 
+                }
+            ),
+            (
+                PythonImportType::AliasedFromImport, 
+                "typing", 
+                ImportIdentifier { 
+                    name: "Dict".to_string(), 
+                    alias: Some("DictType".to_string()) 
+                }
+            )
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Aliased from imports");
+    }
+
+    #[test]
+    fn test_mixed_from_imports() {
+        let code = r#"
+from collections import namedtuple, defaultdict as dd, other_stuff
+`       "#;
+        let expected_imported_symbols = vec![
+            (
+                PythonImportType::FromImport, 
+                "collections", 
+                ImportIdentifier { 
+                    name: "namedtuple".to_string(), 
+                    alias: None
+                }
+            ),
+            (
+                PythonImportType::AliasedFromImport, 
+                "collections", 
+                ImportIdentifier { 
+                    name: "defaultdict".to_string(), 
+                    alias: Some("dd".to_string()) 
+                }
+            ),
+            (
+                PythonImportType::FromImport, 
+                "collections", 
+                ImportIdentifier { 
+                    name: "other_stuff".to_string(), 
+                    alias: None
+                }
+            )
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Mixed from imports (aliased and non-aliased)");
+    }
+
+    #[test]
+    fn test_wildcard_imports() {
+        let code = r#"
+from tkinter import *
+from this.is.nested import *
+        "#;
+        let expected_imported_symbols = vec![
+            (
+                PythonImportType::WildcardImport, 
+                "tkinter", 
+                ImportIdentifier { 
+                    name: "*".to_string(), 
+                    alias: None
+                }
+            ),
+            (
+                PythonImportType::WildcardImport, 
+                "this.is.nested", 
+                ImportIdentifier { 
+                    name: "*".to_string(), 
+                    alias: None
+                }
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Wildcard imports");
+    }
+
+    #[test]
+    fn test_relative_imports() {
+        let code = r#"
+from .. import rel_symbol
+from .. import rel_symbol1, rel_symbol2
+`       "#;
+        let expected_imported_symbols = vec![
+            (
+                PythonImportType::RelativeImport, 
+                "..", 
+                ImportIdentifier { 
+                    name: "rel_symbol".to_string(), 
+                    alias: None
+                }
+            ),
+            (
+                PythonImportType::RelativeImport, 
+                "..", 
+                ImportIdentifier { 
+                    name: "rel_symbol1".to_string(), 
+                    alias: None
+                }
+            ),
+            (
+                PythonImportType::RelativeImport, 
+                "..", 
+                ImportIdentifier { 
+                    name: "rel_symbol2".to_string(), 
+                    alias: None
+                }
+            )
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Relative imports");
+    }
+
+    #[test]
+    fn test_aliased_relative_imports() {
+        let code = r#"
+from .subpackage import something as sth
+from .subpackage import one_thing as oth, another_thing as ath
+`       "#;
+        let expected_imported_symbols = vec![
+            (
+                PythonImportType::AliasedRelativeImport, 
+                ".subpackage", 
+                ImportIdentifier { 
+                    name: "something".to_string(), 
+                    alias: Some("sth".to_string()) 
+                }
+            ),
+            (
+                PythonImportType::AliasedRelativeImport, 
+                ".subpackage", 
+                ImportIdentifier { 
+                    name: "one_thing".to_string(), 
+                    alias: Some("oth".to_string()) 
+                }
+            ),
+            (
+                PythonImportType::AliasedRelativeImport, 
+                ".subpackage", 
+                ImportIdentifier { 
+                    name: "another_thing".to_string(), 
+                    alias: Some("ath".to_string()) 
+                }
+            )
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Aliased relative imports");
+    }
+
+    #[test]
+    fn test_relative_wildcard_imports() {
+        let code = r#"
+from ..parent_module import *
+`       "#;
+        let expected_imported_symbols = vec![
+            (
+                PythonImportType::RelativeWildcardImport, 
+                "..parent_module", 
+                ImportIdentifier { 
+                    name: "*".to_string(), 
+                    alias: None
+                }
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Relative wildcard imports");
+    }
+
+    #[test]
+    fn test_future_imports() {
+        let code = r#"
+from __future__ import annotations
+from __future__ import print_function, division
+`       "#;
+        let expected_imported_symbols = vec![
+            (
+                PythonImportType::FutureImport, 
+                "__future__", 
+                ImportIdentifier { 
+                    name: "annotations".to_string(), 
+                    alias: None
+                }
+            ),
+            (
+                PythonImportType::FutureImport, 
+                "__future__", 
+                ImportIdentifier { 
+                    name: "print_function".to_string(), 
+                    alias: None
+                }
+            ),
+            (
+                PythonImportType::FutureImport, 
+                "__future__", 
+                ImportIdentifier { 
+                    name: "division".to_string(), 
+                    alias: None
+                }
+            )
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Future imports");
+    }
+
+    #[test]
+    fn test_aliased_future_imports() {
+        let code = r#"
+from __future__ import annotations as annot
+from __future__ import print_function as pf, division as div
+`       "#;
+        let expected_imported_symbols = vec![
+            (
+                PythonImportType::AliasedFutureImport, 
+                "__future__", 
+                ImportIdentifier { 
+                    name: "annotations".to_string(), 
+                    alias: Some("annot".to_string()) 
+                }
+            ),
+            (
+                PythonImportType::AliasedFutureImport, 
+                "__future__", 
+                ImportIdentifier { 
+                    name: "print_function".to_string(), 
+                    alias: Some("pf".to_string()) 
+                }
+            ),
+            (
+                PythonImportType::AliasedFutureImport, 
+                "__future__", 
+                ImportIdentifier { 
+                    name: "division".to_string(), 
+                    alias: Some("div".to_string()) 
+                }
+            )
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Aliased future imports");
+    }
 }

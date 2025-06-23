@@ -8,7 +8,7 @@ use crate::fqn::Fqn;
 use crate::utils::Range;
 use crate::AnalysisResult;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ImportIdentifier {
     /// Original name, e.g. "foo" in `from module import foo as bar`
     pub name: String,
@@ -35,8 +35,8 @@ pub struct ImportIdentifier {
 ///     AliasedImport,             // import module as alias
 ///     FromImport,                // from module import symbol
 ///     AliasedFromImport,         // from module import symbol as alias
-///     Wildcard,                  // from module import *
-///     RelativeWildcard,          // from . import *
+///     WildcardImport,            // from module import *
+///     RelativeWildcardImport,    // from . import *
 ///     RelativeImport,            // from .. import symbol
 ///     AliasedRelativeImport,     // from .. import symbol as alias
 ///     FutureImport               // from __future__ import symbol
