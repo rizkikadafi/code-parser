@@ -179,3 +179,11 @@ rule:
             field: name
             kind: identifier
             pattern: $NAMESPACE_DEF_NAME
+
+    # enum declaration: enum Numeric { First = 1, Second, Third }
+    - all:
+        - kind: enum_declaration
+        - has:
+            field: name
+            kind: identifier
+            pattern: $ENUM_DEF_NAME

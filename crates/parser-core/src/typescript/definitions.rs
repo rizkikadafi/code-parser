@@ -65,6 +65,10 @@ static DEFINITION_EXTRACTORS: LazyLock<Vec<DefinitionExtractor>> = LazyLock::new
             definition_type: TypeScriptDefinitionType::Type,
             extractor: |env| env.get(TYPE_DEF_NAME).map(|node| node.text.clone()),
         },
+        DefinitionExtractor {
+            definition_type: TypeScriptDefinitionType::Enum,
+            extractor: |env| env.get(ENUM_DEF_NAME).map(|node| node.text.clone()),
+        },
     ]
 });
 

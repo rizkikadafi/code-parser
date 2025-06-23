@@ -33,6 +33,7 @@ pub mod ts_meta_vars {
     pub const INTERFACE_DEF_NAME: &str = "INTERFACE_DEF_NAME";
     pub const NAMESPACE_DEF_NAME: &str = "NAMESPACE_DEF_NAME";
     pub const TYPE_DEF_NAME: &str = "TYPE_DEF_NAME";
+    pub const ENUM_DEF_NAME: &str = "ENUM_DEF_NAME";
 }
 
 /// Types of definitions that can be found in TS/JS code
@@ -48,6 +49,7 @@ pub enum TypeScriptDefinitionType {
     Interface,
     Namespace,
     Type,
+    Enum,
 }
 
 impl TypeScriptDefinitionType {
@@ -65,6 +67,7 @@ impl TypeScriptDefinitionType {
             TypeScriptDefinitionType::Interface => "Interface",
             TypeScriptDefinitionType::Namespace => "Namespace",
             TypeScriptDefinitionType::Type => "Type",
+            TypeScriptDefinitionType::Enum => "Enum",
         }
     }
 
@@ -82,6 +85,7 @@ impl TypeScriptDefinitionType {
             TypeScriptDefinitionType::Interface => ts_meta_vars::INTERFACE_DEF_NAME,
             TypeScriptDefinitionType::Namespace => ts_meta_vars::NAMESPACE_DEF_NAME,
             TypeScriptDefinitionType::Type => ts_meta_vars::TYPE_DEF_NAME,
+            TypeScriptDefinitionType::Enum => ts_meta_vars::ENUM_DEF_NAME,
         }
     }
 
@@ -100,6 +104,7 @@ impl TypeScriptDefinitionType {
             "interface_declaration" => Some(TypeScriptDefinitionType::Interface),
             "type_alias_declaration" => Some(TypeScriptDefinitionType::Type),
             "internal_module" => Some(TypeScriptDefinitionType::Namespace),
+            "enum_declaration" => Some(TypeScriptDefinitionType::Enum),
             _ => None,
         }
     }
