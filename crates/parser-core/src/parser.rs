@@ -8,6 +8,7 @@ use ast_grep_language::{LanguageExt, SupportLang};
 use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::fmt;
 
@@ -100,6 +101,14 @@ macro_rules! define_languages {
                     extension
                 )))
         }
+
+        pub fn get_supported_extensions() -> SmallVec<[&'static str; 11]> {
+            let mut extensions = SmallVec::new();
+            $(
+                extensions.extend_from_slice(paste::paste! { [<$variant:upper _EXTENSIONS>] });
+            )+
+            extensions
+        }
     };
 }
 
@@ -121,7 +130,7 @@ define_languages! {
     },
     TypeScript {
         name: "typescript",
-        extensions: ["js", "jsx", "ts", "tsx"],
+        extensions: ["js", "ts"],
         names: ["typescript", "javascript"]
     },
     Kotlin {
@@ -477,5 +486,25 @@ rule:
         assert_eq!(result.language, cloned.language);
         assert_eq!(result.file_path, cloned.file_path);
         assert_eq!(result.ast.root().text(), cloned.ast.root().text());
+    }
+
+    #[test]
+    fn test_get_supported_extensions() {
+        let extensions = get_supported_extensions();
+
+        // NOTE: Make sure to also update the count in the macro when updating this test.
+        assert_eq!(extensions.len(), 11);
+
+        assert!(extensions.contains(&"rb"));
+        assert!(extensions.contains(&"rbw"));
+        assert!(extensions.contains(&"rake"));
+        assert!(extensions.contains(&"gemspec"));
+        assert!(extensions.contains(&"py"));
+        assert!(extensions.contains(&"js"));
+        assert!(extensions.contains(&"ts"));
+        assert!(extensions.contains(&"kt"));
+        assert!(extensions.contains(&"kts"));
+        assert!(extensions.contains(&"cs"));
+        assert!(extensions.contains(&"java"));
     }
 }
