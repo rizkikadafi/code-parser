@@ -5,18 +5,10 @@
 use std::collections::HashMap;
 
 use crate::fqn::Fqn;
-<<<<<<< HEAD
 use crate::utils::Range;
 use crate::AnalysisResult;
 
 #[derive(Debug, Clone, PartialEq)]
-=======
-use crate::rules::MatchInfo;
-use crate::utils::Range;
-use crate::AnalysisResult;
-
-#[derive(Debug, Clone)]
->>>>>>> origin/main
 pub struct ImportIdentifier {
     /// Original name, e.g. "foo" in `from module import foo as bar`
     pub name: String,
