@@ -57,6 +57,8 @@ lint:mr-title:
     - ./scripts/check-mr-title.sh
 
 .rust-job-template:
+  tags:
+    - saas-linux-large-amd64
   image: ${GITLAB_DEPENDENCY_PROXY}rust:latest
   needs: []
   before_script:
@@ -77,8 +79,7 @@ lint:mr-title:
       - .cargo/bin
       - .cargo/registry/index
       - .cargo/registry/cache
-      - target/debug/deps
-      - target/debug/build
+      - target/
     policy: pull-push
 
 build-parser:
