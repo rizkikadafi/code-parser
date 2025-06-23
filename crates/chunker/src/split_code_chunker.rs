@@ -1,5 +1,5 @@
 use crate::types::{Chunk, ChunkError, StrChunker};
-use ast_grep_core::{Doc, Node};
+use ast_grep_core::{tree_sitter::StrDoc, Node};
 use ast_grep_language::{Language, LanguageExt, SupportLang};
 use std::path::Path;
 
@@ -30,16 +30,13 @@ impl SplitCodeChunker {
         self
     }
 
-    fn chunk_ast_grep<'a, D>(
+    fn chunk_ast_grep<'a>(
         &self,
-        root: Node<D>,
+        root: &Node<StrDoc<SupportLang>>,
         source_code: &str,
         file_path: &'a str,
-    ) -> Result<Vec<Chunk<'a>>, ChunkError>
-    where
-        D: Doc,
-    {
-        let split_points = self.find_split_points_ast_grep(&root);
+    ) -> Result<Vec<Chunk<'a>>, ChunkError> {
+        let split_points = self.find_split_points_ast_grep(root);
 
         let mut chunks = Vec::new();
         let mut start_split = SplitPoint { position: 0 };
@@ -60,6 +57,7 @@ impl SplitCodeChunker {
                             chunks.extend(fallback_chunks.into_iter().map(|mut c| {
                                 c.start_byte += start_split.position;
                                 c.end_byte += start_split.position;
+                                c.language = Some(*root.lang());
                                 c
                             }));
 
@@ -75,6 +73,7 @@ impl SplitCodeChunker {
                     file_path,
                     start_byte: start_split.position,
                     end_byte: last_split.position,
+                    language: Some(*root.lang()),
                 };
 
                 chunks.push(chunk);
@@ -95,6 +94,7 @@ impl SplitCodeChunker {
                 file_path,
                 start_byte: start_split.position,
                 end_byte: source_code.len(),
+                language: Some(*root.lang()),
             };
 
             chunks.push(last_chunk);
@@ -103,10 +103,7 @@ impl SplitCodeChunker {
         Ok(chunks)
     }
 
-    fn find_split_points_ast_grep<D>(&self, root: &Node<D>) -> Vec<SplitPoint>
-    where
-        D: Doc,
-    {
+    fn find_split_points_ast_grep(&self, root: &Node<StrDoc<SupportLang>>) -> Vec<SplitPoint> {
         let mut split_points = Vec::new();
 
         for node in root.dfs() {
@@ -219,7 +216,7 @@ impl StrChunker for SplitCodeChunker {
                 let ast_grep = supported_lang.ast_grep(source_code);
                 let root = ast_grep.root();
 
-                self.chunk_ast_grep(root, source_code, file_path)
+                self.chunk_ast_grep(&root, source_code, file_path)
             }
             None => match self.fallback.as_ref() {
                 Some(fallback) => fallback.chunk_string(source_code, file_path),
@@ -231,6 +228,8 @@ impl StrChunker for SplitCodeChunker {
 
 #[cfg(test)]
 mod tests {
+    use ast_grep_language::{Python, Ruby, Rust};
+
     use crate::size_chunker::SizeChunker;
 
     use super::*;
@@ -241,7 +240,11 @@ mod tests {
         SplitCodeChunker::new(TEST_CHUNK_SIZE)
     }
 
-    fn assert_chunk_success(result: Result<Vec<Chunk>, ChunkError>, source_code: &str) {
+    fn assert_chunk_success(
+        result: Result<Vec<Chunk>, ChunkError>,
+        source_code: &str,
+        language: Option<SupportLang>,
+    ) {
         let chunks: Vec<Chunk> = match result {
             Ok(c) => c,
             Err(e) => {
@@ -262,6 +265,7 @@ mod tests {
                 chunk.end_byte,
                 content
             );
+            assert_eq!(language, chunk.language);
 
             reconstructed.push_str(content);
         }
@@ -291,7 +295,7 @@ mod tests {
         let file_path = "unknown_language";
 
         let result = chunker.chunk_string(source_code, file_path);
-        assert_chunk_success(result, source_code);
+        assert_chunk_success(result, source_code, None);
     }
 
     #[test]
@@ -318,7 +322,7 @@ mod tests {
         let file_path = "large.rs";
 
         let result = chunker.chunk_string(&source_code, file_path);
-        assert_chunk_success(result, &source_code);
+        assert_chunk_success(result, &source_code, Some(Rust.into()));
     }
 
     #[test]
@@ -332,7 +336,7 @@ fn main() {
         let file_path = "main.rs";
 
         let result = chunker.chunk_string(source_code, file_path);
-        assert_chunk_success(result, source_code);
+        assert_chunk_success(result, source_code, Some(Rust.into()));
     }
 
     #[test]
@@ -350,7 +354,7 @@ end
         let file_path = "main.rb";
 
         let result = chunker.chunk_string(source_code, file_path);
-        assert_chunk_success(result, source_code);
+        assert_chunk_success(result, source_code, Some(Ruby.into()));
     }
 
     #[test]
@@ -366,6 +370,6 @@ if __name__ == "__main__":
         let file_path = "main.py";
 
         let result = chunker.chunk_string(source_code, file_path);
-        assert_chunk_success(result, source_code);
+        assert_chunk_success(result, source_code, Some(Python.into()));
     }
 }
