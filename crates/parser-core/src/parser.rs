@@ -100,6 +100,14 @@ macro_rules! define_languages {
                     extension
                 )))
         }
+
+        pub fn get_supported_extensions() -> Vec<&'static str> {
+            let mut extensions = Vec::new();
+            $(
+                extensions.extend_from_slice(paste::paste! { [<$variant:upper _EXTENSIONS>] });
+            )+
+            extensions
+        }
     };
 }
 
@@ -477,5 +485,25 @@ rule:
         assert_eq!(result.language, cloned.language);
         assert_eq!(result.file_path, cloned.file_path);
         assert_eq!(result.ast.root().text(), cloned.ast.root().text());
+    }
+
+    #[test]
+    fn test_get_supported_extensions() {
+        let extensions = get_supported_extensions();
+
+        assert_eq!(extensions.len(), 13);
+        assert!(extensions.contains(&"rb"));
+        assert!(extensions.contains(&"rbw"));
+        assert!(extensions.contains(&"rake"));
+        assert!(extensions.contains(&"gemspec"));
+        assert!(extensions.contains(&"py"));
+        assert!(extensions.contains(&"js"));
+        assert!(extensions.contains(&"jsx"));
+        assert!(extensions.contains(&"ts"));
+        assert!(extensions.contains(&"tsx"));
+        assert!(extensions.contains(&"kt"));
+        assert!(extensions.contains(&"kts"));
+        assert!(extensions.contains(&"cs"));
+        assert!(extensions.contains(&"java"));
     }
 }
