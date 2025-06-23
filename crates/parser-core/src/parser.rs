@@ -133,6 +133,11 @@ define_languages! {
         name: "csharp",
         extensions: ["cs"],
         names: ["csharp"]
+    },
+    Java {
+        name: "java",
+        extensions: ["java"],
+        names: ["java"]
     }
 }
 
