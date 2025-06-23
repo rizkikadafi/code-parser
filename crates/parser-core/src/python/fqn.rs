@@ -90,7 +90,7 @@ fn compute_fqns_and_index_recursive<'a>(
         }
     }
     // Handle function definitions (including async)
-    else if ["function_definition"].contains(&&*node_kind) {
+    else if node_kind == "function_definition" {
         if let Some(name_node) = node.field("name") {
             let name = name_node.text().to_string();
             let mut fqn_parts = current_scope.clone();
@@ -163,6 +163,13 @@ fn compute_fqns_and_index_recursive<'a>(
                 );
             }
         }
+    }
+    else if ["import_statement", "import_from_statement", "future_import_statement"].contains(&&*node_kind) {
+        let fqn_parts = current_scope.clone();
+        node_fqn_map.insert(
+            node_to_range(&node),
+            (node.clone(), Arc::new(fqn_parts)),
+        );
     }
 
     // If new scope is created, push to stack
