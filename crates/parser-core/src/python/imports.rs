@@ -1,4 +1,4 @@
-use crate::imports::{ImportedSymbolInfo, ImportTypeInfo};
+use crate::imports::{ImportedSymbolInfo, ImportTypeInfo, ImportIdentifier};
 use crate::python::fqn::{find_python_fqn_for_node, PythonFqn, PythonNodeFqnMap};
 use crate::python::python_ast::PythonMatchKind;
 use crate::rules::MatchWithNodes;
@@ -32,9 +32,10 @@ pub mod meta_vars {
 
 /// Configuration for extracting different types of imports
 #[derive(Debug)]
-struct ImportExtractor {
+struct ImportedSymbolExtractor {
     import_type: PythonImportType,
-    extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
+    import_path: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
+    identifier: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<ImportIdentifier>,
 }
 
 /// Represents a Python definition found in the code
@@ -76,7 +77,7 @@ impl ImportTypeInfo for PythonImportType {
 pub fn find_imports(
     matches: &[MatchWithNodes],
     node_fqn_map: &PythonNodeFqnMap,
-) -> Vec<PythonDefinitionInfo> {
+) -> Vec<PythonImportedSymbolInfo> {
     let mut imported_symbols = Vec::new();
 
     for match_item in matches {
@@ -104,88 +105,154 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
         ImportedSymbolExtractor {
             import_type: PythonImportType::Import,
             import_path: |env| env.get(IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| ImportIdentifier {
-                name: env.get(IMPORT_PATH).map(|node| node.text.clone()),
+            identifier: |env| {
+                if let Some(name) = env.get(IMPORT_PATH).map(|node| node.text.clone()) {
+                    Some(ImportIdentifier {
+                        name,
+                        alias: None
+                    })
+                } else {
+                    None
+                }
             }
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::AliasedImport,
             import_path: |env| env.get(ALIASED_IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| ImportIdentifier {
-                name: env.get(ALIASED_IMPORT_PATH).map(|node| node.text.clone()),
-                alias: env.get(ALIASED_IMPORT_ALIAS).map(|node| node.text.clone())
+            identifier: |env| {
+                if let Some(name) = env.get(ALIASED_IMPORT_PATH).map(|node| node.text.clone()) {
+                    Some(ImportIdentifier {
+                        name,
+                        alias: env.get(ALIASED_IMPORT_ALIAS).map(|node| node.text.clone())
+                    })
+                } else {
+                    None
+                }
             }
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::FromImport,
             import_path: |env| env.get(FROM_IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| ImportIdentifier {
-                name: env.get(FROM_IMPORT_SYMBOL).map(|node| node.text.clone()),
+            identifier: |env| {
+                if let Some(name) = env.get(FROM_IMPORT_SYMBOL).map(|node| node.text.clone()) {
+                    Some(ImportIdentifier {
+                        name,
+                        alias: None
+                    })
+                } else {
+                    None
+                }
             }
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::AliasedFromImport,
             import_path: |env| env.get(ALIASED_FROM_IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| ImportIdentifier {
-                name: env.get(ALIASED_FROM_IMPORT_SYMBOL).map(|node| node.text.clone()),
-                alias: env.get(ALIASED_FROM_IMPORT_ALIAS).map(|node| node.text.clone())
+            identifier: |env| {
+                if let Some(name) = env.get(ALIASED_FROM_IMPORT_SYMBOL).map(|node| node.text.clone()) {
+                    Some(ImportIdentifier {
+                        name,
+                        alias: env.get(ALIASED_FROM_IMPORT_ALIAS).map(|node| node.text.clone())
+                    })
+                } else {
+                    None
+                }
             }
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::Wildcard,
             import_path: |env| env.get(WILDCARD_IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| ImportIdentifier {
-                name: "*",
+            identifier: |env| {
+                if let Some(_import_path) = env.get(WILDCARD_IMPORT_PATH).map(|node| node.text.clone()) {
+                    Some(ImportIdentifier {
+                        name: "*".to_string(),
+                        alias: None
+                    })
+                } else {
+                    None
+                }
             }
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::RelativeWildcard,
             import_path: |env| env.get(RELATIVE_WILDCARD_IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| ImportIdentifier {
-                name: "*"
+            identifier: |env| {
+                if let Some(_import_path) = env.get(RELATIVE_WILDCARD_IMPORT_PATH).map(|node| node.text.clone()) {
+                    Some(ImportIdentifier {
+                        name: "*".to_string(),
+                        alias: None
+                    })
+                } else {
+                    None
+                }
             }
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::RelativeImport,
             import_path: |env| env.get(RELATIVE_IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| ImportIdentifier {
-                name: env.get(RELATIVE_IMPORT_SYMBOL).map(|node| node.text.clone()),
+            identifier: |env| {
+                if let Some(name) = env.get(RELATIVE_IMPORT_SYMBOL).map(|node| node.text.clone()) {
+                    Some(ImportIdentifier {
+                        name,
+                        alias: None
+                    })
+                } else {
+                    None
+                }
             }
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::AliasedRelativeImport,
             import_path: |env| env.get(ALIASED_RELATIVE_IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| ImportIdentifier {
-                name: env.get(ALIASED_RELATIVE_IMPORT_SYMBOL).map(|node| node.text.clone()),
-                alias: env.get(ALIASED_RELATIVE_IMPORT_ALIAS).map(|node| node.text.clone())
+            identifier: |env| {
+                if let Some(name) = env.get(ALIASED_RELATIVE_IMPORT_SYMBOL).map(|node| node.text.clone()) {
+                    Some(ImportIdentifier {
+                        name,
+                        alias: env.get(ALIASED_RELATIVE_IMPORT_ALIAS).map(|node| node.text.clone())
+                    })
+                } else {
+                    None
+                }
             }
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::FutureImport,
             import_path: |env| {
                 if env.get(FUTURE_IMPORT_SYMBOL).is_some() {
-                    "__future__"
+                    Some("__future__".to_string())
                 } else {
                     None
                 }
             },
-            identifier: |env| ImportIdentifier {
-                name: env.get(FUTURE_IMPORT_SYMBOL).map(|node| node.text.clone()),
+            identifier: |env| {
+                if let Some(name) = env.get(FUTURE_IMPORT_SYMBOL).map(|node| node.text.clone()) {
+                    Some(ImportIdentifier {
+                        name,
+                        alias: None
+                    })
+                } else {
+                    None
+                }
             }
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::AliasedFutureImport,
             import_path: |env| {
                 if env.get(ALIASED_FUTURE_IMPORT_SYMBOL).is_some() {
-                    "__future__"
+                    Some("__future__".to_string())
                 } else {
                     None
                 }
             },
-            identifier: |env| ImportIdentifier {
-                name: env.get(ALIASED_FUTURE_IMPORT_SYMBOL).map(|node| node.text.clone()),
-                alias: env.get(ALIASED_FUTURE_IMPORT_ALIAS).map(|node| node.text.clone())
-            }
+            identifier: |env| {
+                if let Some(name) = env.get(ALIASED_FUTURE_IMPORT_SYMBOL).map(|node| node.text.clone()) {
+                    Some(ImportIdentifier {
+                        name,
+                        alias: env.get(ALIASED_FUTURE_IMPORT_ALIAS).map(|node| node.text.clone())
+                    })
+                } else {
+                    None
+                }
+        }
         },
     ]
 }
@@ -193,11 +260,11 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
 fn extract_imported_symbol_info(
     match_item: &MatchWithNodes,
     node_fqn_map: &PythonNodeFqnMap,
-) -> Option<PythonDefinitionInfo> {
+) -> Option<PythonImportedSymbolInfo> {
     let env = &match_item.match_info.meta_var_map;
 
     // Try each extractor until we find one that matches
-    for extractor in created_imported_symbol_extractors() {
+    for extractor in create_imported_symbol_extractors() {
         if let Some(import_path) = (extractor.import_path)(env) {
             if let Some(env_node) = env.get(meta_vars::IMPORT_STATEMENT) {
                 let range = Range::new(
@@ -210,7 +277,7 @@ fn extract_imported_symbol_info(
                 return Some(PythonImportedSymbolInfo {
                     import_type: extractor.import_type,
                     import_path,
-                    identifier: extractor.identifier,
+                    identifier: (extractor.identifier)(env),
                     range,
                     scope
                 });
