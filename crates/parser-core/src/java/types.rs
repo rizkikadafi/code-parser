@@ -22,6 +22,7 @@ pub enum JavaFqnPartType {
     AnnotationDeclaration,
     Method,
     Constructor,
+    Lambda,
     Package,
 }
 
@@ -57,6 +58,7 @@ pub enum JavaDefinitionType {
     AnnotationDeclaration,
     Method,
     Constructor,
+    Lambda,
 }
 
 impl DefinitionTypeInfo for JavaDefinitionType {
@@ -72,6 +74,7 @@ impl DefinitionTypeInfo for JavaDefinitionType {
             JavaDefinitionType::AnnotationDeclaration => "AnnotationDeclaration",
             JavaDefinitionType::Method => "Method",
             JavaDefinitionType::Constructor => "Constructor",
+            JavaDefinitionType::Lambda => "Lambda",
         }
     }
 }

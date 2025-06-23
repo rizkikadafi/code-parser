@@ -91,6 +91,8 @@ public record Person(String name, int age) {
 }
 
 public class Main {
+    private BiFunction<String, Integer, Void> printServiceUrl = (u, p) -> { System.out.println("Service url: " + u + " and port " + p) };
+
     public static void main(String[] args) {
         Project project = new Project("~/project", "sample");
         System.out.println("Loaded " + project.display() + ".");
@@ -98,7 +100,7 @@ public class Main {
         String[] urlParts = Constants.BASE_URL.split(":");
         String url = urlParts[0];
         String port = urlParts[1];
-        System.out.println("Service url: " + url + " and port " + port);
+        printServiceUrl(url, port);
 
         ProjectAccessService service = new ProjectAccessService(project);
         System.out.println(service.validateAccess(Project.default().name));
