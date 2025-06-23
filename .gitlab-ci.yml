@@ -89,7 +89,7 @@ build-parser:
     - cargo build
   artifacts:
     paths:
-      - target/debug/
+      - target/
     expire_in: 1 day
 
 rust-unit-tests:
