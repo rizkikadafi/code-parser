@@ -1,10 +1,8 @@
-use crate::kotlin::fqn::find_kotlin_fqn_for_node;
 use crate::kotlin::kotlin_ast::KotlinMatchKind;
 use crate::kotlin::types::{
     KotlinDefinitionInfo, KotlinDefinitionType, KotlinFqn, KotlinNodeFqnMap,
 };
-use crate::rules::MatchWithNodes;
-use crate::utils::{Position, Range};
+use crate::rules::{MatchWithNodes, MetaVarNode};
 use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
 
@@ -21,6 +19,7 @@ pub mod meta_vars {
     pub const INTERFACE_DEF_NAME: &str = "INTERFACE_DEF_NAME";
     pub const ENUM_DEF_NAME: &str = "ENUM_DEF_NAME";
     pub const ANNOTATION_CLASS_DEF_NAME: &str = "ANNOTATION_CLASS_DEF_NAME";
+    pub const LAMBDA_DEF_NAME: &str = "LAMBDA_DEF_NAME";
 }
 
 /// Configuration for extracting different types of definitions
@@ -30,7 +29,9 @@ struct DefinitionExtractor {
     /// The type of definition this extractor handles
     definition_type: KotlinDefinitionType,
     /// Function that extracts the definition name from captured meta variables
-    extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
+    extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<&MetaVarNode>,
+    /// Function that extracts the definition name from captured meta variables
+    extract_name: fn(&MetaVarNode) -> String,
 }
 
 /// Unified entry point for finding definitions with FQN computation
@@ -65,58 +66,58 @@ static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
     vec![
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Class,
-            extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| env.get(CLASS_DEF_NAME),
+            extract_name: |node| node.text.clone(),
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Function,
-            extractor: |env| env.get(FUNCTION_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| env.get(FUNCTION_DEF_NAME),
+            extract_name: |node| node.text.clone(),
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Property,
-            extractor: |env| env.get(PROPERTY_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| env.get(PROPERTY_DEF_NAME),
+            extract_name: |node| node.text.clone(),
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::CompanionObject,
-            extractor: |env| {
-                if env.get(COMPANION_OBJECT_DEF).is_some() {
-                    Some("Companion".to_string())
-                } else {
-                    None
-                }
-            },
+            extractor: |env| env.get(COMPANION_OBJECT_DEF),
+            extract_name: |_| "Companion".to_string(),
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Constructor,
-            extractor: |env| {
-                if env.get(CONSTRUCTOR_DEF).is_some() {
-                    Some("<init>".to_string())
-                } else {
-                    None
-                }
-            },
+            extractor: |env| env.get(CONSTRUCTOR_DEF),
+            extract_name: |_| "<init>".to_string(),
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Object,
-            extractor: |env| env.get(OBJECT_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| env.get(OBJECT_DEF_NAME),
+            extract_name: |node| node.text.clone(),
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::EnumEntry,
-            extractor: |env| env.get(ENUM_ENTRY_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| env.get(ENUM_ENTRY_DEF_NAME),
+            extract_name: |node| node.text.clone(),
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Interface,
-            extractor: |env| env.get(INTERFACE_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| env.get(INTERFACE_DEF_NAME),
+            extract_name: |node| node.text.clone(),
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Enum,
-            extractor: |env| env.get(ENUM_DEF_NAME).map(|node| node.text.clone()),
+            extractor: |env| env.get(ENUM_DEF_NAME),
+            extract_name: |node| node.text.clone(),
         },
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::AnnotationClass,
-            extractor: |env| {
-                env.get(ANNOTATION_CLASS_DEF_NAME)
-                    .map(|node| node.text.clone())
-            },
+            extractor: |env| env.get(ANNOTATION_CLASS_DEF_NAME),
+            extract_name: |node| node.text.clone(),
+        },
+        DefinitionExtractor {
+            definition_type: KotlinDefinitionType::Lambda,
+            extractor: |env| env.get(LAMBDA_DEF_NAME),
+            extract_name: |node| node.text.clone(),
         },
     ]
 });
@@ -132,14 +133,14 @@ fn extract_definition_info(
 
     // Try each extractor until we find one that matches
     for extractor in &*DEFINITIONS_EXTRACTORS {
-        if let Some(name) = (extractor.extractor)(env) {
+        if let Some(node) = (extractor.extractor)(env) {
             // Try to find FQN for this definition
-            let fqn = find_fqn_for_definition(&extractor.definition_type, env, kotlin_node_fqn_map);
+            let fqn = find_fqn_for_definition(match_item, kotlin_node_fqn_map);
 
             return Some(KotlinDefinitionInfo::new(
                 extractor.definition_type,
-                name,
-                fqn,
+                (extractor.extract_name)(node),
+                fqn.cloned(),
                 match_item.match_info.clone(),
             ));
         }
@@ -148,41 +149,15 @@ fn extract_definition_info(
     None
 }
 
-/// Find FQN for a definition by looking up its name node in the Kotlin FQN map
-/// Returns the Kotlin FQN with metadata directly
-fn find_fqn_for_definition(
-    def_type: &KotlinDefinitionType,
-    env: &FxHashMap<String, crate::rules::MetaVarNode>,
-    kotlin_node_fqn_map: &KotlinNodeFqnMap,
-) -> Option<KotlinFqn> {
-    // Try to find the capture variable for this definition type
-    let meta_var_name = match def_type {
-        KotlinDefinitionType::Class => meta_vars::CLASS_DEF_NAME,
-        KotlinDefinitionType::Function => meta_vars::FUNCTION_DEF_NAME,
-        KotlinDefinitionType::Property => meta_vars::PROPERTY_DEF_NAME,
-        KotlinDefinitionType::CompanionObject => meta_vars::COMPANION_OBJECT_DEF,
-        KotlinDefinitionType::Constructor => meta_vars::CONSTRUCTOR_DEF,
-        KotlinDefinitionType::Object => meta_vars::OBJECT_DEF_NAME,
-        KotlinDefinitionType::EnumEntry => meta_vars::ENUM_ENTRY_DEF_NAME,
-        KotlinDefinitionType::Interface => meta_vars::INTERFACE_DEF_NAME,
-        KotlinDefinitionType::Enum => meta_vars::ENUM_DEF_NAME,
-        KotlinDefinitionType::AnnotationClass => meta_vars::ANNOTATION_CLASS_DEF_NAME,
-    };
+/// Find FQN for a definition by looking up its name node in the Java FQN map
+/// Returns the Java FQN with metadata directly
+fn find_fqn_for_definition<'a>(
+    match_item: &MatchWithNodes,
+    node_fqn_map: &'a KotlinNodeFqnMap,
+) -> Option<&'a KotlinFqn> {
+    let range = match_item.match_info.range;
 
-    // Get the environment node for this definition
-    if let Some(env_node) = env.get(meta_var_name) {
-        // Convert env_node range information to Range struct
-        let range = Range::new(
-            Position::new(env_node.range.0, env_node.range.1),
-            Position::new(env_node.range.2, env_node.range.3),
-            env_node.byte_offset,
-        );
-
-        // Look up the Kotlin FQN with metadata
-        return find_kotlin_fqn_for_node(range, kotlin_node_fqn_map);
-    }
-
-    None
+    node_fqn_map.get(&range).map(|(_, fqn)| fqn)
 }
 
 #[cfg(test)]
@@ -662,6 +637,62 @@ mod tests {
                 ("b", KotlinDefinitionType::Property, "MyClass.b"),
             ],
             "Destructuring declarations",
+        );
+    }
+
+    #[test]
+    fn test_kotlin_code_with_lambda_declarations() {
+        test_definition_extraction(
+            r#"
+             val declaredLambda = { a, b -> 
+                val result = a + b
+                println(result)
+            }
+            val referencedLambda = ::println
+            val anonymousFunction = fun (a: Int) { println(a) }
+
+            data class LambdaAsClassParameter(
+                val anonymousClassFunction: Int = {}
+            )
+            "#,
+            vec![
+                (
+                    "declaredLambda",
+                    KotlinDefinitionType::Lambda,
+                    "declaredLambda",
+                ),
+                (
+                    "result",
+                    KotlinDefinitionType::Property,
+                    "declaredLambda.result",
+                ),
+                (
+                    "referencedLambda",
+                    KotlinDefinitionType::Lambda,
+                    "referencedLambda",
+                ),
+                (
+                    "anonymousFunction",
+                    KotlinDefinitionType::Lambda,
+                    "anonymousFunction",
+                ),
+                (
+                    "LambdaAsClassParameter",
+                    KotlinDefinitionType::Class,
+                    "LambdaAsClassParameter",
+                ),
+                (
+                    "<init>",
+                    KotlinDefinitionType::Constructor,
+                    "LambdaAsClassParameter.<init>",
+                ),
+                (
+                    "anonymousClassFunction",
+                    KotlinDefinitionType::Property,
+                    "LambdaAsClassParameter.anonymousClassFunction",
+                ),
+            ],
+            "Lambda declarations",
         );
     }
 }
