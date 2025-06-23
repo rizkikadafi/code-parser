@@ -688,7 +688,7 @@ mod tests {
                 ),
                 (
                     "anonymousClassFunction",
-                    KotlinDefinitionType::Property,
+                    KotlinDefinitionType::Lambda,
                     "LambdaAsClassParameter.anonymousClassFunction",
                 ),
             ],
