@@ -37,8 +37,10 @@ pub struct ImportIdentifier {
 ///     FromImport,                // from module import symbol
 ///     AliasedFromImport,         // from module import symbol as alias
 ///     Wildcard,                  // from module import *
-///     RelativeFromImport,        // from .. import symbol
-///     AliasedRelativeFromImport, // from .. import symbol as alias
+///     RelativeWildcard,          // from . import *
+///     RelativeImport,            // from .. import symbol
+///     AliasedRelativeImport,     // from .. import symbol as alias
+///     FutureImport               // from __future__ import symbol
 /// }
 ///
 /// // Python-specific import with Python FQN
