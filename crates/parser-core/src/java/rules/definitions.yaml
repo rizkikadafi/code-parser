@@ -73,3 +73,25 @@ rule:
             has: 
               kind: identifier
               pattern: $CONSTRUCTOR_DEF_NAME
+  
+    - kind: field_declaration
+      has:
+        field: declarator
+        all:
+          - has:
+              kind: identifier
+              field: name
+              pattern: $LAMBDA_DEF_NAME
+          - has:
+              kind: lambda_expression
+
+    - kind: local_variable_declaration
+      has:
+        field: declarator
+        all:
+          - has:
+              kind: identifier
+              field: name
+              pattern: $LAMBDA_DEF_NAME
+          - has:
+              kind: lambda_expression

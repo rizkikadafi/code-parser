@@ -83,6 +83,9 @@ mod tests {
         assert!(!result
             .definitions_of_type(&JavaDefinitionType::AnnotationDeclaration)
             .is_empty());
+        assert!(!result
+            .definitions_of_type(&JavaDefinitionType::Lambda)
+            .is_empty());
     }
 
     #[test]
@@ -135,6 +138,7 @@ mod tests {
         validate_definition_exists(&result, "getDisplayName", JavaDefinitionType::Method);
 
         validate_definition_exists(&result, "Main", JavaDefinitionType::Class);
+        validate_definition_exists(&result, "printServiceUrl", JavaDefinitionType::Lambda);
         validate_definition_exists(&result, "main", JavaDefinitionType::Method);
 
         // Test for multiple definitions with the same name (constructors)
