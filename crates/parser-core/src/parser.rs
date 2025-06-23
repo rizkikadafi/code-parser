@@ -129,7 +129,7 @@ define_languages! {
     },
     TypeScript {
         name: "typescript",
-        extensions: ["js", "jsx", "ts", "tsx"],
+        extensions: ["js", "ts"],
         names: ["typescript", "javascript"]
     },
     Kotlin {
@@ -491,16 +491,14 @@ rule:
     fn test_get_supported_extensions() {
         let extensions = get_supported_extensions();
 
-        assert_eq!(extensions.len(), 13);
+        assert_eq!(extensions.len(), 11);
         assert!(extensions.contains(&"rb"));
         assert!(extensions.contains(&"rbw"));
         assert!(extensions.contains(&"rake"));
         assert!(extensions.contains(&"gemspec"));
         assert!(extensions.contains(&"py"));
         assert!(extensions.contains(&"js"));
-        assert!(extensions.contains(&"jsx"));
         assert!(extensions.contains(&"ts"));
-        assert!(extensions.contains(&"tsx"));
         assert!(extensions.contains(&"kt"));
         assert!(extensions.contains(&"kts"));
         assert!(extensions.contains(&"cs"));
