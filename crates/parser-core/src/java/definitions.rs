@@ -15,6 +15,7 @@ pub mod meta_vars {
     pub const ANNOTATION_DECLARATION_DEF_NAME: &str = "ANNOTATION_DECLARATION_DEF_NAME";
     pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
     pub const CONSTRUCTOR_DEF_NAME: &str = "CONSTRUCTOR_DEF_NAME";
+    pub const LAMBDA_DEF_NAME: &str = "LAMBDA_DEF_NAME";
 }
 
 /// Configuration for extracting different types of definitions
@@ -91,6 +92,10 @@ static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
         DefinitionExtractor {
             definition_type: JavaDefinitionType::Constructor,
             extractor: |env| env.get(CONSTRUCTOR_DEF_NAME),
+        },
+        DefinitionExtractor {
+            definition_type: JavaDefinitionType::Lambda,
+            extractor: |env| env.get(LAMBDA_DEF_NAME),
         },
     ]
 });
@@ -457,6 +462,42 @@ mod tests {
                 ),
             ],
             "Nested classes",
+        );
+    }
+
+    #[test]
+    fn test_java_code_with_lambda_definitions() {
+        test_definition_extraction(
+            r#"
+             public class Main {
+                static Function<Void> STATIC_CALLABLE = () -> {};
+                Runnable fieldCallable = () -> {};
+            
+                public void main() {
+                    BiFunction<Integer, String, Void> mainCallable = (i, s) -> {};
+                }
+            }
+            "#,
+            vec![
+                ("Main", JavaDefinitionType::Class, "Main"),
+                (
+                    "STATIC_CALLABLE",
+                    JavaDefinitionType::Lambda,
+                    "Main.STATIC_CALLABLE",
+                ),
+                (
+                    "fieldCallable",
+                    JavaDefinitionType::Lambda,
+                    "Main.fieldCallable",
+                ),
+                ("main", JavaDefinitionType::Method, "Main.main"),
+                (
+                    "mainCallable",
+                    JavaDefinitionType::Lambda,
+                    "Main.main.mainCallable",
+                ),
+            ],
+            "Lambda definitions",
         );
     }
 }

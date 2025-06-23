@@ -21,6 +21,8 @@ mod node_types {
     pub const FORMAL_PARAMETER_LIST: &str = "formal_parameters";
     pub const PACKAGE: &str = "package_declaration";
     pub const SCOPED_IDENTIFIER: &str = "scoped_identifier";
+    pub const FIELD_DECLARATION: &str = "field_declaration";
+    pub const LOCAL_VARIABLE_DECLARATION: &str = "local_variable_declaration";
 }
 
 type ScopeStack = SmallVec<[JavaFqnPart; 8]>;
@@ -58,6 +60,46 @@ fn process_formal_parameter_list_node(node: &Node<StrDoc<SupportLang>>) -> Optio
     })
 }
 
+fn process_field_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
+    let variable_declarator = node.field("declarator")?;
+    let is_lambda = get_child_by_kind(variable_declarator.clone(), "lambda_expression").is_some();
+
+    if !is_lambda {
+        return None;
+    }
+
+    let lambda_expression = variable_declarator.field("name")?;
+    let lambda_expression_text = lambda_expression.text().into_owned();
+
+    Some(JavaFqnPart {
+        node_type: JavaFqnPartType::Lambda,
+        node_name: lambda_expression_text,
+        range: node_to_range(node),
+        metadata: None,
+    })
+}
+
+fn process_local_variable_declaration_node(
+    node: &Node<StrDoc<SupportLang>>,
+) -> Option<JavaFqnPart> {
+    let variable_declarator = node.field("declarator")?;
+    let is_lambda = get_child_by_kind(variable_declarator.clone(), "lambda_expression").is_some();
+
+    if !is_lambda {
+        return None;
+    }
+
+    let lambda_expression = variable_declarator.field("name")?;
+    let lambda_expression_text = lambda_expression.text().into_owned();
+
+    Some(JavaFqnPart {
+        node_type: JavaFqnPartType::Lambda,
+        node_name: lambda_expression_text,
+        range: node_to_range(node),
+        metadata: None,
+    })
+}
+
 fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
     match node.kind().as_ref() {
         node_types::CLASS => process_simple_node(node, JavaFqnPartType::Class),
@@ -72,6 +114,8 @@ fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
         node_types::METHOD => process_simple_node(node, JavaFqnPartType::Method),
         node_types::CONSTRUCTOR => process_simple_node(node, JavaFqnPartType::Constructor),
         node_types::FORMAL_PARAMETER_LIST => process_formal_parameter_list_node(node),
+        node_types::FIELD_DECLARATION => process_field_declaration_node(node),
+        node_types::LOCAL_VARIABLE_DECLARATION => process_local_variable_declaration_node(node),
         _ => None,
     }
 }
@@ -125,10 +169,10 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> JavaNodeFqnMap {
 // Helper function to get a child node by kind
 fn get_child_by_kind<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
-    name_node: &str,
+    kind_name: &str,
 ) -> Option<Node<'a, StrDoc<SupportLang>>> {
     node.children()
-        .find(|child| child.kind().as_ref() == name_node)
+        .find(|child| child.kind().as_ref() == kind_name)
 }
 
 /// Helper function to add children to stack in reverse order
@@ -539,6 +583,34 @@ mod tests {
         assert!(found_fqns.contains(&"AbstractClass".to_string()));
         assert!(found_fqns.contains(&"AbstractClass.abstractMethod".to_string()));
         assert!(found_fqns.contains(&"AbstractClass.concreteMethod".to_string()));
+    }
+
+    #[test]
+    fn test_lambda_expressions_are_included_in_fqn() {
+        let java_code = r#"
+        public class Main {
+            static Function<Void> STATIC_CALLABLE = () -> {};
+            Runnable fieldCallable = () -> {};
+            
+            public void main() {
+                BiFunction<Integer, String, Void> mainCallable = (i, s) -> {};
+            }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
+        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
+
+        let java_node_fqn_map = build_fqn_index(&parse_result.ast);
+
+        let found_fqns = java_fqn_map_to_string(&java_node_fqn_map);
+        assert_eq!(found_fqns.len(), 5);
+
+        assert!(found_fqns.contains(&"Main".to_string()));
+        assert!(found_fqns.contains(&"Main.fieldCallable".to_string()));
+        assert!(found_fqns.contains(&"Main.STATIC_CALLABLE".to_string()));
+        assert!(found_fqns.contains(&"Main.main".to_string()));
+        assert!(found_fqns.contains(&"Main.main.mainCallable".to_string()));
     }
 
     fn java_fqn_map_to_string(node_fqn_map: &JavaNodeFqnMap) -> Vec<String> {
