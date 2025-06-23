@@ -453,4 +453,39 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_analyze_enums_typescript_code() -> crate::Result<()> {
+        let analyzer = TypeScriptAnalyzer::new();
+        let test_path = "src/typescript/fixtures/typescript/enums.ts";
+        let result = get_analysis_result(&analyzer, test_path)?;
+
+        // Check that we found definitions
+        assert!(!result.definitions.is_empty(), "Should find definitions");
+        println!("Total # of Definitions: {:?}", result.definitions.len());
+
+        // Check specific constructs
+        let enums = result.definitions_of_type(&TypeScriptDefinitionType::Enum);
+        println!("Enums: {:?}", enums.len());
+        print_definitions(&enums);
+        assert_eq!(enums.len(), 16, "Should find 16 enums");
+
+        // Computed
+        let enum_defs = result.definitions_by_name("Computed");
+        let enum_def = enum_defs.first().unwrap();
+        let enum_def_fqn = enum_def.fqn.as_ref().unwrap().to_string(TS_FQN_SEPARATOR);
+        let enum_def_range = enum_def.match_info.range;
+        assert_eq!(
+            enum_def_fqn, "Computed",
+            "Enum definition FQN should be Computed"
+        );
+        assert_eq!(
+            enum_def_range,
+            Range::new(Position::new(10, 0), Position::new(10, 66), (288, 354)),
+            "Enum definition range should be {:?}",
+            enum_def_range
+        );
+
+        Ok(())
+    }
 }
