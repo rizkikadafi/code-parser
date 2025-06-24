@@ -47,3 +47,17 @@ pub trait StrChunker {
         file_path: &'a str,
     ) -> Result<Vec<Chunk<'a>>, ChunkError>;
 }
+
+#[derive(Debug, Clone)]
+pub struct File<'a> {
+    pub file_path: &'a str,
+    pub source_code: &'a str,
+}
+
+pub trait FileChunker {
+    fn chunk_file<'a>(
+        &self,
+        target: &mut Vec<Chunk<'a>>,
+        file: &File<'a>,
+    ) -> Result<(), ChunkError>;
+}
