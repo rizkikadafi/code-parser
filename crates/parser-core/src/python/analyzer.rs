@@ -1,12 +1,13 @@
 use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::python::definitions::{find_definitions, PythonDefinitionType};
 use crate::python::fqn::{build_fqn_and_node_indices, python_fqn_to_string, PythonFqn};
+use crate::python::imports::{find_imports, PythonImportType};
 use crate::rules::MatchWithNodes;
 use crate::ParseResult;
 
 /// Type aliases for Python-specific analyzer and analysis result
-pub type PythonAnalyzer = Analyzer<PythonFqn, PythonDefinitionType>;
-pub type PythonAnalysisResult = AnalysisResult<PythonFqn, PythonDefinitionType>;
+pub type PythonAnalyzer = Analyzer<PythonFqn, PythonDefinitionType, PythonImportType>;
+pub type PythonAnalysisResult = AnalysisResult<PythonFqn, PythonDefinitionType, PythonImportType>;
 
 impl PythonAnalyzer {
     pub fn analyze(
@@ -16,7 +17,7 @@ impl PythonAnalyzer {
     ) -> crate::Result<PythonAnalysisResult> {
         let (node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parser_result.ast);
         let definitions = find_definitions(matches, &node_fqn_map);
-        let imports = Vec::new(); // Placeholder
+        let imports = find_imports(matches, &node_fqn_map);
 
         Ok(PythonAnalysisResult::new(definitions, imports))
     }
@@ -33,6 +34,7 @@ impl PythonAnalysisResult {
 mod tests {
     use super::*;
     use crate::definitions::DefinitionLookup;
+    use crate::imports::ImportLookup;
     use crate::parser::SupportedLanguage;
     use crate::rules::{run_rules, RuleManager};
     use crate::{parser::GenericParser, LanguageParser};
@@ -223,6 +225,86 @@ mod tests {
             "Should find decorated async method definitions"
         );
         assert!(!lambda_defs.is_empty(), "Should find lambda definitions");
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_analyzer_with_comprehensive_imports_fixture() -> crate::Result<()> {
+        let analyzer = PythonAnalyzer::new();
+        let fixture_path = "src/python/fixtures/imports.py";
+        let python_code = std::fs::read_to_string(fixture_path)
+            .expect("Should be able to read imports.py fixture");
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Python);
+        let parse_result = parser.parse(&python_code, Some(fixture_path))?;
+        let rule_manager = RuleManager::new(SupportedLanguage::Python);
+        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
+        let result = analyzer.analyze(&matches, &parse_result)?;
+
+        // Verify we found imports
+        assert!(
+            !result.imports.is_empty(),
+            "Should find imports in imports.py"
+        );
+
+        // Count by type
+        let counts = result.count_imports_by_type();
+        println!("imports.py analyzer counts: {:?}", counts);
+
+        // Verify all supported definition types are present
+        assert!(
+            counts.get(&PythonImportType::Import).unwrap_or(&0) >= &3,
+            "Should find at least 3 regular imports"
+        );
+        assert!(
+            counts.get(&PythonImportType::AliasedImport).unwrap_or(&0) >= &3,
+            "Should find at least 3 aliased imports"
+        );
+        assert!(
+            counts.get(&PythonImportType::FromImport).unwrap_or(&0) >= &4,
+            "Should find at least 4 from imports"
+        );
+        assert!(
+            counts
+                .get(&PythonImportType::AliasedFromImport)
+                .unwrap_or(&0)
+                >= &4,
+            "Should find at least 4 aliased from imports"
+        );
+        assert!(
+            counts.get(&PythonImportType::WildcardImport).unwrap_or(&0) >= &1,
+            "Should find at least 1 wildcard import"
+        );
+        assert!(
+            counts.get(&PythonImportType::RelativeImport).unwrap_or(&0) >= &3,
+            "Should find at least 3 relative imports"
+        );
+        assert!(
+            counts
+                .get(&PythonImportType::AliasedRelativeImport)
+                .unwrap_or(&0)
+                >= &3,
+            "Should find at least 3 aliased relative imports"
+        );
+        assert!(
+            counts
+                .get(&PythonImportType::RelativeWildcardImport)
+                .unwrap_or(&0)
+                >= &1,
+            "Should find at least 1 relative wildcard import"
+        );
+        assert!(
+            counts.get(&PythonImportType::FutureImport).unwrap_or(&0) >= &3,
+            "Should find at least 3 future imports"
+        );
+        assert!(
+            counts
+                .get(&PythonImportType::AliasedFutureImport)
+                .unwrap_or(&0)
+                >= &3,
+            "Should find at least 3 aliased future imports"
+        );
 
         Ok(())
     }

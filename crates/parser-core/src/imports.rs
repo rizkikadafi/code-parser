@@ -5,11 +5,10 @@
 use std::collections::HashMap;
 
 use crate::fqn::Fqn;
-use crate::rules::MatchInfo;
 use crate::utils::Range;
 use crate::AnalysisResult;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ImportIdentifier {
     /// Original name, e.g. "foo" in `from module import foo as bar`
     pub name: String,
@@ -36,9 +35,12 @@ pub struct ImportIdentifier {
 ///     AliasedImport,             // import module as alias
 ///     FromImport,                // from module import symbol
 ///     AliasedFromImport,         // from module import symbol as alias
-///     Wildcard,                  // from module import *
-///     RelativeFromImport,        // from .. import symbol
-///     AliasedRelativeFromImport, // from .. import symbol as alias
+///     WildcardImport,            // from module import *
+///     RelativeWildcardImport,    // from . import *
+///     RelativeImport,            // from .. import symbol
+///     AliasedRelativeImport,     // from .. import symbol as alias
+///     FutureImport,              // from __future__ import symbol
+///     AliasedFutureImport,       // from __future__ import symbol as alias
 /// }
 ///
 /// // Python-specific import with Python FQN
@@ -58,8 +60,6 @@ pub struct ImportedSymbolInfo<ImportType, FqnType = Fqn<String>> {
     pub range: Range,
     /// Scope in which the import was made - language-specific
     pub scope: Option<FqnType>,
-    /// The match information from the rule engine
-    pub match_info: MatchInfo,
 }
 
 impl<ImportType, FqnType> ImportedSymbolInfo<ImportType, FqnType> {
@@ -70,7 +70,6 @@ impl<ImportType, FqnType> ImportedSymbolInfo<ImportType, FqnType> {
         identifier: Option<ImportIdentifier>,
         range: Range,
         scope: Option<FqnType>,
-        match_info: MatchInfo,
     ) -> Self {
         Self {
             import_type,
@@ -78,7 +77,6 @@ impl<ImportType, FqnType> ImportedSymbolInfo<ImportType, FqnType> {
             identifier,
             range,
             scope,
-            match_info,
         }
     }
 }
