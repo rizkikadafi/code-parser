@@ -46,30 +46,29 @@ impl SplitCodeChunker {
 
             if chunk_size > self.max_chunk_size {
                 if start_split.position == last_split.position {
-                    match self.fallback.as_ref() {
-                        Some(fallback) => {
-                            let n = target.len();
-                            fallback.chunk_file(
-                                target,
-                                &File {
-                                    source_code: &file.source_code
-                                        [start_split.position..split.position],
-                                    file_path: file.file_path,
-                                },
-                            )?;
+                    let fallback = self
+                        .fallback
+                        .as_ref()
+                        .ok_or(ChunkError::NoSuitableSplitPoints)?;
 
-                            for c in target.iter_mut().skip(n) {
-                                c.start_byte += start_split.position;
-                                c.end_byte += start_split.position;
-                                c.language = Some(*root.lang());
-                            }
+                    let n = target.len();
+                    fallback.chunk_file(
+                        target,
+                        &File {
+                            source_code: &file.source_code[start_split.position..split.position],
+                            file_path: file.file_path,
+                        },
+                    )?;
 
-                            start_split = split.clone();
-                            last_split = split;
-                            continue;
-                        }
-                        None => return Err(ChunkError::NoSuitableSplitPoints),
+                    for c in target.iter_mut().skip(n) {
+                        c.start_byte += start_split.position;
+                        c.end_byte += start_split.position;
+                        c.language = Some(*root.lang());
                     }
+
+                    start_split = split.clone();
+                    last_split = split;
+                    continue;
                 }
 
                 let chunk = Chunk {
@@ -214,17 +213,17 @@ impl FileChunker for SplitCodeChunker {
         }
 
         let path = Path::new(file.file_path);
-        match SupportLang::from_path(path) {
-            Some(supported_lang) => {
-                let ast_grep = supported_lang.ast_grep(file.source_code);
-                let root = ast_grep.root();
 
-                self.chunk_ast_grep(target, &root, file)
-            }
-            None => match self.fallback.as_ref() {
-                Some(fallback) => fallback.chunk_file(target, file),
-                None => Err(ChunkError::UnsupportedLanguage(file.file_path.to_string())),
-            },
+        if let Some(supported_lang) = SupportLang::from_path(path) {
+            let ast_grep = supported_lang.ast_grep(file.source_code);
+            let root = ast_grep.root();
+            return self.chunk_ast_grep(target, &root, file);
+        }
+
+        if let Some(fallback) = &self.fallback {
+            fallback.chunk_file(target, file)
+        } else {
+            Err(ChunkError::UnsupportedLanguage(file.file_path.to_string()))
         }
     }
 }
