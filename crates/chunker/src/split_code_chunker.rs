@@ -1,4 +1,4 @@
-use crate::types::{Chunk, ChunkError, StrChunker};
+use crate::{Chunk, ChunkError, File, FileChunker, StrChunker};
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::{Language, LanguageExt, SupportLang};
 use std::path::Path;
@@ -14,7 +14,7 @@ struct SplitPoint {
 /// logical code units.
 pub struct SplitCodeChunker {
     max_chunk_size: usize,
-    fallback: Option<Box<dyn StrChunker>>,
+    fallback: Option<Box<dyn FileChunker>>,
 }
 
 impl SplitCodeChunker {
@@ -25,20 +25,19 @@ impl SplitCodeChunker {
         }
     }
 
-    pub fn with_fallback(mut self, fallback: Box<dyn StrChunker>) -> Self {
+    pub fn with_fallback(mut self, fallback: Box<dyn FileChunker>) -> Self {
         self.fallback = Some(fallback);
         self
     }
 
     fn chunk_ast_grep<'a>(
         &self,
+        target: &mut Vec<Chunk<'a>>,
         root: &Node<StrDoc<SupportLang>>,
-        source_code: &'a str,
-        file_path: &'a str,
-    ) -> Result<Vec<Chunk<'a>>, ChunkError> {
+        file: &File<'a>,
+    ) -> Result<(), ChunkError> {
         let split_points = self.find_split_points_ast_grep(root);
 
-        let mut chunks = Vec::new();
         let mut start_split = SplitPoint { position: 0 };
         let mut last_split = SplitPoint { position: 0 };
 
@@ -49,17 +48,21 @@ impl SplitCodeChunker {
                 if start_split.position == last_split.position {
                     match self.fallback.as_ref() {
                         Some(fallback) => {
-                            let fallback_chunks = fallback.chunk_string(
-                                &source_code[start_split.position..split.position],
-                                file_path,
+                            let n = target.len();
+                            fallback.chunk_file(
+                                target,
+                                &File {
+                                    source_code: &file.source_code
+                                        [start_split.position..split.position],
+                                    file_path: file.file_path,
+                                },
                             )?;
 
-                            chunks.extend(fallback_chunks.into_iter().map(|mut c| {
+                            for c in target.iter_mut().skip(n) {
                                 c.start_byte += start_split.position;
                                 c.end_byte += start_split.position;
                                 c.language = Some(*root.lang());
-                                c
-                            }));
+                            }
 
                             start_split = split.clone();
                             last_split = split;
@@ -70,13 +73,13 @@ impl SplitCodeChunker {
                 }
 
                 let chunk = Chunk {
-                    file_path,
+                    file_path: file.file_path,
                     start_byte: start_split.position,
                     end_byte: last_split.position,
                     language: Some(*root.lang()),
                 };
 
-                chunks.push(chunk);
+                target.push(chunk);
 
                 start_split = last_split;
             }
@@ -84,23 +87,23 @@ impl SplitCodeChunker {
             last_split = split;
         }
 
-        if start_split.position < source_code.len() {
-            let chunk_size = source_code.len() - start_split.position;
+        if start_split.position < file.source_code.len() {
+            let chunk_size = file.source_code.len() - start_split.position;
             if chunk_size > self.max_chunk_size {
                 return Err(ChunkError::NoSuitableSplitPoints);
             }
 
             let last_chunk = Chunk {
-                file_path,
+                file_path: file.file_path,
                 start_byte: start_split.position,
-                end_byte: source_code.len(),
+                end_byte: file.source_code.len(),
                 language: Some(*root.lang()),
             };
 
-            chunks.push(last_chunk);
+            target.push(last_chunk);
         }
 
-        Ok(chunks)
+        Ok(())
     }
 
     fn find_split_points_ast_grep(&self, root: &Node<StrDoc<SupportLang>>) -> Vec<SplitPoint> {
@@ -215,11 +218,33 @@ impl StrChunker for SplitCodeChunker {
             Some(supported_lang) => {
                 let ast_grep = supported_lang.ast_grep(source_code);
                 let root = ast_grep.root();
+                let mut chunks = Vec::new();
 
-                self.chunk_ast_grep(&root, source_code, file_path)
+                self.chunk_ast_grep(
+                    &mut chunks,
+                    &root,
+                    &File {
+                        source_code,
+                        file_path,
+                    },
+                )?;
+
+                Ok(chunks)
             }
             None => match self.fallback.as_ref() {
-                Some(fallback) => fallback.chunk_string(source_code, file_path),
+                Some(fallback) => {
+                    let mut chunks = Vec::new();
+
+                    fallback.chunk_file(
+                        &mut chunks,
+                        &File {
+                            source_code,
+                            file_path,
+                        },
+                    )?;
+
+                    Ok(chunks)
+                }
                 None => Err(ChunkError::UnsupportedLanguage(file_path.to_string())),
             },
         }
