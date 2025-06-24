@@ -18,7 +18,6 @@ impl CSharpAnalyzer {
         parser_result: &ParseResult,
     ) -> crate::Result<CSharpAnalysisResult> {
         let fqn_index = build_fqn_index(&parser_result.ast);
-
         let definitions = find_definitions(matches, &fqn_index);
         let imports = Vec::new();
 
