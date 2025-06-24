@@ -209,45 +209,17 @@ impl StrChunker for SplitCodeChunker {
         source_code: &'a str,
         file_path: &'a str,
     ) -> Result<Vec<Chunk<'a>>, ChunkError> {
-        if source_code.is_empty() {
-            return Ok(vec![]);
-        }
+        let mut chunks = Vec::new();
 
-        let path = Path::new(file_path);
-        match SupportLang::from_path(path) {
-            Some(supported_lang) => {
-                let ast_grep = supported_lang.ast_grep(source_code);
-                let root = ast_grep.root();
-                let mut chunks = Vec::new();
-
-                self.chunk_ast_grep(
-                    &mut chunks,
-                    &root,
-                    &File {
-                        source_code,
-                        file_path,
-                    },
-                )?;
-
-                Ok(chunks)
-            }
-            None => match self.fallback.as_ref() {
-                Some(fallback) => {
-                    let mut chunks = Vec::new();
-
-                    fallback.chunk_file(
-                        &mut chunks,
-                        &File {
-                            source_code,
-                            file_path,
-                        },
-                    )?;
-
-                    Ok(chunks)
-                }
-                None => Err(ChunkError::UnsupportedLanguage(file_path.to_string())),
+        self.chunk_file(
+            &mut chunks,
+            &File {
+                source_code,
+                file_path,
             },
-        }
+        )?;
+
+        Ok(chunks)
     }
 }
 
