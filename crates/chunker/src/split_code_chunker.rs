@@ -251,6 +251,32 @@ impl StrChunker for SplitCodeChunker {
     }
 }
 
+impl FileChunker for SplitCodeChunker {
+    fn chunk_file<'a>(
+        &self,
+        target: &mut Vec<Chunk<'a>>,
+        file: &File<'a>,
+    ) -> Result<(), ChunkError> {
+        if file.source_code.is_empty() {
+            return Ok(());
+        }
+
+        let path = Path::new(file.file_path);
+        match SupportLang::from_path(path) {
+            Some(supported_lang) => {
+                let ast_grep = supported_lang.ast_grep(file.source_code);
+                let root = ast_grep.root();
+
+                self.chunk_ast_grep(target, &root, file)
+            }
+            None => match self.fallback.as_ref() {
+                Some(fallback) => fallback.chunk_file(target, file),
+                None => Err(ChunkError::UnsupportedLanguage(file.file_path.to_string())),
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ast_grep_language::{Python, Ruby, Rust};
@@ -277,6 +303,14 @@ mod tests {
             }
         };
 
+        assert_complete_chunks(chunks, source_code, language);
+    }
+
+    fn assert_complete_chunks(
+        chunks: Vec<Chunk>,
+        source_code: &str,
+        language: Option<SupportLang>,
+    ) {
         assert!(!chunks.is_empty());
 
         let mut reconstructed = String::from("");
@@ -396,5 +430,140 @@ if __name__ == "__main__":
 
         let result = chunker.chunk_string(source_code, file_path);
         assert_chunk_success(result, source_code, Some(Python.into()));
+    }
+
+    #[test]
+    fn test_chunk_file_unknown_language() {
+        let chunker = create_code_chunker();
+        let file = File {
+            source_code: "1234567890",
+            file_path: "unknown_language",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        match result {
+            Ok(..) => panic!("expected an error"),
+            Err(e) => assert!(matches!(e, ChunkError::UnsupportedLanguage(..))),
+        }
+    }
+
+    #[test]
+    fn test_chunk_file_unknown_language_with_fallback() {
+        let fallback = Box::new(SizeChunker::new(TEST_CHUNK_SIZE, 0).unwrap());
+        let chunker = create_code_chunker().with_fallback(fallback);
+
+        let file = File {
+            source_code: "1234567890",
+            file_path: "unknown_language",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        assert!(result.is_ok());
+        assert_complete_chunks(chunks, file.source_code, None);
+    }
+
+    #[test]
+    fn test_chunk_file_too_large_chunk() {
+        let chunker = create_code_chunker();
+        let file = File {
+            source_code: &("fn main() {\n    println!(\"Hell".to_owned()
+                + &"o".repeat(100)
+                + "\");\n}"),
+            file_path: "large.rs",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        match result {
+            Ok(..) => panic!("expected an error"),
+            Err(e) => assert!(matches!(e, ChunkError::NoSuitableSplitPoints)),
+        }
+    }
+
+    #[test]
+    fn test_chunk_file_too_large_chunk_with_fallback() {
+        let fallback = Box::new(SizeChunker::new(TEST_CHUNK_SIZE, 0).unwrap());
+        let chunker = create_code_chunker().with_fallback(fallback);
+
+        let file = File {
+            source_code: &("fn main() {\n    println!(\"Hell".to_owned()
+                + &"o".repeat(100)
+                + "\");\n}"),
+            file_path: "large.rs",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        assert!(result.is_ok());
+        assert_complete_chunks(chunks, file.source_code, Some(Rust.into()));
+    }
+
+    #[test]
+    fn test_chunk_file_rust() {
+        let chunker = create_code_chunker();
+        let file = File {
+            source_code: r#"
+fn main() {
+    println!("Hello, world!");
+}
+"#,
+            file_path: "main.rs",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        assert!(result.is_ok());
+        assert_complete_chunks(chunks, file.source_code, Some(Rust.into()));
+    }
+
+    #[test]
+    fn test_chunk_file_ruby() {
+        let chunker = create_code_chunker();
+        let file = File {
+            source_code: r#"
+module Thing
+  class Foo
+    def bar
+      puts("Hello, world!")
+    end
+  end
+end
+"#,
+            file_path: "main.rb",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        assert!(result.is_ok());
+        assert_complete_chunks(chunks, file.source_code, Some(Ruby.into()));
+    }
+
+    #[test]
+    fn test_chunk_file_python() {
+        let chunker = create_code_chunker();
+        let file = File {
+            source_code: r#"
+def main():
+    print("Hello, World!")
+
+if __name__ == "__main__":
+    main()
+"#,
+            file_path: "main.py",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        assert!(result.is_ok());
+        assert_complete_chunks(chunks, file.source_code, Some(Python.into()));
     }
 }

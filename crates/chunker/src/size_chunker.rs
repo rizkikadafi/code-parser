@@ -203,7 +203,7 @@ If the split does not occur at a new line, the simple chunker
     fn test_chunk_file() {
         let chunker = match SizeChunker::new(200, 0) {
             Ok(chunker) => chunker,
-            Err(e) => panic!("unexpected error = {}", e),
+            Err(e) => panic!("unexpected error = {e}"),
         };
 
         let mut chunks = Vec::new();
@@ -247,7 +247,7 @@ If the split does not occur at a new line, the simple chunker
         let source_code = "1234567890";
         let chunker = match SizeChunker::new(5, 1) {
             Ok(chunker) => chunker,
-            Err(e) => panic!("unexpected error = {}", e),
+            Err(e) => panic!("unexpected error = {e}"),
         };
 
         let mut chunks = Vec::new();
