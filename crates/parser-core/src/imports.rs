@@ -39,7 +39,7 @@ pub struct ImportIdentifier {
 ///     RelativeWildcardImport,    // from . import *
 ///     RelativeImport,            // from .. import symbol
 ///     AliasedRelativeImport,     // from .. import symbol as alias
-///     FutureImport               // from __future__ import symbol
+///     FutureImport,              // from __future__ import symbol
 ///     AliasedFutureImport,       // from __future__ import symbol as alias
 /// }
 ///
