@@ -57,6 +57,8 @@ lint:mr-title:
 
 .rust-job-template:
   image: ${GITLAB_DEPENDENCY_PROXY}rust:latest
+  tags:
+  - saas-linux-large-amd64
   needs: []
   before_script:
     - rustc --version && cargo --version
