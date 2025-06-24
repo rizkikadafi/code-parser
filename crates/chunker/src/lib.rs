@@ -7,5 +7,4 @@ pub mod types;
 
 pub use size_chunker::SizeChunker;
 pub use split_code_chunker::SplitCodeChunker;
-
-pub use types::{Chunk, ChunkError, File, FileChunker, StrChunker};
+pub use types::{Chunk, ChunkError, File, FileChunker};
