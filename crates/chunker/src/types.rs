@@ -43,7 +43,7 @@ impl std::error::Error for ChunkError {}
 pub trait StrChunker {
     fn chunk_string<'a>(
         &self,
-        source_code: &str,
+        source_code: &'a str,
         file_path: &'a str,
     ) -> Result<Vec<Chunk<'a>>, ChunkError>;
 }

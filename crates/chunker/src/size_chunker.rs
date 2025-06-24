@@ -25,50 +25,18 @@ impl SizeChunker {
 impl StrChunker for SizeChunker {
     fn chunk_string<'a>(
         &self,
-        source_code: &str,
+        source_code: &'a str,
         file_path: &'a str,
     ) -> Result<Vec<Chunk<'a>>, ChunkError> {
         let mut chunks = Vec::new();
-        let mut start_byte = 0;
-        let total_length = source_code.len();
 
-        loop {
-            if start_byte >= total_length {
-                break;
-            }
-
-            let remaining_length = total_length - start_byte;
-            if remaining_length <= self.max_chunk_size {
-                chunks.push(Chunk {
-                    file_path,
-                    start_byte,
-                    end_byte: total_length,
-                    language: None,
-                });
-                break;
-            }
-
-            let mut end_byte = start_byte + self.max_chunk_size;
-
-            if let Some(last_newline_post) = &source_code[start_byte..end_byte].rfind('\n') {
-                end_byte = start_byte + last_newline_post + 1;
-            }
-
-            chunks.push(Chunk {
+        self.chunk_file(
+            &mut chunks,
+            &File {
                 file_path,
-                start_byte,
-                end_byte,
-                language: None,
-            });
-
-            if self.chunk_overlap > 0 {
-                let chunk_length = end_byte - start_byte;
-                let overlap = self.chunk_overlap.min(chunk_length);
-                start_byte = end_byte - overlap;
-            } else {
-                start_byte = end_byte;
-            }
-        }
+                source_code,
+            },
+        )?;
 
         Ok(chunks)
     }

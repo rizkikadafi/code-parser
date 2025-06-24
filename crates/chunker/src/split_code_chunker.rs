@@ -33,7 +33,7 @@ impl SplitCodeChunker {
     fn chunk_ast_grep<'a>(
         &self,
         root: &Node<StrDoc<SupportLang>>,
-        source_code: &str,
+        source_code: &'a str,
         file_path: &'a str,
     ) -> Result<Vec<Chunk<'a>>, ChunkError> {
         let split_points = self.find_split_points_ast_grep(root);
@@ -203,7 +203,7 @@ impl SplitCodeChunker {
 impl StrChunker for SplitCodeChunker {
     fn chunk_string<'a>(
         &self,
-        source_code: &str,
+        source_code: &'a str,
         file_path: &'a str,
     ) -> Result<Vec<Chunk<'a>>, ChunkError> {
         if source_code.is_empty() {
