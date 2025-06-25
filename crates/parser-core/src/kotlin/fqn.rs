@@ -5,7 +5,9 @@ use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
 use smallvec::{smallvec, SmallVec};
 
-use crate::kotlin::types::{KotlinFqn, KotlinFqnMetadata, KotlinFqnPart, KotlinNodeFqnMap};
+use crate::kotlin::types::{
+    KotlinFqn, KotlinFqnMetadata, KotlinFqnPart, KotlinFqnPartType, KotlinNodeFqnMap,
+};
 use crate::utils::{node_to_range, Range};
 
 mod node_types {
@@ -25,7 +27,16 @@ mod node_types {
     pub const TYPE_IDENTIFIER: &str = "type_identifier";
     pub const IDENTIFIER: &str = "identifier";
     pub const USER_TYPE: &str = "user_type";
+    pub const LAMBDA_LITERAL: &str = "lambda_literal";
+    pub const CALLABLE_REFERENCE: &str = "callable_reference";
+    pub const ANONYMOUS_FUNCTION: &str = "anonymous_function";
 }
+
+const LAMBDA_TYPES: &[&str] = &[
+    node_types::LAMBDA_LITERAL,
+    node_types::ANONYMOUS_FUNCTION,
+    node_types::CALLABLE_REFERENCE,
+];
 
 pub mod node_names {
     pub const COMPANION_OBJECT: &str = "Companion";
@@ -38,9 +49,9 @@ type ScopeStack = SmallVec<[KotlinFqnPart; 8]>;
 /// Returns the metadata for a node based on its type and children
 fn get_node_metadata<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
-    node_type: &str,
+    node_type: KotlinFqnPartType,
 ) -> KotlinFqnMetadata {
-    if node_type != node_types::FUNCTION && node_type != node_types::PROPERTY {
+    if node_type != KotlinFqnPartType::Function && node_type != KotlinFqnPartType::Property {
         return KotlinFqnMetadata::default();
     }
 
@@ -72,25 +83,26 @@ fn get_node_name<'a>(
 fn process_simple_node<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
     path_to_name_node: &str,
-    node_type: &str,
+    node_type: KotlinFqnPartType,
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
-) -> KotlinFqnPart {
-    let metadata = get_node_metadata(node.clone(), node_type);
+) -> Option<KotlinFqnPart> {
+    let metadata = get_node_metadata(node.clone(), node_type.clone());
     let identifier_node = get_child_by_kind(node.clone(), path_to_name_node).unwrap();
+    let range = node_to_range(&node);
 
     let mut fqn_parts = current_scope.clone();
     let fqn_part = KotlinFqnPart::with_metadata(
-        node_type.to_string(),
+        node_type,
         identifier_node.text().to_string(),
-        node_to_range(&node),
+        range,
         metadata,
     );
 
     fqn_parts.push(fqn_part.clone());
-    node_fqn_map.insert(node_to_range(&identifier_node), (node, Arc::new(fqn_parts)));
+    node_fqn_map.insert(range, (node, Arc::new(fqn_parts)));
 
-    fqn_part
+    Some(fqn_part)
 }
 
 fn process_multi_variable_declaration_node<'a>(
@@ -102,7 +114,7 @@ fn process_multi_variable_declaration_node<'a>(
     let children = get_children_by_kind(multi_declaration_node, node_types::VARIABLE_DECLARATION);
 
     for child in children {
-        let metadata = get_node_metadata(property_node.clone(), node_types::PROPERTY);
+        let metadata = get_node_metadata(property_node.clone(), KotlinFqnPartType::Property);
         let node_name = get_node_name(
             child.clone(),
             node_types::PROPERTY,
@@ -110,7 +122,7 @@ fn process_multi_variable_declaration_node<'a>(
         );
 
         let fqn_part = KotlinFqnPart::with_metadata(
-            node_types::PROPERTY.to_string(),
+            KotlinFqnPartType::Property,
             node_name,
             node_to_range(&property_node),
             metadata,
@@ -124,16 +136,31 @@ fn process_multi_variable_declaration_node<'a>(
 
 fn process_property_declaration_node<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
-    node_type: &str,
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
-) {
+) -> Option<KotlinFqnPart> {
     if let Some(multi_variable_declaration_node) =
         get_child_by_kind(node.clone(), node_types::MULTI_VARIABLE_DECLARATION)
     {
-        return process_multi_variable_declaration_node(
+        process_multi_variable_declaration_node(
             node,
             multi_variable_declaration_node,
+            current_scope,
+            node_fqn_map,
+        );
+
+        return None;
+    }
+
+    if get_child_by_any_kind(node.clone(), LAMBDA_TYPES).is_some() {
+        return process_simple_node(
+            node,
+            &format!(
+                "{}, {}",
+                node_types::VARIABLE_DECLARATION,
+                node_types::SIMPLE_IDENTIFIER
+            ),
+            KotlinFqnPartType::Lambda,
             current_scope,
             node_fqn_map,
         );
@@ -146,22 +173,50 @@ fn process_property_declaration_node<'a>(
             node_types::VARIABLE_DECLARATION,
             node_types::SIMPLE_IDENTIFIER
         ),
-        node_type,
+        KotlinFqnPartType::Property,
         current_scope,
         node_fqn_map,
     );
+
+    None
+}
+
+fn process_class_parameter_node<'a>(
+    node: Node<'a, StrDoc<SupportLang>>,
+    current_scope: &mut ScopeStack,
+    node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
+) -> Option<KotlinFqnPart> {
+    if get_child_by_any_kind(node.clone(), LAMBDA_TYPES).is_some() {
+        return process_simple_node(
+            node,
+            node_types::SIMPLE_IDENTIFIER,
+            KotlinFqnPartType::Lambda,
+            current_scope,
+            node_fqn_map,
+        );
+    }
+
+    process_simple_node(
+        node,
+        node_types::SIMPLE_IDENTIFIER,
+        KotlinFqnPartType::Property,
+        current_scope,
+        node_fqn_map,
+    );
+
+    None
 }
 
 fn process_named_node<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
     node_name: &str,
-    node_type: &str,
+    node_type: KotlinFqnPartType,
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
-) -> KotlinFqnPart {
+) -> Option<KotlinFqnPart> {
     let mut fqn_parts = current_scope.clone();
     let fqn_part = KotlinFqnPart::with_metadata(
-        node_type.to_string(),
+        node_type,
         node_name.to_string(),
         node_to_range(&node),
         KotlinFqnMetadata::default(),
@@ -170,7 +225,7 @@ fn process_named_node<'a>(
     fqn_parts.push(fqn_part.clone());
     node_fqn_map.insert(node_to_range(&node), (node, Arc::new(fqn_parts)));
 
-    fqn_part
+    Some(fqn_part)
 }
 
 // Process a node and returns the FQN part if the node creates a scope
@@ -180,61 +235,48 @@ fn process_node<'a>(
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) -> Option<KotlinFqnPart> {
-    let new_scope: KotlinFqnPart = match node.kind().as_ref() {
+    let new_scope = match node.kind().as_ref() {
         node_types::CLASS => process_simple_node(
             node,
             node_types::TYPE_IDENTIFIER,
-            node_types::CLASS,
+            KotlinFqnPartType::Class,
             current_scope,
             node_fqn_map,
         ),
         node_types::OBJECT => process_simple_node(
             node,
             node_types::TYPE_IDENTIFIER,
-            node_types::OBJECT,
+            KotlinFqnPartType::Object,
             current_scope,
             node_fqn_map,
         ),
         node_types::FUNCTION => process_simple_node(
             node,
             node_types::SIMPLE_IDENTIFIER,
-            node_types::FUNCTION,
+            KotlinFqnPartType::Function,
             current_scope,
             node_fqn_map,
         ),
         node_types::CLASS_PARAMETER => {
-            process_simple_node(
-                node,
-                node_types::SIMPLE_IDENTIFIER,
-                node_types::CLASS_PARAMETER,
-                current_scope,
-                node_fqn_map,
-            );
-            return None;
+            process_class_parameter_node(node, current_scope, node_fqn_map)
         }
         node_types::ENUM_ENTRY => {
             process_simple_node(
                 node,
                 node_types::SIMPLE_IDENTIFIER,
-                node_types::ENUM_ENTRY,
+                KotlinFqnPartType::EnumEntry,
                 current_scope,
                 node_fqn_map,
             );
             return None;
         }
         node_types::PROPERTY => {
-            process_property_declaration_node(
-                node,
-                node_types::PROPERTY,
-                current_scope,
-                node_fqn_map,
-            );
-            return None;
+            process_property_declaration_node(node, current_scope, node_fqn_map)
         }
         node_types::COMPANION_OBJECT => process_named_node(
             node,
             node_names::COMPANION_OBJECT,
-            node_types::COMPANION_OBJECT,
+            KotlinFqnPartType::CompanionObject,
             current_scope,
             node_fqn_map,
         ),
@@ -242,7 +284,7 @@ fn process_node<'a>(
             process_named_node(
                 node,
                 node_names::CONSTRUCTOR,
-                node_types::PRIMARY_CONSTRUCTOR,
+                KotlinFqnPartType::Constructor,
                 current_scope,
                 node_fqn_map,
             );
@@ -251,14 +293,14 @@ fn process_node<'a>(
         node_types::SECONDARY_CONSTRUCTOR => process_named_node(
             node,
             node_names::CONSTRUCTOR,
-            node_types::SECONDARY_CONSTRUCTOR,
+            KotlinFqnPartType::Constructor,
             current_scope,
             node_fqn_map,
         ),
         _ => return None,
     };
 
-    Some(new_scope)
+    new_scope
 }
 
 /// Get a child node by following a path of node kinds
@@ -281,6 +323,14 @@ fn get_child_by_kind<'a>(
     }
 
     current_node
+}
+
+fn get_child_by_any_kind<'a>(
+    node: Node<'a, StrDoc<SupportLang>>,
+    node_kinds: &[&str],
+) -> Option<Node<'a, StrDoc<SupportLang>>> {
+    node.children()
+        .find(|child| node_kinds.contains(&child.kind().as_ref()))
 }
 
 fn get_children_by_kind<'a>(
@@ -306,7 +356,7 @@ pub fn build_fqn_and_node_indices<'a>(
     if let Some(package_declaration) = get_child_by_kind(ast.root(), node_types::PACKAGE) {
         if let Some(package_name) = get_child_by_kind(package_declaration, node_types::IDENTIFIER) {
             current_scope.push(KotlinFqnPart::new(
-                node_types::PACKAGE.to_string(),
+                KotlinFqnPartType::Package,
                 package_name.text().to_string(),
                 node_to_range(&package_name),
             ));
@@ -797,6 +847,38 @@ mod tests {
         assert!(found_fqns.contains(&"MyClass".to_string()));
         assert!(found_fqns.contains(&"MyClass.a".to_string()));
         assert!(found_fqns.contains(&"MyClass.b".to_string()));
+    }
+
+    #[test]
+    fn test_lambda_declarations_are_included_in_fqn() {
+        let kotlin_code = r#"
+        val declaredLambda = { a, b -> 
+            val result = a + b
+            println(result)
+        }
+        val referencedLambda = ::println
+        val anonymousFunction = fun (a: Int) { println(a) }
+
+        data class LambdaAsClassParameter(
+            val anonymousClassFunction: Int = {}
+        )
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
+        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
+
+        let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+
+        let found_fqns = kotlin_fqn_map_to_string(&kotlin_node_fqn_map);
+        assert_eq!(found_fqns.len(), 7);
+
+        assert!(found_fqns.contains(&"declaredLambda".to_string()));
+        assert!(found_fqns.contains(&"declaredLambda.result".to_string()));
+        assert!(found_fqns.contains(&"referencedLambda".to_string()));
+        assert!(found_fqns.contains(&"anonymousFunction".to_string()));
+        assert!(found_fqns.contains(&"LambdaAsClassParameter".to_string()));
+        assert!(found_fqns.contains(&"LambdaAsClassParameter.<init>".to_string()));
+        assert!(found_fqns.contains(&"LambdaAsClassParameter.anonymousClassFunction".to_string()));
     }
 
     fn kotlin_fqn_map_to_string(node_fqn_map: &KotlinNodeFqnMap) -> Vec<String> {

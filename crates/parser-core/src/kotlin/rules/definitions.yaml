@@ -47,14 +47,53 @@ rule:
             pattern: $FUNCTION_DEF_NAME
 
     - all:
+        - kind: property_declaration
+          all:
+            - has:
+                kind: variable_declaration
+                has:
+                  kind: simple_identifier
+                  pattern: $LAMBDA_DEF_NAME
+            - any: 
+                - has: 
+                    kind: anonymous_function
+                - has: 
+                    kind: callable_reference  
+                - has:
+                    kind: lambda_literal
+
+    - all:
+        - kind: property_declaration
+          has:
+            kind: variable_declaration
+            has: 
+              kind: simple_identifier
+              pattern: $PROPERTY_DEF_NAME
+    - all:
         - kind: variable_declaration
           has:
             kind: simple_identifier
             pattern: $PROPERTY_DEF_NAME
+          inside: 
+            kind: multi_variable_declaration
 
     - all:
         - kind: companion_object
           pattern: $COMPANION_OBJECT_DEF
+
+    - all:
+        - kind: class_parameter
+          all:
+            - has:
+                kind: simple_identifier
+                pattern: $LAMBDA_DEF_NAME
+            - any: 
+                - has: 
+                    kind: anonymous_function
+                - has: 
+                    kind: callable_reference  
+                - has:
+                    kind: lambda_literal
 
     - all:
         - kind: class_parameter

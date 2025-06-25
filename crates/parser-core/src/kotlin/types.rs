@@ -11,6 +11,22 @@ use crate::utils::Range;
 
 // FQN types
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum KotlinFqnPartType {
+    Package,
+    Class,
+    Interface,
+    Enum,
+    EnumEntry,
+    AnnotationClass,
+    Function,
+    Property,
+    CompanionObject,
+    Constructor,
+    Object,
+    Lambda,
+}
+
 /// Kotlin-specific metadata for FQN parts
 /// Contains information about the AST node that created this FQN part
 #[derive(Clone, Default, Debug, PartialEq, Eq, Hash)]
@@ -28,7 +44,7 @@ impl KotlinFqnMetadata {
 }
 
 /// Kotlin-specific FQN part with metadata
-pub type KotlinFqnPart = FQNPart<String, KotlinFqnMetadata>;
+pub type KotlinFqnPart = FQNPart<KotlinFqnPartType, KotlinFqnMetadata>;
 
 /// Kotlin-specific FQN with rich metadata
 pub type KotlinFqn = Arc<SmallVec<[KotlinFqnPart; 8]>>;
@@ -55,6 +71,7 @@ pub enum KotlinDefinitionType {
     CompanionObject,
     Constructor,
     Object,
+    Lambda,
 }
 
 impl DefinitionTypeInfo for KotlinDefinitionType {
@@ -71,6 +88,7 @@ impl DefinitionTypeInfo for KotlinDefinitionType {
             KotlinDefinitionType::CompanionObject => "CompanionObject",
             KotlinDefinitionType::Constructor => "Constructor",
             KotlinDefinitionType::Object => "Object",
+            KotlinDefinitionType::Lambda => "Lambda",
         }
     }
 }
