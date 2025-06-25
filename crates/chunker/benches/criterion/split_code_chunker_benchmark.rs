@@ -1,4 +1,4 @@
-use chunker::{split_code_chunker::SplitCodeChunker, types::StrChunker};
+use chunker::{File, FileChunker, SplitCodeChunker};
 use criterion::{Criterion, criterion_group, criterion_main};
 use std::hint::black_box;
 
@@ -520,9 +520,12 @@ end
         let chunker = SplitCodeChunker::new(1024);
 
         b.iter(|| {
-            let chunks = chunker
-                .chunk_string(black_box(complex_ruby_code), "complex_ruby_code.rb")
-                .unwrap();
+            let mut chunks = Vec::new();
+            let file = File {
+                file_path: "complex_ruby_code.rb",
+                source_code: black_box(complex_ruby_code),
+            };
+            chunker.chunk_file(&mut chunks, &file).unwrap();
 
             black_box(chunks.len());
         })
