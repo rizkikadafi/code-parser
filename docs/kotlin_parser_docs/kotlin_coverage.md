@@ -27,8 +27,10 @@ This document provides an overview of Kotlin definitions that are currently capt
 
 ## Missing Definitions (Future Roadmap)
 
-| Definition Type | Description | Example | Complexity | Notes |
-|----------------|-------------|---------|------------|-------|
-| **Type Alias** | Type alias declarations | `typealias UserId = String` | Low | Useful for type resolution |
-| **Method Overloading** | Multiple methods with same name | `fun add(a: Int)` and `fun add(a: String)` | High | Requires parameter type resolution |
-| **Constructor Overloading** | Multiple constructors | `constructor(a: Int)` and `constructor(a: String)` | High | Requires parameter type resolution |
+| Definition Type | Description | Example | Notes |
+|----------------|-------------|---------|-------|
+| **Type Alias** | Type alias declarations | `typealias UserId = String` | Useful for type resolution |
+| **Method Overloading** | Multiple methods with same name | `fun add(a: Int)` and `fun add(a: String)` | Requires parameter type resolution |
+| **Constructor Overloading** | Multiple constructors | `constructor(a: Int)` and `constructor(a: String)` | Requires parameter type resolution |
+| **Delegates** | Property delegate declarations | `val lazy by lazy { ... }` | Requires delegate expression analysis |
+
