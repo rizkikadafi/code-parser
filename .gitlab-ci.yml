@@ -84,7 +84,7 @@ lint:mr-title:
 rust-unit-tests:
   stage: test
   script:
-    - cargo test -- --nocapture
+    - RUST_BACKTRACE=1 cargo test -- --nocapture
   extends: .rust-job-template
 
 rust-unit-test-report:
