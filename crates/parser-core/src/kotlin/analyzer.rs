@@ -97,6 +97,9 @@ mod tests {
         assert!(!result
             .definitions_of_type(&KotlinDefinitionType::AnnotationClass)
             .is_empty());
+        assert!(!result
+            .definitions_of_type(&KotlinDefinitionType::Lambda)
+            .is_empty());
     }
 
     #[test]
@@ -178,6 +181,7 @@ mod tests {
             2,
         );
 
+        validate_definition_exists(&result, "printUrlAndPort", KotlinDefinitionType::Lambda);
         validate_definition_exists(&result, "main", KotlinDefinitionType::Function);
         validate_definition_exists(&result, "url", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "port", KotlinDefinitionType::Property);

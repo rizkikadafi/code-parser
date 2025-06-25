@@ -68,12 +68,16 @@ class ProjectAccessService(
    }
 }
 
+val printUrlAndPort = { url, port ->
+      println("Service url: $url and port $port")
+}
+
 fun main() {
    val project = Project("~/project", "sample")
    println("Loaded ${project.display()}.")
 
    val (url, port) = BASE_URL.urlAndPort
-   println("Service url: $url and port $port")
+   printlnUrlAndPort(url, port)
 
    val service = ProjectAccessService(project)
    println(service.validateAccess(Project.default()))
