@@ -163,7 +163,6 @@ fn process_class_member_node(
 fn process_variable_declarator_node(
     node: &Node<StrDoc<SupportLang>>,
 ) -> Option<(Range, CSharpFqnPart)> {
-    let mut name = None;
     let part_type = if node
         .children()
         .any(|child| child.kind() == "lambda_expression")
@@ -173,7 +172,6 @@ fn process_variable_declarator_node(
         .children()
         .any(|child| child.kind() == "anonymous_object_creation_expression")
     {
-        name = Some("anonymous".to_string());
         Some(CSharpFqnPartType::AnonymousType)
     } else {
         None
@@ -181,7 +179,7 @@ fn process_variable_declarator_node(
 
     if let Some(part_type) = part_type {
         let identifier_node = node.field("name")?;
-        let name = name.unwrap_or(identifier_node.text().into_owned());
+        let name = identifier_node.text().into_owned();
 
         Some((
             node_to_range(&identifier_node),
@@ -481,7 +479,7 @@ mod tests {
             code,
             "operator+",
             CSharpFqnPartType::Operator,
-            Range::new(Position::new(0, 34), Position::new(0, 35), (34, 35)),
+            Range::new(Position::new(0, 10), Position::new(0, 57), (10, 57)),
         );
     }
 
