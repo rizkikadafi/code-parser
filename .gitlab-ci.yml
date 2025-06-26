@@ -56,7 +56,7 @@ lint:mr-title:
     - ./scripts/check-mr-title.sh
 
 .rust-job-template:
-  image: ${GITLAB_DEPENDENCY_PROXY}rust:latest
+  image: ${GITLAB_DEPENDENCY_PROXY}rust:1.87.0
   tags:
     - saas-linux-large-amd64
   needs: []
