@@ -1,3 +1,14 @@
+# [0.4.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.3.0...v0.4.0) (2025-06-26)
+
+
+### Features
+
+* **ci:** run builds on large runner ([0ffe4bc](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/0ffe4bcb3a6e4c64d6f886d6acc9afd98ba5efe0)) by Bohdan Parkhomchuk
+* **java:** support Java callable lambdas ([3b4ffbd](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/3b4ffbdbbfc30490057a6d981400f576c497c539)) by Jean-Gabriel Doyon
+* **kotlin:** add Kotlin lambdas support ([7e6e578](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/7e6e57866428a98d40a7eb9e0bf77de234508909)) by Jean-Gabriel Doyon
+* **parser:** expose supported extensions method ([c939d66](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/c939d66409e3a7c0eda953e518dc0de962e5809f)) by Jean-Gabriel Doyon
+* **py:** added parsing for Python imports ([305cf7c](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/305cf7cfbef4e9d09b2efb754d8b04eada1c8e71)) by Jonathan Shobrook
+
 # [0.3.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.2.0...v0.3.0) (2025-06-23)
 
 
