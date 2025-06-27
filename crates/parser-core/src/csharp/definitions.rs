@@ -22,9 +22,15 @@ pub mod meta_vars {
     pub const PROPERTY_IDENTIFIER: &str = "PROPERTY_IDENTIFIER";
     pub const INSTANCE_METHOD_IDENTIFIER: &str = "INSTANCE_METHOD_IDENTIFIER";
     pub const STATIC_METHOD_IDENTIFIER: &str = "STATIC_METHOD_IDENTIFIER";
+    pub const EXTENSION_METHOD_IDENTIFIER: &str = "EXTENSION_METHOD_IDENTIFIER";
     pub const CONSTRUCTOR: &str = "CONSTRUCTOR";
     pub const FINALIZER: &str = "FINALIZER";
     pub const LAMBDA_LOCAL_NAME: &str = "LAMBDA_LOCAL_NAME";
+    pub const EVENT_DECLARATION: &str = "EVENT_DECLARATION";
+    pub const FIELD_DECLARATION: &str = "FIELD_DECLARATION";
+    pub const ANONYMOUS_TYPE: &str = "ANONYMOUS_TYPE";
+    pub const INDEXER_DECLARATION: &str = "INDEXER_DECLARATION";
+    pub const OPERATOR_DECLARATION: &str = "OPERATOR_DECLARATION_BODY";
 }
 
 /// Configuration for extracting different types of definitions
@@ -42,6 +48,7 @@ pub enum CSharpDefinitionType {
     Class,
     InstanceMethod,
     StaticMethod,
+    ExtensionMethod,
     Property,
     Constructor,
     Finalizer,
@@ -51,6 +58,11 @@ pub enum CSharpDefinitionType {
     Record,
     Delegate,
     Lambda,
+    Operator,
+    Field,
+    AnonymousType,
+    Indexer,
+    Event,
 }
 
 pub fn find_definitions(
@@ -98,6 +110,24 @@ fn extract_definition_info(
         if let Some(meta_var_node) = (extractor.extractor)(meta_var_map) {
             // Try to find FQN for this definition
             let fqn = find_fqn_for_definition(meta_var_node, fqn_map);
+
+            if extractor.definition_type == CSharpDefinitionType::Operator {
+                return Some(CSharpDefinitionInfo::new(
+                    CSharpDefinitionType::Operator,
+                    fqn.and_then(|vec| vec.last())
+                        .map(|part| part.node_name.clone())
+                        .unwrap_or("operator".to_string()),
+                    fqn.cloned(),
+                    match_item.match_info.clone(),
+                ));
+            } else if extractor.definition_type == CSharpDefinitionType::Indexer {
+                return Some(CSharpDefinitionInfo::new(
+                    CSharpDefinitionType::Indexer,
+                    "indexer".to_string(),
+                    fqn.cloned(),
+                    match_item.match_info.clone(),
+                ));
+            }
 
             return Some(CSharpDefinitionInfo::new(
                 extractor.definition_type,
@@ -150,6 +180,10 @@ static DEFINITION_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
             extractor: |meta_var_map| meta_var_map.get(meta_vars::STATIC_METHOD_IDENTIFIER),
         },
         DefinitionExtractor {
+            definition_type: CSharpDefinitionType::ExtensionMethod,
+            extractor: |meta_var_map| meta_var_map.get(meta_vars::EXTENSION_METHOD_IDENTIFIER),
+        },
+        DefinitionExtractor {
             definition_type: CSharpDefinitionType::Constructor,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::CONSTRUCTOR),
         },
@@ -160,6 +194,26 @@ static DEFINITION_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Lambda,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::LAMBDA_LOCAL_NAME),
+        },
+        DefinitionExtractor {
+            definition_type: CSharpDefinitionType::Field,
+            extractor: |meta_var_map| meta_var_map.get(meta_vars::FIELD_DECLARATION),
+        },
+        DefinitionExtractor {
+            definition_type: CSharpDefinitionType::AnonymousType,
+            extractor: |meta_var_map| meta_var_map.get(meta_vars::ANONYMOUS_TYPE),
+        },
+        DefinitionExtractor {
+            definition_type: CSharpDefinitionType::Indexer,
+            extractor: |meta_var_map| meta_var_map.get(meta_vars::INDEXER_DECLARATION),
+        },
+        DefinitionExtractor {
+            definition_type: CSharpDefinitionType::Operator,
+            extractor: |meta_var_map| meta_var_map.get(meta_vars::OPERATOR_DECLARATION),
+        },
+        DefinitionExtractor {
+            definition_type: CSharpDefinitionType::Event,
+            extractor: |meta_var_map| meta_var_map.get(meta_vars::EVENT_DECLARATION),
         },
     ]
 });

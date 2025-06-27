@@ -13,7 +13,9 @@ pub enum CSharpFqnPartType {
     Class,
     InstanceMethod,
     StaticMethod,
+    ExtensionMethod,
     Property,
+    Field,
     Constructor,
     Finalizer,
     Delegate,
@@ -22,6 +24,10 @@ pub enum CSharpFqnPartType {
     Struct,
     Record,
     Lambda,
+    Operator,
+    Indexer,
+    Event,
+    AnonymousType,
 }
 
 pub type CSharpFqnPart = FQNPart<CSharpFqnPartType>;
@@ -64,6 +70,10 @@ fn node_to_fqn_part(
         "property_declaration" => process_simple_node(node, CSharpFqnPartType::Property),
         "method_declaration" => process_method_node(node),
         "variable_declarator" => process_variable_declarator_node(node),
+        "operator_declaration" => process_operator_declaration_node(node),
+        "indexer_declaration" => process_indexer_declaration_node(node),
+        "event_field_declaration" => process_class_member_node(node, CSharpFqnPartType::Event),
+        "field_declaration" => process_class_member_node(node, CSharpFqnPartType::Field),
         _ => None,
     }
 }
@@ -85,30 +95,104 @@ fn process_simple_node(
     ))
 }
 
-fn process_variable_declarator_node(
+fn process_operator_declaration_node(
     node: &Node<StrDoc<SupportLang>>,
 ) -> Option<(Range, CSharpFqnPart)> {
-    // Check if this variable declarator contains a lambda_expression
-    let has_lambda = node
-        .children()
-        .any(|child| child.kind() == "lambda_expression");
+    let mut children = node.children();
+    // The "operator" keyword has to exist.
+    children.find(|c| c.kind() == "operator")?;
 
-    if !has_lambda {
-        return None; // Only interested in lambdas for now
-    }
+    // The operation name always follows the "operator" keyword.
+    let identifier_node = children.next()?;
 
-    let identifier_node = node.field("name")?;
-    let name = identifier_node.text().into_owned();
+    let name = format!("operator{}", identifier_node.text());
 
     Some((
-        node_to_range(&identifier_node),
+        node_to_range(node),
         CSharpFqnPart {
-            node_type: CSharpFqnPartType::Lambda,
+            node_type: CSharpFqnPartType::Operator,
             node_name: name,
             range: node_to_range(node),
             metadata: None,
         },
     ))
+}
+
+fn process_indexer_declaration_node(
+    node: &Node<StrDoc<SupportLang>>,
+) -> Option<(Range, CSharpFqnPart)> {
+    let identifier_node = node
+        .children()
+        .find(|c| c.kind() == "bracketed_parameter_list")?;
+
+    Some((
+        node_to_range(&identifier_node),
+        CSharpFqnPart {
+            node_type: CSharpFqnPartType::Indexer,
+            node_name: "indexer".to_string(),
+            range: node_to_range(node),
+            metadata: None,
+        },
+    ))
+}
+
+fn process_class_member_node(
+    node: &Node<StrDoc<SupportLang>>,
+    node_type: CSharpFqnPartType,
+) -> Option<(Range, CSharpFqnPart)> {
+    let variable_declaration_node = node
+        .children()
+        .find(|c| c.kind() == "variable_declaration")?;
+    let variable_declarator_node = variable_declaration_node
+        .children()
+        .find(|c| c.kind() == "variable_declarator")?;
+    let identifier_node = variable_declarator_node.field("name")?;
+    let name = identifier_node.text().into_owned();
+
+    Some((
+        node_to_range(&identifier_node),
+        CSharpFqnPart {
+            node_type,
+            node_name: name,
+            range: node_to_range(node),
+            metadata: None,
+        },
+    ))
+}
+
+fn process_variable_declarator_node(
+    node: &Node<StrDoc<SupportLang>>,
+) -> Option<(Range, CSharpFqnPart)> {
+    let part_type = if node
+        .children()
+        .any(|child| child.kind() == "lambda_expression")
+    {
+        Some(CSharpFqnPartType::Lambda)
+    } else if node
+        .children()
+        .any(|child| child.kind() == "anonymous_object_creation_expression")
+    {
+        Some(CSharpFqnPartType::AnonymousType)
+    } else {
+        None
+    };
+
+    if let Some(part_type) = part_type {
+        let identifier_node = node.field("name")?;
+        let name = identifier_node.text().into_owned();
+
+        Some((
+            node_to_range(&identifier_node),
+            CSharpFqnPart {
+                node_type: part_type,
+                node_name: name,
+                range: node_to_range(node),
+                metadata: None,
+            },
+        ))
+    } else {
+        None
+    }
 }
 
 fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<(Range, CSharpFqnPart)> {
@@ -121,14 +205,29 @@ fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<(Range, CShar
 
     let name = identifier_node.text().into_owned();
 
+    let node_type = if has_static_modifier {
+        let is_extension_method = node
+            .field("parameters")
+            .and_then(|param_list| param_list.children().find(|c| c.kind() == "parameter"))
+            .is_some_and(|first_param| {
+                first_param
+                    .children()
+                    .any(|child| child.kind() == "modifier" && child.text().as_ref() == "this")
+            });
+
+        if is_extension_method {
+            CSharpFqnPartType::ExtensionMethod
+        } else {
+            CSharpFqnPartType::StaticMethod
+        }
+    } else {
+        CSharpFqnPartType::InstanceMethod
+    };
+
     Some((
         node_to_range(&identifier_node),
         CSharpFqnPart {
-            node_type: if has_static_modifier {
-                CSharpFqnPartType::StaticMethod
-            } else {
-                CSharpFqnPartType::InstanceMethod
-            },
+            node_type,
             node_name: name,
             range: node_to_range(node),
             metadata: None,
@@ -370,6 +469,72 @@ mod tests {
             "a",
             CSharpFqnPartType::Lambda,
             Range::new(Position::new(0, 17), Position::new(0, 18), (17, 18)),
+        );
+    }
+
+    #[test]
+    fn test_operator_fqn() {
+        let code = "class C { public static C operator+(C a, C b) => new C(); }";
+        assert_fqn_range(
+            code,
+            "operator+",
+            CSharpFqnPartType::Operator,
+            Range::new(Position::new(0, 10), Position::new(0, 57), (10, 57)),
+        );
+    }
+
+    #[test]
+    fn test_indexer_fqn() {
+        let code = "class C { public int this[int index] { get; set; } }";
+        assert_fqn_range(
+            code,
+            "indexer",
+            CSharpFqnPartType::Indexer,
+            Range::new(Position::new(0, 25), Position::new(0, 36), (25, 36)),
+        );
+    }
+
+    #[test]
+    fn test_extensionmethod_fqn() {
+        let code = "static class C { public static void MyExt(this int i) {} }";
+        assert_fqn_range(
+            code,
+            "MyExt",
+            CSharpFqnPartType::ExtensionMethod,
+            Range::new(Position::new(0, 36), Position::new(0, 41), (36, 41)),
+        );
+    }
+
+    #[test]
+    fn test_event_fqn() {
+        let code = "class C { public event System.Action MyEvent; }";
+        assert_fqn_range(
+            code,
+            "MyEvent",
+            CSharpFqnPartType::Event,
+            Range::new(Position::new(0, 37), Position::new(0, 44), (37, 44)),
+        );
+    }
+
+    #[test]
+    fn test_field_fqn() {
+        let code = "class C { public int myField; }";
+        assert_fqn_range(
+            code,
+            "myField",
+            CSharpFqnPartType::Field,
+            Range::new(Position::new(0, 21), Position::new(0, 28), (21, 28)),
+        );
+    }
+
+    #[test]
+    fn test_anonymous_type_fqn() {
+        let code = "class C { void M() { var an = new { a = 1 }; } }";
+        assert_fqn_range(
+            code,
+            "an",
+            CSharpFqnPartType::AnonymousType,
+            Range::new(Position::new(0, 25), Position::new(0, 27), (25, 27)),
         );
     }
 

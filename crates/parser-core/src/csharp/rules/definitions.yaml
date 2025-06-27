@@ -84,6 +84,32 @@ rule:
             kind: identifier
             field: name
             pattern: $STATIC_METHOD_IDENTIFIER
+        - not:
+            has:
+              kind: parameter_list
+              has:
+                kind: parameter
+                nthChild: 1
+                has:
+                  kind: modifier
+                  regex: ^this$
+    - kind: method_declaration
+      all:
+        - has:
+            kind: modifier
+            regex: ^static$
+        - has:
+            kind: identifier
+            field: name
+            pattern: $EXTENSION_METHOD_IDENTIFIER
+        - has:
+            kind: parameter_list
+            has:
+              kind: parameter
+              nthChild: 1
+              has:
+                kind: modifier
+                regex: ^this$
     - kind: method_declaration
       all:
         - not:
@@ -94,3 +120,38 @@ rule:
             kind: identifier
             field: name
             pattern: $INSTANCE_METHOD_IDENTIFIER
+    - kind: indexer_declaration
+      all:
+        - has:
+            kind: bracketed_parameter_list
+            pattern: $INDEXER_DECLARATION
+    - kind: event_field_declaration
+      all:
+        - has:
+            kind: variable_declaration
+            has:
+              kind: variable_declarator
+              has:
+                kind: identifier
+                field: name
+                pattern: $EVENT_DECLARATION
+    - kind: operator_declaration
+      pattern: $OPERATOR_DECLARATION_BODY
+    - kind: field_declaration
+      all:
+        - has:
+            kind: variable_declaration
+            has:
+              kind: variable_declarator
+              has:
+                kind: identifier
+                field: name
+                pattern: $FIELD_DECLARATION
+    - kind: anonymous_object_creation_expression
+      all:
+        - inside:
+            kind: variable_declarator
+            has:
+              kind: identifier
+              field: name
+              pattern: $ANONYMOUS_TYPE
