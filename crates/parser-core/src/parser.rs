@@ -340,9 +340,7 @@ mod tests {
             assert_eq!(
                 path_result.unwrap(),
                 ext_result.unwrap(),
-                "Results should match for file: {} with extension: {}",
-                file_path,
-                extension
+                "Results should match for file: {file_path} with extension: {extension}"
             );
         }
     }

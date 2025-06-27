@@ -198,7 +198,7 @@ mod tests {
         let ast = parser.parse(code, None).unwrap().ast;
         let fqn_index = build_fqn_index(&ast);
 
-        println!("--- Testing for {} ---", name);
+        println!("--- Testing for {name} ---");
         for (range, (node, fqn)) in &fqn_index {
             println!(
                 "Found FQN: {:?}, range: {:?}, node kind: {}, node text: '{}'",
@@ -221,14 +221,12 @@ mod tests {
             Some((range, (_node, fqn))) => {
                 assert_eq!(
                     *range, expected_range,
-                    "Range mismatch for FQN of '{}': {:?}",
-                    name, fqn
+                    "Range mismatch for FQN of '{name}': {fqn:?}"
                 );
             }
-            None => panic!(
-                "FQN part with name '{}' and type {:?} not found in index.",
-                name, expected_type
-            ),
+            None => {
+                panic!("FQN part with name '{name}' and type {expected_type:?} not found in index.")
+            }
         }
     }
 

@@ -47,8 +47,7 @@ mod compile_time_tests {
             let rule_id = &rule.id;
             assert!(
                 kind_map.contains_key(rule_id.as_str()),
-                "Rule ID '{}' is not mapped in RULE_ID_KIND_MAP",
-                rule_id
+                "Rule ID '{rule_id}' is not mapped in RULE_ID_KIND_MAP"
             );
         }
     }
@@ -62,28 +61,28 @@ mod compile_time_tests {
 
         // Verify definitions YAML contains required patterns for basic definitions
         assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", CLASS_DEF_NAME)),
+            DEFINITIONS_YAML.contains(&format!("${CLASS_DEF_NAME}")),
             "CLASS_DEF_NAME pattern missing"
         );
         assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", MODULE_DEF_NAME)),
+            DEFINITIONS_YAML.contains(&format!("${MODULE_DEF_NAME}")),
             "MODULE_DEF_NAME pattern missing"
         );
         assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", METHOD_DEF_NAME)),
+            DEFINITIONS_YAML.contains(&format!("${METHOD_DEF_NAME}")),
             "METHOD_DEF_NAME pattern missing"
         );
         assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", SINGLETON_METHOD_DEF_NAME)),
+            DEFINITIONS_YAML.contains(&format!("${SINGLETON_METHOD_DEF_NAME}")),
             "SINGLETON_METHOD_DEF_NAME pattern missing"
         );
 
         assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", LAMBDA_DEF)),
+            DEFINITIONS_YAML.contains(&format!("${LAMBDA_DEF}")),
             "LAMBDA_DEF pattern missing"
         );
         assert!(
-            DEFINITIONS_YAML.contains(&format!("${}", PROC_DEF)),
+            DEFINITIONS_YAML.contains(&format!("${PROC_DEF}")),
             "PROC_DEF pattern missing"
         );
     }
@@ -110,7 +109,7 @@ mod compile_time_tests {
             println!("  - Rule ID: {}", rule.id);
             println!("    Language: {:?}", rule.language);
             let kind = RubyMatchKind::from_rule_id(&rule.id);
-            println!("    Kind: {:?}", kind);
+            println!("    Kind: {kind:?}");
         }
 
         println!("Definitions YAML length: {} chars", DEFINITIONS_YAML.len());

@@ -117,13 +117,13 @@ If the split does not occur at a new line, the simple chunker
     fn test_chunk_string() {
         let chunker = match SizeChunker::new(200, 0) {
             Ok(chunker) => chunker,
-            Err(e) => panic!("unexpected error = {}", e),
+            Err(e) => panic!("unexpected error = {e}"),
         };
 
         let result = chunker.chunk_string(SIZE_CHUNKER_TEST_CONTENT, "test-file.txt");
         let chunks = match result {
             Ok(chunks) => chunks,
-            Err(e) => panic!("unexpected error = {}", e),
+            Err(e) => panic!("unexpected error = {e}"),
         };
 
         assert_eq!(3, chunks.len());
@@ -157,13 +157,13 @@ If the split does not occur at a new line, the simple chunker
         let source_code = "1234567890";
         let chunker = match SizeChunker::new(5, 1) {
             Ok(chunker) => chunker,
-            Err(e) => panic!("unexpected error = {}", e),
+            Err(e) => panic!("unexpected error = {e}"),
         };
 
         let result = chunker.chunk_string(source_code, "test-file.txt");
         let chunks = match result {
             Ok(chunks) => chunks,
-            Err(e) => panic!("unexpected error = {}", e),
+            Err(e) => panic!("unexpected error = {e}"),
         };
 
         assert_eq!(3, chunks.len());
