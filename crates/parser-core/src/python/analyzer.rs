@@ -60,7 +60,7 @@ mod tests {
 
         // Count by type
         let counts = result.count_definitions_by_type();
-        println!("definitions.py analyzer counts: {:?}", counts);
+        println!("definitions.py analyzer counts: {counts:?}");
 
         // Verify all supported definition types are present
         assert!(
@@ -157,8 +157,7 @@ mod tests {
         for expected_def in &expected_definitions {
             assert!(
                 names.contains(expected_def),
-                "Should find definition: {}",
-                expected_def
+                "Should find definition: {expected_def}"
             );
         }
 
@@ -250,7 +249,7 @@ mod tests {
 
         // Count by type
         let counts = result.count_imports_by_type();
-        println!("imports.py analyzer counts: {:?}", counts);
+        println!("imports.py analyzer counts: {counts:?}");
 
         // Verify all supported definition types are present
         assert!(

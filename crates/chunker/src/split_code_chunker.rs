@@ -248,7 +248,7 @@ mod tests {
         let chunks: Vec<Chunk> = match result {
             Ok(c) => c,
             Err(e) => {
-                panic!("e = {}", e);
+                panic!("e = {e}");
             }
         };
 

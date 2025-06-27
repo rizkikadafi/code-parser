@@ -56,8 +56,7 @@ mod tests {
             .collect();
         assert!(
             definitions_without_fqn.is_empty(),
-            "Found definitions without FQN: {:?}",
-            definitions_without_fqn
+            "Found definitions without FQN: {definitions_without_fqn:?}"
         );
 
         println!(
@@ -261,8 +260,7 @@ mod tests {
             .collect();
         assert!(
             definitions_without_fqn.is_empty(),
-            "Found definitions without FQN: {:?}",
-            definitions_without_fqn
+            "Found definitions without FQN: {definitions_without_fqn:?}"
         );
 
         // Test that we can filter definitions by type and they're not empty
@@ -280,8 +278,7 @@ mod tests {
             let defs = result.definitions_of_type(&definition_type);
             assert!(
                 !defs.is_empty(),
-                "Should find {:?} definitions",
-                definition_type
+                "Should find {definition_type:?} definitions"
             );
         }
 
@@ -313,8 +310,7 @@ mod tests {
 
         assert!(
             !defs.is_empty(),
-            "Should find definition with name '{}'",
-            name
+            "Should find definition with name '{name}'"
         );
 
         let matching_defs: Vec<_> = defs
@@ -333,10 +329,7 @@ mod tests {
         for def in matching_defs {
             assert!(
                 def.fqn.is_some(),
-                "Definition '{}' ({:?}) should have an FQN but doesn't: {:?}",
-                name,
-                expected_type,
-                def
+                "Definition '{name}' ({expected_type:?}) should have an FQN but doesn't: {def:?}"
             );
         }
     }

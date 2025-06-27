@@ -173,8 +173,8 @@ mod tests {
         expected_definitions: Vec<(&str, KotlinDefinitionType, &str)>, // (name, type, expected_fqn)
         description: &str,
     ) {
-        println!("\n=== Testing: {} ===", description);
-        println!("Code snippet:\n{}", code);
+        println!("\n=== Testing: {description} ===");
+        println!("Code snippet:\n{code}");
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(code, Some("test.kt")).unwrap();
@@ -185,7 +185,7 @@ mod tests {
 
         // print keys
         for key in kotlin_node_fqn_map.keys() {
-            println!("Kotlin node FQN map key: {:?}", key);
+            println!("Kotlin node FQN map key: {key:?}");
         }
 
         let definitions = find_definitions(&matches, &kotlin_node_fqn_map);
@@ -221,24 +221,21 @@ mod tests {
 
             assert!(
                 !matching_defs.is_empty(),
-                "Could not find definition: {} of type {:?}",
-                expected_name,
-                expected_type
+                "Could not find definition: {expected_name} of type {expected_type:?}"
             );
 
             matching_defs
                 .iter()
                 .find(|d| {
                     let actual_fqn = d.fqn.as_ref().unwrap_or_else(|| {
-                        panic!("Expected FQN for {}, but found None", expected_name)
+                        panic!("Expected FQN for {expected_name}, but found None")
                     });
                     let actual_fqn_str = kotlin_fqn_to_string(actual_fqn);
                     actual_fqn_str == expected_fqn
                 })
                 .unwrap_or_else(|| {
                     panic!(
-                        "Found definition {} of type {:?} but with different FQN than expected '{}'",
-                        expected_name, expected_type, expected_fqn
+                        "Found definition {expected_name} of type {expected_type:?} but with different FQN than expected '{expected_fqn}'"
                     )
                 });
         }

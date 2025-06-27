@@ -189,7 +189,7 @@ impl GitLabArtifactFetcher {
             .header("PRIVATE-TOKEN", &self.token)
             .send()
             .await
-            .with_context(|| format!("Failed to fetch pipelines for branch {}", branch_name))?;
+            .with_context(|| format!("Failed to fetch pipelines for branch {branch_name}"))?;
 
         if !response.status().is_success() {
             return Err(anyhow!(
@@ -221,7 +221,7 @@ impl GitLabArtifactFetcher {
             .header("PRIVATE-TOKEN", &self.token)
             .send()
             .await
-            .with_context(|| format!("Failed to fetch jobs for pipeline {}", pipeline_id))?;
+            .with_context(|| format!("Failed to fetch jobs for pipeline {pipeline_id}"))?;
 
         if !response.status().is_success() {
             return Err(anyhow!("Failed to fetch jobs: HTTP {}", response.status()));
@@ -252,7 +252,7 @@ impl GitLabArtifactFetcher {
             .header("PRIVATE-TOKEN", &self.token)
             .send()
             .await
-            .with_context(|| format!("Failed to download artifacts for job {}", job_id))?;
+            .with_context(|| format!("Failed to download artifacts for job {job_id}"))?;
 
         if !response.status().is_success() {
             return Err(anyhow!(
@@ -263,7 +263,7 @@ impl GitLabArtifactFetcher {
 
         let bytes = response.bytes().await?;
 
-        let zip_path = output_dir.join(format!("{}_artifacts.zip", artifact_type));
+        let zip_path = output_dir.join(format!("{artifact_type}_artifacts.zip"));
         fs::write(&zip_path, bytes)?;
 
         self.extract_artifacts(&zip_path, output_dir, artifact_type)?;
@@ -282,7 +282,7 @@ impl GitLabArtifactFetcher {
         let file = fs::File::open(zip_path)?;
         let mut archive = zip::ZipArchive::new(file)?;
 
-        let target_prefix = format!("target/{}/", artifact_type);
+        let target_prefix = format!("target/{artifact_type}/");
 
         for i in 0..archive.len() {
             let mut file = archive.by_index(i)?;
@@ -340,7 +340,7 @@ impl GitLabArtifactFetcher {
         for branch in branches {
             let sanitized_branch = sanitize_branch_name(branch);
             html.push_str("        <div class=\"branch\">\n");
-            html.push_str(&format!("            <h3>Branch: {}</h3>\n", branch));
+            html.push_str(&format!("            <h3>Branch: {branch}</h3>\n"));
             html.push_str("            <div class=\"links\">\n");
 
             let criterion_path = output_dir.join(&sanitized_branch).join("criterion");
@@ -349,12 +349,12 @@ impl GitLabArtifactFetcher {
             let mut has_links = false;
 
             if criterion_path.exists() {
-                html.push_str(&format!("                <a href=\"./{}/criterion/report/index.html\">Criterion Benchmarks</a>\n", sanitized_branch));
+                html.push_str(&format!("                <a href=\"./{sanitized_branch}/criterion/report/index.html\">Criterion Benchmarks</a>\n"));
                 has_links = true;
             }
 
             if flamegraphs_path.exists() {
-                html.push_str(&format!("                <a href=\"./{}/flamegraphs/index.html\">Flamegraph Reports</a>\n", sanitized_branch));
+                html.push_str(&format!("                <a href=\"./{sanitized_branch}/flamegraphs/index.html\">Flamegraph Reports</a>\n"));
                 has_links = true;
             }
 

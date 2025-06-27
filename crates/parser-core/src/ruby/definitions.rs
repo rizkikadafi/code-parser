@@ -285,8 +285,8 @@ mod definition_tests {
         expected_definitions: Vec<(&str, RubyDefinitionType, &str)>, // (name, type, expected_fqn)
         description: &str,
     ) {
-        println!("\n=== Testing: {} ===", description);
-        println!("Code snippet:\n{}", code);
+        println!("\n=== Testing: {description} ===");
+        println!("Code snippet:\n{code}");
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, Some("test.rb")).unwrap();
@@ -319,24 +319,20 @@ mod definition_tests {
                 .iter()
                 .find(|d| d.name == expected_name && d.definition_type == expected_type)
                 .unwrap_or_else(|| {
-                    panic!(
-                        "Could not find definition: {} of type {:?}",
-                        expected_name, expected_type
-                    )
+                    panic!("Could not find definition: {expected_name} of type {expected_type:?}")
                 });
 
             let actual_fqn = matching_def
                 .fqn
                 .as_ref()
-                .unwrap_or_else(|| panic!("Expected FQN for {}, but found None", expected_name));
+                .unwrap_or_else(|| panic!("Expected FQN for {expected_name}, but found None"));
             let actual_fqn_str = ruby_fqn_to_string(actual_fqn);
             assert_eq!(
                 actual_fqn_str, expected_fqn,
-                "FQN mismatch for {}: expected '{}', got '{}'",
-                expected_name, expected_fqn, actual_fqn_str
+                "FQN mismatch for {expected_name}: expected '{expected_fqn}', got '{actual_fqn_str}'"
             );
         }
-        println!("✅ All assertions passed for: {}\n", description);
+        println!("✅ All assertions passed for: {description}\n");
     }
 
     #[test]
@@ -1064,73 +1060,61 @@ proc_variable = Proc.new { |data| data.process }
                 RubyDefinitionType::Class => {
                     assert!(
                         definition_text.trim_start().starts_with("class"),
-                        "Class definition should start with 'class', but got: '{}'",
-                        definition_text
+                        "Class definition should start with 'class', but got: '{definition_text}'"
                     );
                     assert!(
                         definition_text.trim_end().ends_with("end"),
-                        "Class definition should end with 'end', but got: '{}'",
-                        definition_text
+                        "Class definition should end with 'end', but got: '{definition_text}'"
                     );
                 }
                 RubyDefinitionType::Module => {
                     assert!(
                         definition_text.trim_start().starts_with("module"),
-                        "Module definition should start with 'module', but got: '{}'",
-                        definition_text
+                        "Module definition should start with 'module', but got: '{definition_text}'"
                     );
                     assert!(
                         definition_text.trim_end().ends_with("end"),
-                        "Module definition should end with 'end', but got: '{}'",
-                        definition_text
+                        "Module definition should end with 'end', but got: '{definition_text}'"
                     );
                 }
                 RubyDefinitionType::Method => {
                     assert!(
                         definition_text.trim_start().starts_with("def"),
-                        "Method definition should start with 'def', but got: '{}'",
-                        definition_text
+                        "Method definition should start with 'def', but got: '{definition_text}'"
                     );
                     assert!(
                         definition_text.trim_end().ends_with("end"),
-                        "Method definition should end with 'end', but got: '{}'",
-                        definition_text
+                        "Method definition should end with 'end', but got: '{definition_text}'"
                     );
                 }
                 RubyDefinitionType::SingletonMethod => {
                     assert!(
                         definition_text.trim_start().starts_with("def"),
-                        "Singleton method definition should start with 'def', but got: '{}'",
-                        definition_text
+                        "Singleton method definition should start with 'def', but got: '{definition_text}'"
                     );
                     assert!(
                         definition_text.trim_end().ends_with("end"),
-                        "Singleton method definition should end with 'end', but got: '{}'",
-                        definition_text
+                        "Singleton method definition should end with 'end', but got: '{definition_text}'"
                     );
                 }
                 RubyDefinitionType::Lambda => {
                     assert!(
                         definition_text.starts_with("LAMBDA_CONSTANT"),
-                        "Lambda definition should start with 'LAMBDA_CONSTANT', but got: '{}'",
-                        definition_text
+                        "Lambda definition should start with 'LAMBDA_CONSTANT', but got: '{definition_text}'"
                     );
                     assert!(
                         definition_text.ends_with("}"),
-                        "Lambda definition should end with '}}', but got: '{}'",
-                        definition_text
+                        "Lambda definition should end with '}}', but got: '{definition_text}'"
                     );
                 }
                 RubyDefinitionType::Proc => {
                     assert!(
                         definition_text.starts_with("proc_variable"),
-                        "Proc definition should start with 'proc_variable', but got: '{}'",
-                        definition_text
+                        "Proc definition should start with 'proc_variable', but got: '{definition_text}'"
                     );
                     assert!(
                         definition_text.ends_with("}"),
-                        "Proc definition should end with '}}', but got: '{}'",
-                        definition_text
+                        "Proc definition should end with '}}', but got: '{definition_text}'"
                     );
                 }
             }
@@ -1231,22 +1215,19 @@ def single_method; end
                 RubyDefinitionType::Class => {
                     assert!(
                         definition_text.contains("class") && definition_text.contains("end"),
-                        "Single-line class should contain both 'class' and 'end': '{}'",
-                        definition_text
+                        "Single-line class should contain both 'class' and 'end': '{definition_text}'"
                     );
                 }
                 RubyDefinitionType::Module => {
                     assert!(
                         definition_text.contains("module") && definition_text.contains("end"),
-                        "Single-line module should contain both 'module' and 'end': '{}'",
-                        definition_text
+                        "Single-line module should contain both 'module' and 'end': '{definition_text}'"
                     );
                 }
                 RubyDefinitionType::Method => {
                     assert!(
                         definition_text.contains("def") && definition_text.contains("end"),
-                        "Single-line method should contain both 'def' and 'end': '{}'",
-                        definition_text
+                        "Single-line method should contain both 'def' and 'end': '{definition_text}'"
                     );
                 }
                 _ => {}

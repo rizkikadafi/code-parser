@@ -157,7 +157,7 @@ mod tests {
     ) {
         let defs = result.definitions_by_name(name);
 
-        assert!(!defs.is_empty(), "Should find {} definition", name);
+        assert!(!defs.is_empty(), "Should find {name} definition");
         let matching_defs: Vec<_> = defs
             .iter()
             .filter(|def| def.definition_type == expected_type)
@@ -181,7 +181,7 @@ mod tests {
     ) {
         let defs = result.definitions_by_name(name);
 
-        assert!(!defs.is_empty(), "Should find {} definition", name);
+        assert!(!defs.is_empty(), "Should find {name} definition");
         let matching_defs: Vec<_> = defs
             .iter()
             .filter(|def| def.definition_type == expected_type)
@@ -198,10 +198,7 @@ mod tests {
         assert_eq!(
             matching_defs.len(),
             expected_count,
-            "Should find exactly {} {} definitions of type {:?}",
-            expected_count,
-            name,
-            expected_type
+            "Should find exactly {expected_count} {name} definitions of type {expected_type:?}"
         );
     }
 }

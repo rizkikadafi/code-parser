@@ -25,15 +25,15 @@ pub enum ChunkError {
 impl std::fmt::Display for ChunkError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ChunkError::ParseError(e) => write!(f, "Parse error: {}", e),
+            ChunkError::ParseError(e) => write!(f, "Parse error: {e}"),
             ChunkError::NoSuitableSplitPoints => {
                 write!(
                     f,
                     "No suitable split points found for code chunk exceeding max size"
                 )
             }
-            ChunkError::UnsupportedLanguage(lang) => write!(f, "Unsupported language: {}", lang),
-            ChunkError::InvalidOptions(msg) => write!(f, "Invalid options: {}", msg),
+            ChunkError::UnsupportedLanguage(lang) => write!(f, "Unsupported language: {lang}"),
+            ChunkError::InvalidOptions(msg) => write!(f, "Invalid options: {msg}"),
         }
     }
 }
