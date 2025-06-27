@@ -616,7 +616,7 @@ end
             "Should find AuthenticationService::CredentialsChecker::initialize"
         );
 
-        println!("Found Ruby FQNs with metadata: {:?}", found_fqns);
+        println!("Found Ruby FQNs with metadata: {found_fqns:?}");
     }
 
     #[test]
@@ -719,7 +719,7 @@ end
             let ruby_fqn = RubyFqn::new((**fqn_parts).clone());
             let fqn_string = ruby_fqn_to_string(&ruby_fqn);
             assert!(!fqn_string.is_empty(), "FQN string should not be empty");
-            println!("Found FQN with metadata: {}", fqn_string);
+            println!("Found FQN with metadata: {fqn_string}");
         }
     }
 

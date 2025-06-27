@@ -68,7 +68,7 @@ mod tests {
             for def in defns_without_fqn {
                 println!("Definition without FQN: {}", def.name);
             }
-            println!("Number of definitions without FQN: {}", num_without_fqn);
+            println!("Number of definitions without FQN: {num_without_fqn}");
             assert!(num_without_fqn == 0, "Should find FQNs for all definitions");
         }
         println!("--------------------------------");
@@ -106,8 +106,7 @@ mod tests {
         assert_eq!(
             class_def_range,
             Range::new(Position::new(11, 0), Position::new(40, 1), (236, 1183)),
-            "Class definition range should be {:?}",
-            class_def_range
+            "Class definition range should be {class_def_range:?}"
         );
         assert_eq!(
             class_def.definition_type,
@@ -135,8 +134,7 @@ mod tests {
         assert_eq!(
             class_def_2_range,
             Range::new(Position::new(146, 4), Position::new(174, 5), (4645, 5540)),
-            "Class definition range should be {:?}",
-            class_def_2_range
+            "Class definition range should be {class_def_2_range:?}"
         );
 
         let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
@@ -194,8 +192,7 @@ mod tests {
         assert_eq!(
             nested_def_range,
             Range::new(Position::new(124, 4), Position::new(126, 5), (3877, 3939)),
-            "Nested definition range should be {:?}",
-            nested_def_range
+            "Nested definition range should be {nested_def_range:?}"
         );
 
         // mixed nesting FQN (making sure anonymous functions are not included)
@@ -224,8 +221,7 @@ mod tests {
         assert_eq!(
             mixed_nesting_def_range,
             Range::new(Position::new(114, 6), Position::new(120, 1), (3665, 3789)),
-            "Mixed nesting definition range should be {:?}",
-            mixed_nesting_def_range
+            "Mixed nesting definition range should be {mixed_nesting_def_range:?}"
         );
 
         // make sure we find all arrow functions
@@ -275,7 +271,7 @@ mod tests {
             .map(|def| def.definition_type)
             .collect::<std::collections::HashSet<_>>();
         println!("Unique Types: {:?}", unique_types.len());
-        println!("Unique Types: {:?}", unique_types);
+        println!("Unique Types: {unique_types:?}");
 
         Ok(())
     }
@@ -375,8 +371,7 @@ mod tests {
         assert_eq!(
             type_def_range,
             Range::new(Position::new(384, 11), Position::new(384, 36), (9179, 9204)),
-            "Type definition range should be {:?}",
-            type_def_range
+            "Type definition range should be {type_def_range:?}"
         );
 
         let interfaces = result.definitions_of_type(&TypeScriptDefinitionType::Interface);
@@ -399,8 +394,7 @@ mod tests {
         assert_eq!(
             config_def_range,
             Range::new(Position::new(375, 9), Position::new(377, 3), (9018, 9061)),
-            "Config definition range should be {:?}",
-            config_def_range
+            "Config definition range should be {config_def_range:?}"
         );
 
         // FQN part range validation
@@ -441,8 +435,7 @@ mod tests {
         assert_eq!(
             namespace_def_range,
             Range::new(Position::new(374, 0), Position::new(386, 1), (8985, 9210)),
-            "Namespace definition range should be {:?}",
-            namespace_def_range
+            "Namespace definition range should be {namespace_def_range:?}"
         );
 
         // Check if namespace contains Config
@@ -482,8 +475,7 @@ mod tests {
         assert_eq!(
             enum_def_range,
             Range::new(Position::new(10, 0), Position::new(10, 66), (288, 354)),
-            "Enum definition range should be {:?}",
-            enum_def_range
+            "Enum definition range should be {enum_def_range:?}"
         );
 
         Ok(())

@@ -205,7 +205,7 @@ impl RuleManager {
     pub fn new(language: SupportedLanguage) -> Self {
         let rules = Self::load_rules_for_language(language);
         if rules.is_empty() {
-            panic!("No rules available for language: {:?}", language);
+            panic!("No rules available for language: {language:?}");
         }
 
         // Pre-compile rules into a combined scanner for efficiency
@@ -781,7 +781,7 @@ mod tests {
                 "NAME" => assert_eq!(value, "TestClass"),
                 "METHOD" => assert_eq!(value, "test_method"),
                 "BODY" => assert_eq!(value, "puts 'hello'"),
-                _ => panic!("Unexpected variable name: {}", name),
+                _ => panic!("Unexpected variable name: {name}"),
             }
         }
 
@@ -903,9 +903,9 @@ mod tests {
         let multi = CaptureType::Multi;
         let transformed = CaptureType::Transformed;
 
-        assert_eq!(format!("{:?}", single), "Single");
-        assert_eq!(format!("{:?}", multi), "Multi");
-        assert_eq!(format!("{:?}", transformed), "Transformed");
+        assert_eq!(format!("{single:?}"), "Single");
+        assert_eq!(format!("{multi:?}"), "Multi");
+        assert_eq!(format!("{transformed:?}"), "Transformed");
 
         let single_clone = single.clone();
         assert_eq!(single, single_clone);
@@ -1049,7 +1049,7 @@ mod tests {
         for (code, filename) in test_cases {
             let ast = SupportedLanguage::Ruby.to_support_lang().ast_grep(code);
             let result = manager.execute_rules(&ast, Some(filename));
-            assert!(result.is_ok(), "Should handle code: {}", code);
+            assert!(result.is_ok(), "Should handle code: {code}");
 
             let matches = result.unwrap();
             for m in &matches {

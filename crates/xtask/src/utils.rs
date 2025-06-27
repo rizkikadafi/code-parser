@@ -12,7 +12,7 @@ pub fn execute_command_with_desc(
     let status = Command::new(command_name)
         .args(args)
         .status()
-        .with_context(|| format!("Failed to execute {}", action_description))?;
+        .with_context(|| format!("Failed to execute {action_description}"))?;
     if status.success() {
         Ok(())
     } else {

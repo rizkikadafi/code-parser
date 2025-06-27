@@ -90,10 +90,7 @@ fn prepare_flamegraph_run(package_name: &str) -> Result<Option<FlamegraphSetupIn
         path.contains("flamegraph")
     })
     .with_context(|| {
-        format!(
-            "Failed to get flamegraph bench targets for package {}",
-            package_name
-        )
+        format!("Failed to get flamegraph bench targets for package {package_name}")
     })?;
 
     if flamegraph_benches.is_empty() {
@@ -127,10 +124,10 @@ fn generate_flamegraph_for_single_benchmark(
     use_debug_symbols: bool,
 ) -> Result<Option<String>> {
     info!("Running flamegraph for benchmark: {}", bench_name);
-    let svg_file_name = format!("{}.svg", bench_name);
+    let svg_file_name = format!("{bench_name}.svg");
     let output_svg_path = flamegraphs_output_dir.join(&svg_file_name);
 
-    let action_desc = format!("generate flamegraph for benchmark {}", bench_name);
+    let action_desc = format!("generate flamegraph for benchmark {bench_name}");
     let manifest_path_str = package_cargo_toml_path
         .to_str()
         .ok_or_else(|| anyhow!("Invalid manifest path"))?;
@@ -181,20 +178,14 @@ fn generate_html_report(output_dir: &Path, svg_files: &[String], package_name: &
 
     writeln!(
         report_file,
-        "<html><head><title>Flamegraph Report for {}</title></head><body>",
-        package_name
+        "<html><head><title>Flamegraph Report for {package_name}</title></head><body>"
     )?;
-    writeln!(
-        report_file,
-        "<h1>Flamegraph Report for {}</h1>",
-        package_name
-    )?;
+    writeln!(report_file, "<h1>Flamegraph Report for {package_name}</h1>")?;
     writeln!(report_file, "<ul>")?;
     for svg_file in svg_files {
         writeln!(
             report_file,
-            "<li><a href=\"./{}\">{}</a></li>",
-            svg_file, svg_file
+            "<li><a href=\"./{svg_file}\">{svg_file}</a></li>"
         )?;
     }
     writeln!(report_file, "</ul>")?;

@@ -114,7 +114,7 @@ end
         let fqn_strings = result.ruby_definition_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
 
-        println!("Found FQN strings: {:?}", fqn_strings);
+        println!("Found FQN strings: {fqn_strings:?}");
 
         // Print results for debugging
         println!("Found {} definitions:", result.definitions.len());
@@ -136,7 +136,7 @@ end
         }
 
         let counts = result.count_definitions_by_type();
-        println!("Counts by type: {:?}", counts);
+        println!("Counts by type: {counts:?}");
 
         Ok(())
     }
@@ -191,7 +191,7 @@ end
         assert!(!result.definitions.is_empty(), "Should find definitions");
 
         let counts = result.count_definitions_by_type();
-        println!("Complex code counts: {:?}", counts);
+        println!("Complex code counts: {counts:?}");
 
         // Should find nested structures - updated for callable-only design
         assert!(counts.get(&RubyDefinitionType::Module).unwrap_or(&0) >= &2);
@@ -302,7 +302,7 @@ end
 
         // Count by type
         let counts = result.count_definitions_by_type();
-        println!("sample.rb analyzer counts: {:?}", counts);
+        println!("sample.rb analyzer counts: {counts:?}");
 
         // Test specific filtering
         let modules = result.definitions_of_type(&RubyDefinitionType::Module);
@@ -393,7 +393,7 @@ end
 
         // Count by type
         let counts = result.count_definitions_by_type();
-        println!("monolith_sample_1.rb analyzer counts: {:?}", counts);
+        println!("monolith_sample_1.rb analyzer counts: {counts:?}");
 
         assert_eq!(
             counts.get(&RubyDefinitionType::Class).unwrap_or(&0),
@@ -430,8 +430,7 @@ end
         for method_name in &expected_methods {
             assert!(
                 names.contains(method_name),
-                "Should find {} method",
-                method_name
+                "Should find {method_name} method"
             );
         }
 
@@ -464,7 +463,7 @@ end
 
         // Count by type
         let counts = result.count_definitions_by_type();
-        println!("references_test_rails.rb analyzer counts: {:?}", counts);
+        println!("references_test_rails.rb analyzer counts: {counts:?}");
 
         // Should find multiple classes, modules, and methods
         assert!(
@@ -519,7 +518,7 @@ end
 
         // Count by type
         let counts = result.count_definitions_by_type();
-        println!("references_test_tracing.rb analyzer counts: {:?}", counts);
+        println!("references_test_tracing.rb analyzer counts: {counts:?}");
 
         assert!(
             counts.get(&RubyDefinitionType::Module).unwrap_or(&0) >= &2,
@@ -574,7 +573,7 @@ end
 
         for fixture_path in &fixtures {
             let ruby_code = std::fs::read_to_string(fixture_path)
-                .unwrap_or_else(|_| panic!("Should be able to read {}", fixture_path));
+                .unwrap_or_else(|_| panic!("Should be able to read {fixture_path}"));
 
             let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
             let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
@@ -584,8 +583,7 @@ end
 
             assert!(
                 !result.definitions.is_empty(),
-                "Should find definitions in {}",
-                fixture_path
+                "Should find definitions in {fixture_path}"
             );
 
             total_definitions += result.definitions.len();
@@ -609,11 +607,8 @@ end
             println!("{}: {} definitions", fixture_path, result.definitions.len());
         }
 
-        println!(
-            "Total definitions across all fixtures: {}",
-            total_definitions
-        );
-        println!("Total counts by type: {:?}", total_counts);
+        println!("Total definitions across all fixtures: {total_definitions}");
+        println!("Total counts by type: {total_counts:?}");
         println!(
             "Total unique definition names: {}",
             all_definition_names.len()
@@ -669,8 +664,7 @@ end
         for key_def in &key_definitions {
             assert!(
                 all_definition_names.contains(*key_def),
-                "Should find key definition: {}",
-                key_def
+                "Should find key definition: {key_def}"
             );
         }
 
@@ -767,7 +761,7 @@ end
 
         // Count by type
         let counts = result.count_definitions_by_type();
-        println!("comprehensive_definitions.rb analyzer counts: {:?}", counts);
+        println!("comprehensive_definitions.rb analyzer counts: {counts:?}");
 
         // Verify all supported definition types are present
         assert!(
@@ -817,8 +811,7 @@ end
         for expected_def in &expected_definitions {
             assert!(
                 names.contains(expected_def),
-                "Should find definition: {}",
-                expected_def
+                "Should find definition: {expected_def}"
             );
         }
 

@@ -5,7 +5,7 @@ use std::{collections::HashMap, sync::LazyLock};
 
 pub const DEFINITIONS_YAML: &str = include_str!("./rules/definitions.yaml");
 
-pub static TYPESCRIPT_RULES: LazyLock<String> = LazyLock::new(|| format!("{}\n", DEFINITIONS_YAML));
+pub static TYPESCRIPT_RULES: LazyLock<String> = LazyLock::new(|| format!("{DEFINITIONS_YAML}\n"));
 
 pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> =
     LazyLock::new(|| load_rules_from_yaml(&TYPESCRIPT_RULES, SupportedLanguage::TypeScript));

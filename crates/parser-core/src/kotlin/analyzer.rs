@@ -194,7 +194,7 @@ mod tests {
     ) {
         let defs = result.definitions_by_name(name);
 
-        assert!(!defs.is_empty(), "Should find {} definition", name);
+        assert!(!defs.is_empty(), "Should find {name} definition");
         assert!(
             defs[0].definition_type == expected_type,
             "Definition type mismatch for {}, expected {:?}, got {:?}",
@@ -202,7 +202,7 @@ mod tests {
             expected_type,
             defs[0].definition_type
         );
-        assert_eq!(defs.len(), 1, "Should find exactly 1 {} definition", name);
+        assert_eq!(defs.len(), 1, "Should find exactly 1 {name} definition");
     }
 
     fn validate_definition_exists_with_count(
@@ -213,7 +213,7 @@ mod tests {
     ) {
         let defs = result.definitions_by_name(name);
 
-        assert!(!defs.is_empty(), "Should find {} definition", name);
+        assert!(!defs.is_empty(), "Should find {name} definition");
         assert!(
             defs[0].definition_type == expected_type,
             "Definition type mismatch for {}, expected {:?}, got {:?}",
@@ -224,9 +224,7 @@ mod tests {
         assert_eq!(
             defs.len(),
             expected_count,
-            "Should find exactly {} {} definitions",
-            expected_count,
-            name
+            "Should find exactly {expected_count} {name} definitions"
         );
     }
 }

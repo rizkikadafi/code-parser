@@ -261,8 +261,8 @@ mod definition_tests {
         expected_definitions: Vec<(&str, PythonDefinitionType, &str)>, // (name, type, expected_fqn)
         description: &str,
     ) {
-        println!("\n=== Testing: {} ===", description);
-        println!("Code snippet:\n{}", code);
+        println!("\n=== Testing: {description} ===");
+        println!("Code snippet:\n{code}");
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Python);
         let parse_result = parser.parse(code, Some("test.py")).unwrap();
@@ -295,24 +295,20 @@ mod definition_tests {
                 .iter()
                 .find(|d| d.name == expected_name && d.definition_type == expected_type)
                 .unwrap_or_else(|| {
-                    panic!(
-                        "Could not find definition: {} of type {:?}",
-                        expected_name, expected_type
-                    )
+                    panic!("Could not find definition: {expected_name} of type {expected_type:?}")
                 });
 
             let actual_fqn = matching_def
                 .fqn
                 .as_ref()
-                .unwrap_or_else(|| panic!("Expected FQN for {}, but found None", expected_name));
+                .unwrap_or_else(|| panic!("Expected FQN for {expected_name}, but found None"));
             let actual_fqn_str = python_fqn_to_string(actual_fqn);
             assert_eq!(
                 actual_fqn_str, expected_fqn,
-                "FQN mismatch for {}: expected '{}', got '{}'",
-                expected_name, expected_fqn, actual_fqn_str
+                "FQN mismatch for {expected_name}: expected '{expected_fqn}', got '{actual_fqn_str}'"
             );
         }
-        println!("✅ All assertions passed for: {}\n", description);
+        println!("✅ All assertions passed for: {description}\n");
     }
 
     #[test]
