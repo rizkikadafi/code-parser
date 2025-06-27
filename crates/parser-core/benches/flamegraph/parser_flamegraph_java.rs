@@ -518,7 +518,7 @@ public class AuditEntry {
         let _result = analyzer.analyze(&matches, &parse_result).unwrap();
 
         if i % 100 == 0 {
-            println!("Processed iteration {}", i);
+            println!("Processed iteration {i}");
         }
     }
 

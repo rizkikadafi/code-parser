@@ -283,8 +283,8 @@ mod import_tests {
         expected_imported_symbols: Vec<(PythonImportType, &str, ImportIdentifier)>, // (import_type, import_path, identifier)
         description: &str,
     ) {
-        println!("\n=== Testing: {} ===", description);
-        println!("Code snippet:\n{}", code);
+        println!("\n=== Testing: {description} ===");
+        println!("Code snippet:\n{code}");
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Python);
         let parse_result = parser.parse(code, Some("test.py")).unwrap();
@@ -326,7 +326,7 @@ mod import_tests {
                 expected_type, expected_path, expected_identifier.name, expected_identifier.alias
             );
         }
-        println!("✅ All assertions passed for: {}\n", description);
+        println!("✅ All assertions passed for: {description}\n");
     }
 
     #[test]

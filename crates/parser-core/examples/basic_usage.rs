@@ -15,8 +15,8 @@ fn main() -> Result<()> {
     let files = ["app.rb", "script.py", "main.js", "index.ts"];
     for file in &files {
         match detect_language_from_path(file) {
-            Ok(lang) => println!("  {} -> {}", file, lang),
-            Err(e) => println!("  {} -> Error: {}", file, e),
+            Ok(lang) => println!("  {file} -> {lang}"),
+            Err(e) => println!("  {file} -> Error: {e}"),
         }
     }
 
@@ -77,7 +77,7 @@ result = calc.add(10).result
     for lang in &languages {
         let _parser = GenericParser::default_for_language(*lang);
         let extensions = lang.file_extensions();
-        println!("  {} supports: {:?}", lang, extensions);
+        println!("  {lang} supports: {extensions:?}");
     }
 
     println!("\n✅ Example completed successfully!");

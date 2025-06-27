@@ -8,7 +8,7 @@ pub const DEFINITIONS_YAML: &str = include_str!("./rules/definitions.yaml");
 pub const IMPORTS_YAML: &str = include_str!("./rules/imports.yaml");
 
 pub static PYTHON_RULES: Lazy<String> =
-    Lazy::new(|| format!("{}\n---\n{}", DEFINITIONS_YAML, IMPORTS_YAML));
+    Lazy::new(|| format!("{DEFINITIONS_YAML}\n---\n{IMPORTS_YAML}"));
 
 pub static RULES_CONFIG: Lazy<Vec<RuleConfig<SupportLang>>> =
     Lazy::new(|| load_rules_from_yaml(&PYTHON_RULES, SupportedLanguage::Python));

@@ -131,7 +131,7 @@ squared = MathUtils.square(result)
 
         // 2. Create rule manager (automatically loads rules)
         let rule_manager = RuleManager::new(language);
-        println!("Successfully loaded embedded rules for {}", language);
+        println!("Successfully loaded embedded rules for {language}");
 
         // 3. Test rule execution
         if !rule_manager.rules().is_empty() {

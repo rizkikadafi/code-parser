@@ -134,12 +134,7 @@ fn get_criterion_benches_from_package_toml(
     get_bench_targets(&toml_value, package_name, |path| {
         !path.contains("flamegraph")
     })
-    .with_context(|| {
-        format!(
-            "Failed to get criterion bench targets for package {}",
-            package_name
-        )
-    })
+    .with_context(|| format!("Failed to get criterion bench targets for package {package_name}"))
 }
 
 fn run_benchmark_without_baseline(
@@ -148,9 +143,8 @@ fn run_benchmark_without_baseline(
     reason: &str,
 ) -> Result<bool> {
     let action_desc = format!(
-        "cargo bench for benchmark {} (no baseline after {})
-",
-        benchmark_name, reason
+        "cargo bench for benchmark {benchmark_name} (no baseline after {reason})
+"
     );
     match execute_command_with_desc(
         "cargo",
@@ -191,10 +185,8 @@ fn process_single_benchmark(
             benchmark_name,
             package_name
         );
-        let action_desc = format!(
-            "cargo bench --save-baseline {} for benchmark {}",
-            baseline_name, benchmark_name
-        );
+        let action_desc =
+            format!("cargo bench --save-baseline {baseline_name} for benchmark {benchmark_name}");
         match execute_command_with_desc(
             "cargo",
             &[
