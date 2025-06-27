@@ -19,7 +19,11 @@ This document provides an overview of C# definitions that are currently captured
 | **Destructor/Finalizer** | ✅ Supported | Destructor declarations | `~MyClass()` | `FINALIZER` | ✅ Full |
 | **Instance Method** | ✅ Supported | Non-static method declarations | `public void MyMethod()` | `INSTANCE_METHOD_IDENTIFIER` | ✅ Full |
 | **Static Method** | ✅ Supported | Static method declarations | `public static void MyMethod()` | `STATIC_METHOD_IDENTIFIER` | ✅ Full |
+| **Extension Method** | ⚠️ Limited | Extension method declarations. Limited detection for the target type. | `public static void ExtMethod(this string s)` | `EXTENSION_METHOD_IDENTIFIER` | ✅ Full |
 | **Lambda (Local Variable)** | ✅ Supported | Lambda expressions assigned to variables | `var func = () => 42;` | `LAMBDA_LOCAL_NAME` | ✅ Full |
+| **Indexer** | ✅ Supported | Custom indexer properties | `public string this[int index] { get; set; }` | `INDEXER_DECLARATION` | ✅ Full |
+| **Event** | ✅ Supported | Event field declarations | `public event EventHandler MyEvent;` | `EVENT_DECLARATION` | ✅ Full |
+| **Anonymous Type** | ✅ Supported | Compiler-generated types assigned to variables | `var obj = new { Name = "Test" };` | `ANONYMOUS_TYPE` | ✅ Full |
 
 ## Partially Supported Definitions
 
@@ -27,7 +31,7 @@ This document provides an overview of C# definitions that are currently captured
 |----------------|--------|-------------|---------|-------------|
 | **Method Overloads** | ⚠️ Limited | Multiple methods with same name | `void Method(int a)` and `void Method(string a)` | No parameter type resolution |
 | **Constructor Overloads** | ⚠️ Limited | Multiple constructors | `MyClass(int a)` and `MyClass(string a)` | No parameter type resolution |
-| **Extension Methods** | ⚠️ Limited | Extension method declarations | `public static void ExtMethod(this string s)` | Limited detection and FQN support |
+| **Operator Overloads** | ⚠️ Limited | Custom operator overloads | `public static Point operator +(Point a, Point b)` | Does not support `implicit` or `explicit` conversion operators. |
 
 ## Unsupported Definitions (Future Roadmap)
 
@@ -35,7 +39,3 @@ This document provides an overview of C# definitions that are currently captured
 |----------------|-------------|---------|------------|-------|
 | **Local Function Statements** | Functions declared inside methods | `void Method() { void LocalFunc() { } }` | Medium |  |
 | **Global Statements** | Top-level statements in programs | `Console.WriteLine("Hello");` | Low |  |
-| **Operator Declarations** | Custom operator overloads | `public static Point operator +(Point a, Point b)` | Medium | Special syntax handling needed |
-| **Indexer Declarations** | Custom indexer properties | `public string this[int index] { get; set; }` | Medium | Special syntax handling needed |
-| **Event Declarations** | Event field declarations | `public event EventHandler MyEvent;` | Low | |
-| **Anonymous Types** | Compiler-generated types | `var obj = new { Name = "Test" };` | Medium | |

@@ -92,6 +92,24 @@ mod tests {
         assert!(!result
             .definitions_of_type(&CSharpDefinitionType::Constructor)
             .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Operator)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Indexer)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Event)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::Field)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::AnonymousType)
+            .is_empty());
+        assert!(!result
+            .definitions_of_type(&CSharpDefinitionType::ExtensionMethod)
+            .is_empty());
 
         // Validate the file-scoped namespace
         validate_definition_exists(
@@ -188,13 +206,24 @@ mod tests {
             CSharpDefinitionType::InstanceMethod,
         );
 
+        // Validate operator and indexer definitions
+        validate_definition_exists(&result, "operator+", CSharpDefinitionType::Operator);
+        validate_definition_exists(&result, "indexer", CSharpDefinitionType::Indexer);
+
+        // Validate event and field definitions
+        validate_definition_exists(&result, "Event", CSharpDefinitionType::Event);
+        validate_definition_exists(&result, "_backingField", CSharpDefinitionType::Field);
+
+        // Validate anonymous type definitions
+        validate_definition_exists(&result, "anonymous", CSharpDefinitionType::AnonymousType);
+
         // Validate static methods (entry points and utility methods)
         validate_definition_exists(&result, "Main", CSharpDefinitionType::StaticMethod);
         validate_definition_exists(&result, "MainAsync", CSharpDefinitionType::StaticMethod);
         validate_definition_exists(
             &result,
             "ExtensionMethod",
-            CSharpDefinitionType::StaticMethod,
+            CSharpDefinitionType::ExtensionMethod,
         );
         validate_definition_exists(
             &result,
@@ -274,6 +303,12 @@ mod tests {
             CSharpDefinitionType::Property,
             CSharpDefinitionType::InstanceMethod,
             CSharpDefinitionType::Constructor,
+            CSharpDefinitionType::Operator,
+            CSharpDefinitionType::Indexer,
+            CSharpDefinitionType::Event,
+            CSharpDefinitionType::Field,
+            CSharpDefinitionType::AnonymousType,
+            CSharpDefinitionType::ExtensionMethod,
         ] {
             let defs = result.definitions_of_type(&definition_type);
             assert!(
