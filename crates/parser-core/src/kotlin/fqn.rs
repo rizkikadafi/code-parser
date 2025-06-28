@@ -235,8 +235,6 @@ fn process_node<'a>(
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) -> Option<KotlinFqnPart> {
-    
-
     match node.kind().as_ref() {
         node_types::CLASS => process_simple_node(
             node,
