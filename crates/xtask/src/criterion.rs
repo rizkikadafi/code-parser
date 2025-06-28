@@ -1,5 +1,5 @@
 use crate::utils::{execute_command_with_desc, get_bench_targets};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,10 +23,10 @@ pub fn run_criterion(
 
     if criterion_benches.is_empty() {
         warn!(
-          "No Criterion benchmarks found for package {}. Ensure they are defined in {} and their path does not include 'flamegraph'.",
-          package_name,
-          paths.package_cargo_toml_path.display()
-      );
+            "No Criterion benchmarks found for package {}. Ensure they are defined in {} and their path does not include 'flamegraph'.",
+            package_name,
+            paths.package_cargo_toml_path.display()
+        );
         return Ok(());
     }
 
@@ -39,7 +39,9 @@ pub fn run_criterion(
     let is_main_branch = match (commit_branch_opt.as_deref(), determined_default_branch_str) {
         (Some(commit), Some(default_val)) if !default_val.is_empty() => commit == default_val,
         _ => {
-            info!("Commit branch or default branch not provided, or default branch is empty. Assuming not main branch for benchmark logic.");
+            info!(
+                "Commit branch or default branch not provided, or default branch is empty. Assuming not main branch for benchmark logic."
+            );
             false
         }
     };

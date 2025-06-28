@@ -1,11 +1,11 @@
 use crate::{
+    AnalysisResult, Analyzer, ParseResult, Result,
     kotlin::{
         definitions::find_definitions,
         fqn::{build_fqn_and_node_indices, kotlin_fqn_to_string},
         types::{KotlinDefinitionType, KotlinFqn},
     },
     rules::MatchWithNodes,
-    AnalysisResult, Analyzer, ParseResult, Result,
 };
 
 pub type KotlinAnalyzer = Analyzer<KotlinFqn, KotlinDefinitionType>;
@@ -37,8 +37,8 @@ impl KotlinAnalyzerResult {
 #[cfg(test)]
 mod tests {
     use crate::{
-        parser::GenericParser, rules::run_rules, DefinitionLookup, LanguageParser, RuleManager,
-        SupportedLanguage,
+        DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage, parser::GenericParser,
+        rules::run_rules,
     };
 
     use super::*;
@@ -58,48 +58,76 @@ mod tests {
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
 
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::Class)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::Function)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::Property)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::Constructor)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::CompanionObject)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::Object)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::EnumEntry)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::CompanionObject)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::Object)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::EnumEntry)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::Interface)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::Enum)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::AnnotationClass)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&KotlinDefinitionType::Lambda)
-            .is_empty());
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::Class)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::Function)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::Property)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::Constructor)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::CompanionObject)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::Object)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::EnumEntry)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::CompanionObject)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::Object)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::EnumEntry)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::Interface)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::Enum)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::AnnotationClass)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::Lambda)
+                .is_empty()
+        );
     }
 
     #[test]

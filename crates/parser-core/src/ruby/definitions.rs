@@ -1,7 +1,7 @@
 use crate::definitions::DefinitionInfo;
-use crate::ruby::fqn::{find_ruby_fqn_for_node, RubyFqn, RubyNodeFqnMap};
+use crate::ruby::fqn::{RubyFqn, RubyNodeFqnMap, find_ruby_fqn_for_node};
 use crate::ruby::ruby_ast::RubyMatchKind;
-use crate::ruby::types::{definition_meta_vars, RubyDefinitionType};
+use crate::ruby::types::{RubyDefinitionType, definition_meta_vars};
 use crate::rules::MatchWithNodes;
 use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
@@ -277,7 +277,7 @@ mod definition_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
-    use crate::rules::{run_rules, RuleManager};
+    use crate::rules::{RuleManager, run_rules};
 
     /// Helper function to test a definition type with a code snippet
     fn test_definition_extraction(
@@ -1180,8 +1180,14 @@ end
                     assert!(
                         def1_contains_def2 || def2_contains_def1,
                         "Definitions {} ({:?}) and {} ({:?}) have invalid overlapping ranges: {}-{} vs {}-{}",
-                        def1.name, def1.definition_type, def2.name, def2.definition_type,
-                        range1.0, range1.1, range2.0, range2.1
+                        def1.name,
+                        def1.definition_type,
+                        def2.name,
+                        def2.definition_type,
+                        range1.0,
+                        range1.1,
+                        range2.0,
+                        range2.1
                     );
                 }
             }

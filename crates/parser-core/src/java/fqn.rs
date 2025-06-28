@@ -2,10 +2,10 @@ use crate::{
     java::types::{JavaFqn, JavaFqnPart, JavaFqnPartType, JavaNodeFqnMap},
     utils::node_to_range,
 };
-use ast_grep_core::{tree_sitter::StrDoc, AstGrep, Node};
+use ast_grep_core::{AstGrep, Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
-use smallvec::{smallvec, SmallVec};
+use smallvec::{SmallVec, smallvec};
 use std::sync::Arc;
 
 mod node_types {

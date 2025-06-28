@@ -1,5 +1,5 @@
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
-use crate::python::fqn::{find_python_fqn_for_node, PythonFqn, PythonNodeFqnMap};
+use crate::python::fqn::{PythonFqn, PythonNodeFqnMap, find_python_fqn_for_node};
 use crate::python::python_ast::PythonMatchKind;
 use crate::rules::MatchWithNodes;
 use crate::utils::{Position, Range};
@@ -254,7 +254,7 @@ mod definition_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::python::fqn::{build_fqn_and_node_indices, python_fqn_to_string};
-    use crate::rules::{run_rules, RuleManager};
+    use crate::rules::{RuleManager, run_rules};
 
     fn test_definition_extraction(
         code: &str,

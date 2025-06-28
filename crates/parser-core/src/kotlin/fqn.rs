@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
-use ast_grep_core::{tree_sitter::StrDoc, AstGrep, Node};
+use ast_grep_core::{AstGrep, Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
-use smallvec::{smallvec, SmallVec};
+use smallvec::{SmallVec, smallvec};
 
 use crate::kotlin::types::{
     KotlinFqn, KotlinFqnMetadata, KotlinFqnPart, KotlinFqnPartType, KotlinNodeFqnMap,
 };
-use crate::utils::{node_to_range, Range};
+use crate::utils::{Range, node_to_range};
 
 mod node_types {
     pub const CLASS: &str = "class_declaration";
@@ -235,7 +235,7 @@ fn process_node<'a>(
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) -> Option<KotlinFqnPart> {
-    let new_scope = match node.kind().as_ref() {
+    match node.kind().as_ref() {
         node_types::CLASS => process_simple_node(
             node,
             node_types::TYPE_IDENTIFIER,
@@ -268,7 +268,7 @@ fn process_node<'a>(
                 current_scope,
                 node_fqn_map,
             );
-            return None;
+            None
         }
         node_types::PROPERTY => {
             process_property_declaration_node(node, current_scope, node_fqn_map)
@@ -288,7 +288,7 @@ fn process_node<'a>(
                 current_scope,
                 node_fqn_map,
             );
-            return None;
+            None
         }
         node_types::SECONDARY_CONSTRUCTOR => process_named_node(
             node,
@@ -297,10 +297,8 @@ fn process_node<'a>(
             current_scope,
             node_fqn_map,
         ),
-        _ => return None,
-    };
-
-    new_scope
+        _ => None,
+    }
 }
 
 /// Get a child node by following a path of node kinds
@@ -483,8 +481,12 @@ mod tests {
 
         assert!(found_fqns.contains(&"com.example.test.MyClass".to_string()));
         assert!(found_fqns.contains(&"com.example.test.MyClass.<init>".to_string()));
-        assert!(found_fqns.contains(&"com.example.test.MyClass.myConstructorProperty1".to_string()));
-        assert!(found_fqns.contains(&"com.example.test.MyClass.myConstructorProperty2".to_string()));
+        assert!(
+            found_fqns.contains(&"com.example.test.MyClass.myConstructorProperty1".to_string())
+        );
+        assert!(
+            found_fqns.contains(&"com.example.test.MyClass.myConstructorProperty2".to_string())
+        );
         assert!(found_fqns.contains(&"com.example.test.MyClass.myProperty".to_string()));
         assert!(found_fqns.contains(&"com.example.test.MyClass.myMethod".to_string()));
         assert!(found_fqns.contains(&"com.example.test.main".to_string()));
@@ -544,7 +546,7 @@ mod tests {
             .next()
             .unwrap()
             .1
-             .1
+            .1
             .first()
             .unwrap();
 
@@ -817,7 +819,7 @@ mod tests {
             .next()
             .unwrap()
             .1
-             .1
+            .1
             .first()
             .unwrap();
 

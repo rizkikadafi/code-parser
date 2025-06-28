@@ -57,8 +57,8 @@ pub enum Error {
 mod tests {
     use super::*;
     use crate::{
-        parser::{detect_language_from_path, GenericParser},
-        rules::{run_rules, RuleManager},
+        parser::{GenericParser, detect_language_from_path},
+        rules::{RuleManager, run_rules},
     };
     use rustc_hash::FxHashMap;
 
@@ -177,7 +177,7 @@ squared = MathUtils.square(result)
 
     #[test]
     fn test_utility_functions() {
-        use crate::rules::{filter_matches_by_rule_id, MatchWithNodes};
+        use crate::rules::{MatchWithNodes, filter_matches_by_rule_id};
 
         // Create actual parsed nodes for testing
         let test_code = "class Test1\nend\nclass Test2\nend";

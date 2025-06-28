@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::Node;
+use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 
 use crate::definitions::DefinitionInfo;
