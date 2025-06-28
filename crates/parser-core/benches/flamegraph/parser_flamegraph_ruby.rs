@@ -1,8 +1,8 @@
 use parser_core::{
+    DefinitionLookup,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
     ruby::analyzer::RubyAnalyzer,
-    rules::{run_rules, RuleManager},
-    DefinitionLookup,
+    rules::{RuleManager, run_rules},
 };
 
 fn main() {

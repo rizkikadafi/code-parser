@@ -1,11 +1,11 @@
 use crate::{
+    Position, Range,
     csharp::{
         csharp_ast::CSharpMatchKind,
         fqn::{CSharpFqn, CSharpNodeFqnMap},
     },
     definitions::DefinitionInfo,
     rules::{MatchWithNodes, MetaVarNode},
-    Position, Range,
 };
 use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;

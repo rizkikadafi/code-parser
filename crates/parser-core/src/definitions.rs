@@ -6,9 +6,9 @@
 
 use std::collections::HashMap;
 
+use crate::AnalysisResult;
 use crate::fqn::Fqn;
 use crate::rules::MatchInfo;
-use crate::AnalysisResult;
 
 /// Generic Definition Information structure
 ///

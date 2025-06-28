@@ -1,10 +1,10 @@
 use crate::fqn::{FQNPart, Fqn};
-use crate::ruby::types::{node_types, RubyFqnPartType};
-use crate::utils::{node_to_range, Range};
+use crate::ruby::types::{RubyFqnPartType, node_types};
+use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
-use smallvec::{smallvec, SmallVec};
+use smallvec::{SmallVec, smallvec};
 use std::collections::HashMap;
 use std::sync::Arc;
 

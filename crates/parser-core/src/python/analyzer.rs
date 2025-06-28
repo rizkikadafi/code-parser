@@ -1,9 +1,9 @@
-use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::python::definitions::{find_definitions, PythonDefinitionType};
-use crate::python::fqn::{build_fqn_and_node_indices, python_fqn_to_string, PythonFqn};
-use crate::python::imports::{find_imports, PythonImportType};
-use crate::rules::MatchWithNodes;
 use crate::ParseResult;
+use crate::analyzer::{AnalysisResult, Analyzer};
+use crate::python::definitions::{PythonDefinitionType, find_definitions};
+use crate::python::fqn::{PythonFqn, build_fqn_and_node_indices, python_fqn_to_string};
+use crate::python::imports::{PythonImportType, find_imports};
+use crate::rules::MatchWithNodes;
 
 /// Type aliases for Python-specific analyzer and analysis result
 pub type PythonAnalyzer = Analyzer<PythonFqn, PythonDefinitionType, PythonImportType>;
@@ -36,8 +36,8 @@ mod tests {
     use crate::definitions::DefinitionLookup;
     use crate::imports::ImportLookup;
     use crate::parser::SupportedLanguage;
-    use crate::rules::{run_rules, RuleManager};
-    use crate::{parser::GenericParser, LanguageParser};
+    use crate::rules::{RuleManager, run_rules};
+    use crate::{LanguageParser, parser::GenericParser};
 
     #[test]
     fn test_analyzer_with_comprehensive_definitions_fixture() -> crate::Result<()> {

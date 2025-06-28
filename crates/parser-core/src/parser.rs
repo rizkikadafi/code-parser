@@ -1,9 +1,9 @@
 //! Core parser traits and implementations
 
 use crate::{Error, Result};
-use ast_grep_config::{from_yaml_string, GlobalRules, RuleConfig};
-use ast_grep_core::tree_sitter::StrDoc;
+use ast_grep_config::{GlobalRules, RuleConfig, from_yaml_string};
 use ast_grep_core::AstGrep;
+use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::{LanguageExt, SupportLang};
 use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;

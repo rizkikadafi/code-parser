@@ -1,9 +1,9 @@
-use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
+use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use parser_core::{
+    DefinitionLookup,
     csharp::analyzer::CSharpAnalyzer,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
-    rules::{run_rules, RuleManager},
-    DefinitionLookup,
+    rules::{RuleManager, run_rules},
 };
 use std::hint::black_box;
 

@@ -1,7 +1,7 @@
 //! Common utilities and types for the parser core
 
-use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::Node;
+use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 use serde::{Deserialize, Serialize};
 
