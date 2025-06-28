@@ -1,4 +1,4 @@
-use crate::parser::{load_rules_from_yaml, SupportedLanguage};
+use crate::parser::{SupportedLanguage, load_rules_from_yaml};
 use ast_grep_config::RuleConfig;
 use ast_grep_language::SupportLang;
 use std::{collections::HashMap, sync::LazyLock};

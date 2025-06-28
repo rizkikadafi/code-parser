@@ -36,7 +36,7 @@ mod tests {
     use crate::definitions::DefinitionLookup;
     use crate::parser::SupportedLanguage;
     use crate::parser::{GenericParser, LanguageParser};
-    use crate::rules::{run_rules, RuleManager};
+    use crate::rules::{RuleManager, run_rules};
     use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType};
     use crate::utils::{Position, Range};
     use std::fs;

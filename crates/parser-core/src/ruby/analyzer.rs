@@ -1,9 +1,9 @@
+use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::ruby::definitions::find_definitions;
-use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string, RubyFqn};
+use crate::ruby::fqn::{RubyFqn, build_fqn_and_node_indices, ruby_fqn_to_string};
 use crate::ruby::types::RubyDefinitionType;
 use crate::rules::MatchWithNodes;
-use crate::ParseResult;
 
 /// Type alias for Ruby-specific analyzer
 pub type RubyAnalyzer = Analyzer<RubyFqn, RubyDefinitionType>;
@@ -39,8 +39,8 @@ mod tests {
     use crate::definitions::DefinitionLookup;
     use crate::parser::SupportedLanguage;
     use crate::ruby::types::RubyDefinitionType;
-    use crate::rules::{run_rules, RuleManager};
-    use crate::{parser::GenericParser, LanguageParser};
+    use crate::rules::{RuleManager, run_rules};
+    use crate::{LanguageParser, parser::GenericParser};
 
     #[test]
     fn test_analyzer_creation() {

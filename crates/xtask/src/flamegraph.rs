@@ -1,5 +1,5 @@
 use crate::utils::{execute_command_with_desc, get_bench_targets};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -94,7 +94,11 @@ fn prepare_flamegraph_run(package_name: &str) -> Result<Option<FlamegraphSetupIn
     })?;
 
     if flamegraph_benches.is_empty() {
-        warn!("No flamegraph benchmarks found for package {}. Ensure they are defined in {} and their path includes 'flamegraph'.", package_name, package_cargo_toml_path.display());
+        warn!(
+            "No flamegraph benchmarks found for package {}. Ensure they are defined in {} and their path includes 'flamegraph'.",
+            package_name,
+            package_cargo_toml_path.display()
+        );
         return Ok(None);
     }
 
@@ -136,9 +140,13 @@ fn generate_flamegraph_for_single_benchmark(
         .ok_or_else(|| anyhow!("Invalid output SVG path"))?;
 
     if use_debug_symbols {
-        std::env::set_var("CARGO_PROFILE_BENCH_DEBUG", "true");
+        unsafe {
+            std::env::set_var("CARGO_PROFILE_BENCH_DEBUG", "true");
+        }
     } else {
-        std::env::remove_var("CARGO_PROFILE_BENCH_DEBUG");
+        unsafe {
+            std::env::remove_var("CARGO_PROFILE_BENCH_DEBUG");
+        }
     }
 
     match execute_command_with_desc(

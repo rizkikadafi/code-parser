@@ -143,7 +143,7 @@ mod tests {
     use super::*;
     use crate::java::fqn::build_fqn_index;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::rules::{run_rules, RuleManager};
+    use crate::rules::{RuleManager, run_rules};
 
     /// Helper function to test a definition type with a code snippet
     fn test_definition_extraction(

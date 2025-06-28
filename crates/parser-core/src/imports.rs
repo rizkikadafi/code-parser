@@ -4,9 +4,9 @@
 
 use std::collections::HashMap;
 
+use crate::AnalysisResult;
 use crate::fqn::Fqn;
 use crate::utils::Range;
-use crate::AnalysisResult;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportIdentifier {

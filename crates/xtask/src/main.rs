@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 mod artifacts;
 mod criterion;
 mod flamegraph;
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use clap::Parser;
 use criterion::run_criterion;
 use ignore::WalkBuilder;

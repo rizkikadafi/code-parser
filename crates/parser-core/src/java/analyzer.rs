@@ -1,11 +1,11 @@
 use crate::{
+    AnalysisResult, Analyzer, ParseResult, Result,
     java::{
         definitions::find_definitions,
         fqn::{build_fqn_index, java_fqn_to_string},
         types::{JavaDefinitionType, JavaFqn},
     },
     rules::MatchWithNodes,
-    AnalysisResult, Analyzer, ParseResult, Result,
 };
 
 pub type JavaAnalyzer = Analyzer<JavaFqn, JavaDefinitionType>;
@@ -35,8 +35,8 @@ impl JavaAnalyzerResult {
 #[cfg(test)]
 mod tests {
     use crate::{
-        parser::GenericParser, rules::run_rules, DefinitionLookup, LanguageParser, RuleManager,
-        SupportedLanguage,
+        DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage, parser::GenericParser,
+        rules::run_rules,
     };
 
     use super::*;
@@ -56,36 +56,56 @@ mod tests {
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
 
-        assert!(!result
-            .definitions_of_type(&JavaDefinitionType::Class)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&JavaDefinitionType::Method)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&JavaDefinitionType::Constructor)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&JavaDefinitionType::Interface)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&JavaDefinitionType::Enum)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&JavaDefinitionType::EnumConstant)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&JavaDefinitionType::Record)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&JavaDefinitionType::Annotation)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&JavaDefinitionType::AnnotationDeclaration)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&JavaDefinitionType::Lambda)
-            .is_empty());
+        assert!(
+            !result
+                .definitions_of_type(&JavaDefinitionType::Class)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&JavaDefinitionType::Method)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&JavaDefinitionType::Constructor)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&JavaDefinitionType::Interface)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&JavaDefinitionType::Enum)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&JavaDefinitionType::EnumConstant)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&JavaDefinitionType::Record)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&JavaDefinitionType::Annotation)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&JavaDefinitionType::AnnotationDeclaration)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&JavaDefinitionType::Lambda)
+                .is_empty()
+        );
     }
 
     #[test]

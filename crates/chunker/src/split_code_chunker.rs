@@ -1,5 +1,5 @@
 use crate::types::{Chunk, ChunkError, StrChunker};
-use ast_grep_core::{tree_sitter::StrDoc, Node};
+use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::{Language, LanguageExt, SupportLang};
 use std::path::Path;
 
