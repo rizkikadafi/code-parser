@@ -1,6 +1,6 @@
 use crate::fqn::{FQNPart, Fqn};
 use crate::python::definitions::PythonDefinitionType;
-use crate::utils::{node_to_range, Range};
+use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;

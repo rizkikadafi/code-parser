@@ -1,8 +1,8 @@
-use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
+use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use parser_core::{
     java::analyzer::JavaAnalyzer,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
-    rules::{run_rules, RuleManager},
+    rules::{RuleManager, run_rules},
 };
 use std::hint::black_box;
 

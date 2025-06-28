@@ -10,15 +10,15 @@
 //! - Supporting advanced pattern matching with metavariables ($A, $$$B, etc.)
 
 use crate::{
+    Result,
     parser::SupportedLanguage,
     utils::{Position, Range},
-    Result,
 };
 use ast_grep_config::{CombinedScan, RuleConfig};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{
-    meta_var::{MetaVarEnv, MetaVariable},
     AstGrep, Node,
+    meta_var::{MetaVarEnv, MetaVariable},
 };
 use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;

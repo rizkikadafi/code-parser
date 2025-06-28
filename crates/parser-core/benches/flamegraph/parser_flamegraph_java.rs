@@ -1,7 +1,7 @@
 use parser_core::{
     java::analyzer::JavaAnalyzer,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
-    rules::{run_rules, RuleManager},
+    rules::{RuleManager, run_rules},
 };
 
 fn main() {

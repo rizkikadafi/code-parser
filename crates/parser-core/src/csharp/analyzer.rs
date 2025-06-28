@@ -1,8 +1,8 @@
-use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::csharp::definitions::{find_definitions, CSharpDefinitionType};
-use crate::csharp::fqn::{build_fqn_index, CSharpFqn};
-use crate::rules::MatchWithNodes;
 use crate::ParseResult;
+use crate::analyzer::{AnalysisResult, Analyzer};
+use crate::csharp::definitions::{CSharpDefinitionType, find_definitions};
+use crate::csharp::fqn::{CSharpFqn, build_fqn_index};
+use crate::rules::MatchWithNodes;
 
 /// Type alias for CSharp-specific analyzer
 pub type CSharpAnalyzer = Analyzer<CSharpFqn, CSharpDefinitionType>;
@@ -28,8 +28,8 @@ impl CSharpAnalyzer {
 #[cfg(test)]
 mod tests {
     use crate::{
-        csharp::analyzer::CSharpAnalyzer, parser::GenericParser, rules::run_rules,
         DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage,
+        csharp::analyzer::CSharpAnalyzer, parser::GenericParser, rules::run_rules,
     };
 
     use super::*;
@@ -65,51 +65,81 @@ mod tests {
         );
 
         // Test that all major definition types are found
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Namespace)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Class)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Interface)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Struct)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Enum)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Record)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Property)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::InstanceMethod)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Constructor)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Operator)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Indexer)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Event)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Field)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::AnonymousType)
-            .is_empty());
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::ExtensionMethod)
-            .is_empty());
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Namespace)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Class)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Interface)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Struct)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Enum)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Record)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Property)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::InstanceMethod)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Constructor)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Operator)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Indexer)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Event)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Field)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::AnonymousType)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::ExtensionMethod)
+                .is_empty()
+        );
 
         // Validate the file-scoped namespace
         validate_definition_exists(
@@ -262,9 +292,11 @@ mod tests {
         validate_definition_exists(&result, "add", CSharpDefinitionType::Lambda);
 
         // Validate that we found the finalizer/destructor
-        assert!(!result
-            .definitions_of_type(&CSharpDefinitionType::Finalizer)
-            .is_empty());
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Finalizer)
+                .is_empty()
+        );
     }
 
     #[test]

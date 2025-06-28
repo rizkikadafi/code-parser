@@ -1,5 +1,5 @@
 use crate::utils::{execute_command_with_desc, get_bench_targets};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -94,7 +94,11 @@ fn prepare_flamegraph_run(package_name: &str) -> Result<Option<FlamegraphSetupIn
     })?;
 
     if flamegraph_benches.is_empty() {
-        warn!("No flamegraph benchmarks found for package {}. Ensure they are defined in {} and their path includes 'flamegraph'.", package_name, package_cargo_toml_path.display());
+        warn!(
+            "No flamegraph benchmarks found for package {}. Ensure they are defined in {} and their path includes 'flamegraph'.",
+            package_name,
+            package_cargo_toml_path.display()
+        );
         return Ok(None);
     }
 

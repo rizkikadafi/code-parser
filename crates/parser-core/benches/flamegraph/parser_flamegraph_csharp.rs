@@ -1,8 +1,8 @@
 use parser_core::{
+    DefinitionLookup,
     csharp::analyzer::CSharpAnalyzer,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
-    rules::{run_rules, RuleManager},
-    DefinitionLookup,
+    rules::{RuleManager, run_rules},
 };
 
 fn main() {

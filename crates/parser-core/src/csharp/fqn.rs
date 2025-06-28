@@ -1,10 +1,10 @@
 use crate::fqn::FQNPart;
-use crate::utils::{node_to_range, Range};
+use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
-use smallvec::{smallvec, SmallVec};
+use smallvec::{SmallVec, smallvec};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -282,9 +282,9 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> CSharpNodeFqnMap {
 mod tests {
     use super::*;
     use crate::{
+        LanguageParser, SupportedLanguage,
         parser::GenericParser,
         utils::{Position, Range},
-        LanguageParser, SupportedLanguage,
     };
 
     fn assert_fqn_range(
@@ -562,7 +562,7 @@ namespace N {
             })
             .expect("Could not find method M");
 
-        let fqn = &method_entry.1 .1;
+        let fqn = &method_entry.1.1;
         let fqn_parts: Vec<_> = fqn.iter().map(|p| p.node_name.as_str()).collect();
         assert_eq!(fqn_parts, vec!["N", "C", "M"]);
     }
