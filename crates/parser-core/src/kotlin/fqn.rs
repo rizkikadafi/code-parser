@@ -235,7 +235,9 @@ fn process_node<'a>(
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) -> Option<KotlinFqnPart> {
-    let new_scope = match node.kind().as_ref() {
+    
+
+    match node.kind().as_ref() {
         node_types::CLASS => process_simple_node(
             node,
             node_types::TYPE_IDENTIFIER,
@@ -268,7 +270,7 @@ fn process_node<'a>(
                 current_scope,
                 node_fqn_map,
             );
-            return None;
+            None
         }
         node_types::PROPERTY => {
             process_property_declaration_node(node, current_scope, node_fqn_map)
@@ -288,7 +290,7 @@ fn process_node<'a>(
                 current_scope,
                 node_fqn_map,
             );
-            return None;
+            None
         }
         node_types::SECONDARY_CONSTRUCTOR => process_named_node(
             node,
@@ -297,10 +299,8 @@ fn process_node<'a>(
             current_scope,
             node_fqn_map,
         ),
-        _ => return None,
-    };
-
-    new_scope
+        _ => None,
+    }
 }
 
 /// Get a child node by following a path of node kinds
