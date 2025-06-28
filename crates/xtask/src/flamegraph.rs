@@ -140,9 +140,13 @@ fn generate_flamegraph_for_single_benchmark(
         .ok_or_else(|| anyhow!("Invalid output SVG path"))?;
 
     if use_debug_symbols {
-        std::env::set_var("CARGO_PROFILE_BENCH_DEBUG", "true");
+        unsafe {
+            std::env::set_var("CARGO_PROFILE_BENCH_DEBUG", "true");
+        }
     } else {
-        std::env::remove_var("CARGO_PROFILE_BENCH_DEBUG");
+        unsafe {
+            std::env::remove_var("CARGO_PROFILE_BENCH_DEBUG");
+        }
     }
 
     match execute_command_with_desc(
