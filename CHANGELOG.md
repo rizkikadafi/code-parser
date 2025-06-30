@@ -1,3 +1,19 @@
+## [0.5.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.4.0...v0.5.0) (2025-06-30)
+
+### :sparkles: Features
+
+* **csharp:** additional definitions support ([d4fe85d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/d4fe85d44f5c3abcdda39b5c5c6cabb3d33797ed)) by Bohdan Parkhomchuk
+* **releases:** include chore and other types in changelog ([150ecb1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/150ecb1fff71f98b9175aaa59ebcbe56b8d0621d)) by John Smith
+
+### :bug: Fixes
+
+* **ci:** disable toolchain auto update during release ([c87eb3c](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/c87eb3c0647abea155096bbc429d2c69581bede3)) by John Smith
+
+### :repeat: Chore
+
+* cargo edition bump to 2024, and related linting, clippy fixes ([a4867a8](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/a4867a8a8ed0955d7624096ab5d9ca520b51f97b)) by Michael Usachenko
+* **deps:** fix lint for rust 1.88 ([b903eb5](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/b903eb51f19b801f2dbaf745c2301d6dd699f14e)) by Bohdan Parkhomchuk
+
 # [0.4.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.3.0...v0.4.0) (2025-06-26)
 
 
