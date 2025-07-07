@@ -146,6 +146,19 @@ rule:
                 - kind: generator_function
                   pattern: $NAMED_GENERATOR_FUNC_BODY
 
+    # Call expression assigned to variable: const func = someFunction(args)
+    - all:
+        - kind: variable_declarator
+        - has:
+            field: name
+            kind: identifier
+            pattern: $NAMED_CALL_EXP_NAME
+        - has:
+            field: value
+            all:
+                - kind: call_expression
+                  pattern: $NAMED_CALL_EXP_BODY
+
     ####### TYPESCRIPT SPECIFIC #######
 
     # Interface declaration: interface Name {}
