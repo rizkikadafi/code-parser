@@ -30,6 +30,8 @@ pub mod ts_meta_vars {
     pub const NAMED_FUNC_EXP_BODY: &str = "NAMED_FUNC_EXP_BODY";
     pub const NAMED_GENERATOR_FUNC_DEF_NAME: &str = "NAMED_GENERATOR_FUNC_DEF_NAME";
     pub const NAMED_GENERATOR_FUNC_BODY: &str = "NAMED_GENERATOR_FUNC_BODY";
+    pub const NAMED_CALL_EXP_NAME: &str = "NAMED_CALL_EXP_NAME";
+    pub const NAMED_CALL_EXP_BODY: &str = "NAMED_CALL_EXP_BODY";
     pub const INTERFACE_DEF_NAME: &str = "INTERFACE_DEF_NAME";
     pub const NAMESPACE_DEF_NAME: &str = "NAMESPACE_DEF_NAME";
     pub const TYPE_DEF_NAME: &str = "TYPE_DEF_NAME";
@@ -46,6 +48,7 @@ pub enum TypeScriptDefinitionType {
     NamedFunctionExpression,
     NamedArrowFunction,
     NamedGeneratorFunctionExpression,
+    NamedCallExpression,
     Interface,
     Namespace,
     Type,
@@ -64,6 +67,7 @@ impl TypeScriptDefinitionType {
             TypeScriptDefinitionType::NamedGeneratorFunctionExpression => {
                 "NamedGeneratorFunctionExpression"
             }
+            TypeScriptDefinitionType::NamedCallExpression => "NamedCallExpression",
             TypeScriptDefinitionType::Interface => "Interface",
             TypeScriptDefinitionType::Namespace => "Namespace",
             TypeScriptDefinitionType::Type => "Type",
@@ -82,6 +86,7 @@ impl TypeScriptDefinitionType {
             TypeScriptDefinitionType::NamedGeneratorFunctionExpression => {
                 ts_meta_vars::NAMED_GENERATOR_FUNC_DEF_NAME
             }
+            TypeScriptDefinitionType::NamedCallExpression => ts_meta_vars::NAMED_CALL_EXP_NAME,
             TypeScriptDefinitionType::Interface => ts_meta_vars::INTERFACE_DEF_NAME,
             TypeScriptDefinitionType::Namespace => ts_meta_vars::NAMESPACE_DEF_NAME,
             TypeScriptDefinitionType::Type => ts_meta_vars::TYPE_DEF_NAME,
@@ -101,6 +106,7 @@ impl TypeScriptDefinitionType {
             "generator_function" => {
                 Some(TypeScriptDefinitionType::NamedGeneratorFunctionExpression)
             }
+            "call_expression" => Some(TypeScriptDefinitionType::NamedCallExpression),
             "interface_declaration" => Some(TypeScriptDefinitionType::Interface),
             "type_alias_declaration" => Some(TypeScriptDefinitionType::Type),
             "internal_module" => Some(TypeScriptDefinitionType::Namespace),
