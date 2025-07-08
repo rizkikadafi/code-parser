@@ -1,4 +1,4 @@
-use chunker::{split_code_chunker::SplitCodeChunker, types::StrChunker};
+use chunker::{File, FileChunker, SplitCodeChunker};
 
 fn main() {
     let complex_ruby_code = r#"
@@ -516,12 +516,15 @@ end
 "#;
 
     let chunker = SplitCodeChunker::new(1024);
+    let mut chunks = Vec::new();
+    let file = File {
+        file_path: "complex_ruby_code.rb",
+        source_code: complex_ruby_code,
+    };
 
     println!("Starting split code chunker flamegraph benchmark...");
 
-    let chunks = chunker
-        .chunk_string(complex_ruby_code, "complex_ruby_code.rb")
-        .unwrap();
+    chunker.chunk_file(&mut chunks, &file).unwrap();
 
     println!("Completed - Found {} chunks", chunks.len());
 }

@@ -9,7 +9,7 @@ The chunker crate provides smart algorithms to split source code into meaningful
 ## Usage
 
 ```rust
-use chunker::{SizeChunker, SplitCodeChunker, StrChunker};
+use chunker::{SizeChunker, SplitCodeChunker, File, FileChunker};
 
 const MAX_CHUNK_SIZE: usize = 1024;
 const CHUNK_OVERLAP: usize = 0;
@@ -21,11 +21,15 @@ fn main() {
     // Create the main chunker with fallback strategy
     let chunker = SplitCodeChunker::new(MAX_CHUNK_SIZE).with_fallback(fallback);
     
-    let source_code = "fn main() { println!(\"Hello, world!\"); }";
-    let chunks = chunker.chunk_string(source_code, "main.rs").unwrap();
+    let file = File {
+        source_code: "fn main() { println!(\"Hello, world!\"); }",
+        file_path: "main.rs",
+    };
+    let mut chunks = Vec::new();
+    chunker.chunk_file(&mut chunks, &file).unwrap();
     
     for chunk in chunks {
-        println!("Chunk: {}", chunk.content(source_code));
+        println!("Chunk: {}", chunk.content(file.source_code));
     }
 }
 ```
