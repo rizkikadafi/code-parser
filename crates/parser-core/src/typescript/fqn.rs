@@ -1,4 +1,5 @@
 use crate::fqn::FQNPart;
+use crate::fqn::Fqn;
 use crate::typescript::types::TypeScriptDefinitionType;
 use crate::typescript::types::TypeScriptNodeFqnMap;
 use crate::utils::node_to_range;
@@ -128,6 +129,30 @@ fn compute_fqns_and_index_recursive<'a>(
                 );
             }
         }
+
+        // Handle variable declarator for named call expressions
+        "variable_declarator" => {
+            // Check if the value is a call_expression
+            if let Some(value_node) = node.field("value") {
+                if value_node.kind().as_ref() == "call_expression" {
+                    // Get the variable name
+                    if let Some(name_node) = node.field("name") {
+                        let var_name = name_node.text();
+                        let mut fqn_parts = current_scope.to_owned();
+                        let new_part = FQNPart::new(
+                            TypeScriptDefinitionType::NamedCallExpression
+                                .as_str()
+                                .to_string(),
+                            var_name.to_string(),
+                            node_to_range(&name_node),
+                        );
+                        fqn_parts.push(new_part.clone());
+                        let name_range = node_to_range(&name_node);
+                        node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
+                    }
+                }
+            }
+        }
         _ => {}
     }
 
@@ -195,4 +220,16 @@ fn handle_named_declaration<'a>(
 
     // Always return true to indicate a new scope part
     Some(new_part)
+}
+
+/// Converts a TypeScript FQN to a string by joining node names with '::'
+pub fn typescript_fqn_to_string(fqn: &Fqn<FQNPart>) -> String {
+    if fqn.parts.is_empty() {
+        return String::new();
+    }
+    fqn.parts
+        .iter()
+        .map(|part| part.node_name.as_str())
+        .collect::<Vec<_>>()
+        .join("::")
 }
