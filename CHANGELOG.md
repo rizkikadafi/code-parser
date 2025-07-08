@@ -1,3 +1,13 @@
+## [0.6.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.5.0...v0.6.0) (2025-07-08)
+
+### :sparkles: Features
+
+* **ts:** add named call expression to definitions ([0fc0b95](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/0fc0b95d29c450986e223753a5e77581b157e550)) by John Smith
+
+### :repeat: Chore
+
+* **deps:** update rust crate reqwest to v0.12.21 ([5762e1a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/5762e1adcb1adb0daa7e7e3f8d3b7a0942daacb2)) by GitLab Renovate Bot
+
 ## [0.5.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.4.0...v0.5.0) (2025-06-30)
 
 ### :sparkles: Features
