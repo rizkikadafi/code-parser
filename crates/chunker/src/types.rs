@@ -40,10 +40,16 @@ impl std::fmt::Display for ChunkError {
 
 impl std::error::Error for ChunkError {}
 
-pub trait StrChunker {
-    fn chunk_string<'a>(
+#[derive(Debug, Clone)]
+pub struct File<'a> {
+    pub file_path: &'a str,
+    pub source_code: &'a str,
+}
+
+pub trait FileChunker {
+    fn chunk_file<'a>(
         &self,
-        source_code: &str,
-        file_path: &'a str,
-    ) -> Result<Vec<Chunk<'a>>, ChunkError>;
+        target: &mut Vec<Chunk<'a>>,
+        file: &File<'a>,
+    ) -> Result<(), ChunkError>;
 }

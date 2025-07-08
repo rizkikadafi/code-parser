@@ -1,4 +1,4 @@
-use crate::types::{Chunk, ChunkError, StrChunker};
+use crate::{Chunk, ChunkError, File, FileChunker};
 
 /// `SizeChunker` divides source code into chunks of approximately equal size while attempting to
 /// break at reasonable boundaries (line breaks) to avoid splitting tokens or strings.
@@ -22,15 +22,14 @@ impl SizeChunker {
     }
 }
 
-impl StrChunker for SizeChunker {
-    fn chunk_string<'a>(
+impl FileChunker for SizeChunker {
+    fn chunk_file<'a>(
         &self,
-        source_code: &str,
-        file_path: &'a str,
-    ) -> Result<Vec<Chunk<'a>>, ChunkError> {
-        let mut chunks = Vec::new();
+        target: &mut Vec<Chunk<'a>>,
+        file: &File<'a>,
+    ) -> Result<(), ChunkError> {
         let mut start_byte = 0;
-        let total_length = source_code.len();
+        let total_length = file.source_code.len();
 
         loop {
             if start_byte >= total_length {
@@ -39,8 +38,8 @@ impl StrChunker for SizeChunker {
 
             let remaining_length = total_length - start_byte;
             if remaining_length <= self.max_chunk_size {
-                chunks.push(Chunk {
-                    file_path,
+                target.push(Chunk {
+                    file_path: file.file_path,
                     start_byte,
                     end_byte: total_length,
                     language: None,
@@ -50,12 +49,12 @@ impl StrChunker for SizeChunker {
 
             let mut end_byte = start_byte + self.max_chunk_size;
 
-            if let Some(last_newline_post) = &source_code[start_byte..end_byte].rfind('\n') {
+            if let Some(last_newline_post) = &file.source_code[start_byte..end_byte].rfind('\n') {
                 end_byte = start_byte + last_newline_post + 1;
             }
 
-            chunks.push(Chunk {
-                file_path,
+            target.push(Chunk {
+                file_path: file.file_path,
                 start_byte,
                 end_byte,
                 language: None,
@@ -70,7 +69,7 @@ impl StrChunker for SizeChunker {
             }
         }
 
-        Ok(chunks)
+        Ok(())
     }
 }
 
@@ -114,18 +113,22 @@ If the split does not occur at a new line, the simple chunker
     }
 
     #[test]
-    fn test_chunk_string() {
+    fn test_chunk_file() {
         let chunker = match SizeChunker::new(200, 0) {
             Ok(chunker) => chunker,
             Err(e) => panic!("unexpected error = {e}"),
         };
 
-        let result = chunker.chunk_string(SIZE_CHUNKER_TEST_CONTENT, "test-file.txt");
-        let chunks = match result {
-            Ok(chunks) => chunks,
-            Err(e) => panic!("unexpected error = {e}"),
-        };
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(
+            &mut chunks,
+            &File {
+                source_code: SIZE_CHUNKER_TEST_CONTENT,
+                file_path: "test-file.txt",
+            },
+        );
 
+        assert!(result.is_ok());
         assert_eq!(3, chunks.len());
 
         let (chunk1, chunk2, chunk3) = (&chunks[0], &chunks[1], &chunks[2]);
@@ -153,19 +156,23 @@ If the split does not occur at a new line, the simple chunker
     }
 
     #[test]
-    fn test_chunk_string_with_overlap() {
+    fn test_chunk_file_with_overlap() {
         let source_code = "1234567890";
         let chunker = match SizeChunker::new(5, 1) {
             Ok(chunker) => chunker,
             Err(e) => panic!("unexpected error = {e}"),
         };
 
-        let result = chunker.chunk_string(source_code, "test-file.txt");
-        let chunks = match result {
-            Ok(chunks) => chunks,
-            Err(e) => panic!("unexpected error = {e}"),
-        };
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(
+            &mut chunks,
+            &File {
+                source_code,
+                file_path: "test-file.txt",
+            },
+        );
 
+        assert!(result.is_ok());
         assert_eq!(3, chunks.len());
 
         let (chunk1, chunk2, chunk3) = (&chunks[0], &chunks[1], &chunks[2]);
