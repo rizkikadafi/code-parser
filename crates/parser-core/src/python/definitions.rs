@@ -1,12 +1,14 @@
-use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
-use crate::python::fqn::{PythonFqn, PythonNodeFqnMap, find_python_fqn_for_node};
+use crate::python::fqn::find_python_fqn_for_node;
 use crate::python::python_ast::PythonMatchKind;
+use crate::python::types::{
+    PythonDefinitionInfo, PythonDefinitionType, PythonFqn, PythonNodeFqnMap,
+};
 use crate::rules::MatchWithNodes;
 use crate::utils::{Position, Range};
 use rustc_hash::FxHashMap;
 
 /// Type-safe constants for capture variable names used in the rule definitions
-pub mod meta_vars {
+mod meta_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
     pub const DECORATED_CLASS_DEF_NAME: &str = "DECORATED_CLASS_DEF_NAME";
     pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
@@ -27,44 +29,6 @@ pub mod meta_vars {
 struct DefinitionExtractor {
     definition_type: PythonDefinitionType,
     extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
-}
-
-/// Represents a Python definition found in the code
-pub type PythonDefinitionInfo = DefinitionInfo<PythonDefinitionType, PythonFqn>;
-
-/// Types of definitions that can be found in Python code
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum PythonDefinitionType {
-    Class,
-    DecoratedClass,
-    Method,
-    AsyncMethod,
-    DecoratedMethod,
-    DecoratedAsyncMethod,
-    Function,
-    AsyncFunction,
-    DecoratedFunction,
-    DecoratedAsyncFunction,
-    Lambda,
-}
-
-impl DefinitionTypeInfo for PythonDefinitionType {
-    /// Convert PythonDefinitionType to its string representation
-    fn as_str(&self) -> &str {
-        match self {
-            PythonDefinitionType::Class => "Class",
-            PythonDefinitionType::DecoratedClass => "DecoratedClass",
-            PythonDefinitionType::Function => "Function",
-            PythonDefinitionType::AsyncFunction => "AsyncFunction",
-            PythonDefinitionType::DecoratedFunction => "DecoratedFunction",
-            PythonDefinitionType::DecoratedAsyncFunction => "DecoratedAsyncFunction",
-            PythonDefinitionType::Method => "Method",
-            PythonDefinitionType::AsyncMethod => "AsyncMethod",
-            PythonDefinitionType::DecoratedMethod => "DecoratedMethod",
-            PythonDefinitionType::DecoratedAsyncMethod => "DecoratedAsyncMethod",
-            PythonDefinitionType::Lambda => "Lambda",
-        }
-    }
 }
 
 /// Unified entry point for finding definitions with FQN computation
@@ -253,7 +217,7 @@ fn find_lambda_meta_var(env: &FxHashMap<String, crate::rules::MetaVarNode>) -> &
 mod definition_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::python::fqn::{build_fqn_and_node_indices, python_fqn_to_string};
+    use crate::python::fqn::{build_fqn_index, python_fqn_to_string};
     use crate::rules::{RuleManager, run_rules};
 
     fn test_definition_extraction(
@@ -269,7 +233,7 @@ mod definition_tests {
         let rule_manager = RuleManager::new(SupportedLanguage::Python);
         let matches = run_rules(&parse_result.ast, Some("test.py"), &rule_manager);
 
-        let (node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let node_fqn_map = build_fqn_index(&parse_result.ast);
         let definitions = find_definitions(&matches, &node_fqn_map);
 
         println!("Found {} definitions:", definitions.len());
