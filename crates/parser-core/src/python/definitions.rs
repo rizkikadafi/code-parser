@@ -253,7 +253,7 @@ fn find_lambda_meta_var(env: &FxHashMap<String, crate::rules::MetaVarNode>) -> &
 mod definition_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::python::fqn::{build_fqn_and_node_indices, python_fqn_to_string};
+    use crate::python::fqn::{build_fqn_index, python_fqn_to_string};
     use crate::rules::{RuleManager, run_rules};
 
     fn test_definition_extraction(
@@ -269,7 +269,7 @@ mod definition_tests {
         let rule_manager = RuleManager::new(SupportedLanguage::Python);
         let matches = run_rules(&parse_result.ast, Some("test.py"), &rule_manager);
 
-        let (node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let node_fqn_map = build_fqn_index(&parse_result.ast);
         let definitions = find_definitions(&matches, &node_fqn_map);
 
         println!("Found {} definitions:", definitions.len());
