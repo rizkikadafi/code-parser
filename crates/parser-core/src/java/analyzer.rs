@@ -3,14 +3,14 @@ use crate::{
     java::{
         definitions::find_definitions,
         fqn::{build_fqn_index, java_fqn_to_string},
+        imports::{JavaImportType, find_imports},
         types::{JavaDefinitionType, JavaFqn},
     },
     rules::MatchWithNodes,
 };
 
-pub type JavaAnalyzer = Analyzer<JavaFqn, JavaDefinitionType>;
-
-pub type JavaAnalyzerResult = AnalysisResult<JavaFqn, JavaDefinitionType>;
+pub type JavaAnalyzer = Analyzer<JavaFqn, JavaDefinitionType, JavaImportType>;
+pub type JavaAnalyzerResult = AnalysisResult<JavaFqn, JavaDefinitionType, JavaImportType>;
 
 impl JavaAnalyzer {
     pub fn analyze(
@@ -20,7 +20,7 @@ impl JavaAnalyzer {
     ) -> Result<JavaAnalyzerResult> {
         let node_fqn_map = build_fqn_index(&parser_result.ast);
         let definitions = find_definitions(matches, &node_fqn_map);
-        let imports = Vec::new();
+        let imports = find_imports(matches, &node_fqn_map);
 
         Ok(JavaAnalyzerResult::new(definitions, imports))
     }
@@ -35,8 +35,8 @@ impl JavaAnalyzerResult {
 #[cfg(test)]
 mod tests {
     use crate::{
-        DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage, parser::GenericParser,
-        rules::run_rules,
+        DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage, imports::ImportLookup,
+        parser::GenericParser, rules::run_rules,
     };
 
     use super::*;
@@ -106,6 +106,13 @@ mod tests {
                 .definitions_of_type(&JavaDefinitionType::Lambda)
                 .is_empty()
         );
+
+        assert!(!result.imports_of_type(&JavaImportType::Import).is_empty());
+        assert!(
+            !result
+                .imports_of_type(&JavaImportType::WildcardImport)
+                .is_empty()
+        );
     }
 
     #[test]
@@ -125,6 +132,14 @@ mod tests {
         println!(
             "ComprehensiveJavaDefinitions.java analyzer counts: {:?}",
             result.count_definitions_by_type()
+        );
+
+        validate_import_exists(&result, "java.time.Clock", JavaImportType::Import);
+        validate_import_exists(&result, "java.net.http.HttpClient", JavaImportType::Import);
+        validate_import_exists(
+            &result,
+            "java.util.logging.*",
+            JavaImportType::WildcardImport,
         );
 
         validate_definition_exists(&result, "Disposable", JavaDefinitionType::Annotation);
@@ -189,6 +204,31 @@ mod tests {
             expected_type,
             defs.iter()
                 .map(|def| def.definition_type)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    fn validate_import_exists(
+        result: &JavaAnalyzerResult,
+        name: &str,
+        expected_type: JavaImportType,
+    ) {
+        let imports = result.imports_of_type(&expected_type);
+
+        assert!(!imports.is_empty(), "Should find {name} import");
+        let matching_imports: Vec<_> = imports
+            .iter()
+            .filter(|import| import.import_type == expected_type)
+            .collect();
+
+        assert!(
+            !matching_imports.is_empty(),
+            "Import type mismatch for {}, expected {:?}, but found types: {:?}",
+            name,
+            expected_type,
+            imports
+                .iter()
+                .map(|import| import.import_type)
                 .collect::<Vec<_>>()
         );
     }

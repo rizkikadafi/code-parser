@@ -1,0 +1,29 @@
+id: java-imports
+language: java
+rule:
+  any:
+    - kind: import_declaration
+      all:
+        - has: 
+            kind: asterisk
+        - has:
+            pattern: $WILDCARD_IMPORT_PATH
+      pattern: $WILDCARD_IMPORT 
+
+    - kind: import_declaration
+      has:
+        kind: scoped_identifier
+        all: 
+          - has:
+              field: scope
+              pattern: $IMPORT_PATH
+          - has: 
+              field: name
+              pattern: $IMPORT_SYMBOL
+      pattern: $IMPORT
+
+    - kind: import_declaration
+      has: 
+        kind: identifier
+        pattern: $IMPORT_SYMBOL
+      pattern: $IMPORT

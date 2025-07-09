@@ -1,4 +1,5 @@
 use crate::{
+    Range,
     java::types::{JavaFqn, JavaFqnPart, JavaFqnPartType, JavaNodeFqnMap},
     utils::node_to_range,
 };
@@ -23,6 +24,7 @@ mod node_types {
     pub const SCOPED_IDENTIFIER: &str = "scoped_identifier";
     pub const FIELD_DECLARATION: &str = "field_declaration";
     pub const LOCAL_VARIABLE_DECLARATION: &str = "local_variable_declaration";
+    pub const IMPORT_DECLARATION: &str = "import_declaration";
 }
 
 type ScopeStack = SmallVec<[JavaFqnPart; 8]>;
@@ -100,6 +102,23 @@ fn process_local_variable_declaration_node(
     })
 }
 
+fn process_import_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
+    let import_path_text = node
+        .text()
+        .into_owned()
+        .trim_start_matches("import ")
+        .trim_start_matches("static ")
+        .trim_end_matches(";")
+        .to_string();
+
+    Some(JavaFqnPart {
+        node_type: JavaFqnPartType::Import,
+        node_name: import_path_text,
+        range: node_to_range(node),
+        metadata: None,
+    })
+}
+
 fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
     match node.kind().as_ref() {
         node_types::CLASS => process_simple_node(node, JavaFqnPartType::Class),
@@ -139,6 +158,16 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> JavaNodeFqnMap {
         }
     }
 
+    // Imports declaration are not part of the scope, but we need to add them to the fqn map.
+    for import_declaration in get_children_by_kind(ast.root(), node_types::IMPORT_DECLARATION) {
+        if let Some(fqn_part) = process_import_declaration_node(&import_declaration) {
+            node_fqn_map.insert(
+                node_to_range(&import_declaration),
+                (import_declaration, Arc::new(smallvec![fqn_part])),
+            );
+        }
+    }
+
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = Vec::with_capacity(128);
     stack.push(Some(ast.root()));
 
@@ -175,6 +204,15 @@ fn get_child_by_kind<'a>(
         .find(|child| child.kind().as_ref() == kind_name)
 }
 
+fn get_children_by_kind<'a>(
+    node: Node<'a, StrDoc<SupportLang>>,
+    kind_name: &str,
+) -> Vec<Node<'a, StrDoc<SupportLang>>> {
+    node.children()
+        .filter(|child| child.kind().as_ref() == kind_name)
+        .collect()
+}
+
 /// Helper function to add children to stack in reverse order
 fn push_children_reverse<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
@@ -185,6 +223,13 @@ fn push_children_reverse<'a>(
     for child in children.into_iter().rev() {
         stack.push(Some(child));
     }
+}
+
+pub fn find_java_fqn_for_node<'a>(
+    range: Range,
+    node_fqn_map: &JavaNodeFqnMap<'a>,
+) -> Option<JavaFqn> {
+    node_fqn_map.get(&range).map(|(_, fqn)| fqn.clone())
 }
 
 /// Convert a Java FQN to its string representation
@@ -204,6 +249,8 @@ mod tests {
     #[test]
     fn test_java_code_outside_a_package() {
         let java_code = r#"
+        import java.util.List;
+
         public class MyClass {
             private int myField = 1;
 
@@ -226,8 +273,9 @@ mod tests {
         let java_node_fqn_map = build_fqn_index(&parse_result.ast);
 
         let found_fqns = java_fqn_map_to_string(&java_node_fqn_map);
-        assert_eq!(found_fqns.len(), 4);
+        assert_eq!(found_fqns.len(), 5);
 
+        assert!(found_fqns.contains(&"java.util.List".to_string()));
         assert!(found_fqns.contains(&"MyClass".to_string()));
         assert!(found_fqns.contains(&"MyClass.myMethod".to_string()));
         assert!(found_fqns.contains(&"Main".to_string()));
@@ -238,6 +286,9 @@ mod tests {
     fn test_java_code_in_a_package() {
         let java_code = r#"
         package com.example.test;
+
+        import java.util.List;
+        import static java.util.Map;
 
         public class MyClass {
             private int myField = 1;
@@ -265,8 +316,10 @@ mod tests {
         let java_node_fqn_map = build_fqn_index(&parse_result.ast);
 
         let found_fqns = java_fqn_map_to_string(&java_node_fqn_map);
-        assert_eq!(found_fqns.len(), 5);
+        assert_eq!(found_fqns.len(), 7);
 
+        assert!(found_fqns.contains(&"java.util.List".to_string()));
+        assert!(found_fqns.contains(&"java.util.Map".to_string()));
         assert!(found_fqns.contains(&"com.example.test.MyClass".to_string()));
         assert!(found_fqns.contains(&"com.example.test.MyClass.MyClass".to_string()));
         assert!(found_fqns.contains(&"com.example.test.MyClass.myMethod".to_string()));
@@ -611,6 +664,36 @@ mod tests {
         assert!(found_fqns.contains(&"Main.STATIC_CALLABLE".to_string()));
         assert!(found_fqns.contains(&"Main.main".to_string()));
         assert!(found_fqns.contains(&"Main.main.mainCallable".to_string()));
+    }
+
+    #[test]
+    fn test_imports_are_included_in_fqn() {
+        let java_code = r#"
+        import java.util.List;
+        import static java.util.Map;
+        import java.sql.*;
+
+        public class MyClass {
+            public void myMethod() {
+                List<String> list = new ArrayList<>();
+                Map<String, String> map = new HashMap<>();
+            }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
+        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
+
+        let java_node_fqn_map = build_fqn_index(&parse_result.ast);
+
+        let found_fqns = java_fqn_map_to_string(&java_node_fqn_map);
+        assert_eq!(found_fqns.len(), 5);
+
+        assert!(found_fqns.contains(&"java.util.List".to_string()));
+        assert!(found_fqns.contains(&"java.util.Map".to_string()));
+        assert!(found_fqns.contains(&"java.sql.*".to_string()));
+        assert!(found_fqns.contains(&"MyClass".to_string()));
+        assert!(found_fqns.contains(&"MyClass.myMethod".to_string()));
     }
 
     fn java_fqn_map_to_string(node_fqn_map: &JavaNodeFqnMap) -> Vec<String> {

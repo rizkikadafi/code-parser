@@ -24,6 +24,7 @@ pub enum JavaFqnPartType {
     Constructor,
     Lambda,
     Package,
+    Import,
 }
 
 /// Java-specific metadata for FQN parts (currently empty, placeholder for future use)
