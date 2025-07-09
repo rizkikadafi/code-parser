@@ -17,7 +17,7 @@ pub fn python_fqn_to_string(fqn: &PythonFqn) -> String {
 }
 
 fn get_class_definition_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> PythonDefinitionType {
-    if has_decorators(&node) {
+    if has_decorators(node) {
         PythonDefinitionType::DecoratedClass
     } else {
         PythonDefinitionType::Class
@@ -26,7 +26,7 @@ fn get_class_definition_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Python
 
 fn get_function_definition_type<'a>(node: &Node<'a, StrDoc<SupportLang>>, current_scope: &ScopeStack) -> PythonDefinitionType {
     let is_async = node.children().any(|child| child.kind() == "async");
-    let has_decorator = has_decorators(&node);
+    let has_decorator = has_decorators(node);
     let is_method = is_in_class_scope(current_scope);
     
     match (is_method, is_async, has_decorator) {
@@ -119,7 +119,7 @@ fn process_node<'a>(
         node_fqn_map.insert(node_to_range(&node), (node.clone(), PythonFqn::new(fqn_parts)));
     }
 
-    return None;
+    None
 }
 
 /// Traverses AST and builds map of byte ranges to (Node, FQN)
