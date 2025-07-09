@@ -26,7 +26,7 @@ pub struct ImportIdentifier {
 ///
 /// ```rust
 /// use parser_core::imports::ImportedSymbolInfo;
-/// use parser_core::python::fqn::PythonFqn;
+/// use parser_core::python::types::PythonFqn;
 ///
 /// // For a language-specific import type
 /// #[derive(Debug, Clone, PartialEq)]

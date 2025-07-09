@@ -1,6 +1,7 @@
 use crate::imports::{ImportIdentifier, ImportTypeInfo, ImportedSymbolInfo};
-use crate::python::fqn::{PythonFqn, PythonNodeFqnMap, find_python_fqn_for_node};
+use crate::python::fqn::find_python_fqn_for_node;
 use crate::python::python_ast::PythonMatchKind;
+use crate::python::types::{PythonFqn, PythonNodeFqnMap};
 use crate::rules::MatchWithNodes;
 use crate::utils::{Position, Range};
 use rustc_hash::FxHashMap;
@@ -275,7 +276,7 @@ fn extract_imported_symbol_info(
 mod import_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::python::fqn::build_fqn_and_node_indices;
+    use crate::python::fqn::build_fqn_index;
     use crate::rules::{RuleManager, run_rules};
 
     fn test_import_extraction(
@@ -291,7 +292,7 @@ mod import_tests {
         let rule_manager = RuleManager::new(SupportedLanguage::Python);
         let matches = run_rules(&parse_result.ast, Some("test.py"), &rule_manager);
 
-        let (node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let node_fqn_map = build_fqn_index(&parse_result.ast);
         let imported_symbols = find_imports(&matches, &node_fqn_map);
 
         assert_eq!(
