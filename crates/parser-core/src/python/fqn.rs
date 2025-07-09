@@ -1,14 +1,11 @@
-use crate::fqn::{FQNPart, Fqn};
-use crate::python::definitions::PythonDefinitionType;
+use crate::python::types::{PythonDefinitionType, PythonFqn, PythonFqnPart, PythonNodeFqnMap};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
-use std::collections::HashMap;
 use rustc_hash::FxHashMap;
 
-pub type PythonFqnPart = FQNPart<PythonDefinitionType>;
-pub type PythonFqn = Fqn<PythonFqnPart>;
+type ScopeStack = Vec<PythonFqnPart>;
 
 /// Returns the FQN with metadata as a string, joined by '.'
 pub fn python_fqn_to_string(fqn: &PythonFqn) -> String {
@@ -18,11 +15,6 @@ pub fn python_fqn_to_string(fqn: &PythonFqn) -> String {
         .collect::<Vec<_>>()
         .join(".")
 }
-
-pub type NodeIndexMap<'a> = HashMap<Range, Node<'a, StrDoc<SupportLang>>>;
-pub type PythonNodeFqnMap<'a> =
-FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, PythonFqn)>;
-type ScopeStack = Vec<PythonFqnPart>;
 
 fn get_class_definition_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> PythonDefinitionType {
     if has_decorators(&node) {
