@@ -1,9 +1,9 @@
-use crate::python::types::{PythonDefinitionType, PythonFqn};
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::python::definitions::{find_definitions};
+use crate::python::definitions::find_definitions;
 use crate::python::fqn::{build_fqn_index, python_fqn_to_string};
 use crate::python::imports::{PythonImportType, find_imports};
+use crate::python::types::{PythonDefinitionType, PythonFqn};
 use crate::rules::MatchWithNodes;
 
 /// Type aliases for Python-specific analyzer and analysis result

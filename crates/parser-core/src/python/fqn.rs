@@ -24,11 +24,14 @@ fn get_class_definition_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Python
     }
 }
 
-fn get_function_definition_type<'a>(node: &Node<'a, StrDoc<SupportLang>>, current_scope: &ScopeStack) -> PythonDefinitionType {
+fn get_function_definition_type<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+) -> PythonDefinitionType {
     let is_async = node.children().any(|child| child.kind() == "async");
     let has_decorator = has_decorators(node);
     let is_method = is_in_class_scope(current_scope);
-    
+
     match (is_method, is_async, has_decorator) {
         (true, true, true) => PythonDefinitionType::DecoratedAsyncMethod,
         (true, true, false) => PythonDefinitionType::AsyncMethod,
@@ -55,11 +58,7 @@ fn process_node<'a>(
             let definition_type = get_class_definition_type(&node);
 
             let mut fqn_parts = current_scope.clone();
-            let fqn_part = PythonFqnPart::new(
-                definition_type,
-                name.clone(),
-                range
-            );
+            let fqn_part = PythonFqnPart::new(definition_type, name.clone(), range);
             fqn_parts.push(fqn_part.clone());
             node_fqn_map.insert(range, (name_node.clone(), PythonFqn::new(fqn_parts)));
 
@@ -72,11 +71,8 @@ fn process_node<'a>(
             let definition_type = get_function_definition_type(&node, current_scope);
 
             let mut fqn_parts = current_scope.clone();
-            let fqn_part = PythonFqnPart::new(
-                definition_type,
-                name.clone(),
-                node_to_range(&name_node)
-            );
+            let fqn_part =
+                PythonFqnPart::new(definition_type, name.clone(), node_to_range(&name_node));
             fqn_parts.push(fqn_part.clone());
             node_fqn_map.insert(range, (name_node.clone(), PythonFqn::new(fqn_parts)));
 
@@ -95,13 +91,9 @@ fn process_node<'a>(
                 };
                 let range = node_to_range(&left_node);
                 let definition_type = PythonDefinitionType::Lambda;
-                
+
                 let mut fqn_parts = current_scope.clone();
-                let fqn_part = PythonFqnPart::new(
-                    definition_type,
-                    name.clone(),
-                    range
-                );
+                let fqn_part = PythonFqnPart::new(definition_type, name.clone(), range);
                 fqn_parts.push(fqn_part.clone());
                 node_fqn_map.insert(range, (node, PythonFqn::new(fqn_parts)));
 
@@ -116,16 +108,17 @@ fn process_node<'a>(
     .contains(&&*node_kind)
     {
         let fqn_parts = current_scope.clone();
-        node_fqn_map.insert(node_to_range(&node), (node.clone(), PythonFqn::new(fqn_parts)));
+        node_fqn_map.insert(
+            node_to_range(&node),
+            (node.clone(), PythonFqn::new(fqn_parts)),
+        );
     }
 
     None
 }
 
 /// Traverses AST and builds map of byte ranges to (Node, FQN)
-pub fn build_fqn_index<'a>(
-    ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> PythonNodeFqnMap<'a> {
+pub fn build_fqn_index<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> PythonNodeFqnMap<'a> {
     let mut node_fqn_map = FxHashMap::with_capacity_and_hasher(128, Default::default());
     let mut current_scope: ScopeStack = vec![]; // Stack of FQN parts
 

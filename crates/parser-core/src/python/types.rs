@@ -1,6 +1,6 @@
-use rustc_hash::FxHashMap;
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
+use rustc_hash::FxHashMap;
 
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
 use crate::fqn::{FQNPart, Fqn};
