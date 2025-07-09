@@ -25,6 +25,8 @@ mod node_types {
     pub const FIELD_DECLARATION: &str = "field_declaration";
     pub const LOCAL_VARIABLE_DECLARATION: &str = "local_variable_declaration";
     pub const IMPORT_DECLARATION: &str = "import_declaration";
+    pub const ASTERISK: &str = "asterisk";
+    pub const IDENTIFIER: &str = "identifier";
 }
 
 type ScopeStack = SmallVec<[JavaFqnPart; 8]>;
@@ -103,15 +105,20 @@ fn process_local_variable_declaration_node(
 }
 
 fn process_import_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
-    let import_path_text = node
-        .text()
-        .into_owned()
-        .trim_start_matches("import")
-        .trim()
-        .trim_start_matches("static")
-        .trim_end_matches(";")
-        .trim()
-        .to_string();
+    let is_wildcard_import = get_child_by_kind(node.clone(), node_types::ASTERISK).is_some();
+    let scoped_identifier_node = get_child_by_kind(node.clone(), node_types::SCOPED_IDENTIFIER);
+
+    let mut import_path_text = if let Some(scoped_identifier) = scoped_identifier_node {
+        scoped_identifier.text().into_owned()
+    } else {
+        get_child_by_kind(node.clone(), node_types::IDENTIFIER)
+            .map(|id| id.text().into_owned())
+            .unwrap_or_default()
+    };
+
+    if is_wildcard_import {
+        import_path_text.push_str(".*");
+    }
 
     Some(JavaFqnPart {
         node_type: JavaFqnPartType::Import,
