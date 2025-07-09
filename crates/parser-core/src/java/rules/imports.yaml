@@ -7,7 +7,7 @@ rule:
         - has: 
             kind: asterisk
         - has:
-            pattern: $WILDCARD_IMPORT_PATH
+            pattern: $IMPORT_PATH
       pattern: $WILDCARD_IMPORT 
 
     - kind: import_declaration

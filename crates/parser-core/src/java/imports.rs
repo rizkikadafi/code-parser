@@ -15,7 +15,6 @@ pub mod meta_vars {
     pub const IMPORT_PATH: &str = "IMPORT_PATH";
     pub const IMPORT_SYMBOL: &str = "IMPORT_SYMBOL";
     pub const WILDCARD_IMPORT: &str = "WILDCARD_IMPORT";
-    pub const WILDCARD_IMPORT_PATH: &str = "WILDCARD_IMPORT_PATH";
 }
 
 #[derive(Debug)]
@@ -67,7 +66,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
             import_type: JavaImportType::WildcardImport,
             import_path: |meta_vars| {
                 meta_vars
-                    .get(meta_vars::WILDCARD_IMPORT_PATH)
+                    .get(meta_vars::IMPORT_PATH)
                     .map(|node| node.text.clone())
             },
             identifier: |_| {
