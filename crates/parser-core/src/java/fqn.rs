@@ -106,9 +106,11 @@ fn process_import_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<J
     let import_path_text = node
         .text()
         .into_owned()
-        .trim_start_matches("import ")
-        .trim_start_matches("static ")
+        .trim_start_matches("import")
+        .trim()
+        .trim_start_matches("static")
         .trim_end_matches(";")
+        .trim()
         .to_string();
 
     Some(JavaFqnPart {
