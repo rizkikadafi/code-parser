@@ -1,4 +1,5 @@
 stages:
+  - build
   - test
   - bench
   - tag
@@ -86,6 +87,40 @@ rust-unit-tests:
   script:
     - RUST_BACKTRACE=1 cargo test -- --nocapture
   extends: .rust-job-template
+
+rust-build:
+  stage: build
+  script:
+    - cargo build --release
+  extends: .rust-job-template
+  artifacts:
+    paths:
+      - target/release
+      - crates/chunker-c/target/include
+    expire_in: 1 hour
+
+.go-job-template:
+  image: ${GITLAB_DEPENDENCY_PROXY}golang:latest
+  variables:
+    GOPATH: $CI_PROJECT_DIR/.go
+  before_script:
+    - mkdir -p .go
+  cache:
+    key:
+      files:
+        - .gitlab-ci.yml
+        - bindings/go/go.sum
+    paths:
+      - .go/pkg/mod/
+
+go-unit-tests:
+  stage: test
+  dependencies:
+    - rust-build
+  script:
+    - cd bindings/go
+    - go test ./...
+  extends: .go-job-template
 
 rust-unit-test-report:
   stage: test
