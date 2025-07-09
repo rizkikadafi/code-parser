@@ -20,7 +20,7 @@ impl JavaAnalyzer {
     ) -> Result<JavaAnalyzerResult> {
         let node_fqn_map = build_fqn_index(&parser_result.ast);
         let definitions = find_definitions(matches, &node_fqn_map);
-        let imports = find_imports(matches, &node_fqn_map);
+        let imports = find_imports(matches);
 
         Ok(JavaAnalyzerResult::new(definitions, imports))
     }

@@ -1,11 +1,7 @@
 use crate::{
     Position, Range,
     imports::{ImportIdentifier, ImportTypeInfo, ImportedSymbolInfo},
-    java::{
-        fqn::find_java_fqn_for_node,
-        java_ast::JavaMatchKind,
-        types::{JavaFqn, JavaNodeFqnMap},
-    },
+    java::{java_ast::JavaMatchKind, types::JavaFqn},
     rules::MatchWithNodes,
 };
 use rustc_hash::FxHashMap;
@@ -80,10 +76,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
     ]
 }
 
-pub fn find_imports(
-    matches: &[MatchWithNodes],
-    node_fqn_map: &JavaNodeFqnMap,
-) -> Vec<JavaImportedSymbolInfo> {
+pub fn find_imports(matches: &[MatchWithNodes]) -> Vec<JavaImportedSymbolInfo> {
     let mut imported_symbols = Vec::new();
 
     for match_item in matches {
@@ -93,7 +86,7 @@ pub fn find_imports(
             continue;
         }
 
-        if let Some(imported_symbol_info) = extract_imported_symbol_info(match_item, node_fqn_map) {
+        if let Some(imported_symbol_info) = extract_imported_symbol_info(match_item) {
             imported_symbols.push(imported_symbol_info);
         }
     }
@@ -101,10 +94,7 @@ pub fn find_imports(
     imported_symbols
 }
 
-fn extract_imported_symbol_info(
-    match_item: &MatchWithNodes,
-    node_fqn_map: &JavaNodeFqnMap,
-) -> Option<JavaImportedSymbolInfo> {
+fn extract_imported_symbol_info(match_item: &MatchWithNodes) -> Option<JavaImportedSymbolInfo> {
     let env = &match_item.match_info.meta_var_map;
 
     for extractor in create_imported_symbol_extractors() {
@@ -115,14 +105,12 @@ fn extract_imported_symbol_info(
                 env_node.byte_offset,
             );
 
-            let scope = find_java_fqn_for_node(range, node_fqn_map);
-
             return Some(JavaImportedSymbolInfo {
                 import_type: extractor.import_type,
                 import_path: (extractor.import_path)(env).unwrap_or_else(|| "".to_string()),
                 identifier: (extractor.identifier)(env),
                 range,
-                scope,
+                scope: None,
             });
         }
     }
@@ -133,8 +121,8 @@ fn extract_imported_symbol_info(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::java::fqn::build_fqn_index;
-    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+    use crate::LanguageParser;
+    use crate::parser::{GenericParser, SupportedLanguage};
     use crate::rules::{RuleManager, run_rules};
 
     /// Helper function to test import extraction with a code snippet
@@ -151,23 +139,12 @@ mod tests {
         let rule_manager = RuleManager::new(SupportedLanguage::Java);
         let matches = run_rules(&parse_result.ast, Some("test.java"), &rule_manager);
 
-        let java_node_fqn_map = build_fqn_index(&parse_result.ast);
-        let imported_symbols = find_imports(&matches, &java_node_fqn_map);
+        let imported_symbols = find_imports(&matches);
 
         println!("Found {} imported symbols:", imported_symbols.len());
         for import in &imported_symbols {
-            let scope_str = import
-                .scope
-                .as_ref()
-                .map(|fqn| {
-                    fqn.iter()
-                        .map(|part| part.node_name.clone())
-                        .collect::<Vec<_>>()
-                        .join(".")
-                })
-                .unwrap_or_else(|| "None".to_string());
             println!(
-                "  {:?}: {} -> {} (scope: {})",
+                "  {:?}: {} -> {}",
                 import.import_type,
                 import.import_path,
                 import
@@ -175,7 +152,6 @@ mod tests {
                     .as_ref()
                     .map(|id| format!("{id:?}"))
                     .unwrap_or_else(|| "None".to_string()),
-                scope_str
             );
         }
 
