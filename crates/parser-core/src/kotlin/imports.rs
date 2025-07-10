@@ -53,7 +53,6 @@ fn extract_import_path_and_symbol(path: &str) -> (&str, &str) {
         return ("", "");
     }
 
-    // Find the last occurrence of '.' and split in one pass
     if let Some(last_dot_pos) = path.rfind('.') {
         (&path[..last_dot_pos], &path[last_dot_pos + 1..])
     } else {
