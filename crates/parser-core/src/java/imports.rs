@@ -77,7 +77,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
 }
 
 pub fn find_imports(matches: &[MatchWithNodes]) -> Vec<JavaImportedSymbolInfo> {
-    let mut imported_symbols = Vec::new();
+    let mut imported_symbols = Vec::with_capacity(32); // We expect most of the files to have less than 32 imports.
 
     for match_item in matches {
         if JavaMatchKind::from_rule_id(&match_item.match_info.rule_id)
