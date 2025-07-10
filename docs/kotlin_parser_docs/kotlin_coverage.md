@@ -8,7 +8,6 @@ This document provides an overview of Kotlin definitions that are currently capt
 
 | Definition Type | Status | Description | Example | Capture Variables | FQN Support |
 |----------------|--------|-------------|---------|-------------------|-------------|
-| **Package** | ✅ Supported | Package declarations | `package com.example` | `PACKAGE_NAME` | ✅ Full |
 | **Class** | ✅ Supported | Class declarations | `class MyClass` | `CLASS_DEF_NAME` | ✅ Full |
 | **Interface** | ✅ Supported | Interface declarations | `interface Repository<T>` | `CLASS_DEF_NAME` | ✅ Full |
 | **Function** | ✅ Supported | Function declarations | `fun myFunction()` | `FUNCTION_DEF_NAME` | ✅ Full |

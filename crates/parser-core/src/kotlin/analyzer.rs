@@ -3,13 +3,14 @@ use crate::{
     kotlin::{
         definitions::find_definitions,
         fqn::{build_fqn_and_node_indices, kotlin_fqn_to_string},
+        imports::{KotlinImportType, find_imports},
         types::{KotlinDefinitionType, KotlinFqn},
     },
     rules::MatchWithNodes,
 };
 
-pub type KotlinAnalyzer = Analyzer<KotlinFqn, KotlinDefinitionType>;
-pub type KotlinAnalyzerResult = AnalysisResult<KotlinFqn, KotlinDefinitionType>;
+pub type KotlinAnalyzer = Analyzer<KotlinFqn, KotlinDefinitionType, KotlinImportType>;
+pub type KotlinAnalyzerResult = AnalysisResult<KotlinFqn, KotlinDefinitionType, KotlinImportType>;
 
 impl KotlinAnalyzer {
     pub fn analyze(
@@ -19,12 +20,9 @@ impl KotlinAnalyzer {
     ) -> Result<KotlinAnalyzerResult> {
         let node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
         let definitions = find_definitions(matches, &node_fqn_map);
-        let imports = Vec::new();
+        let imports = find_imports(matches);
 
-        Ok(KotlinAnalyzerResult {
-            definitions,
-            imports,
-        })
+        Ok(KotlinAnalyzerResult::new(definitions, imports))
     }
 }
 

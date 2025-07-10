@@ -5,8 +5,10 @@ use rustc_hash::FxHashMap;
 use std::sync::LazyLock;
 
 pub const DEFINITIONS_YAML: &str = include_str!("./rules/definitions.yaml");
+pub const IMPORTS_YAML: &str = include_str!("./rules/imports.yaml");
 
-pub static KOTLIN_RULES: LazyLock<String> = LazyLock::new(|| DEFINITIONS_YAML.to_string());
+pub static KOTLIN_RULES: LazyLock<String> =
+    LazyLock::new(|| format!("{DEFINITIONS_YAML}\n---\n{IMPORTS_YAML}"));
 
 pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> =
     LazyLock::new(|| load_rules_from_yaml(&KOTLIN_RULES, SupportedLanguage::Kotlin));
@@ -14,6 +16,7 @@ pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> =
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum KotlinMatchKind {
     Definition,
+    ImportedSymbol,
     Other(String),
 }
 
@@ -21,6 +24,7 @@ pub static RULE_ID_KIND_MAP: LazyLock<FxHashMap<&'static str, KotlinMatchKind>> 
     LazyLock::new(|| {
         let mut m = FxHashMap::default();
         m.insert("kotlin-definitions", KotlinMatchKind::Definition);
+        m.insert("kotlin-imports", KotlinMatchKind::ImportedSymbol);
         m
     });
 
