@@ -108,9 +108,16 @@ mod tests {
         );
 
         assert!(!result.imports_of_type(&JavaImportType::Import).is_empty());
+
         assert!(
             !result
                 .imports_of_type(&JavaImportType::WildcardImport)
+                .is_empty()
+        );
+
+        assert!(
+            !result
+                .imports_of_type(&JavaImportType::StaticImport)
                 .is_empty()
         );
     }
@@ -134,7 +141,7 @@ mod tests {
             result.count_definitions_by_type()
         );
 
-        validate_import_exists(&result, "java.time.Clock", JavaImportType::Import);
+        validate_import_exists(&result, "java.time.Clock", JavaImportType::StaticImport);
         validate_import_exists(&result, "java.net.http.HttpClient", JavaImportType::Import);
         validate_import_exists(
             &result,
