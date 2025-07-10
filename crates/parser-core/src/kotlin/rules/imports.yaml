@@ -26,4 +26,3 @@ rule:
         kind: identifier
         pattern: $IMPORT_PATH
       pattern: $IMPORT
-  

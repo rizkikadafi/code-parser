@@ -17,8 +17,10 @@ pub mod meta_vars {
 #[derive(Debug)]
 struct ImportedSymbolExtractor {
     import_type: KotlinImportType,
+    #[allow(clippy::type_complexity)]
     import_path_and_symbol:
-        fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<(String, ImportIdentifier)>,
+        fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<(String, ImportIdentifier)>, // import_path and import_symbol
+    #[allow(clippy::type_complexity)]
     env_node:
         fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<&crate::rules::MetaVarNode>,
 }
