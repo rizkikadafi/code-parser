@@ -42,7 +42,7 @@ impl ImportTypeInfo for KotlinImportType {
     }
 }
 
-/// Efficiently extracts both the import path and symbol from a dot-separated path in a single pass
+/// Extracts both the import path and symbol from a dot-separated path in a single pass.
 /// Examples:
 /// - "com.example.MyClass" -> ("com.example", "MyClass")
 /// - "com.example" -> ("com", "example")
