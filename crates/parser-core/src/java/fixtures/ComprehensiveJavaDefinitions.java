@@ -1,8 +1,8 @@
 package com.project.access;
 
-import java.time.Clock;
+import static java.time.Clock;
 import java.net.http.HttpClient;
-import java.util.logging.Logger;
+import java.util.logging.*;
 
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
