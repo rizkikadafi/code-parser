@@ -7,19 +7,21 @@ This document provides an overview of Java definitions that are currently captur
 > **Note**: Currently, we only support callable definitions (classes, interfaces, methods, constructors, etc.). Non-callable definitions like fields, local variables, and parameters are not yet captured.
 
 
-| Definition Type | Status | Description | Example | Capture Variables | FQN Support |
-|----------------|--------|-------------|---------|-------------------|-------------|
-| **Package** | ✅ Supported | Package declarations | `package com.example.test;` | `PACKAGE_IDENTIFIER` | ✅ Full |
-| **Class** | ✅ Supported | Class declarations | `public class MyClass` | `CLASS_DEF_NAME` | ✅ Full |
-| **Interface** | ✅ Supported | Interface declarations | `public interface Repository<T>` | `INTERFACE_DEF_NAME` | ✅ Full |
-| **Enum** | ✅ Supported | Enum declarations | `public enum Status` | `ENUM_DEF_NAME` | ✅ Full |
-| **Enum Constant** | ✅ Supported | Enum constant declarations | `ACTIVE("active")` | `ENUM_CONSTANT_DEF_NAME` | ✅ Full |
-| **Record** | ✅ Supported | Record declarations | `public record Person(String name)` | `RECORD_DEF_NAME` | ✅ Full |
-| **Annotation** | ✅ Supported | Annotation type declarations | `public @interface MyAnnotation` | `ANNOTATION_DEF_NAME` | ✅ Full |
-| **Annotation Declaration** | ✅ Supported | Annotation element declarations | `String value() default "";` | `ANNOTATION_DECLARATION_DEF_NAME` | ✅ Full |
-| **Method** | ✅ Supported | Method declarations | `public void myMethod()` | `METHOD_DEF_NAME` | ✅ Full |
-| **Constructor** | ✅ Supported | Constructor declarations | `public MyClass()` | `CONSTRUCTOR_DEF_NAME` | ✅ Full |
-| **Record Constructor** | ✅ Supported | Record compact constructors | `public Person { if (age < 0) ... }` | `CONSTRUCTOR_DEF_NAME` | ✅ Full |
+| Definition Type           | Status         | Description                      | Example                                 | Capture Variables                  | FQN Support |
+|--------------------------|----------------|----------------------------------|-----------------------------------------|-------------------------------------|-------------|
+| **Package**              | ✅ Supported   | Package declarations             | `package com.example.test;`             | `PACKAGE_IDENTIFIER`                | ✅ Full     |
+| **Import**               | ✅ Supported   | Import declarations              | `import java.util.List;`                | `IMPORT`                            | ✅ Full     |
+| **Wildcard Import**      | ✅ Supported   | Wildcard import declarations     | `import static java.lang.Math.*;`       | `WILDCARD_IMPORTS`                  | ✅ Full     |
+| **Class**                | ✅ Supported   | Class declarations               | `public class MyClass`                  | `CLASS_DEF_NAME`                    | ✅ Full     |
+| **Interface**            | ✅ Supported   | Interface declarations           | `public interface Repository<T>`        | `INTERFACE_DEF_NAME`                | ✅ Full     |
+| **Enum**                 | ✅ Supported   | Enum declarations                | `public enum Status`                    | `ENUM_DEF_NAME`                     | ✅ Full     |
+| **Enum Constant**        | ✅ Supported   | Enum constant declarations       | `ACTIVE("active")`                      | `ENUM_CONSTANT_DEF_NAME`            | ✅ Full     |
+| **Record**               | ✅ Supported   | Record declarations              | `public record Person(String name)`     | `RECORD_DEF_NAME`                   | ✅ Full     |
+| **Annotation**           | ✅ Supported   | Annotation type declarations     | `public @interface MyAnnotation`        | `ANNOTATION_DEF_NAME`               | ✅ Full     |
+| **Annotation Declaration** | ✅ Supported | Annotation element declarations  | `String value() default "";`            | `ANNOTATION_DECLARATION_DEF_NAME`   | ✅ Full     |
+| **Method**               | ✅ Supported   | Method declarations              | `public void myMethod()`                | `METHOD_DEF_NAME`                   | ✅ Full     |
+| **Constructor**          | ✅ Supported   | Constructor declarations         | `public MyClass()`                      | `CONSTRUCTOR_DEF_NAME`              | ✅ Full     |
+| **Record Constructor**   | ✅ Supported   | Record compact constructors      | `public Person { if (age < 0) ... }`    | `CONSTRUCTOR_DEF_NAME`              | ✅ Full     |
 
 ## Partially Supported Definitions
 
