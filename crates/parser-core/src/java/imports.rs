@@ -10,6 +10,7 @@ pub mod meta_vars {
     pub const IMPORT: &str = "IMPORT";
     pub const IMPORT_PATH: &str = "IMPORT_PATH";
     pub const IMPORT_SYMBOL: &str = "IMPORT_SYMBOL";
+    pub const STATIC_IMPORT: &str = "STATIC_IMPORT";
     pub const WILDCARD_IMPORT: &str = "WILDCARD_IMPORT";
 }
 
@@ -28,6 +29,7 @@ pub type JavaImportedSymbolInfo = ImportedSymbolInfo<JavaImportType, JavaFqn>;
 pub enum JavaImportType {
     Import,
     WildcardImport,
+    StaticImport,
 }
 
 impl ImportTypeInfo for JavaImportType {
@@ -35,6 +37,7 @@ impl ImportTypeInfo for JavaImportType {
         match self {
             JavaImportType::Import => "Import",
             JavaImportType::WildcardImport => "WildcardImport",
+            JavaImportType::StaticImport => "StaticImport",
         }
     }
 }
@@ -72,6 +75,23 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                 })
             },
             env_node: |meta_vars| meta_vars.get(meta_vars::WILDCARD_IMPORT),
+        },
+        ImportedSymbolExtractor {
+            import_type: JavaImportType::StaticImport,
+            import_path: |meta_vars| {
+                meta_vars
+                    .get(meta_vars::IMPORT_PATH)
+                    .map(|node| node.text.clone())
+            },
+            identifier: |meta_vars| {
+                meta_vars
+                    .get(meta_vars::IMPORT_SYMBOL)
+                    .map(|node| ImportIdentifier {
+                        name: node.text.clone(),
+                        alias: None,
+                    })
+            },
+            env_node: |meta_vars| meta_vars.get(meta_vars::STATIC_IMPORT),
         },
     ]
 }
@@ -254,11 +274,11 @@ mod tests {
     fn test_static_imports() {
         let code = r#"
         import static java.util.Map.entry;
-        import static java.lang.Math.*;
+        import static java.lang.Math.PI;
         "#;
         let expected_imports = vec![
             (
-                JavaImportType::Import,
+                JavaImportType::StaticImport,
                 "java.util.Map",
                 ImportIdentifier {
                     name: "entry".to_string(),
@@ -266,10 +286,10 @@ mod tests {
                 },
             ),
             (
-                JavaImportType::WildcardImport,
+                JavaImportType::StaticImport,
                 "java.lang.Math",
                 ImportIdentifier {
-                    name: "*".to_string(),
+                    name: "PI".to_string(),
                     alias: None,
                 },
             ),

@@ -12,18 +12,32 @@ rule:
 
     - kind: import_declaration
       has:
-        kind: scoped_identifier
-        all: 
-          - has:
-              field: scope
-              pattern: $IMPORT_PATH
-          - has: 
-              field: name
-              pattern: $IMPORT_SYMBOL
-      pattern: $IMPORT
+        any:
+        - kind: scoped_identifier
+          all: 
+            - has:
+                field: scope
+                pattern: $IMPORT_PATH
+            - has: 
+                field: name
+                pattern: $IMPORT_SYMBOL
+        - kind: identifier
+          pattern: $IMPORT_SYMBOL
+      all:
+        - pattern: import static $$$
+        - pattern: $STATIC_IMPORT
 
     - kind: import_declaration
-      has: 
-        kind: identifier
-        pattern: $IMPORT_SYMBOL
+      has:
+        any:
+        - kind: scoped_identifier
+          all: 
+            - has:
+                field: scope
+                pattern: $IMPORT_PATH
+            - has: 
+                field: name
+                pattern: $IMPORT_SYMBOL
+        - kind: identifier
+          pattern: $IMPORT_SYMBOL
       pattern: $IMPORT
