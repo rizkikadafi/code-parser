@@ -14,15 +14,9 @@ rule:
       has:
         any:
         - kind: scoped_identifier
-          all: 
-            - has:
-                field: scope
-                pattern: $IMPORT_PATH
-            - has: 
-                field: name
-                pattern: $IMPORT_SYMBOL
+          pattern: $IMPORT_PATH
         - kind: identifier
-          pattern: $IMPORT_SYMBOL
+          pattern: $IMPORT_PATH
       all:
         - pattern: import static $$$
         - pattern: $STATIC_IMPORT
@@ -31,13 +25,7 @@ rule:
       has:
         any:
         - kind: scoped_identifier
-          all: 
-            - has:
-                field: scope
-                pattern: $IMPORT_PATH
-            - has: 
-                field: name
-                pattern: $IMPORT_SYMBOL
+          pattern: $IMPORT_PATH
         - kind: identifier
-          pattern: $IMPORT_SYMBOL
+          pattern: $IMPORT_PATH
       pattern: $IMPORT
