@@ -3,13 +3,14 @@ use crate::{
     kotlin::{
         definitions::find_definitions,
         fqn::{build_fqn_and_node_indices, kotlin_fqn_to_string},
+        imports::{KotlinImportType, find_imports},
         types::{KotlinDefinitionType, KotlinFqn},
     },
     rules::MatchWithNodes,
 };
 
-pub type KotlinAnalyzer = Analyzer<KotlinFqn, KotlinDefinitionType>;
-pub type KotlinAnalyzerResult = AnalysisResult<KotlinFqn, KotlinDefinitionType>;
+pub type KotlinAnalyzer = Analyzer<KotlinFqn, KotlinDefinitionType, KotlinImportType>;
+pub type KotlinAnalyzerResult = AnalysisResult<KotlinFqn, KotlinDefinitionType, KotlinImportType>;
 
 impl KotlinAnalyzer {
     pub fn analyze(
@@ -19,12 +20,9 @@ impl KotlinAnalyzer {
     ) -> Result<KotlinAnalyzerResult> {
         let node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
         let definitions = find_definitions(matches, &node_fqn_map);
-        let imports = Vec::new();
+        let imports = find_imports(matches);
 
-        Ok(KotlinAnalyzerResult {
-            definitions,
-            imports,
-        })
+        Ok(KotlinAnalyzerResult::new(definitions, imports))
     }
 }
 
@@ -37,8 +35,8 @@ impl KotlinAnalyzerResult {
 #[cfg(test)]
 mod tests {
     use crate::{
-        DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage, parser::GenericParser,
-        rules::run_rules,
+        DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage, imports::ImportLookup,
+        parser::GenericParser, rules::run_rules,
     };
 
     use super::*;
@@ -128,6 +126,19 @@ mod tests {
                 .definitions_of_type(&KotlinDefinitionType::Lambda)
                 .is_empty()
         );
+
+        assert!(!result.imports_of_type(&KotlinImportType::Import).is_empty());
+        assert!(
+            !result
+                .imports_of_type(&KotlinImportType::WildcardImport)
+                .is_empty()
+        );
+
+        assert!(
+            !result
+                .imports_of_type(&KotlinImportType::AliasedImport)
+                .is_empty()
+        );
     }
 
     #[test]
@@ -145,9 +156,22 @@ mod tests {
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
 
         println!(
-            "ComprehensiveKotlinDefinitions.kt analyzer counts: {:?}",
+            "ComprehensiveKotlinDefinitions.kt analyzer definition counts: {:?}",
             result.count_definitions_by_type()
         );
+
+        println!(
+            "ComprehensiveKotlinDefinitions.kt analyzer import counts: {:?}",
+            result.count_imports_by_type()
+        );
+
+        validate_import_exists(
+            &result,
+            "java.annotation.AnnotationTarget",
+            KotlinImportType::Import,
+        );
+        validate_import_exists(&result, "java.time", KotlinImportType::WildcardImport);
+        validate_import_exists(&result, "java.log", KotlinImportType::AliasedImport);
 
         validate_definition_exists(&result, "Disposable", KotlinDefinitionType::AnnotationClass);
 
@@ -213,6 +237,31 @@ mod tests {
         validate_definition_exists(&result, "main", KotlinDefinitionType::Function);
         validate_definition_exists(&result, "url", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "port", KotlinDefinitionType::Property);
+    }
+
+    fn validate_import_exists(
+        result: &KotlinAnalyzerResult,
+        name: &str,
+        expected_type: KotlinImportType,
+    ) {
+        let imports = result.imports_of_type(&expected_type);
+
+        assert!(!imports.is_empty(), "Should find {name} import");
+        let matching_imports: Vec<_> = imports
+            .iter()
+            .filter(|import| import.import_type == expected_type)
+            .collect();
+
+        assert!(
+            !matching_imports.is_empty(),
+            "Import type mismatch for {}, expected {:?}, but found types: {:?}",
+            name,
+            expected_type,
+            imports
+                .iter()
+                .map(|import| import.import_type)
+                .collect::<Vec<_>>()
+        );
     }
 
     fn validate_definition_exists(
