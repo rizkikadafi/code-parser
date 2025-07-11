@@ -17,10 +17,9 @@ pub mod meta_vars {
 #[derive(Debug)]
 struct ImportedSymbolExtractor {
     import_type: KotlinImportType,
-    #[allow(clippy::type_complexity)]
-    import_path_and_symbol:
-        fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<(String, ImportIdentifier)>, // import_path and import_symbol
-    #[allow(clippy::type_complexity)]
+    import_path: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> String,
+    import_identifier:
+        fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<ImportIdentifier>,
     env_node:
         fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<&crate::rules::MetaVarNode>,
 }
@@ -44,72 +43,57 @@ impl ImportTypeInfo for KotlinImportType {
     }
 }
 
-/// Extracts both the import path and symbol from a dot-separated path in a single pass.
-/// Examples:
-/// - "com.example.MyClass" -> ("com.example", "MyClass")
-/// - "com.example" -> ("com", "example")
-/// - "MyClass" -> ("", "MyClass")
-/// - "" -> ("", "")
-fn extract_import_path_and_symbol(path: &str) -> (&str, &str) {
-    if path.is_empty() {
-        return ("", "");
-    }
-
-    if let Some(last_dot_pos) = path.rfind('.') {
-        (&path[..last_dot_pos], &path[last_dot_pos + 1..])
-    } else {
-        ("", path)
-    }
-}
-
 fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
     vec![
         ImportedSymbolExtractor {
             import_type: KotlinImportType::Import,
-            import_path_and_symbol: |meta_vars| {
-                meta_vars.get(meta_vars::IMPORT_PATH).map(|node| {
-                    let (import_path, symbol) = extract_import_path_and_symbol(&node.text);
-                    (
-                        import_path.to_string(),
-                        ImportIdentifier {
-                            name: symbol.to_string(),
-                            alias: None,
-                        },
-                    )
-                })
+            import_path: |meta_vars| {
+                meta_vars
+                    .get(meta_vars::IMPORT_PATH)
+                    .map(|node| node.text.clone())
+                    .unwrap_or_default()
+            },
+            import_identifier: |meta_vars| {
+                meta_vars
+                    .get(meta_vars::IMPORT_PATH)
+                    .map(|node| node.text.clone())
+                    .map(|name| ImportIdentifier { name, alias: None })
             },
             env_node: |meta_vars| meta_vars.get(meta_vars::IMPORT),
         },
         ImportedSymbolExtractor {
             import_type: KotlinImportType::WildcardImport,
-            import_path_and_symbol: |meta_vars| {
-                meta_vars.get(meta_vars::IMPORT_PATH).map(|node| {
-                    (
-                        node.text.clone(),
-                        ImportIdentifier {
-                            name: "*".to_string(),
-                            alias: None,
-                        },
-                    )
+            import_path: |meta_vars| {
+                meta_vars
+                    .get(meta_vars::IMPORT_PATH)
+                    .map(|node| node.text.clone())
+                    .unwrap_or_default()
+            },
+            import_identifier: |_| {
+                Some(ImportIdentifier {
+                    name: "*".to_string(),
+                    alias: None,
                 })
             },
             env_node: |meta_vars| meta_vars.get(meta_vars::WILDCARD_IMPORT),
         },
         ImportedSymbolExtractor {
             import_type: KotlinImportType::AliasedImport,
-            import_path_and_symbol: |meta_vars| {
-                meta_vars.get(meta_vars::IMPORT_PATH).map(|node| {
-                    let (import_path, symbol) = extract_import_path_and_symbol(&node.text);
-                    (
-                        import_path.to_string(),
-                        ImportIdentifier {
-                            name: symbol.to_string(),
-                            alias: meta_vars
-                                .get(meta_vars::IMPORT_ALIAS)
-                                .map(|alias_node| alias_node.text.clone()),
-                        },
-                    )
-                })
+            import_path: |meta_vars| {
+                meta_vars
+                    .get(meta_vars::IMPORT_PATH)
+                    .map(|node| node.text.clone())
+                    .unwrap_or_default()
+            },
+            import_identifier: |meta_vars| {
+                let alias = meta_vars
+                    .get(meta_vars::IMPORT_ALIAS)
+                    .map(|node| node.text.clone());
+                let name = meta_vars
+                    .get(meta_vars::IMPORT_PATH)
+                    .map(|node| node.text.clone());
+
+                name.map(|name| ImportIdentifier { name, alias })
             },
             env_node: |meta_vars| meta_vars.get(meta_vars::ALIASED_IMPORT),
         },
@@ -145,15 +129,13 @@ fn extract_imported_symbol_info(match_item: &MatchWithNodes) -> Option<KotlinImp
                 env_node.byte_offset,
             );
 
-            if let Some((import_path, identifier)) = (extractor.import_path_and_symbol)(env) {
-                return Some(KotlinImportedSymbolInfo {
-                    import_type: extractor.import_type,
-                    import_path,
-                    identifier: Some(identifier),
-                    range,
-                    scope: None,
-                });
-            }
+            return Some(KotlinImportedSymbolInfo {
+                import_type: extractor.import_type,
+                import_path: (extractor.import_path)(env),
+                identifier: (extractor.import_identifier)(env),
+                range,
+                scope: None,
+            });
         }
     }
 
@@ -228,20 +210,6 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_import_path_and_symbol() {
-        assert_eq!(
-            extract_import_path_and_symbol("com.example.MyClass"),
-            ("com.example", "MyClass")
-        );
-        assert_eq!(
-            extract_import_path_and_symbol("com.example"),
-            ("com", "example")
-        );
-        assert_eq!(extract_import_path_and_symbol("MyClass"), ("", "MyClass"));
-        assert_eq!(extract_import_path_and_symbol(""), ("", ""));
-    }
-
-    #[test]
     fn test_regular_imports() {
         let code = r#"
         import java.util.List
@@ -251,23 +219,23 @@ mod tests {
         let expected_imports = vec![
             (
                 KotlinImportType::Import,
-                "java.util",
+                "java.util.List",
                 ImportIdentifier {
-                    name: "List".to_string(),
+                    name: "java.util.List".to_string(),
                     alias: None,
                 },
             ),
             (
                 KotlinImportType::Import,
-                "java",
+                "java.io",
                 ImportIdentifier {
-                    name: "io".to_string(),
+                    name: "java.io".to_string(),
                     alias: None,
                 },
             ),
             (
                 KotlinImportType::Import,
-                "",
+                "code",
                 ImportIdentifier {
                     name: "code".to_string(),
                     alias: None,
@@ -315,17 +283,17 @@ mod tests {
         let expected_imports = vec![
             (
                 KotlinImportType::AliasedImport,
-                "java.util",
+                "java.util.HashMap",
                 ImportIdentifier {
-                    name: "HashMap".to_string(),
+                    name: "java.util.HashMap".to_string(),
                     alias: Some("Map".to_string()),
                 },
             ),
             (
                 KotlinImportType::AliasedImport,
-                "com.example",
+                "com.example.LongClassName",
                 ImportIdentifier {
-                    name: "LongClassName".to_string(),
+                    name: "com.example.LongClassName".to_string(),
                     alias: Some("Short".to_string()),
                 },
             ),
