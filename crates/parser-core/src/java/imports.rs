@@ -9,7 +9,6 @@ use rustc_hash::FxHashMap;
 pub mod meta_vars {
     pub const IMPORT: &str = "IMPORT";
     pub const IMPORT_PATH: &str = "IMPORT_PATH";
-    pub const IMPORT_SYMBOL: &str = "IMPORT_SYMBOL";
     pub const STATIC_IMPORT: &str = "STATIC_IMPORT";
     pub const WILDCARD_IMPORT: &str = "WILDCARD_IMPORT";
 }
@@ -53,7 +52,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
             },
             identifier: |meta_vars| {
                 meta_vars
-                    .get(meta_vars::IMPORT_SYMBOL)
+                    .get(meta_vars::IMPORT_PATH)
                     .map(|node| ImportIdentifier {
                         name: node.text.clone(),
                         alias: None,
@@ -85,7 +84,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
             },
             identifier: |meta_vars| {
                 meta_vars
-                    .get(meta_vars::IMPORT_SYMBOL)
+                    .get(meta_vars::IMPORT_PATH)
                     .map(|node| ImportIdentifier {
                         name: node.text.clone(),
                         alias: None,
@@ -215,23 +214,23 @@ mod tests {
         let expected_imports = vec![
             (
                 JavaImportType::Import,
-                "java.util",
+                "java.util.List",
                 ImportIdentifier {
-                    name: "List".to_string(),
+                    name: "java.util.List".to_string(),
                     alias: None,
                 },
             ),
             (
                 JavaImportType::Import,
-                "java",
+                "java.io",
                 ImportIdentifier {
-                    name: "io".to_string(),
+                    name: "java.io".to_string(),
                     alias: None,
                 },
             ),
             (
                 JavaImportType::Import,
-                "",
+                "code",
                 ImportIdentifier {
                     name: "code".to_string(),
                     alias: None,
@@ -279,17 +278,17 @@ mod tests {
         let expected_imports = vec![
             (
                 JavaImportType::StaticImport,
-                "java.util.Map",
+                "java.util.Map.entry",
                 ImportIdentifier {
-                    name: "entry".to_string(),
+                    name: "java.util.Map.entry".to_string(),
                     alias: None,
                 },
             ),
             (
                 JavaImportType::StaticImport,
-                "java.lang.Math",
+                "java.lang.Math.PI",
                 ImportIdentifier {
-                    name: "PI".to_string(),
+                    name: "java.lang.Math.PI".to_string(),
                     alias: None,
                 },
             ),
