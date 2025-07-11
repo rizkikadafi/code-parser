@@ -113,6 +113,10 @@ func (c *Chunker) AddFile(filePath, sourceCode string) {
 }
 
 func (c *Chunker) ChunkFiles() error {
+        if len(c.files) == 0 {
+            return nil
+        }
+
 	result := C.chunker_chunk_files(
 		c.chunker,
 		&c.files[0],
@@ -146,7 +150,7 @@ func goChunkerYieldFunc(chunk *C.CChunk, data unsafe.Pointer) C.int {
 	return 0
 }
 
-// Chunks returns an interator of all chunks found.
+// Chunks returns an iterator of all chunks found.
 func (c *Chunker) Chunks() iter.Seq[Chunk] {
 	return func(yield func(c Chunk) bool) {
 		h := cgo.NewHandle(yield)
