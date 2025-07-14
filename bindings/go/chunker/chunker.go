@@ -2,7 +2,7 @@ package chunker
 
 /*
 #cgo CFLAGS: -I../../../crates/parser-c-bindings/target/include
-#cgo LDFLAGS: -L../../../target/release -lchunker_c -static
+#cgo LDFLAGS: -L../../../target/release -lparser_c_bindings -static
 #include <stdint.h>
 #include "parser-c-bindings.h"
 
