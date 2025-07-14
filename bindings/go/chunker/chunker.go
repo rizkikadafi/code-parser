@@ -1,10 +1,10 @@
 package chunker
 
 /*
-#cgo CFLAGS: -I../../../crates/chunker-c/target/include
+#cgo CFLAGS: -I../../../crates/parser-c-bindings/target/include
 #cgo LDFLAGS: -L../../../target/release -lchunker_c -static
 #include <stdint.h>
-#include "chunker-c.h"
+#include "parser-c-bindings.h"
 
 extern int goChunkerYieldFunc(CChunk*, void*);
 */

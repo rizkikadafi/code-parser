@@ -4,7 +4,7 @@ stages:
   - bench
   - tag
   - deploy
-  
+
 include:
   - template: Security/Dependency-Scanning.gitlab-ci.yml
   - template: Security/SAST.gitlab-ci.yml
@@ -96,7 +96,7 @@ rust-build:
   artifacts:
     paths:
       - target/release
-      - crates/chunker-c/target/include
+      - crates/parser-c-bindings/target/include
     expire_in: 1 hour
 
 .go-job-template:
@@ -206,7 +206,7 @@ rust-criterion-benchmarks:
   artifacts:
     paths:
       - target/criterion
-      
+
 rust-flamegraph-benchmarks:
   stage: bench
   before_script:

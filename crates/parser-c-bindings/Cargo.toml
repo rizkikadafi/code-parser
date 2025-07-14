@@ -1,5 +1,5 @@
 [package]
-name = "chunker-c"
+name = "parser-c-bindings"
 version = "0.6.0"
 edition = "2024"
 

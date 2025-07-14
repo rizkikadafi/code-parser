@@ -485,14 +485,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chunker-c"
-version = "0.6.0"
-dependencies = [
- "cbindgen",
- "chunker",
-]
-
-[[package]]
 name = "ciborium"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1858,6 +1850,14 @@ dependencies = [
  "redox_syscall",
  "smallvec",
  "windows-targets 0.52.6",
+]
+
+[[package]]
+name = "parser-c-bindings"
+version = "0.6.0"
+dependencies = [
+ "cbindgen",
+ "chunker",
 ]
 
 [[package]]
