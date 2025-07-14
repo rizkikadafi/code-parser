@@ -1,0 +1,16 @@
+# Configuration for cbindgen
+
+language = "C"
+
+# Don't include a header guard (Go's cgo doesn't handle them well)
+no_includes = true
+
+[export]
+include = [
+    "CChunker",
+    "CStringSlice",
+    "CFile",
+    "CChunk",
+    "CChunkArray",
+    "CChunkYieldFunc",
+]

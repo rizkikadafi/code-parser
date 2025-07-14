@@ -5,13 +5,8 @@ pub struct Chunk<'a> {
     pub file_path: &'a str,
     pub start_byte: usize,
     pub end_byte: usize,
+    pub content: &'a str,
     pub language: Option<SupportLang>,
-}
-
-impl<'a> Chunk<'a> {
-    pub fn content<'b>(&self, source_code: &'b str) -> &'b str {
-        &source_code[self.start_byte..self.end_byte]
-    }
 }
 
 #[derive(Debug)]
