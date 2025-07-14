@@ -1,3 +1,4 @@
 [tools]
+go = "1.24.5"
 node = "22"
 rust = "stable"
