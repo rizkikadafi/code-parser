@@ -31,7 +31,7 @@ fi
 # Update workspace members manually
 if [ -f "Cargo.toml" ]; then
     echo "📦 Updating Cargo workspace members..."
-    
+
     # Update parser-core
     if [ -f "crates/parser-core/Cargo.toml" ]; then
         echo "📦 Updating parser-core version..."
@@ -39,7 +39,7 @@ if [ -f "Cargo.toml" ]; then
         rm -f "crates/parser-core/Cargo.toml.bak"
         echo "✅ Updated parser-core to version $NEW_VERSION"
     fi
-    
+
     # Update chunker
     if [ -f "crates/chunker/Cargo.toml" ]; then
         echo "📦 Updating chunker version..."
@@ -47,7 +47,15 @@ if [ -f "Cargo.toml" ]; then
         rm -f "crates/chunker/Cargo.toml.bak"
         echo "✅ Updated chunker to version $NEW_VERSION"
     fi
-    
+
+    # Update parser-c-bindings
+    if [ -f "crates/parser-c-bindings/Cargo.toml" ]; then
+        echo "📦 Updating parser-c-bindings version..."
+        sed -i.bak "s/^version = \".*\"/version = \"$NEW_VERSION\"/" "crates/parser-c-bindings/Cargo.toml"
+        rm -f "crates/parser-c-bindings/Cargo.toml.bak"
+        echo "✅ Updated parser-c-bindings to version $NEW_VERSION"
+    fi
+
     # Update Cargo.lock with new workspace versions
     echo "🔄 Updating Cargo.lock..."
     cargo update --workspace
@@ -56,4 +64,4 @@ else
     echo "⚠️  Cargo.toml not found, skipping Cargo updates"
 fi
 
-echo "🎉 All Cargo versions updated to $NEW_VERSION!" 
+echo "🎉 All Cargo versions updated to $NEW_VERSION!"
