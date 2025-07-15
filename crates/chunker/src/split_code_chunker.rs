@@ -75,6 +75,7 @@ impl SplitCodeChunker {
                     file_path: file.file_path,
                     start_byte: start_split.position,
                     end_byte: last_split.position,
+                    content: &file.source_code[start_split.position..last_split.position],
                     language: Some(*root.lang()),
                 };
 
@@ -96,6 +97,7 @@ impl SplitCodeChunker {
                 file_path: file.file_path,
                 start_byte: start_split.position,
                 end_byte: file.source_code.len(),
+                content: &file.source_code[start_split.position..file.source_code.len()],
                 language: Some(*root.lang()),
             };
 
@@ -252,17 +254,16 @@ mod tests {
         let mut reconstructed = String::from("");
 
         for chunk in chunks {
-            let content = chunk.content(source_code);
             assert!(
                 (chunk.end_byte - chunk.start_byte) <= TEST_CHUNK_SIZE,
                 "start_byte = {}, end_byte = {}, content = {}",
                 chunk.start_byte,
                 chunk.end_byte,
-                content
+                chunk.content
             );
             assert_eq!(language, chunk.language);
 
-            reconstructed.push_str(content);
+            reconstructed.push_str(chunk.content);
         }
 
         assert_eq!(reconstructed, source_code);

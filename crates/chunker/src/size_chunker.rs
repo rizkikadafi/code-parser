@@ -42,6 +42,7 @@ impl FileChunker for SizeChunker {
                     file_path: file.file_path,
                     start_byte,
                     end_byte: total_length,
+                    content: &file.source_code[start_byte..total_length],
                     language: None,
                 });
                 break;
@@ -57,6 +58,7 @@ impl FileChunker for SizeChunker {
                 file_path: file.file_path,
                 start_byte,
                 end_byte,
+                content: &file.source_code[start_byte..end_byte],
                 language: None,
             });
 
@@ -133,22 +135,13 @@ If the split does not occur at a new line, the simple chunker
 
         let (chunk1, chunk2, chunk3) = (&chunks[0], &chunks[1], &chunks[2]);
 
-        assert_eq!(
-            SIZE_CHUNKER_TEST_CHUNK1,
-            chunk1.content(SIZE_CHUNKER_TEST_CONTENT)
-        );
+        assert_eq!(SIZE_CHUNKER_TEST_CHUNK1, chunk1.content);
         assert_eq!(0, chunk1.start_byte);
 
-        assert_eq!(
-            SIZE_CHUNKER_TEST_CHUNK2,
-            chunk2.content(SIZE_CHUNKER_TEST_CONTENT)
-        );
+        assert_eq!(SIZE_CHUNKER_TEST_CHUNK2, chunk2.content);
         assert_eq!(SIZE_CHUNKER_TEST_CHUNK1.len(), chunk2.start_byte);
 
-        assert_eq!(
-            SIZE_CHUNKER_TEST_CHUNK3,
-            chunk3.content(SIZE_CHUNKER_TEST_CONTENT)
-        );
+        assert_eq!(SIZE_CHUNKER_TEST_CHUNK3, chunk3.content);
         assert_eq!(
             SIZE_CHUNKER_TEST_CHUNK1.len() + SIZE_CHUNKER_TEST_CHUNK2.len(),
             chunk3.start_byte
@@ -177,13 +170,13 @@ If the split does not occur at a new line, the simple chunker
 
         let (chunk1, chunk2, chunk3) = (&chunks[0], &chunks[1], &chunks[2]);
 
-        assert_eq!("12345", chunk1.content(source_code));
+        assert_eq!("12345", chunk1.content);
         assert_eq!(0, chunk1.start_byte);
 
-        assert_eq!("56789", chunk2.content(source_code));
+        assert_eq!("56789", chunk2.content);
         assert_eq!(4, chunk2.start_byte);
 
-        assert_eq!("90", chunk3.content(source_code));
+        assert_eq!("90", chunk3.content);
         assert_eq!(8, chunk3.start_byte);
     }
 }
