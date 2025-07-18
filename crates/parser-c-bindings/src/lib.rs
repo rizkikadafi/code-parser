@@ -269,11 +269,11 @@ pub unsafe extern "C" fn chunker_enumerate_chunks(
                     start_byte: chunk.start_byte,
                     end_byte: chunk.end_byte,
                     content: CStringSlice {
-                        ptr: chunk.content.as_ptr() as *const i8,
+                        ptr: chunk.content.as_ptr() as *const c_char,
                         len: chunk.content.len(),
                     },
                     file_path: CStringSlice {
-                        ptr: chunk.file_path.as_ptr() as *const i8,
+                        ptr: chunk.file_path.as_ptr() as *const c_char,
                         len: chunk.file_path.len(),
                     },
                     language: language_id,
