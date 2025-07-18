@@ -8,6 +8,9 @@ object Time {
    val utcClock = Clock.systemUTC()
 }
 
+@JvmInline
+value class ProjectId(val id: String)
+
 @Target(AnnotationTarget.CLASS)
 annotation class Disposable
 
