@@ -5,9 +5,7 @@ use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
 use smallvec::{SmallVec, smallvec};
 
-use crate::kotlin::types::{
-    KotlinFqn, KotlinFqnMetadata, KotlinFqnPart, KotlinFqnPartType, KotlinNodeFqnMap,
-};
+use crate::kotlin::types::{KotlinFqn, KotlinFqnPart, KotlinFqnPartType, KotlinNodeFqnMap};
 use crate::utils::{Range, node_to_range};
 
 mod node_types {
@@ -26,7 +24,6 @@ mod node_types {
     pub const SIMPLE_IDENTIFIER: &str = "simple_identifier";
     pub const TYPE_IDENTIFIER: &str = "type_identifier";
     pub const IDENTIFIER: &str = "identifier";
-    pub const USER_TYPE: &str = "user_type";
     pub const LAMBDA_LITERAL: &str = "lambda_literal";
     pub const CALLABLE_REFERENCE: &str = "callable_reference";
     pub const ANONYMOUS_FUNCTION: &str = "anonymous_function";
@@ -45,24 +42,6 @@ pub mod node_names {
 
 /// Use SmallVec for scope stack since Kotlin nesting is typically shallow
 type ScopeStack = SmallVec<[KotlinFqnPart; 8]>;
-
-/// Returns the metadata for a node based on its type and children
-fn get_node_metadata<'a>(
-    node: Node<'a, StrDoc<SupportLang>>,
-    node_type: KotlinFqnPartType,
-) -> KotlinFqnMetadata {
-    if node_type != KotlinFqnPartType::Function && node_type != KotlinFqnPartType::Property {
-        return KotlinFqnMetadata::default();
-    }
-
-    if let Some(extension_receiver_type) = get_child_by_kind(node, node_types::USER_TYPE) {
-        return KotlinFqnMetadata::with_extension_receiver_type(
-            extension_receiver_type.text().to_string(),
-        );
-    }
-
-    KotlinFqnMetadata::default()
-}
 
 fn get_node_name<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
@@ -87,17 +66,11 @@ fn process_simple_node<'a>(
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) -> Option<KotlinFqnPart> {
-    let metadata = get_node_metadata(node.clone(), node_type.clone());
     let identifier_node = get_child_by_kind(node.clone(), path_to_name_node).unwrap();
     let range = node_to_range(&node);
 
     let mut fqn_parts = current_scope.clone();
-    let fqn_part = KotlinFqnPart::with_metadata(
-        node_type,
-        identifier_node.text().to_string(),
-        range,
-        metadata,
-    );
+    let fqn_part = KotlinFqnPart::new(node_type, identifier_node.text().to_string(), range);
 
     fqn_parts.push(fqn_part.clone());
     node_fqn_map.insert(range, (node, Arc::new(fqn_parts)));
@@ -114,18 +87,16 @@ fn process_multi_variable_declaration_node<'a>(
     let children = get_children_by_kind(multi_declaration_node, node_types::VARIABLE_DECLARATION);
 
     for child in children {
-        let metadata = get_node_metadata(property_node.clone(), KotlinFqnPartType::Property);
         let node_name = get_node_name(
             child.clone(),
             node_types::PROPERTY,
             node_types::SIMPLE_IDENTIFIER,
         );
 
-        let fqn_part = KotlinFqnPart::with_metadata(
+        let fqn_part = KotlinFqnPart::new(
             KotlinFqnPartType::Property,
             node_name,
             node_to_range(&property_node),
-            metadata,
         );
 
         let mut fqn_parts = current_scope.clone();
@@ -215,12 +186,7 @@ fn process_named_node<'a>(
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<ScopeStack>)>,
 ) -> Option<KotlinFqnPart> {
     let mut fqn_parts = current_scope.clone();
-    let fqn_part = KotlinFqnPart::with_metadata(
-        node_type,
-        node_name.to_string(),
-        node_to_range(&node),
-        KotlinFqnMetadata::default(),
-    );
+    let fqn_part = KotlinFqnPart::new(node_type, node_name.to_string(), node_to_range(&node));
 
     fqn_parts.push(fqn_part.clone());
     node_fqn_map.insert(node_to_range(&node), (node, Arc::new(fqn_parts)));
@@ -529,35 +495,6 @@ mod tests {
     }
 
     #[test]
-    fn test_extension_receiver_type_is_included_in_fqn() {
-        let kotlin_code = r#"
-        fun String.myExtensionMethod() {
-            println("Hello, World!")
-        }
-        "#;
-
-        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
-        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
-
-        let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
-
-        let fqn_part = &kotlin_node_fqn_map
-            .iter()
-            .next()
-            .unwrap()
-            .1
-            .1
-            .first()
-            .unwrap();
-
-        assert_eq!(fqn_part.node_name, "myExtensionMethod");
-        assert_eq!(
-            fqn_part.metadata.as_ref().unwrap().receiver_type_reference,
-            Some("String".to_string())
-        );
-    }
-
-    #[test]
     fn test_nested_classes_are_included_in_fqn() {
         let kotlin_code = r#"
         class MyClass {
@@ -814,20 +751,29 @@ mod tests {
 
         let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
 
-        let fqn_part = &kotlin_node_fqn_map
-            .iter()
-            .next()
-            .unwrap()
-            .1
-            .1
-            .first()
-            .unwrap();
+        let found_fqns = kotlin_fqn_map_to_string(&kotlin_node_fqn_map);
+        assert_eq!(found_fqns.len(), 1);
 
-        assert_eq!(fqn_part.node_name, "count");
-        assert_eq!(
-            fqn_part.metadata.as_ref().unwrap().receiver_type_reference,
-            Some("String".to_string())
-        );
+        assert!(found_fqns.contains(&"count".to_string()));
+    }
+
+    #[test]
+    fn extension_methods_are_included_in_fqn() {
+        let kotlin_code = r#"
+        fun String.capitalizeFirst(): String {
+            return this.replaceFirstChar { it.uppercase() }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
+        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
+
+        let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+
+        let found_fqns = kotlin_fqn_map_to_string(&kotlin_node_fqn_map);
+        assert_eq!(found_fqns.len(), 1);
+
+        assert!(found_fqns.contains(&"capitalizeFirst".to_string()));
     }
 
     #[test]
