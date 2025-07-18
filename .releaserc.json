@@ -119,7 +119,8 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "./scripts/semantic-release-prepare.sh ${nextRelease.version}"
+        "prepareCmd": "./scripts/semantic-release-prepare.sh ${nextRelease.version}",
+        "publishCmd": "echo '${nextRelease.version}' > .semantic-release-version"
       }
     ],
     [
@@ -133,7 +134,9 @@
           "Cargo.toml",
           "Cargo.lock",
           "crates/*/Cargo.toml",
-          "packages/*/package.json"
+          "packages/*/package.json",
+          "lib/**/*",
+          "include/**/*"
         ],
         "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
       }
