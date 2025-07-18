@@ -27,24 +27,8 @@ pub enum KotlinFqnPartType {
     Lambda,
 }
 
-/// Kotlin-specific metadata for FQN parts
-/// Contains information about the AST node that created this FQN part
-#[derive(Clone, Default, Debug, PartialEq, Eq, Hash)]
-pub struct KotlinFqnMetadata {
-    /// Optional receiver type reference for extension functions
-    pub receiver_type_reference: Option<String>,
-}
-
-impl KotlinFqnMetadata {
-    pub fn with_extension_receiver_type(extension_receiver_type: String) -> Self {
-        Self {
-            receiver_type_reference: Some(extension_receiver_type),
-        }
-    }
-}
-
 /// Kotlin-specific FQN part with metadata
-pub type KotlinFqnPart = FQNPart<KotlinFqnPartType, KotlinFqnMetadata>;
+pub type KotlinFqnPart = FQNPart<KotlinFqnPartType>;
 
 /// Kotlin-specific FQN with rich metadata
 pub type KotlinFqn = Arc<SmallVec<[KotlinFqnPart; 8]>>;
@@ -62,6 +46,8 @@ pub type KotlinDefinitionInfo = DefinitionInfo<KotlinDefinitionType, KotlinFqn>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum KotlinDefinitionType {
     Class,
+    DataClass,
+    ValueClass,
     Interface,
     Enum,
     EnumEntry,
@@ -79,6 +65,8 @@ impl DefinitionTypeInfo for KotlinDefinitionType {
     fn as_str(&self) -> &str {
         match self {
             KotlinDefinitionType::Class => "Class",
+            KotlinDefinitionType::DataClass => "DataClass",
+            KotlinDefinitionType::ValueClass => "ValueClass",
             KotlinDefinitionType::Interface => "Interface",
             KotlinDefinitionType::Enum => "Enum",
             KotlinDefinitionType::EnumEntry => "EnumEntry",

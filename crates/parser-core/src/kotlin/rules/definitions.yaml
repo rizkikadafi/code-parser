@@ -4,17 +4,20 @@ rule:
   any:
     - all:
       - kind: class_declaration
-        regex: ((internal|public|private) )?enum class .*
-        has:
-          kind: type_identifier
-          pattern: $ENUM_DEF_NAME
-     
+      - all:
+        - has: 
+            kind: enum_class_body
+        - has:
+            kind: type_identifier
+            pattern: $ENUM_DEF_NAME
+
     - all:
       - kind: class_declaration
-        regex: ((internal|public|private) )?((sealed|open) )?interface .*
-        has:
-          kind: type_identifier
-          pattern: $INTERFACE_DEF_NAME
+      - all: 
+        - has:
+            kind: type_identifier
+            pattern: $INTERFACE_DEF_NAME
+      regex: interface
 
     - all:
       - kind: class_declaration
@@ -27,6 +30,30 @@ rule:
               has:
                 kind: class_modifier
                 regex: annotation
+
+    - all:
+      - kind: class_declaration
+        all:
+          - has:
+              kind: type_identifier
+              pattern: $VALUE_CLASS_DEF_NAME
+          - has:
+              kind: modifiers
+              has:
+                kind: class_modifier
+                regex: value
+
+    - all:
+      - kind: class_declaration
+        all:
+          - has:
+              kind: type_identifier
+              pattern: $DATA_CLASS_DEF_NAME
+          - has:
+              kind: modifiers
+              has:
+                kind: class_modifier
+                regex: data
 
     - all: 
       - kind: class_declaration

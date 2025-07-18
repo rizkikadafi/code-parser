@@ -9,6 +9,8 @@ use rustc_hash::FxHashMap;
 /// Type-safe constants for capture variable names used in Kotlin rule definitions
 pub mod meta_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
+    pub const DATA_CLASS_DEF_NAME: &str = "DATA_CLASS_DEF_NAME";
+    pub const VALUE_CLASS_DEF_NAME: &str = "VALUE_CLASS_DEF_NAME";
     pub const FUNCTION_DEF_NAME: &str = "FUNCTION_DEF_NAME";
     pub const PROPERTY_DEF_NAME: &str = "PROPERTY_DEF_NAME";
     pub const COMPANION_OBJECT_DEF: &str = "COMPANION_OBJECT_DEF";
@@ -67,6 +69,16 @@ static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
         DefinitionExtractor {
             definition_type: KotlinDefinitionType::Class,
             extractor: |env| env.get(CLASS_DEF_NAME),
+            extract_name: |node| node.text.clone(),
+        },
+        DefinitionExtractor {
+            definition_type: KotlinDefinitionType::DataClass,
+            extractor: |env| env.get(DATA_CLASS_DEF_NAME),
+            extract_name: |node| node.text.clone(),
+        },
+        DefinitionExtractor {
+            definition_type: KotlinDefinitionType::ValueClass,
+            extractor: |env| env.get(VALUE_CLASS_DEF_NAME),
             extract_name: |node| node.text.clone(),
         },
         DefinitionExtractor {
@@ -400,7 +412,7 @@ mod tests {
                 ("OuterClass", KotlinDefinitionType::Class, "OuterClass"),
                 (
                     "InnerClass",
-                    KotlinDefinitionType::Class,
+                    KotlinDefinitionType::DataClass,
                     "OuterClass.InnerClass",
                 ),
                 (
@@ -675,7 +687,7 @@ mod tests {
                 ),
                 (
                     "LambdaAsClassParameter",
-                    KotlinDefinitionType::Class,
+                    KotlinDefinitionType::DataClass,
                     "LambdaAsClassParameter",
                 ),
                 (
@@ -690,6 +702,22 @@ mod tests {
                 ),
             ],
             "Lambda declarations",
+        );
+    }
+
+    #[test]
+    fn test_kotlin_code_with_value_class() {
+        test_definition_extraction(
+            r#"
+            @JvmInline
+            value class UserId(val id: String)
+            "#,
+            vec![
+                ("UserId", KotlinDefinitionType::ValueClass, "UserId"),
+                ("id", KotlinDefinitionType::Property, "UserId.id"),
+                ("<init>", KotlinDefinitionType::Constructor, "UserId.<init>"),
+            ],
+            "Value class with property",
         );
     }
 }

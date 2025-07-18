@@ -63,6 +63,16 @@ mod tests {
         );
         assert!(
             !result
+                .definitions_of_type(&KotlinDefinitionType::DataClass)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&KotlinDefinitionType::ValueClass)
+                .is_empty()
+        );
+        assert!(
+            !result
                 .definitions_of_type(&KotlinDefinitionType::Function)
                 .is_empty()
         );
@@ -178,7 +188,10 @@ mod tests {
         validate_definition_exists(&result, "Time", KotlinDefinitionType::Object);
         validate_definition_exists(&result, "utcClock", KotlinDefinitionType::Property);
 
-        validate_definition_exists(&result, "Project", KotlinDefinitionType::Class);
+        validate_definition_exists(&result, "ProjectId", KotlinDefinitionType::ValueClass);
+        validate_definition_exists(&result, "id", KotlinDefinitionType::Property);
+
+        validate_definition_exists(&result, "Project", KotlinDefinitionType::DataClass);
         validate_definition_exists(&result, "absolutePath", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "name", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "default", KotlinDefinitionType::Function);
@@ -224,7 +237,7 @@ mod tests {
             &result,
             "<init>",
             KotlinDefinitionType::Constructor,
-            4,
+            5,
         );
         validate_definition_exists_with_count(
             &result,
