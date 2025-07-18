@@ -120,6 +120,8 @@ rust-build:
   artifacts:
     paths:
       - artifacts/
+      - target/
+      - crates/parser-c-bindings/target/include
     expire_in: 1 hour
 
 # Template for macOS native builds (runs on macOS M1 runners)
@@ -259,7 +261,7 @@ cross-build-darwin-arm64:
 go-unit-tests:
   stage: test
   dependencies:
-    - rust-build
+    - cross-build-linux-amd64
   script:
     - cd bindings/go
     - go test ./...
