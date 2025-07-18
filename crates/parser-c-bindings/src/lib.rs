@@ -1,4 +1,5 @@
 use chunker::{Chunk, File, FileChunker, SizeChunker, SplitCodeChunker};
+use std::cell::RefCell;
 use std::os::raw::{c_char, c_int, c_void};
 use std::ptr;
 use std::slice;
@@ -53,6 +54,10 @@ pub const CHUNKER_ERROR_CHUNKING_FAILED: c_int = -3;
 
 // Language IDs
 pub const LANGUAGE_NONE: c_int = -1;
+
+thread_local! {
+    static LAST_ERROR: RefCell<Option<String>> = RefCell::new(None);
+}
 
 /// Creates a new SplitCodeChunker with fallback
 ///
@@ -185,11 +190,17 @@ pub unsafe extern "C" fn chunker_chunk_files(
                 source_code,
             };
 
-            if chunker_wrapper
+            let result = chunker_wrapper
                 .inner
-                .chunk_file(chunk_array, &file)
-                .is_err()
+                .chunk_file(chunk_array, &file);
+            if result.is_err()
             {
+                let error_message = match result {
+                    Err(e) => e.to_string(),
+                    _ => String::from("Unknown error"),
+                };
+
+                LAST_ERROR.with(|prev| *prev.borrow_mut() = Some(error_message));
                 return CHUNKER_ERROR_CHUNKING_FAILED;
             }
         }
@@ -304,4 +315,24 @@ pub unsafe extern "C" fn chunker_free_chunks(chunks: *mut CChunkArray) {
     unsafe {
         let _ = Box::from_raw(chunks as *mut Vec<Chunk>);
     }
+}
+
+/// Returns the last error message
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn chunker_last_error_message() -> CStringSlice {
+    let last_error = LAST_ERROR.with(|error| error.borrow().clone());
+    let last_error_cstr = match last_error {
+        Some(error) => std::ffi::CString::new(error).unwrap(),
+        None => std::ffi::CString::new(
+            String::from("No error recorded.")
+        ).unwrap(),
+    };
+
+    let ptr = last_error_cstr.as_ptr();
+    let len = last_error_cstr.as_bytes().len();
+
+    // Ensure the CString is not dropped while we return the pointer
+    std::mem::forget(last_error_cstr);
+
+    CStringSlice { ptr, len }
 }

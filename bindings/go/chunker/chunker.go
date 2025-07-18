@@ -123,7 +123,7 @@ func (c *Chunker) ChunkFiles() error {
 	)
 
 	if result != C.CHUNKER_SUCCESS {
-		return fmt.Errorf("chunking failed")
+		return fmt.Errorf("chunking failed: %s", stringSliceToGo(C.chunker_last_error_message()))
 	}
 
 	return nil
