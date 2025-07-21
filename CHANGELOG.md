@@ -1,3 +1,19 @@
+## [0.7.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.6.0...v0.7.0) (2025-07-21)
+
+### :sparkles: Features
+
+* **chunker:** add go bindings ([fc0b193](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/fc0b193f8dbee9736aed2cb809091944b8003617)) by James Fargher
+* **chunker:** add multi-file chunking ([6c9ccd3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/6c9ccd38898fb2abd41f8112b9e3cdf1cd3b1aea)) by James Fargher
+* **ci:** add cross-compilation and precompiled binaries for Go bindings ([4d89ea9](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/4d89ea983c528fedebb9f433821125796a4ba0ad)) by Vitali Tatarintev
+* **java:** support Java imports ([766e0e2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/766e0e2d056a01db38a1756a3faf84e157a53d62)) by Jean-Gabriel Doyon
+* **java:** use Java full import as path and identifier ([82162f4](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/82162f445f30d2d4eb39d5fd24f569c7fdff144a)) by Jean-Gabriel Doyon
+* **kotlin:** explicit Kotlin class types and remove function and property extensions ([cfe7a5d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/cfe7a5dad49ece5c5a24a75c61cc136d408a4538)) by Jean-Gabriel Doyon
+* **kotlin:** parse Kotlin imports ([a91b1d2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/a91b1d285cea061ecd58f4cfee526c8fe754ec01)) by Jean-Gabriel Doyon
+
+### :repeat: Chore
+
+* **py:** performance improvements, created types.rs file ([6f31e51](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/6f31e51d15ecd6789adb1b61438b62cfb76cc435)) by Jonathan Shobrook
+
 ## [0.6.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.5.0...v0.6.0) (2025-07-08)
 
 ### :sparkles: Features
