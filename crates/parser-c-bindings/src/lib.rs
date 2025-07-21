@@ -56,7 +56,7 @@ pub const CHUNKER_ERROR_CHUNKING_FAILED: c_int = -3;
 pub const LANGUAGE_NONE: c_int = -1;
 
 thread_local! {
-    static LAST_ERROR: RefCell<Option<String>> = RefCell::new(None);
+    static LAST_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// Creates a new SplitCodeChunker with fallback
@@ -190,11 +190,8 @@ pub unsafe extern "C" fn chunker_chunk_files(
                 source_code,
             };
 
-            let result = chunker_wrapper
-                .inner
-                .chunk_file(chunk_array, &file);
-            if result.is_err()
-            {
+            let result = chunker_wrapper.inner.chunk_file(chunk_array, &file);
+            if result.is_err() {
                 let error_message = match result {
                     Err(e) => e.to_string(),
                     _ => String::from("Unknown error"),
@@ -318,14 +315,18 @@ pub unsafe extern "C" fn chunker_free_chunks(chunks: *mut CChunkArray) {
 }
 
 /// Returns the last error message
+///
+///
+/// # Safety
+/// The caller must ensure that:
+/// - The returned CStringSlice is valid until the next call to this function
+/// - The returned CStringSlice points to a static buffer and should not be freed
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn chunker_last_error_message() -> CStringSlice {
     let last_error = LAST_ERROR.with(|error| error.borrow().clone());
     let last_error_cstr = match last_error {
         Some(error) => std::ffi::CString::new(error).unwrap(),
-        None => std::ffi::CString::new(
-            String::from("No error recorded.")
-        ).unwrap(),
+        None => std::ffi::CString::new(String::from("No error recorded.")).unwrap(),
     };
 
     let ptr = last_error_cstr.as_ptr();

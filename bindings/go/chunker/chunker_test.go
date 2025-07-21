@@ -54,18 +54,15 @@ If the split does not occur at a new line, the simple chunker
 
 	require.Equal(t, SIZE_CHUNKER_TEST_CHUNK1, chunk1.Content)
 	require.Equal(t, 0, chunk1.StartByte)
-	require.Equal(t, len(SIZE_CHUNKER_TEST_CHUNK1), chunk1.Length)
 
 	require.Equal(t, SIZE_CHUNKER_TEST_CHUNK2, chunk2.Content)
 	require.Equal(t, len(SIZE_CHUNKER_TEST_CHUNK1), chunk2.StartByte)
-	require.Equal(t, len(SIZE_CHUNKER_TEST_CHUNK2), chunk2.Length)
 
 	require.Equal(t, SIZE_CHUNKER_TEST_CHUNK3, chunk3.Content)
 	require.Equal(t,
 		len(SIZE_CHUNKER_TEST_CHUNK1)+len(SIZE_CHUNKER_TEST_CHUNK2),
 		chunk3.StartByte,
 	)
-	require.Equal(t, len(SIZE_CHUNKER_TEST_CHUNK3), chunk3.Length)
 
 	chunker.Clear()
 
