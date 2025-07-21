@@ -1,9 +1,9 @@
 //! Generic structures for representing references across languages
 
-use crate::fqn::Fqn;
-use crate::utils::Range;
 use crate::definitions::DefinitionInfo;
+use crate::fqn::Fqn;
 use crate::imports::ImportedSymbolInfo;
+use crate::utils::Range;
 
 #[derive(Debug, Clone)]
 pub enum ReferenceTarget<D, I, F = Fqn<String>> {
@@ -14,14 +14,14 @@ pub enum ReferenceTarget<D, I, F = Fqn<String>> {
     // Partially resolved cross-file reference
     PartialResolution(Vec<PathSegment<D, I, F>>),
     // Unresolved reference, e.g. to a global, namespace-defined, or built-in symbol
-    Unresolved()
+    Unresolved(),
 }
 
 #[derive(Debug, Clone)]
 pub struct PathSegment<D, I, F = Fqn<String>> {
     pub name: String,
     pub segment_type: SegmentType,
-    pub target: Option<ReferenceTarget<D, I, F>>
+    pub target: Option<ReferenceTarget<D, I, F>>,
 }
 
 #[derive(Debug, Clone)]
@@ -30,7 +30,7 @@ pub enum SegmentType {
     Attribute,  // obj.attr
     Method,     // obj.method()
     Index,      // obj[key]
-    Call        // obj()
+    Call,       // obj()
 }
 
 /// Generic reference data structure
@@ -55,7 +55,7 @@ pub struct ReferenceInfo<D, I, F = Fqn<String>, M = ()> {
     // What's being referenced
     pub target: ReferenceTarget<D, I, F>,
     // Language-specific metadata (e.g. argument types)
-    pub metadata: Option<M>
+    pub metadata: Option<M>,
 }
 
 impl<D, I, F, M> ReferenceInfo<D, I, F, M> {
@@ -63,13 +63,13 @@ impl<D, I, F, M> ReferenceInfo<D, I, F, M> {
         alias: String,
         range: Range,
         target: ReferenceTarget<D, I, F>,
-        metadata: Option<M>
+        metadata: Option<M>,
     ) -> Self {
         Self {
             alias,
             range,
             target,
-            metadata
+            metadata,
         }
     }
 }

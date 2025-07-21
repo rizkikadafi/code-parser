@@ -1,7 +1,7 @@
-use crate::imports::{ImportIdentifier};
+use crate::imports::ImportIdentifier;
 use crate::python::fqn::find_python_fqn_for_node;
 use crate::python::python_ast::PythonMatchKind;
-use crate::python::types::{PythonNodeFqnMap, PythonImportType, PythonImportedSymbolInfo};
+use crate::python::types::{PythonImportType, PythonImportedSymbolInfo, PythonNodeFqnMap};
 use crate::rules::MatchWithNodes;
 use crate::utils::{Position, Range};
 use rustc_hash::FxHashMap;
