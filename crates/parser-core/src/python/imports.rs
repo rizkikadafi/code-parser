@@ -1,7 +1,7 @@
-use crate::imports::{ImportIdentifier, ImportTypeInfo, ImportedSymbolInfo};
+use crate::imports::ImportIdentifier;
 use crate::python::fqn::find_python_fqn_for_node;
 use crate::python::python_ast::PythonMatchKind;
-use crate::python::types::{PythonFqn, PythonNodeFqnMap};
+use crate::python::types::{PythonImportType, PythonImportedSymbolInfo, PythonNodeFqnMap};
 use crate::rules::MatchWithNodes;
 use crate::utils::{Position, Range};
 use rustc_hash::FxHashMap;
@@ -37,41 +37,6 @@ struct ImportedSymbolExtractor {
     import_type: PythonImportType,
     import_path: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
     identifier: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<ImportIdentifier>,
-}
-
-/// Represents a Python definition found in the code
-pub type PythonImportedSymbolInfo = ImportedSymbolInfo<PythonImportType, PythonFqn>;
-
-/// Types of imported symbols that can be found in Python code
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum PythonImportType {
-    Import,                 // import module
-    AliasedImport,          // import module as alias
-    FromImport,             // from module import symbol
-    AliasedFromImport,      // from module import symbol as alias
-    WildcardImport,         // from module import *
-    RelativeWildcardImport, // from . import *
-    RelativeImport,         // from . import symbol
-    AliasedRelativeImport,  // from . import symbol as alias
-    FutureImport,           // from __future__ import symbol
-    AliasedFutureImport,    // from __future__ import symbol as alias
-}
-
-impl ImportTypeInfo for PythonImportType {
-    fn as_str(&self) -> &str {
-        match self {
-            PythonImportType::Import => "Import",
-            PythonImportType::AliasedImport => "AliasedImport",
-            PythonImportType::FromImport => "FromImport",
-            PythonImportType::AliasedFromImport => "AliasedFromImport",
-            PythonImportType::WildcardImport => "WildcardImport",
-            PythonImportType::RelativeWildcardImport => "RelativeWildcardImport",
-            PythonImportType::RelativeImport => "RelativeImport",
-            PythonImportType::AliasedRelativeImport => "AliasedRelativeImport",
-            PythonImportType::FutureImport => "FutureImport",
-            PythonImportType::AliasedFutureImport => "AliasedFutureImport",
-        }
-    }
 }
 
 /// Unified entry point for finding imported symbols
