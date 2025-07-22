@@ -41,11 +41,14 @@ pub enum SegmentType {
 ///
 /// ```rust
 /// use parser_core::references::ReferenceInfo;
-/// use parser_core::python::types::{PythonFqn, PythonDefinitionInfo, PythonImportedSymbolInfo};
+/// use parser_core::python::types::{PythonFqn, PythonDefinitionType, PythonImportType};
 ///
 /// // Python-specific reference
-/// type PythonReferenceInfo = ReferenceInfo<PythonDefinitionInfo, PythonImportedSymbolInfo, PythonFqn>;
+/// type PythonReferenceInfo = ReferenceInfo<PythonDefinitionType, PythonImportType, PythonFqn>;
 /// ```
+///
+/// Note that D = DefinitionType, I = ImportType, F = Fqn, and M = Metadata are all generic
+/// type parameters.
 #[derive(Debug, Clone)]
 pub struct ReferenceInfo<D, I, F = Fqn<String>, M = ()> {
     // Name of the reference
