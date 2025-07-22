@@ -96,6 +96,7 @@ rule:
             has: 
               kind: simple_identifier
               pattern: $PROPERTY_DEF_NAME
+
     - all:
         - kind: variable_declaration
           has:
@@ -141,3 +142,14 @@ rule:
           has:
             kind: simple_identifier
             pattern: $ENUM_ENTRY_DEF_NAME
+  not:
+    # Ignore nodes that are inside a lambda that can't be called
+    inside:
+      any:
+        - kind: lambda_literal
+        - kind: anonymous_function
+      not: 
+        inside:
+          kind: property_declaration
+          stopBy: neighbor
+      stopBy: end
