@@ -1,13 +1,14 @@
 package chunker
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-func TestChunker(t *testing.T) {
+func TestSizeChunker(t *testing.T) {
 	const SIZE_CHUNKER_TEST_CONTENT = `This is a test content for chunking.
 We will split this content into multiple chunks of a certain size.
 We will use the simple size chunker.
@@ -45,6 +46,9 @@ If the split does not occur at a new line, the simple chunker
 
 	err = chunker.ChunkFiles()
 	require.NoError(t, err)
+
+
+	fmt.Printf("tgao go 2 %s ", chunker.chunks)
 
 	result := slices.Collect(chunker.Chunks())
 

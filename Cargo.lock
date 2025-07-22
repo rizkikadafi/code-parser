@@ -474,6 +474,7 @@ dependencies = [
  "ast-grep-language",
  "criterion",
  "flamegraph",
+ "parser-core",
 ]
 
 [[package]]
@@ -1865,6 +1866,7 @@ version = "0.7.0"
 dependencies = [
  "cbindgen",
  "chunker",
+ "parser-core",
 ]
 
 [[package]]

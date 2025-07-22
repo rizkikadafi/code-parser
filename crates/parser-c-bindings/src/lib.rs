@@ -23,7 +23,7 @@ pub struct CChunk {
     pub length: usize,           // Calculated as end_byte - start_byte
     pub content: CStringSlice,   // Points directly into source code
     pub file_path: CStringSlice, // Points directly into file_path input
-    pub language: i32,           // -1 for None, or enum value
+    pub language: CStringSlice,
 }
 
 #[repr(C)]
@@ -158,6 +158,7 @@ pub unsafe extern "C" fn chunker_chunk_files(
     chunks: *mut CChunkArray,
     error: *mut CStringSlice,
 ) -> c_int {
+    println!("tgao rust 01");
     if chunker.is_null() || files.is_null() || chunks.is_null() || files_count == 0 {
         return CHUNKER_ERROR_NULL_POINTER;
     }
@@ -271,12 +272,8 @@ pub unsafe extern "C" fn chunker_enumerate_chunks(
     unsafe {
         let chunk_array = &mut *(chunks as *mut Vec<Chunk>);
 
+        println!("tgao 6 rust {}", chunk_array.len());
         for chunk in chunk_array {
-            let language_id = match &chunk.language {
-                Some(lang) => *lang as i32,
-                None => -1,
-            };
-
             let result = yield_fn(
                 &CChunk {
                     start_byte: chunk.start_byte,
@@ -290,7 +287,10 @@ pub unsafe extern "C" fn chunker_enumerate_chunks(
                         ptr: chunk.file_path.as_ptr() as *const c_char,
                         len: chunk.file_path.len(),
                     },
-                    language: language_id,
+                    language: CStringSlice {
+                        ptr: chunk.language.as_ptr() as *const c_char,
+                        len: chunk.language.len(),
+                    },
                 },
                 data,
             );
