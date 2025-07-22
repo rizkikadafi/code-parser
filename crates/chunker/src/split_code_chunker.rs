@@ -17,6 +17,68 @@ pub struct SplitCodeChunker {
     fallback: Option<Box<dyn FileChunker>>,
 }
 
+// Create constants for each ast_grep_language::SupportLang variant
+// We use the const here as a fallback because parser_core::SupportedLanguage
+// does not support all ast_grep_language::SupportLang yet
+const LANG_BASH: &str = "bash";
+const LANG_C: &str = "c";
+const LANG_CPP: &str = "cpp";
+const LANG_CSHARP: &str = "csharp";
+const LANG_CSS: &str = "css";
+const LANG_GO: &str = "go";
+const LANG_ELIXIR: &str = "elixir";
+const LANG_HASKELL: &str = "haskell";
+const LANG_HTML: &str = "html";
+const LANG_JAVA: &str = "java";
+const LANG_JAVASCRIPT: &str = "javascript";
+const LANG_JSON: &str = "json";
+const LANG_KOTLIN: &str = "kotlin";
+const LANG_LUA: &str = "lua";
+const LANG_NIX: &str = "nix";
+const LANG_PHP: &str = "php";
+const LANG_PYTHON: &str = "python";
+const LANG_RUBY: &str = "ruby";
+const LANG_RUST: &str = "rust";
+const LANG_SCALA: &str = "scala";
+const LANG_SOLIDITY: &str = "solidity";
+const LANG_SWIFT: &str = "swift";
+const LANG_TSX: &str = "tsx";
+const LANG_TYPESCRIPT: &str = "typescript";
+const LANG_YAML: &str = "yaml";
+
+// Helper function to get the const string for a ast_grep_language::SupportLang
+const fn support_lang_to_str(lang: SupportLang) -> &'static str {
+    match lang {
+        SupportLang::Bash => LANG_BASH,
+        SupportLang::C => LANG_C,
+        SupportLang::Cpp => LANG_CPP,
+        SupportLang::CSharp => LANG_CSHARP,
+        SupportLang::Css => LANG_CSS,
+        SupportLang::Go => LANG_GO,
+        SupportLang::Elixir => LANG_ELIXIR,
+        SupportLang::Haskell => LANG_HASKELL,
+        SupportLang::Html => LANG_HTML,
+        SupportLang::Java => LANG_JAVA,
+        SupportLang::JavaScript => LANG_JAVASCRIPT,
+        SupportLang::Json => LANG_JSON,
+        SupportLang::Kotlin => LANG_KOTLIN,
+        SupportLang::Lua => LANG_LUA,
+        SupportLang::Nix => LANG_NIX,
+        SupportLang::Php => LANG_PHP,
+        SupportLang::Python => LANG_PYTHON,
+        SupportLang::Ruby => LANG_RUBY,
+        SupportLang::Rust => LANG_RUST,
+        SupportLang::Scala => LANG_SCALA,
+        SupportLang::Solidity => LANG_SOLIDITY,
+        SupportLang::Swift => LANG_SWIFT,
+        SupportLang::Tsx => LANG_TSX,
+        SupportLang::TypeScript => LANG_TYPESCRIPT,
+        SupportLang::Yaml => LANG_YAML,
+        // Add more cases as needed
+        _ => "",
+    }
+}
+
 impl SplitCodeChunker {
     pub fn new(max_chunk_size: usize) -> Self {
         Self {
@@ -63,7 +125,7 @@ impl SplitCodeChunker {
                     for c in target.iter_mut().skip(n) {
                         c.start_byte += start_split.position;
                         c.end_byte += start_split.position;
-                        c.language = Some(*root.lang());
+                        c.language = support_lang_to_str(*root.lang());
                     }
 
                     start_split = split.clone();
@@ -76,9 +138,8 @@ impl SplitCodeChunker {
                     start_byte: start_split.position,
                     end_byte: last_split.position,
                     content: &file.source_code[start_split.position..last_split.position],
-                    language: Some(*root.lang()),
+                    language: support_lang_to_str(*root.lang()),
                 };
-
                 target.push(chunk);
 
                 start_split = last_split;
@@ -98,7 +159,7 @@ impl SplitCodeChunker {
                 start_byte: start_split.position,
                 end_byte: file.source_code.len(),
                 content: &file.source_code[start_split.position..file.source_code.len()],
-                language: Some(*root.lang()),
+                language: support_lang_to_str(*root.lang()),
             };
 
             target.push(last_chunk);
@@ -232,8 +293,6 @@ impl FileChunker for SplitCodeChunker {
 
 #[cfg(test)]
 mod tests {
-    use ast_grep_language::{Python, Ruby, Rust};
-
     use crate::size_chunker::SizeChunker;
 
     use super::*;
@@ -244,11 +303,7 @@ mod tests {
         SplitCodeChunker::new(TEST_CHUNK_SIZE)
     }
 
-    fn assert_complete_chunks(
-        chunks: Vec<Chunk>,
-        source_code: &str,
-        language: Option<SupportLang>,
-    ) {
+    fn assert_complete_chunks(chunks: Vec<Chunk>, source_code: &str, language: &str) {
         assert!(!chunks.is_empty());
 
         let mut reconstructed = String::from("");
@@ -300,7 +355,7 @@ mod tests {
         let result = chunker.chunk_file(&mut chunks, &file);
 
         assert!(result.is_ok());
-        assert_complete_chunks(chunks, file.source_code, None);
+        assert_complete_chunks(chunks, file.source_code, "");
     }
 
     #[test]
@@ -338,7 +393,7 @@ mod tests {
         let result = chunker.chunk_file(&mut chunks, &file);
 
         assert!(result.is_ok());
-        assert_complete_chunks(chunks, file.source_code, Some(Rust.into()));
+        assert_complete_chunks(chunks, file.source_code, "rust");
     }
 
     #[test]
@@ -357,7 +412,7 @@ fn main() {
         let result = chunker.chunk_file(&mut chunks, &file);
 
         assert!(result.is_ok());
-        assert_complete_chunks(chunks, file.source_code, Some(Rust.into()));
+        assert_complete_chunks(chunks, file.source_code, "rust");
     }
 
     #[test]
@@ -380,7 +435,7 @@ end
         let result = chunker.chunk_file(&mut chunks, &file);
 
         assert!(result.is_ok());
-        assert_complete_chunks(chunks, file.source_code, Some(Ruby.into()));
+        assert_complete_chunks(chunks, file.source_code, "ruby");
     }
 
     #[test]
@@ -401,6 +456,6 @@ if __name__ == "__main__":
         let result = chunker.chunk_file(&mut chunks, &file);
 
         assert!(result.is_ok());
-        assert_complete_chunks(chunks, file.source_code, Some(Python.into()));
+        assert_complete_chunks(chunks, file.source_code, "python");
     }
 }

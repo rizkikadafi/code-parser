@@ -1,12 +1,10 @@
-use ast_grep_language::SupportLang;
-
 #[derive(Debug, Clone)]
 pub struct Chunk<'a> {
     pub file_path: &'a str,
     pub start_byte: usize,
     pub end_byte: usize,
     pub content: &'a str,
-    pub language: Option<SupportLang>,
+    pub language: &'a str,
 }
 
 #[derive(Debug)]
