@@ -720,4 +720,46 @@ mod tests {
             "Value class with property",
         );
     }
+
+    #[test]
+    fn test_ignores_uncallable_lambdas() {
+        test_definition_extraction(
+            r#"
+            class Runner(val run: () -> Unit)
+
+            fun main() {
+                Runner(fun() {
+                    class C {}
+                    interface I {}
+                    fun f() {}
+                    val v = 1
+                })
+
+                Runner({
+                    class C {}
+                    interface I {}
+                    fun f() {}
+                    val v = 1
+                })
+            }
+
+            fun foo() {
+                val x = listOf(1, 2, 3).map { it * 2 }
+                val y = { z: Int -> z + 1 }
+                val result = y(5)
+            }
+            "#,
+            vec![
+                ("Runner", KotlinDefinitionType::Class, "Runner"),
+                ("<init>", KotlinDefinitionType::Constructor, "Runner.<init>"),
+                ("run", KotlinDefinitionType::Property, "Runner.run"),
+                ("main", KotlinDefinitionType::Function, "main"),
+                ("foo", KotlinDefinitionType::Function, "foo"),
+                ("x", KotlinDefinitionType::Property, "foo.x"),
+                ("y", KotlinDefinitionType::Lambda, "foo.y"),
+                ("result", KotlinDefinitionType::Property, "foo.result"),
+            ],
+            "Ignores lambdas that can't be referenced (e.g., map { ... })",
+        );
+    }
 }
