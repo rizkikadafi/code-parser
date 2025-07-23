@@ -195,10 +195,11 @@ pub unsafe extern "C" fn chunker_chunk_files(
                 };
 
                 let c_error = CString::new(error_message).unwrap();
+                let len = c_error.as_bytes().len();
 
                 *error = CStringSlice {
-                    ptr: c_error.clone().into_raw(),
-                    len: c_error.as_bytes().len(),
+                    ptr: c_error.into_raw(),
+                    len,
                 };
 
                 return CHUNKER_ERROR_CHUNKING_FAILED;
