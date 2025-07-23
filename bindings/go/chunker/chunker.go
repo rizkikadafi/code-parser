@@ -112,19 +112,21 @@ func (c *Chunker) AddFile(filePath, sourceCode string) {
 }
 
 func (c *Chunker) ChunkFiles() error {
-        if len(c.files) == 0 {
-            return nil
-        }
+	if len(c.files) == 0 {
+		return nil
+	}
 
+	var errStringSlice C.CStringSlice
 	result := C.chunker_chunk_files(
 		c.chunker,
 		&c.files[0],
 		C.size_t(len(c.files)),
 		c.chunks,
+		&errStringSlice,
 	)
 
 	if result != C.CHUNKER_SUCCESS {
-		return fmt.Errorf("chunking failed")
+		return fmt.Errorf("chunking failed with status %d: %s", result, stringSliceToGo(errStringSlice))
 	}
 
 	return nil
