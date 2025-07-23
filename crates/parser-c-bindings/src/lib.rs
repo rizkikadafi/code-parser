@@ -1,5 +1,5 @@
 use chunker::{Chunk, File, FileChunker, SizeChunker, SplitCodeChunker};
-use std::cell::RefCell;
+use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
 use std::ptr;
 use std::slice;
@@ -54,10 +54,6 @@ pub const CHUNKER_ERROR_CHUNKING_FAILED: c_int = -3;
 
 // Language IDs
 pub const LANGUAGE_NONE: c_int = -1;
-
-thread_local! {
-    static LAST_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
-}
 
 /// Creates a new SplitCodeChunker with fallback
 ///
@@ -159,6 +155,7 @@ pub unsafe extern "C" fn chunker_chunk_files(
     files: *const CFile,
     files_count: usize,
     chunks: *mut CChunkArray,
+    error: *mut CStringSlice,
 ) -> c_int {
     if chunker.is_null() || files.is_null() || chunks.is_null() || files_count == 0 {
         return CHUNKER_ERROR_NULL_POINTER;
@@ -197,7 +194,13 @@ pub unsafe extern "C" fn chunker_chunk_files(
                     _ => String::from("Unknown error"),
                 };
 
-                LAST_ERROR.with(|prev| *prev.borrow_mut() = Some(error_message));
+                let c_error = CString::new(error_message).unwrap();
+
+                *error = CStringSlice {
+                    ptr: c_error.clone().into_raw(),
+                    len: c_error.as_bytes().len(),
+                };
+
                 return CHUNKER_ERROR_CHUNKING_FAILED;
             }
         }
@@ -312,28 +315,4 @@ pub unsafe extern "C" fn chunker_free_chunks(chunks: *mut CChunkArray) {
     unsafe {
         let _ = Box::from_raw(chunks as *mut Vec<Chunk>);
     }
-}
-
-/// Returns the last error message
-///
-///
-/// # Safety
-/// The caller must ensure that:
-/// - The returned CStringSlice is valid until the next call to this function
-/// - The returned CStringSlice points to a static buffer and should not be freed
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn chunker_last_error_message() -> CStringSlice {
-    let last_error = LAST_ERROR.with(|error| error.borrow().clone());
-    let last_error_cstr = match last_error {
-        Some(error) => std::ffi::CString::new(error).unwrap(),
-        None => std::ffi::CString::new(String::from("No error recorded.")).unwrap(),
-    };
-
-    let ptr = last_error_cstr.as_ptr();
-    let len = last_error_cstr.as_bytes().len();
-
-    // Ensure the CString is not dropped while we return the pointer
-    std::mem::forget(last_error_cstr);
-
-    CStringSlice { ptr, len }
 }
