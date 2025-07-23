@@ -1,4 +1,5 @@
 use chunker::{Chunk, File, FileChunker, SizeChunker, SplitCodeChunker};
+use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
 use std::ptr;
 use std::slice;
@@ -155,6 +156,7 @@ pub unsafe extern "C" fn chunker_chunk_files(
     files: *const CFile,
     files_count: usize,
     chunks: *mut CChunkArray,
+    error: *mut CStringSlice,
 ) -> c_int {
     if chunker.is_null() || files.is_null() || chunks.is_null() || files_count == 0 {
         return CHUNKER_ERROR_NULL_POINTER;
@@ -186,11 +188,21 @@ pub unsafe extern "C" fn chunker_chunk_files(
                 source_code,
             };
 
-            if chunker_wrapper
-                .inner
-                .chunk_file(chunk_array, &file)
-                .is_err()
-            {
+            let result = chunker_wrapper.inner.chunk_file(chunk_array, &file);
+            if result.is_err() {
+                let error_message = match result {
+                    Err(e) => e.to_string(),
+                    _ => String::from("Unknown error"),
+                };
+
+                let c_error = CString::new(error_message).unwrap();
+                let len = c_error.as_bytes().len();
+
+                *error = CStringSlice {
+                    ptr: c_error.into_raw(),
+                    len,
+                };
+
                 return CHUNKER_ERROR_CHUNKING_FAILED;
             }
         }
