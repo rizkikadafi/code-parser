@@ -10,6 +10,8 @@ use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+type ScopeStack = Vec<FQNPart>;
+
 /// FQN indexing and computation functionality for JS/TS
 /// This handles the core logic for building FQN maps from AST traversal
 /// Returns a tuple of (js_node_fqn_map) where:
@@ -18,28 +20,43 @@ pub fn build_fqn_and_node_indices<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
 ) -> TypeScriptNodeFqnMap<'a> {
     let mut node_fqn_map = HashMap::new();
-    let mut initial_scope: Vec<FQNPart> = Vec::new(); // Start with empty scope
+    let mut current_scope: ScopeStack = Vec::new(); // Start with empty scope
 
-    compute_fqns_and_index_recursive(&ast.root(), &mut initial_scope, &mut node_fqn_map);
+    // Stack of nodes to process
+    let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = vec![];
+    stack.push(Some(ast.root()));
+
+    while let Some(node_option) = stack.pop() {
+        if let Some(node) = node_option {
+            let children: Vec<_> = node.children().collect();
+            stack.reserve(children.len());
+
+            if let Some(new_scope) = process_node(node, &mut current_scope, &mut node_fqn_map) {
+                current_scope.push(new_scope);
+                stack.push(None); // Sentinel indicating end of scope
+            }
+
+            // Push children in reverse order to maintain left-to-right traversal
+            for child in children.into_iter().rev() {
+                stack.push(Some(child));
+            }
+        } else {
+            // Sentinel found - pop from scope stack
+            current_scope.pop();
+        }
+    }
 
     node_fqn_map
 }
 
-/// Recursive function to compute FQNs with metadata and build node index
-/// This is the core traversal algorithm that builds the FQN map by walking the AST
-fn compute_fqns_and_index_recursive<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
-    current_scope: &mut Vec<FQNPart>,
+/// Process a node and returns the FQN part if the node creates a scope
+fn process_node<'a>(
+    node: Node<'a, StrDoc<SupportLang>>,
+    current_scope: &mut ScopeStack,
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
-) {
-    // 1. Index all nodes by byte range
-    // let node_range = (node.range().start, node.range().end);
-
+) -> Option<FQNPart> {
     let node_kind = node.kind();
-    let mut is_new_scope = false;
-    let mut new_scope_part: Option<FQNPart> = None;
 
-    // 2. Check if node is a definition and compute its FQN with metadata
     match node_kind.as_ref() {
         // Handle anonymous classes with a name assignment E.g with `const foo = class {}`
         "class" => {
@@ -54,12 +71,11 @@ fn compute_fqns_and_index_recursive<'a>(
                 };
 
                 if let Some(name_node) = name_node {
-                    is_new_scope = true;
                     let def_type =
                         TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
-                    new_scope_part = handle_named_declaration(
+                    return handle_named_declaration(
                         &name_node,
-                        node,
+                        &node,
                         def_type,
                         current_scope,
                         node_fqn_map,
@@ -77,10 +93,9 @@ fn compute_fqns_and_index_recursive<'a>(
             if let Some(name_node) = node.field("name") {
                 let def_type =
                     TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
-                is_new_scope = true;
-                new_scope_part = handle_named_declaration(
+                return handle_named_declaration(
                     &name_node,
-                    node,
+                    &node,
                     def_type,
                     current_scope,
                     node_fqn_map,
@@ -102,10 +117,9 @@ fn compute_fqns_and_index_recursive<'a>(
                 if let Some(name_node) = name_node {
                     let def_type =
                         TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
-                    is_new_scope = true;
-                    new_scope_part = handle_named_declaration(
+                    return handle_named_declaration(
                         &name_node,
-                        node,
+                        &node,
                         def_type,
                         current_scope,
                         node_fqn_map,
@@ -119,10 +133,9 @@ fn compute_fqns_and_index_recursive<'a>(
             if let Some(name_node) = node.field("name") {
                 let def_type =
                     TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
-                is_new_scope = true;
-                new_scope_part = handle_named_declaration(
+                return handle_named_declaration(
                     &name_node,
-                    node,
+                    &node,
                     def_type,
                     current_scope,
                     node_fqn_map,
@@ -156,22 +169,7 @@ fn compute_fqns_and_index_recursive<'a>(
         _ => {}
     }
 
-    // 3. Push new scope part BEFORE recursing children
-    if is_new_scope {
-        if let Some(scope_part) = new_scope_part {
-            current_scope.push(scope_part);
-        }
-    }
-
-    // 4. Recurse into children
-    for child in node.children() {
-        compute_fqns_and_index_recursive(&child, current_scope, node_fqn_map);
-    }
-
-    // 5. Pop scope part AFTER recursing children
-    if is_new_scope {
-        current_scope.pop();
-    }
+    None
 }
 
 fn compute_metadata<'a>(
@@ -218,7 +216,6 @@ fn handle_named_declaration<'a>(
     let name_range = node_to_range(name_node);
     node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
 
-    // Always return true to indicate a new scope part
     Some(new_part)
 }
 
