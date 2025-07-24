@@ -4,13 +4,16 @@ use crate::parser::ParseResult;
 use crate::rules::MatchWithNodes;
 use crate::typescript::definitions::find_definitions;
 use crate::typescript::fqn::build_fqn_and_node_indices;
-use crate::typescript::types::TypeScriptDefinitionType;
+use crate::typescript::imports::find_imports;
+use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptImportType};
 
 pub const TS_FQN_SEPARATOR: &str = "::";
 
 /// Type aliases for Typescript-specific analyzer and analysis result
-pub type TypeScriptAnalyzer = Analyzer<Fqn<FQNPart>, TypeScriptDefinitionType>;
-pub type TypeScriptAnalysisResult = AnalysisResult<Fqn<FQNPart>, TypeScriptDefinitionType>;
+pub type TypeScriptAnalyzer =
+    Analyzer<Fqn<FQNPart>, TypeScriptDefinitionType, TypeScriptImportType>;
+pub type TypeScriptAnalysisResult =
+    AnalysisResult<Fqn<FQNPart>, TypeScriptDefinitionType, TypeScriptImportType>;
 
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
@@ -21,7 +24,7 @@ impl TypeScriptAnalyzer {
     ) -> crate::Result<TypeScriptAnalysisResult> {
         let ts_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
         let definitions = find_definitions(matches, &ts_node_fqn_map);
-        let imports = Vec::new();
+        let imports = find_imports(matches, &ts_node_fqn_map);
 
         Ok(TypeScriptAnalysisResult {
             definitions,

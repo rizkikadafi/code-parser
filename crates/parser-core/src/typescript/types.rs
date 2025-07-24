@@ -7,6 +7,8 @@ use ast_grep_language::SupportLang;
 
 use crate::definitions::DefinitionInfo;
 use crate::fqn::{FQNPart, Fqn};
+use crate::imports::ImportTypeInfo;
+use crate::imports::ImportedSymbolInfo;
 use crate::utils::Range;
 
 // typescript/fqn.rs
@@ -112,6 +114,49 @@ impl TypeScriptDefinitionType {
             "internal_module" => Some(TypeScriptDefinitionType::Namespace),
             "enum_declaration" => Some(TypeScriptDefinitionType::Enum),
             _ => None,
+        }
+    }
+}
+
+// Import types
+
+/// Represents a TypeScript/JS import found in the code
+pub type TypeScriptImportedSymbolInfo = ImportedSymbolInfo<TypeScriptImportType, Fqn<FQNPart>>;
+
+/// Types of imported symbols that can be found in TypeScript/JavaScript code
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum TypeScriptImportType {
+    DefaultImport,       // import React from 'react'
+    NamedImport,         // import { useState } from 'react'
+    AliasedImport,       // import { Component as ReactComponent } from 'react'
+    NamespaceImport,     // import * as React from 'react'
+    SideEffectImport,    // import 'reflect-metadata'
+    MixedImport,         // import React, { useState } from 'react'
+    TypeOnlyImport,      // import type { FC } from 'react'
+    RequireImport,       // const fs = require('fs')
+    DestructuredRequire, // const { readFile } = require('fs')
+    AliasedRequire,      // const { readFile: fsRead } = require('fs')
+    RequireSideEffect,   // require('reflect-metadata')
+    DynamicImport,       // await import('module')
+    ReExport,            // export { Component } from 'react'
+}
+
+impl ImportTypeInfo for TypeScriptImportType {
+    fn as_str(&self) -> &str {
+        match self {
+            TypeScriptImportType::DefaultImport => "DefaultImport",
+            TypeScriptImportType::NamedImport => "NamedImport",
+            TypeScriptImportType::AliasedImport => "AliasedImport",
+            TypeScriptImportType::NamespaceImport => "NamespaceImport",
+            TypeScriptImportType::SideEffectImport => "SideEffectImport",
+            TypeScriptImportType::MixedImport => "MixedImport",
+            TypeScriptImportType::TypeOnlyImport => "TypeOnlyImport",
+            TypeScriptImportType::RequireImport => "RequireImport",
+            TypeScriptImportType::DestructuredRequire => "DestructuredRequire",
+            TypeScriptImportType::AliasedRequire => "AliasedRequire",
+            TypeScriptImportType::RequireSideEffect => "RequireSideEffect",
+            TypeScriptImportType::DynamicImport => "DynamicImport",
+            TypeScriptImportType::ReExport => "ReExport",
         }
     }
 }

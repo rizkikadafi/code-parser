@@ -3,9 +3,12 @@ use ast_grep_config::RuleConfig;
 use ast_grep_language::SupportLang;
 use std::{collections::HashMap, sync::LazyLock};
 
+const RULES_SEPARATOR: &str = "\n---\n";
 pub const DEFINITIONS_YAML: &str = include_str!("./rules/definitions.yaml");
+pub const IMPORTS_YAML: &str = include_str!("./rules/imports.yaml");
 
-pub static TYPESCRIPT_RULES: LazyLock<String> = LazyLock::new(|| format!("{DEFINITIONS_YAML}\n"));
+pub static TYPESCRIPT_RULES: LazyLock<String> =
+    LazyLock::new(|| [DEFINITIONS_YAML, IMPORTS_YAML].join(RULES_SEPARATOR));
 
 pub static RULES_CONFIG: LazyLock<Vec<RuleConfig<SupportLang>>> =
     LazyLock::new(|| load_rules_from_yaml(&TYPESCRIPT_RULES, SupportedLanguage::TypeScript));
