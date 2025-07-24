@@ -3,7 +3,7 @@ use anyhow::{Context, Result, anyhow};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use toml::Value;
+use toml::{Value, from_str};
 use tracing::{error, info, warn};
 
 struct FlamegraphSetupInfo {
@@ -82,8 +82,7 @@ fn prepare_flamegraph_run(package_name: &str) -> Result<Option<FlamegraphSetupIn
             package_cargo_toml_path.display()
         )
     })?;
-    let toml_value = cargo_toml_content
-        .parse::<Value>()
+    let toml_value = from_str::<Value>(&cargo_toml_content)
         .with_context(|| "Failed to parse package Cargo.toml")?;
 
     let flamegraph_benches = get_bench_targets(&toml_value, package_name, |path| {
