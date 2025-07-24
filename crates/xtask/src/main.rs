@@ -8,7 +8,7 @@ use clap::Parser;
 use criterion::run_criterion;
 use ignore::WalkBuilder;
 use std::sync::Mutex;
-use toml::Value;
+use toml::{Value, from_str};
 use tracing::{error, info};
 mod utils;
 use artifacts::fetcher::GitLabArtifactFetcher;
@@ -180,7 +180,7 @@ fn check_versions() -> anyhow::Result<()> {
                             }
                         };
 
-                        let toml_value = match cargo_toml_content.parse::<Value>() {
+                        let toml_value = match from_str::<Value>(&cargo_toml_content) {
                             Ok(value) => value,
                             Err(e) => {
                                 errors.lock().unwrap().push(anyhow!(e).context(format!(
