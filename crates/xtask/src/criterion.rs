@@ -3,7 +3,7 @@ use anyhow::{Context, Result, anyhow};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use toml::Value;
+use toml::{Value, from_str};
 use tracing::{info, warn};
 
 struct BenchmarkPaths {
@@ -129,8 +129,7 @@ fn get_criterion_benches_from_package_toml(
             package_cargo_toml_path.display()
         )
     })?;
-    let toml_value = cargo_toml_content
-        .parse::<Value>()
+    let toml_value = from_str::<Value>(&cargo_toml_content)
         .with_context(|| "Failed to parse package Cargo.toml")?;
 
     get_bench_targets(&toml_value, package_name, |path| {
