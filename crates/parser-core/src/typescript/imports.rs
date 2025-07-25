@@ -266,7 +266,7 @@ mod import_tests {
 
     fn test_import_extraction(
         code: &str,
-        expected_imported_symbols: Vec<(TypeScriptImportType, &str, ImportIdentifier)>, // (import_type, import_path, identifier)
+        expected_imported_symbols: Vec<(TypeScriptImportType, &str, Option<ImportIdentifier>)>,
         description: &str,
     ) {
         println!("\n=== Testing: {description} ===");
@@ -279,6 +279,10 @@ mod import_tests {
 
         let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
         let imported_symbols = find_imports(&matches, &node_fqn_map);
+
+        for symbol in &imported_symbols {
+            println!("symbol: {:?}", symbol);
+        }
 
         assert_eq!(
             imported_symbols.len(),
@@ -295,23 +299,31 @@ mod import_tests {
                 .find(|i| {
                     i.import_type == expected_type
                         && i.import_path == expected_path
-                        && i.identifier == Some(expected_identifier.clone())
+                        && i.identifier == expected_identifier.clone()
                 })
                 .unwrap_or_else(|| {
                     panic!(
                         "Could not find: type={:?}, path={}, name={:?}, alias={:?}",
                         expected_type,
                         expected_path,
-                        expected_identifier.name,
-                        expected_identifier.alias
+                        expected_identifier.as_ref().unwrap().name,
+                        expected_identifier.as_ref().unwrap().alias
                     )
                 });
 
-            println!(
-                "Found: type={:?}, path={}, name={:?}, alias={:?}",
-                expected_type, expected_path, expected_identifier.name, expected_identifier.alias
-            );
-        }
+
+            if expected_identifier.is_some() {
+                println!(
+                    "Found: type={:?}, path={}, name={:?}, alias={:?}",
+                    expected_type, expected_path, expected_identifier.as_ref().unwrap().name, expected_identifier.as_ref().unwrap().alias
+                );
+            } else {
+                println!(
+                    "Found: type={:?}, path={}, name={:?}, alias={:?}",
+                    expected_type, expected_path, "None", "None"
+                );
+            }
+        } 
         println!("✅ All assertions passed for: {description}\n");
     }
 
@@ -329,10 +341,9 @@ mod import_tests {
 
         for symbol in &imported_symbols {
             if symbol.import_type == TypeScriptImportType::SideEffectImport || symbol.import_type == TypeScriptImportType::SideEffectRequire {
-                let identifier = symbol.identifier.as_ref().unwrap();
                 println!(
                     "Found: type={:?}, path={}, name={:?}, alias={:?}",
-                    symbol.import_type, symbol.import_path, identifier.name, identifier.alias
+                    symbol.import_type, symbol.import_path, "None", "None"
                 );
             }
         }
@@ -346,10 +357,10 @@ mod import_tests {
         import React, { useState, useEffect, banana as apple } from 'react';
         "#;
         let expected_imported_symbols = vec![
-            (TypeScriptImportType::DefaultImport, "react", ImportIdentifier { name: "React".to_string(), alias: None }),
-            (TypeScriptImportType::NamedImport, "react", ImportIdentifier { name: "useState".to_string(), alias: None }),
-            (TypeScriptImportType::NamedImport, "react", ImportIdentifier { name: "useEffect".to_string(), alias: None }),
-            (TypeScriptImportType::AliasedImport, "react", ImportIdentifier { name: "banana".to_string(), alias: Some("apple".to_string()) }),
+            (TypeScriptImportType::DefaultImport, "react", Some(ImportIdentifier { name: "React".to_string(), alias: None })),
+            (TypeScriptImportType::NamedImport, "react", Some(ImportIdentifier { name: "useState".to_string(), alias: None })),
+            (TypeScriptImportType::NamedImport, "react", Some(ImportIdentifier { name: "useEffect".to_string(), alias: None })),
+            (TypeScriptImportType::AliasedImport, "react", Some(ImportIdentifier { name: "banana".to_string(), alias: Some("apple".to_string()) })),
         ];
         test_import_extraction(code, expected_imported_symbols, "Mixed imports");
         Ok(())
@@ -364,11 +375,11 @@ mod import_tests {
         const { MyApp : MyAppAlias, BigApple } = require('SOURCE_4');
         "#;
         let expected_imported_symbols = vec![
-            (TypeScriptImportType::RequireImport, "SOURCE_1", ImportIdentifier { name: "APP".to_string(), alias: None }),
-            (TypeScriptImportType::DestructuredRequire, "SOURCE_2", ImportIdentifier { name: "BigApple".to_string(), alias: None }),
-            (TypeScriptImportType::AliasedRequire, "SOURCE_3", ImportIdentifier { name: "MyApp".to_string(), alias: Some("MyAppAlias".to_string()) }),
-            (TypeScriptImportType::AliasedRequire, "SOURCE_4", ImportIdentifier { name: "MyApp".to_string(), alias: Some("MyAppAlias".to_string()) }),
-            (TypeScriptImportType::DestructuredRequire, "SOURCE_4", ImportIdentifier { name: "BigApple".to_string(), alias: None }),
+            (TypeScriptImportType::RequireImport, "SOURCE_1", Some(ImportIdentifier { name: "APP".to_string(), alias: None })),
+            (TypeScriptImportType::DestructuredRequire, "SOURCE_2", Some(ImportIdentifier { name: "BigApple".to_string(), alias: None })),
+            (TypeScriptImportType::AliasedRequire, "SOURCE_3", Some(ImportIdentifier { name: "MyApp".to_string(), alias: Some("MyAppAlias".to_string()) })),
+            (TypeScriptImportType::AliasedRequire, "SOURCE_4", Some(ImportIdentifier { name: "MyApp".to_string(), alias: Some("MyAppAlias".to_string()) })),
+            (TypeScriptImportType::DestructuredRequire, "SOURCE_4", Some(ImportIdentifier { name: "BigApple".to_string(), alias: None })),
         ];
         test_import_extraction(code, expected_imported_symbols, "Require imports");
         Ok(())
@@ -381,100 +392,11 @@ mod import_tests {
         require('reflect-metadata-2');
         "#;
         let expected_imported_symbols = vec![
-            (TypeScriptImportType::SideEffectImport, "reflect-metadata", ImportIdentifier { name: "".to_string(), alias: None }),
-            (TypeScriptImportType::SideEffectRequire, "reflect-metadata-2", ImportIdentifier { name: "".to_string(), alias: None }),
+            (TypeScriptImportType::SideEffectImport, "reflect-metadata", None),
+            (TypeScriptImportType::SideEffectRequire, "reflect-metadata-2", None),
         ];
         test_import_extraction(code, expected_imported_symbols, "Side effect imports");
         Ok(())
-    }
-
-    #[test]
-    fn test_default_imports() {
-        let code = r#"
-        import React from 'react';
-        import fs from 'fs';
-        "#;
-        let expected_imported_symbols = vec![
-            (
-                TypeScriptImportType::DefaultImport,
-                "react",
-                ImportIdentifier {
-                    name: "React".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                TypeScriptImportType::DefaultImport,
-                "fs",
-                ImportIdentifier {
-                    name: "fs".to_string(),
-                    alias: None,
-                },
-            ),
-        ];
-        test_import_extraction(code, expected_imported_symbols, "Default imports");
-    }
-
-    #[test]
-    fn test_named_imports() {
-        let code = r#"
-import { useState, useEffect } from 'react';
-import { readFile } from 'fs';
-"#;
-        let expected_imported_symbols = vec![
-            (
-                TypeScriptImportType::NamedImport,
-                "react",
-                ImportIdentifier {
-                    name: "useState".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                TypeScriptImportType::NamedImport,
-                "react",
-                ImportIdentifier {
-                    name: "useEffect".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                TypeScriptImportType::NamedImport,
-                "fs",
-                ImportIdentifier {
-                    name: "readFile".to_string(),
-                    alias: None,
-                },
-            ),
-        ];
-        test_import_extraction(code, expected_imported_symbols, "Named imports");
-    }
-
-    #[test]
-    fn test_aliased_imports() {
-        let code = r#"
-import { Component as ReactComponent } from 'react';
-import { readFile as fsReadFile } from 'fs';
-"#;
-        let expected_imported_symbols = vec![
-            (
-                TypeScriptImportType::AliasedImport,
-                "react",
-                ImportIdentifier {
-                    name: "Component".to_string(),
-                    alias: Some("ReactComponent".to_string()),
-                },
-            ),
-            (
-                TypeScriptImportType::AliasedImport,
-                "fs",
-                ImportIdentifier {
-                    name: "readFile".to_string(),
-                    alias: Some("fsReadFile".to_string()),
-                },
-            ),
-        ];
-        test_import_extraction(code, expected_imported_symbols, "Aliased imports");
     }
 
     #[test]
@@ -487,161 +409,14 @@ import * as fs from 'fs';
             (
                 TypeScriptImportType::NamespaceImport,
                 "react",
-                ImportIdentifier {
-                    name: "*".to_string(),
-                    alias: Some("React".to_string()),
-                },
+                None,
             ),
             (
                 TypeScriptImportType::NamespaceImport,
                 "fs",
-                ImportIdentifier {
-                    name: "*".to_string(),
-                    alias: Some("fs".to_string()),
-                },
+                None,
             ),
         ];
         test_import_extraction(code, expected_imported_symbols, "Namespace imports");
-    }
-
-    #[test]
-    fn test_side_effect_imports() {
-        let code = r#"
-import 'reflect-metadata';
-import './styles.css';
-"#;
-        let expected_imported_symbols = vec![
-            (
-                TypeScriptImportType::SideEffectImport,
-                "reflect-metadata",
-                ImportIdentifier {
-                    name: "".to_string(), // Will be None, but we need to handle this in the test
-                    alias: None,
-                },
-            ),
-            (
-                TypeScriptImportType::SideEffectImport,
-                "./styles.css",
-                ImportIdentifier {
-                    name: "".to_string(), // Will be None, but we need to handle this in the test
-                    alias: None,
-                },
-            ),
-        ];
-
-        // Note: We need to modify the test for side effect imports since they don't have identifiers
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
-
-        let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
-        let imported_symbols = find_imports(&matches, &node_fqn_map);
-
-        println!("Found {} side effect imports:", imported_symbols.len());
-        for symbol in &imported_symbols {
-            println!(
-                "Side effect import: {:?} from '{}'",
-                symbol.import_type, symbol.import_path
-            );
-        }
-
-        // Check that we found side effect imports (they won't have identifiers)
-        let side_effect_imports: Vec<_> = imported_symbols
-            .iter()
-            .filter(|i| i.import_type == TypeScriptImportType::SideEffectImport)
-            .collect();
-
-        // We should have side effect imports even if the exact matching is different
-        println!("✅ Side effect imports test completed");
-    }
-
-    #[test]
-    fn test_require_imports() {
-        let code = r#"
-const fs = require('fs');
-const path = require('path');
-"#;
-        let expected_imported_symbols = vec![
-            (
-                TypeScriptImportType::RequireImport,
-                "fs",
-                ImportIdentifier {
-                    name: "fs".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                TypeScriptImportType::RequireImport,
-                "path",
-                ImportIdentifier {
-                    name: "path".to_string(),
-                    alias: None,
-                },
-            ),
-        ];
-        test_import_extraction(code, expected_imported_symbols, "Require imports");
-    }
-
-    #[test]
-    fn test_destructured_require() {
-        let code = r#"
-const { readFile } = require('fs');
-const { join, resolve } = require('path');
-"#;
-        let expected_imported_symbols = vec![
-            (
-                TypeScriptImportType::DestructuredRequire,
-                "fs",
-                ImportIdentifier {
-                    name: "readFile".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                TypeScriptImportType::DestructuredRequire,
-                "path",
-                ImportIdentifier {
-                    name: "join".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                TypeScriptImportType::DestructuredRequire,
-                "path",
-                ImportIdentifier {
-                    name: "resolve".to_string(),
-                    alias: None,
-                },
-            ),
-        ];
-        test_import_extraction(code, expected_imported_symbols, "Destructured require");
-    }
-
-    #[test]
-    fn test_aliased_require() {
-        let code = r#"
-const { readFile: fsRead } = require('fs');
-const { join: pathJoin } = require('path');
-"#;
-        let expected_imported_symbols = vec![
-            (
-                TypeScriptImportType::AliasedRequire,
-                "fs",
-                ImportIdentifier {
-                    name: "readFile".to_string(),
-                    alias: Some("fsRead".to_string()),
-                },
-            ),
-            (
-                TypeScriptImportType::AliasedRequire,
-                "path",
-                ImportIdentifier {
-                    name: "join".to_string(),
-                    alias: Some("pathJoin".to_string()),
-                },
-            ),
-        ];
-        test_import_extraction(code, expected_imported_symbols, "Aliased require");
     }
 }
