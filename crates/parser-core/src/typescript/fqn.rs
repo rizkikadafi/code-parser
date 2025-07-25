@@ -165,11 +165,7 @@ fn process_node<'a>(
                 }
             }
         }
-
-        "import_statement" => {
-            println!("Import statement: {:?}", node.text());
-        }
-
+        
         _ => {}
     }
 

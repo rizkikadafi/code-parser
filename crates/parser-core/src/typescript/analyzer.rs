@@ -483,4 +483,12 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_analyze_imports_typescript_code() -> crate::Result<()> {
+        let analyzer = TypeScriptAnalyzer::new();
+        let test_path = "src/typescript/fixtures/typescript/imports.ts";
+        let result = get_analysis_result(&analyzer, test_path)?;
+        Ok(())
+    }
 }
