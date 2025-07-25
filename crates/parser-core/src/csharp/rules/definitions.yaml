@@ -2,18 +2,6 @@ id: csharp-definitions
 language: CSharp
 rule:
   any:
-    - kind: namespace_declaration
-      all:
-        - has:
-            kind: identifier
-            field: name
-            pattern: $NAMESPACE_IDENTIFIER
-    - kind: file_scoped_namespace_declaration
-      all:
-        - has:
-            kind: identifier
-            field: name
-            pattern: $NAMESPACE_IDENTIFIER
     - kind: interface_declaration
       all:
         - has:

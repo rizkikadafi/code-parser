@@ -56,9 +56,7 @@ fn node_to_fqn_part(
     kind: &str,
 ) -> Option<(Range, CSharpFqnPart)> {
     match kind {
-        "namespace_declaration" | "file_scoped_namespace_declaration" => {
-            process_simple_node(node, CSharpFqnPartType::Namespace)
-        }
+        "namespace_declaration" => process_simple_node(node, CSharpFqnPartType::Namespace),
         "class_declaration" => process_simple_node(node, CSharpFqnPartType::Class),
         "interface_declaration" => process_simple_node(node, CSharpFqnPartType::Interface),
         "enum_declaration" => process_simple_node(node, CSharpFqnPartType::Enum),
@@ -250,6 +248,21 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> CSharpNodeFqnMap {
 
     // a stack of nodes to process and their known fqn parts
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = Vec::with_capacity(128);
+
+    // handle file scoped namespace declaration
+    if let Some(file_namespace_node) = ast
+        .root()
+        .children()
+        .find(|c| c.kind() == "file_scoped_namespace_declaration")
+    {
+        if let Some(namespace_name) = file_namespace_node.field("name") {
+            current_scope.push(CSharpFqnPart::new(
+                CSharpFqnPartType::Namespace,
+                namespace_name.text().to_string(),
+                node_to_range(&namespace_name),
+            ));
+        }
+    }
 
     stack.push(Some(ast.root()));
 
@@ -565,5 +578,46 @@ namespace N {
         let fqn = &method_entry.1.1;
         let fqn_parts: Vec<_> = fqn.iter().map(|p| p.node_name.as_str()).collect();
         assert_eq!(fqn_parts, vec!["N", "C", "M"]);
+    }
+
+    #[test]
+    fn test_file_scoped_namespace_is_root_fqn() {
+        let code = r#"
+namespace MyFileScopedNamespace;
+
+class MyClass {
+    void MyMethod() {}
+}
+        "#;
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let ast = parser.parse(code, None).unwrap().ast;
+        let fqn_index = build_fqn_index(&ast);
+
+        assert!(
+            !fqn_index.is_empty(),
+            "FQN index should not be empty for the given code"
+        );
+
+        for (_node, fqn) in fqn_index.values() {
+            assert!(!fqn.is_empty(), "FQN should not be empty");
+            let first_part = fqn.first().unwrap();
+            assert_eq!(first_part.node_name, "MyFileScopedNamespace");
+            assert_eq!(first_part.node_type, CSharpFqnPartType::Namespace);
+        }
+
+        let method_entry = fqn_index
+            .iter()
+            .find(|(_, (_node, fqn))| {
+                fqn.last()
+                    .is_some_and(|part| part.node_name == "MyMethod")
+            })
+            .expect("Could not find method MyMethod");
+
+        let fqn = &method_entry.1.1;
+        let fqn_parts: Vec<_> = fqn.iter().map(|p| p.node_name.as_str()).collect();
+        assert_eq!(
+            fqn_parts,
+            vec!["MyFileScopedNamespace", "MyClass", "MyMethod"]
+        );
     }
 }
