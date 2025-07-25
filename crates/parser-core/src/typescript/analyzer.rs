@@ -4,13 +4,16 @@ use crate::parser::ParseResult;
 use crate::rules::MatchWithNodes;
 use crate::typescript::definitions::find_definitions;
 use crate::typescript::fqn::build_fqn_and_node_indices;
-use crate::typescript::types::TypeScriptDefinitionType;
+use crate::typescript::imports::find_imports;
+use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptImportType};
 
 pub const TS_FQN_SEPARATOR: &str = "::";
 
 /// Type aliases for Typescript-specific analyzer and analysis result
-pub type TypeScriptAnalyzer = Analyzer<Fqn<FQNPart>, TypeScriptDefinitionType>;
-pub type TypeScriptAnalysisResult = AnalysisResult<Fqn<FQNPart>, TypeScriptDefinitionType>;
+pub type TypeScriptAnalyzer =
+    Analyzer<Fqn<FQNPart>, TypeScriptDefinitionType, TypeScriptImportType>;
+pub type TypeScriptAnalysisResult =
+    AnalysisResult<Fqn<FQNPart>, TypeScriptDefinitionType, TypeScriptImportType>;
 
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
@@ -21,7 +24,7 @@ impl TypeScriptAnalyzer {
     ) -> crate::Result<TypeScriptAnalysisResult> {
         let ts_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
         let definitions = find_definitions(matches, &ts_node_fqn_map);
-        let imports = Vec::new();
+        let imports = find_imports(matches, &ts_node_fqn_map);
 
         Ok(TypeScriptAnalysisResult {
             definitions,
@@ -370,7 +373,7 @@ mod tests {
         );
         assert_eq!(
             type_def_range,
-            Range::new(Position::new(384, 11), Position::new(384, 36), (9179, 9204)),
+            Range::new(Position::new(388, 11), Position::new(388, 36), (9278, 9303)),
             "Type definition range should be {type_def_range:?}"
         );
 
@@ -393,7 +396,7 @@ mod tests {
         );
         assert_eq!(
             config_def_range,
-            Range::new(Position::new(375, 9), Position::new(377, 3), (9018, 9061)),
+            Range::new(Position::new(379, 9), Position::new(381, 3), (9117, 9160)),
             "Config definition range should be {config_def_range:?}"
         );
 
@@ -402,7 +405,7 @@ mod tests {
             if part.node_type == "Namespace" {
                 assert_eq!(
                     part.range,
-                    Range::new(Position::new(374, 0), Position::new(386, 1), (8985, 9210)),
+                    Range::new(Position::new(378, 0), Position::new(390, 1), (9084, 9309)),
                     "Config definition range should be {:?}",
                     part.range
                 );
@@ -410,7 +413,7 @@ mod tests {
             if part.node_type == "Interface" {
                 assert_eq!(
                     part.range,
-                    Range::new(Position::new(375, 9), Position::new(377, 3), (9018, 9061)),
+                    Range::new(Position::new(379, 9), Position::new(381, 3), (9117, 9160)),
                     "Config definition range should be {:?}",
                     part.range
                 );
@@ -434,7 +437,7 @@ mod tests {
         );
         assert_eq!(
             namespace_def_range,
-            Range::new(Position::new(374, 0), Position::new(386, 1), (8985, 9210)),
+            Range::new(Position::new(378, 0), Position::new(390, 1), (9084, 9309)),
             "Namespace definition range should be {namespace_def_range:?}"
         );
 
@@ -474,7 +477,7 @@ mod tests {
         );
         assert_eq!(
             enum_def_range,
-            Range::new(Position::new(10, 0), Position::new(10, 66), (288, 354)),
+            Range::new(Position::new(14, 0), Position::new(14, 66), (387, 453)),
             "Enum definition range should be {enum_def_range:?}"
         );
 
