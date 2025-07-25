@@ -7,7 +7,7 @@ This document provides an overview of C# definitions that are currently captured
 | Definition Type | Status | Description | Example | Capture Variables | FQN Support |
 |----------------|--------|-------------|---------|-------------------|-------------|
 | **Namespace** | ✅ Supported | Namespace declarations | `namespace MyNamespace` | `NAMESPACE_IDENTIFIER` | ✅ Full |
-| **File-Scoped Namespace** | ⚠️ Limited | File-scoped namespace declarations | `namespace MyNamespace;` | `NAMESPACE_IDENTIFIER` | ⚠️ Limited |
+| **File-Scoped Namespace** | ✅ Supported | File-scoped namespace declarations | `namespace MyNamespace;` | `NAMESPACE_IDENTIFIER` | ✅ Full |
 | **Class** | ✅ Supported | Class declarations | `class MyClass` | `CLASS_IDENTIFIER` | ✅ Full |
 | **Interface** | ✅ Supported | Interface declarations | `interface IRepository` | `INTERFACE_IDENTIFIER` | ✅ Full |
 | **Record** | ✅ Supported | Record declarations | `record Person(string Name)` | `RECORD_IDENTIFIER` | ✅ Full |
@@ -38,4 +38,3 @@ This document provides an overview of C# definitions that are currently captured
 | Definition Type | Description | Example | Complexity | Notes |
 |----------------|-------------|---------|------------|-------|
 | **Local Function Statements** | Functions declared inside methods | `void Method() { void LocalFunc() { } }` | Medium |  |
-| **Global Statements** | Top-level statements in programs | `Console.WriteLine("Hello");` | Low |  |

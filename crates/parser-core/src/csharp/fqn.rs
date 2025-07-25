@@ -607,10 +607,7 @@ class MyClass {
 
         let method_entry = fqn_index
             .iter()
-            .find(|(_, (_node, fqn))| {
-                fqn.last()
-                    .is_some_and(|part| part.node_name == "MyMethod")
-            })
+            .find(|(_, (_node, fqn))| fqn.last().is_some_and(|part| part.node_name == "MyMethod"))
             .expect("Could not find method MyMethod");
 
         let fqn = &method_entry.1.1;
