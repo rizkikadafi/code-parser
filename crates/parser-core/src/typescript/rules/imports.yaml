@@ -2,29 +2,6 @@ id: typescript-imports
 language: typescript
 rule:
   any:
-    # ALIAS IMPORTS
-    # ------------------------------------------------------------
-    # import { ORIGINAL as ALIAS } from 'SOURCE'
-    # ------------------------------------------------------------
-    - all:
-        # 1. Target the specific node type for named imports
-        - kind: import_specifier
-        # 2. Ensure it *has* an 'alias' field, capturing the alias identifier
-        - has:
-            field: alias
-            pattern: $ALIASED_IMPORT_ALIAS
-        # 3. Capture the original identifier (which has the 'name' field)
-        - has:
-            field: name
-            pattern: $ALIASED_IMPORT_ORIGINAL
-        # 4. Find an ANCESTOR import_statement and capture its source path
-        - inside:
-            stopBy: end # <<<--- Search ancestors.
-            kind: import_statement
-            has: # Ensure the found import_statement has the source field
-              field: source
-              pattern: $ALIASED_IMPORT_SOURCE
-
     # DEFAULT IMPORTS
     # ------------------------------------------------------------
     # import React from 'react'
@@ -62,6 +39,53 @@ rule:
               field: source
               pattern: $NAMED_IMPORT_SOURCE
 
+    # ALIAS IMPORTS
+    # ------------------------------------------------------------
+    # import { ORIGINAL as ALIAS } from 'SOURCE'
+    # ------------------------------------------------------------
+    - all:
+        # 1. Target the specific node type for named imports
+        - kind: import_specifier
+        # 2. Ensure it *has* an 'alias' field, capturing the alias identifier
+        - has:
+            field: alias
+            pattern: $ALIASED_IMPORT_ALIAS
+        # 3. Capture the original identifier (which has the 'name' field)
+        - has:
+            field: name
+            pattern: $ALIASED_IMPORT_ORIGINAL
+        # 4. Find an ANCESTOR import_statement and capture its source path
+        - inside:
+            stopBy: end # <<<--- Search ancestors.
+            kind: import_statement
+            has: # Ensure the found import_statement has the source field
+              field: source
+              pattern: $ALIASED_IMPORT_SOURCE
+
+    # MIXED IMPORTS (Default + Named)
+    # ------------------------------------------------------------
+    # import React, { useState } from 'react'
+    # ------------------------------------------------------------
+    - all:
+        - kind: import_statement
+        - has:
+            kind: import_clause
+            # Must have both a default import (direct identifier) AND named_imports
+            all:
+              - has:
+                  kind: identifier
+                  pattern: $MIXED_IMPORT_DEFAULT_NAME
+              - has:
+                  kind: named_imports
+                  has:
+                    kind: import_specifier
+                    has:
+                      field: name
+                      pattern: $MIXED_IMPORT_NAMED_SYMBOL
+        - has:
+            field: source
+            pattern: $MIXED_IMPORT_SOURCE
+
     # # DYNAMIC IMPORTS (Single Variable Assignment)
     # # ------------------------------------------------------------
     # # const VAR_NAME = require('SOURCE')
@@ -90,75 +114,75 @@ rule:
 
     # # DYNAMIC IMPORTS (Destructured Shorthand Assignment)
     # ------------------------------------------------------------
-    # const { ORIGINAL } = require('SOURCE')
+    # const { NAME } = require('SOURCE')
     # ------------------------------------------------------------
-    # - all:
-    #     # 1. Target the shorthand identifier within the pattern
-    #     - kind: shorthand_property_identifier_pattern
-    #     - pattern: $ORIGINAL
-    #     # 2. Ensure it's inside an object_pattern that is the name of a variable_declarator
-    #     - inside:
-    #         kind: object_pattern
-    #         inside: # Check the variable_declarator it belongs to
-    #           kind: variable_declarator
-    #           # 3. Check the value assigned by the variable_declarator
-    #           has:
-    #             field: value
-    #             any:
-    #               # Direct call
-    #               - all:
-    #                   - kind: call_expression
-    #                   - has: { field: function, regex: '^(require|import)$' }
-    #                   - has: { field: arguments, has: { kind: string, pattern: $SOURCE } } # Capture source
-    #               # Awaited call
-    #               - kind: await_expression
-    #                 has:
-    #                   all:
-    #                     - kind: call_expression
-    #                     - has: { field: function, regex: '^(require|import)$' }
-    #                     - has: { field: arguments, has: { kind: string, pattern: $SOURCE } } # Capture source
-    #           stopBy: end # Search ancestors to find the correct variable_declarator
+    - all:
+        # 1. Target the shorthand identifier within the pattern
+        - kind: shorthand_property_identifier_pattern
+        - pattern: $DESTRUCTURED_REQUIRE_NAME
+        # 2. Ensure it's inside an object_pattern that is the name of a variable_declarator
+        - inside:
+            kind: object_pattern
+            inside: # Check the variable_declarator it belongs to
+              kind: variable_declarator
+              # 3. Check the value assigned by the variable_declarator
+              has:
+                field: value
+                any:
+                  # Direct call
+                  - all:
+                      - kind: call_expression
+                      - has: { field: function, regex: '^(require|import)$' }
+                      - has: { field: arguments, has: { kind: string, pattern: $DESTRUCTURED_REQUIRE_SOURCE } } # Capture source
+                  # Awaited call
+                  - kind: await_expression
+                    has:
+                      all:
+                        - kind: call_expression
+                        - has: { field: function, regex: '^(require|import)$' }
+                        - has: { field: arguments, has: { kind: string, pattern: $DESTRUCTURED_REQUIRE_SOURCE } } # Capture source
+              stopBy: end # Search ancestors to find the correct variable_declarator
 
-    # # DYNAMIC IMPORTS (Destructured Alias Assignment)
-    # # ------------------------------------------------------------
-    # # const { ORIGINAL: ALIAS } = require('SOURCE')
-    # # ------------------------------------------------------------
-    # - all:
-    #     # 1. Target the pair_pattern for aliased destructuring
-    #     - kind: pair_pattern
-    #     # 2. Capture the original identifier (key)
-    #     - has:
-    #         field: key
-    #         kind: property_identifier # Could be string/number literal too, but property_identifier is common
-    #         pattern: $ORIGINAL
-    #     # 3. Capture the alias identifier (value)
-    #     - has:
-    #         field: value
-    #         kind: identifier
-    #         pattern: $ALIAS
-    #     # 4. Ensure it's inside an object_pattern that is the name of a variable_declarator
-    #     - inside:
-    #         kind: object_pattern
-    #         inside: # Check the variable_declarator it belongs to
-    #           kind: variable_declarator
-    #           # 5. Check the value assigned by the variable_declarator
-    #           has:
-    #             field: value
-    #             any:
-    #               # Direct call
-    #               - all:
-    #                   - kind: call_expression
-    #                   - has: { field: function, regex: '^(require|import)$' }
-    #                   - has: { field: arguments, has: { kind: string, pattern: $SOURCE } } # Capture source
-    #               # Awaited call
-    #               - kind: await_expression
-    #                 has:
-    #                   all:
-    #                     - kind: call_expression
-    #                     - has: { field: function, regex: '^(require|import)$' }
-    #                     - has: { field: arguments, has: { kind: string, pattern: $SOURCE } } # Capture source
-    #           stopBy: end # Search ancestors to find the correct variable_declarator
-    #         stopBy: end # Ensure we check ancestors for the variable_declarator
+    # DYNAMIC IMPORTS (Destructured Alias Assignment)
+    # ------------------------------------------------------------
+    # const { NAME: ALIAS } = require('SOURCE')
+    # ------------------------------------------------------------
+    - all:
+        # 1. Target the pair_pattern for aliased destructuring
+        - kind: pair_pattern
+        # 2. Capture the original identifier (key)
+        - has:
+            field: key
+            kind: property_identifier # Could be string/number literal too, but property_identifier is common
+            pattern: $ALIASED_REQUIRE_NAME
+        # 3. Capture the alias identifier (value)
+        - has:
+            field: value
+            kind: identifier
+            pattern: $ALIASED_REQUIRE_ALIAS
+        # 4. Ensure it's inside an object_pattern that is the name of a variable_declarator
+        - inside:
+            kind: object_pattern
+            inside: # Check the variable_declarator it belongs to
+              kind: variable_declarator
+              # 5. Check the value assigned by the variable_declarator
+              has:
+                field: value
+                any:
+                  # Direct call
+                  - all:
+                      - kind: call_expression
+                      - has: { field: function, regex: '^(require|import)$' }
+                      - has: { field: arguments, has: { kind: string, pattern: $ALIASED_REQUIRE_SOURCE } } # Capture source
+                  # Awaited call
+                  - kind: await_expression
+                    has:
+                      all:
+                        - kind: call_expression
+                        - has: { field: function, regex: '^(require|import)$' }
+                        - has: { field: arguments, has: { kind: string, pattern: $ALIASED_REQUIRE_SOURCE } } # Capture source
+              stopBy: end # Search ancestors to find the correct variable_declarator
+            stopBy: end # Ensure we check ancestors for the variable_declarator
 
     # # DYNAMIC IMPORTS (Side Effect / Source Only)
     # # ------------------------------------------------------------
@@ -208,30 +232,6 @@ rule:
     #     - not: # Must NOT have an import_clause
     #         has: { kind: import_clause }
     #     - has: # But must have a source
-    #         field: source
-    #         pattern: $SOURCE
-
-    # # MIXED IMPORTS (Default + Named)
-    # # ------------------------------------------------------------
-    # # import React, { useState } from 'react'
-    # # ------------------------------------------------------------
-    # - all:
-    #     - kind: import_statement
-    #     - has:
-    #         kind: import_clause
-    #         # Must have both a default import (direct identifier) AND named_imports
-    #         all:
-    #           - has:
-    #               kind: identifier
-    #               pattern: $DEFAULT_NAME
-    #           - has:
-    #               kind: named_imports
-    #               has:
-    #                 kind: import_specifier
-    #                 has:
-    #                   field: name
-    #                   pattern: $NAMED_IMPORT
-    #     - has:
     #         field: source
     #         pattern: $SOURCE
 
