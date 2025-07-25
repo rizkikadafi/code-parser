@@ -1,8 +1,7 @@
-use crate::fqn::FQNPart;
-use crate::fqn::Fqn;
+use crate::fqn::{FQNPart, Fqn};
 use crate::typescript::types::TypeScriptDefinitionType;
 use crate::typescript::types::TypeScriptNodeFqnMap;
-use crate::utils::node_to_range;
+use crate::utils::{Range, node_to_range};
 
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -166,6 +165,16 @@ fn process_node<'a>(
                 }
             }
         }
+
+        // FIXME: capture scope for imports properly
+        "import_statement"
+        | "shorthand_property_identifier_pattern"
+        | "pair_pattern"
+        | "await_expression" => {
+            let fqn_parts = current_scope.clone();
+            node_fqn_map.insert(node_to_range(&node), (node.clone(), Arc::new(fqn_parts)));
+        }
+
         _ => {}
     }
 
@@ -229,4 +238,14 @@ pub fn typescript_fqn_to_string(fqn: &Fqn<FQNPart>) -> String {
         .map(|part| part.node_name.as_str())
         .collect::<Vec<_>>()
         .join("::")
+}
+
+/// Find TypeScript FQN with metadata
+pub fn find_typescript_fqn_for_node<'a>(
+    range: &Range,
+    node_fqn_map: &TypeScriptNodeFqnMap<'a>,
+) -> Option<Fqn<FQNPart>> {
+    node_fqn_map.get(range).map(|(_, fqn_parts)| Fqn {
+        parts: fqn_parts.clone(),
+    })
 }

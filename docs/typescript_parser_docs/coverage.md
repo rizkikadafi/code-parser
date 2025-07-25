@@ -33,3 +33,33 @@ Do note that this also includes support for Javascript natively, as typescript i
 | **Ambient Declarations** | Declarations using the `declare` keyword | `declare class ExternalClass {}` | Medium | Important for type definitions and module augmentation |
 | **Enums** | Enumerated type definitions | `enum Direction { Up, Down }` | Low | Common in TypeScript for defining constants |
 | **Interface Method Declarations** | Method signatures in interfaces | `interface Name { methodName(): void }` | Low | Essential for interface definitions and type contracts |
+
+## Currently Supported Imports
+
+The parser supports a wide range of ES and CommonJS import syntaxes, which are crucial for understanding module dependencies.
+
+| Import Type | Status | Description | Example |
+|----------------|--------|-------------|---------|
+| **Default Import** | ✅ Supported | Default exports from a module | `import React from 'react'` |
+| **Named Import** | ✅ Supported | Named exports from a module | `import { useState } from 'react'` |
+| **Aliased Import** | ✅ Supported | Renaming named exports during import | `import { Component as ReactComponent } from 'react'` |
+| **Mixed Imports** | ✅ Supported | Combining multiple import types in one statement | `import D, { A, B as C } from 'mod'` |
+| **Namespace Import** | ✅ Supported | Importing all exports as a single object | `import * as React from 'react'` |
+| **Side-Effect Import** | ✅ Supported | Importing a module for its side effects only | `import 'reflect-metadata'` |
+| **CommonJS Require** | ✅ Supported | Basic `require()` for single variable assignment | `const fs = require('fs')` |
+| **Destructured Require** | ✅ Supported | Destructuring `require()` for named members | `const { readFile } = require('fs')` |
+| **Aliased Destructured Require** | ✅ Supported | Destructuring `require()` with renaming | `const { readFile: fsRead } = require('fs')` |
+| **Mixed Destructured Require** | ✅ Supported | Combining aliased and non-aliased destructuring | `const { A, B: C } = require('mod')` |
+| **Dynamic `import()`** | ✅ Supported | Dynamic `import()` with static string source | `const fs = await import('fs')` |
+| **Side-Effect `require()`** | ✅ Supported | `require()` a module for its side effects | `require('dotenv/config')` |
+| **TypeScript `import = require`** | ✅ Supported | TypeScript-specific import-require syntax | `import express = require('express')` |
+| **Type-Only Imports** | ✅ Partially Supported | TypeScript `import type` syntax (parsed as value imports) | `import type { FC } from 'react'` |
+
+## Missing Imports (Future Roadmap)
+
+| Import Type | Description | Example | Complexity | Notes |
+|----------------|-------------|---------|------------|-------|
+| **Re-exports** | Re-exporting symbols from another module | `export { Component } from 'react'` | Medium | Essential for creating module entry points. |
+| **Dynamic Import with Expressions** | `import()` with a variable or expression as the source | `const module = await import(moduleName)` | High | Important for plugins and conditional loading. |
+| **Import Assertions** | `assert` clause for imports (e.g., for JSON modules) | `import config from './config.json' assert { type: 'json' }` | Medium | A modern feature for importing non-JS assets. |
+| **Full Type-Only Import Metadata** | Distinguishing type-only imports from value imports. | `import type { FC, T as U } from 'react'` | Low | The parser recognizes type-only import syntax but treats them as standard value imports (`DefaultImport`, `NamedImport`, `AliasedImport`). It does not yet capture their specific type-only nature. |
