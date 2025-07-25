@@ -12,8 +12,6 @@ rule:
             # Ensure it has an import_clause...
             kind: import_clause
             has:
-              # ...that directly contains an identifier (the default import name)
-              # This identifier is NOT under a 'named_imports' or 'namespace_import' node
               kind: identifier
               pattern: $DEFAULT_IMPORT_NAME
         - has:
@@ -160,6 +158,22 @@ rule:
                         - has: { field: arguments, has: { kind: string, pattern: $DESTRUCTURED_REQUIRE_SOURCE } } # Capture source
               stopBy: end # Search ancestors to find the correct variable_declarator
 
+    # IMPORT-REQUIRE SYNTAX (TypeScript)
+    # ------------------------------------------------------------
+    # import express = require('express');
+    # ------------------------------------------------------------
+    - all:
+        - kind: import_statement
+        - has:
+            kind: import_require_clause
+            all:
+              - has:
+                  kind: identifier
+                  pattern: $IMPORT_AND_REQUIRE_NAME
+              - has:
+                  kind: string
+                  pattern: $IMPORT_AND_REQUIRE_SOURCE
+
     # SIDE EFFECT IMPORTS (Import only)
     # ------------------------------------------------------------
     # import 'source'
@@ -177,21 +191,21 @@ rule:
     # require('SOURCE')
     # ------------------------------------------------------------
     - all:
-        - kind: string # Target the source string literal directly
-        - pattern: $SIDE_EFFECT_REQUIRE_SOURCE
-        - inside: # String must be the argument of require() or import()
-            kind: arguments
-            parent:
-              kind: call_expression
-              has:
-                field: function
-                # Match 'require' identifier or 'import' keyword used dynamically
-                regex: '^(require|import)$'
-            stopBy: end # Search ancestors if needed (for the arguments/call_expression)
+        - kind: call_expression
+        - has:
+            field: function
+            regex: '^(require|import)$'
+        - has:
+            field: arguments
+            has:
+              kind: string
+              pattern: $SIDE_EFFECT_REQUIRE_SOURCE
         - not:
             inside:
-              kind: lexical_declaration
-              stopBy: end # Search all ancestors up to the root
+              any:
+                - kind: variable_declarator
+                - kind: assignment_expression
+              stopBy: end
 
     # NAMESPACE IMPORTS
     # ------------------------------------------------------------
@@ -239,20 +253,33 @@ rule:
     #     # Check if this is a type-only import (has 'type' keyword)
     #     - regex: "import\\s+type\\s+"
 
-    # # DYNAMIC IMPORTS WITH AWAIT
-    # # ------------------------------------------------------------
-    # # await import('module')
-    # # ------------------------------------------------------------
-    # - all:
-    #     - kind: await_expression
-    #     - has:
-    #         kind: call_expression
-    #         all:
-    #           - has:
-    #               field: function
-    #               kind: import
-    #           - has:
-    #               field: arguments
-    #               has:
-    #                 kind: string
-    #                 pattern: $SOURCE
+    # DYNAMIC IMPORTS
+    # ------------------------------------------------------------
+    # await import('module') or import('module')
+    # ------------------------------------------------------------
+    - any:
+        # Awaited dynamic import: await import('module')
+        - all:
+            - kind: await_expression
+            - has:
+                kind: call_expression
+                all:
+                  - has:
+                      field: function
+                      kind: import
+                  - has:
+                      field: arguments
+                      has:
+                        kind: string
+                        pattern: $AWAITED_DYNAMIC_IMPORT_SOURCE
+        # Regular dynamic import: import('module')
+        - all:
+            - kind: call_expression
+            - has:
+                field: function
+                kind: import
+            - has:
+                field: arguments
+                has:
+                  kind: string
+                  pattern: $DYNAMIC_IMPORT_SOURCE

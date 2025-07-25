@@ -142,10 +142,11 @@ pub enum TypeScriptImportType {
     AliasedRequire,      // const { readFile: fsRead } = require('fs')
     SideEffectImport,    // import 'reflect-metadata'
     SideEffectRequire,   // require('reflect-metadata')
+    ImportAndRequire,    // import express = require('express')
     NamespaceImport,     // import * as React from 'react'
     TypeOnlyImport,      // import type { FC } from 'react'
-    DynamicImport,       // await import('module')
-    ReExport,            // export { Component } from 'react'
+    DynamicImport,       // await import('module') or import('module')
+    // ReExport,            // export { Component } from 'react'
 }
 
 impl ImportTypeInfo for TypeScriptImportType {
@@ -154,6 +155,7 @@ impl ImportTypeInfo for TypeScriptImportType {
             TypeScriptImportType::DefaultImport => "DefaultImport",
             TypeScriptImportType::NamedImport => "NamedImport",
             TypeScriptImportType::AliasedImport => "AliasedImport",
+            TypeScriptImportType::ImportAndRequire => "ImportAndRequire",
             TypeScriptImportType::NamespaceImport => "NamespaceImport",
             TypeScriptImportType::SideEffectImport => "SideEffectImport",
             TypeScriptImportType::TypeOnlyImport => "TypeOnlyImport",
@@ -162,7 +164,7 @@ impl ImportTypeInfo for TypeScriptImportType {
             TypeScriptImportType::AliasedRequire => "AliasedRequire",
             TypeScriptImportType::SideEffectRequire => "SideEffectRequire",
             TypeScriptImportType::DynamicImport => "DynamicImport",
-            TypeScriptImportType::ReExport => "ReExport",
+            // TypeScriptImportType::ReExport => "ReExport",
         }
     }
 }

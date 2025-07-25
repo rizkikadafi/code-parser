@@ -40,6 +40,10 @@ pub mod ts_import_meta_vars {
     pub const NAMESPACE_IMPORT_ALIAS: &str = "NAMESPACE_IMPORT_ALIAS";
     pub const NAMESPACE_IMPORT_SOURCE: &str = "NAMESPACE_IMPORT_SOURCE";
 
+    // Import-require: import express = require('express')
+    pub const IMPORT_AND_REQUIRE_NAME: &str = "IMPORT_AND_REQUIRE_NAME";
+    pub const IMPORT_AND_REQUIRE_SOURCE: &str = "IMPORT_AND_REQUIRE_SOURCE";
+
     // Side effect imports: import 'reflect-metadata'
     pub const SIDE_EFFECT_IMPORT_SOURCE: &str = "SIDE_EFFECT_IMPORT_SOURCE";
 
@@ -50,7 +54,7 @@ pub mod ts_import_meta_vars {
     pub const TYPE_ONLY_IMPORT_SYMBOL: &str = "TYPE_ONLY_IMPORT_SYMBOL";
     pub const TYPE_ONLY_IMPORT_SOURCE: &str = "TYPE_ONLY_IMPORT_SOURCE";
 
-    // Dynamic imports: await import('module')
+    // Dynamic imports: await import('module') or import('module')
     pub const DYNAMIC_IMPORT_SOURCE: &str = "DYNAMIC_IMPORT_SOURCE";
 }
 
@@ -200,6 +204,23 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .or_else(|| env.get(ALIASED_REQUIRE_SOURCE))
             },
         },
+        // Import-require: import express = require('express')
+        ImportedSymbolExtractor {
+            import_type: TypeScriptImportType::ImportAndRequire,
+            import_path: |env| {
+                env.get(IMPORT_AND_REQUIRE_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
+            identifier: |env| {
+                env.get(IMPORT_AND_REQUIRE_NAME)
+                    .map(|node| node.text.clone())
+                    .map(|name| ImportIdentifier { name, alias: None })
+            },
+            env_node: |env| {
+                env.get("import_statement")
+                    .or_else(|| env.get(IMPORT_AND_REQUIRE_SOURCE))
+            },
+        },
         // Namespace imports: import * as React from 'react'
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::NamespaceImport,
@@ -242,8 +263,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
             },
             identifier: |_env| None, // Side effect requires don't have identifiers
             env_node: |env| {
-                env.get("string")
-                    .or_else(|| env.get(SIDE_EFFECT_REQUIRE_SOURCE))
+                env.get(SIDE_EFFECT_REQUIRE_SOURCE)
             },
         },
         // Type-only imports: import type { FC } from 'react'
@@ -263,7 +283,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .or_else(|| env.get(TYPE_ONLY_IMPORT_SOURCE))
             },
         },
-        // Dynamic imports: await import('module')
+        // Dynamic imports: await import('module') or import('module')
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::DynamicImport,
             import_path: |env| {
@@ -304,7 +324,6 @@ fn extract_imported_symbol_info(
                     env_node.byte_offset,
                 );
                 let scope = find_typescript_fqn_for_node(&range, node_fqn_map);
-
                 return Some(TypeScriptImportedSymbolInfo {
                     import_type: extractor.import_type,
                     import_path,
@@ -461,6 +480,39 @@ mod import_tests {
     }
 
     #[test]
+    fn test_import_with_assignment() -> crate::Result<()> {
+        let code = r#"
+        import express = require('express');
+        "#;
+        let expected_imported_symbols = vec![
+            (
+                TypeScriptImportType::ImportAndRequire,
+                "express",
+                Some(ImportIdentifier { name: "express".to_string(), alias: None }),
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Import with assignment");
+        Ok(())
+    }
+
+    #[test]
+    fn test_dynamic_imports() -> crate::Result<()> {
+        let code = r#"
+        await import('reflect-metadata-3');
+        import('reflect-metadata-4');
+        "#;
+        let expected_imported_symbols = vec![
+            (
+                TypeScriptImportType::DynamicImport,
+                "reflect-metadata-3",
+                None,
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Dynamic imports");
+        Ok(())
+    }
+
+    #[test]
     fn test_require_imports_advanced() -> crate::Result<()> {
         let code = r#"
         const APP = require('SOURCE_1');
@@ -530,7 +582,7 @@ mod import_tests {
                 TypeScriptImportType::SideEffectRequire,
                 "reflect-metadata-2",
                 None,
-            ),
+            )
         ];
         test_import_extraction(code, expected_imported_symbols, "Side effect imports");
         Ok(())

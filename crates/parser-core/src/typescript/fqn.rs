@@ -166,6 +166,15 @@ fn process_node<'a>(
             }
         }
 
+        // FIXME: capture scope for imports properly
+        "import_statement" | "shorthand_property_identifier_pattern" | "pair_pattern" | "await_expression" => {
+            let fqn_parts = current_scope.clone();
+            node_fqn_map.insert(
+                node_to_range(&node),
+                (node.clone(), Arc::new(fqn_parts)),
+            );
+        }
+
         _ => {}
     }
 
