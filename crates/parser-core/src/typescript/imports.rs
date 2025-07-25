@@ -13,11 +13,11 @@ pub mod ts_import_meta_vars {
     // Default imports: import React from 'react'
     pub const DEFAULT_IMPORT_NAME: &str = "DEFAULT_IMPORT_NAME";
     pub const DEFAULT_IMPORT_SOURCE: &str = "DEFAULT_IMPORT_SOURCE";
-    
+
     // Named imports: import { useState } from 'react'
     pub const NAMED_IMPORT_NAME: &str = "NAMED_IMPORT_NAME";
     pub const NAMED_IMPORT_SOURCE: &str = "NAMED_IMPORT_SOURCE";
-    
+
     // Aliased imports: import { Component as ReactComponent } from 'react'
     pub const ALIASED_IMPORT_ORIGINAL: &str = "ALIASED_IMPORT_ORIGINAL";
     pub const ALIASED_IMPORT_ALIAS: &str = "ALIASED_IMPORT_ALIAS";
@@ -26,20 +26,20 @@ pub mod ts_import_meta_vars {
     // Require imports: const fs = require('fs')
     pub const REQUIRE_IMPORT_NAME: &str = "REQUIRE_IMPORT_NAME";
     pub const REQUIRE_IMPORT_SOURCE: &str = "REQUIRE_IMPORT_SOURCE";
-    
+
     // Destructured require: const { readFile } = require('fs')
     pub const DESTRUCTURED_REQUIRE_NAME: &str = "DESTRUCTURED_REQUIRE_NAME";
     pub const DESTRUCTURED_REQUIRE_SOURCE: &str = "DESTRUCTURED_REQUIRE_SOURCE";
-    
+
     // Aliased require: const { readFile: fsRead } = require('fs')
     pub const ALIASED_REQUIRE_NAME: &str = "ALIASED_REQUIRE_NAME";
     pub const ALIASED_REQUIRE_ALIAS: &str = "ALIASED_REQUIRE_ALIAS";
     pub const ALIASED_REQUIRE_SOURCE: &str = "ALIASED_REQUIRE_SOURCE";
-    
+
     // Namespace imports: import * as React from 'react'
     pub const NAMESPACE_IMPORT_ALIAS: &str = "NAMESPACE_IMPORT_ALIAS";
     pub const NAMESPACE_IMPORT_SOURCE: &str = "NAMESPACE_IMPORT_SOURCE";
-    
+
     // Side effect imports: import 'reflect-metadata'
     pub const SIDE_EFFECT_IMPORT_SOURCE: &str = "SIDE_EFFECT_IMPORT_SOURCE";
 
@@ -49,8 +49,7 @@ pub mod ts_import_meta_vars {
     // Type-only imports: import type { FC } from 'react'
     pub const TYPE_ONLY_IMPORT_SYMBOL: &str = "TYPE_ONLY_IMPORT_SYMBOL";
     pub const TYPE_ONLY_IMPORT_SOURCE: &str = "TYPE_ONLY_IMPORT_SOURCE";
-    
-    
+
     // Dynamic imports: await import('module')
     pub const DYNAMIC_IMPORT_SOURCE: &str = "DYNAMIC_IMPORT_SOURCE";
 }
@@ -96,29 +95,44 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
         // Default imports: import React from 'react'
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::DefaultImport,
-            import_path: |env| env.get(DEFAULT_IMPORT_SOURCE).map(|node| clean_source_string(&node.text)),
+            import_path: |env| {
+                env.get(DEFAULT_IMPORT_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
             identifier: |env| {
                 env.get(DEFAULT_IMPORT_NAME)
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
-            env_node: |env| env.get("import_statement").or_else(|| env.get(DEFAULT_IMPORT_SOURCE)),
+            env_node: |env| {
+                env.get("import_statement")
+                    .or_else(|| env.get(DEFAULT_IMPORT_SOURCE))
+            },
         },
         // Named imports: import { useState } from 'react'
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::NamedImport,
-            import_path: |env| env.get(NAMED_IMPORT_SOURCE).map(|node| clean_source_string(&node.text)),
+            import_path: |env| {
+                env.get(NAMED_IMPORT_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
             identifier: |env| {
                 env.get(NAMED_IMPORT_NAME)
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
-            env_node: |env| env.get("import_statement").or_else(|| env.get(NAMED_IMPORT_SOURCE)),
+            env_node: |env| {
+                env.get("import_statement")
+                    .or_else(|| env.get(NAMED_IMPORT_SOURCE))
+            },
         },
         // Aliased imports: import { Component as ReactComponent } from 'react'
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::AliasedImport,
-            import_path: |env| env.get(ALIASED_IMPORT_SOURCE).map(|node| clean_source_string(&node.text)),
+            import_path: |env| {
+                env.get(ALIASED_IMPORT_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
             identifier: |env| {
                 env.get(ALIASED_IMPORT_ORIGINAL)
                     .map(|node| node.text.clone())
@@ -127,23 +141,35 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                         alias: env.get(ALIASED_IMPORT_ALIAS).map(|node| node.text.clone()),
                     })
             },
-            env_node: |env| env.get("import_statement").or_else(|| env.get(ALIASED_IMPORT_SOURCE)),
+            env_node: |env| {
+                env.get("import_statement")
+                    .or_else(|| env.get(ALIASED_IMPORT_SOURCE))
+            },
         },
         // Require imports: const fs = require('fs')
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::RequireImport,
-            import_path: |env| env.get(REQUIRE_IMPORT_SOURCE).map(|node| clean_source_string(&node.text)),
+            import_path: |env| {
+                env.get(REQUIRE_IMPORT_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
             identifier: |env| {
                 env.get(REQUIRE_IMPORT_NAME)
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
-            env_node: |env| env.get("variable_declarator").or_else(|| env.get(REQUIRE_IMPORT_SOURCE)),
+            env_node: |env| {
+                env.get("variable_declarator")
+                    .or_else(|| env.get(REQUIRE_IMPORT_SOURCE))
+            },
         },
         // Destructured require: const { readFile } = require('fs')
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::DestructuredRequire,
-            import_path: |env| env.get(DESTRUCTURED_REQUIRE_SOURCE).map(|node| clean_source_string(&node.text)),
+            import_path: |env| {
+                env.get(DESTRUCTURED_REQUIRE_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
             identifier: |env| {
                 env.get(DESTRUCTURED_REQUIRE_NAME)
                     .map(|node| node.text.clone())
@@ -157,7 +183,10 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
         // Aliased require: const { readFile: fsRead } = require('fs')
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::AliasedRequire,
-            import_path: |env| env.get(ALIASED_REQUIRE_SOURCE).map(|node| clean_source_string(&node.text)),
+            import_path: |env| {
+                env.get(ALIASED_REQUIRE_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
             identifier: |env| {
                 env.get(ALIASED_REQUIRE_NAME)
                     .map(|node| node.text.clone())
@@ -166,12 +195,18 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                         alias: env.get(ALIASED_REQUIRE_ALIAS).map(|node| node.text.clone()),
                     })
             },
-            env_node: |env| env.get("pair_pattern").or_else(|| env.get(ALIASED_REQUIRE_SOURCE)),
+            env_node: |env| {
+                env.get("pair_pattern")
+                    .or_else(|| env.get(ALIASED_REQUIRE_SOURCE))
+            },
         },
         // Namespace imports: import * as React from 'react'
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::NamespaceImport,
-            import_path: |env| env.get(NAMESPACE_IMPORT_SOURCE).map(|node| clean_source_string(&node.text)),
+            import_path: |env| {
+                env.get(NAMESPACE_IMPORT_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
             identifier: |env| {
                 env.get(NAMESPACE_IMPORT_ALIAS)
                     .map(|node| node.text.clone())
@@ -180,39 +215,66 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                         alias: Some(alias),
                     })
             },
-            env_node: |env| env.get("import_statement").or_else(|| env.get(NAMESPACE_IMPORT_SOURCE)),
+            env_node: |env| {
+                env.get("import_statement")
+                    .or_else(|| env.get(NAMESPACE_IMPORT_SOURCE))
+            },
         },
         // Side effect imports: import 'reflect-metadata'
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::SideEffectImport,
-            import_path: |env| env.get(SIDE_EFFECT_IMPORT_SOURCE).map(|node| clean_source_string(&node.text)),
+            import_path: |env| {
+                env.get(SIDE_EFFECT_IMPORT_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
             identifier: |_env| None, // Side effect imports don't have identifiers
-            env_node: |env| env.get("import_statement").or_else(|| env.get(SIDE_EFFECT_IMPORT_SOURCE)),
+            env_node: |env| {
+                env.get("import_statement")
+                    .or_else(|| env.get(SIDE_EFFECT_IMPORT_SOURCE))
+            },
         },
         // Require side effect: require('reflect-metadata')
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::SideEffectRequire,
-            import_path: |env| env.get(SIDE_EFFECT_REQUIRE_SOURCE).map(|node| clean_source_string(&node.text)),
+            import_path: |env| {
+                env.get(SIDE_EFFECT_REQUIRE_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
             identifier: |_env| None, // Side effect requires don't have identifiers
-            env_node: |env| env.get("string").or_else(|| env.get(SIDE_EFFECT_REQUIRE_SOURCE)),
+            env_node: |env| {
+                env.get("string")
+                    .or_else(|| env.get(SIDE_EFFECT_REQUIRE_SOURCE))
+            },
         },
         // Type-only imports: import type { FC } from 'react'
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::TypeOnlyImport,
-            import_path: |env| env.get(TYPE_ONLY_IMPORT_SOURCE).map(|node| clean_source_string(&node.text)),
+            import_path: |env| {
+                env.get(TYPE_ONLY_IMPORT_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
             identifier: |env| {
                 env.get(TYPE_ONLY_IMPORT_SYMBOL)
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
-            env_node: |env| env.get("import_statement").or_else(|| env.get(TYPE_ONLY_IMPORT_SOURCE)),
+            env_node: |env| {
+                env.get("import_statement")
+                    .or_else(|| env.get(TYPE_ONLY_IMPORT_SOURCE))
+            },
         },
         // Dynamic imports: await import('module')
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::DynamicImport,
-            import_path: |env| env.get(DYNAMIC_IMPORT_SOURCE).map(|node| clean_source_string(&node.text)),
+            import_path: |env| {
+                env.get(DYNAMIC_IMPORT_SOURCE)
+                    .map(|node| clean_source_string(&node.text))
+            },
             identifier: |_env| None, // Dynamic imports typically don't have static identifiers
-            env_node: |env| env.get("await_expression").or_else(|| env.get(DYNAMIC_IMPORT_SOURCE)),
+            env_node: |env| {
+                env.get("await_expression")
+                    .or_else(|| env.get(DYNAMIC_IMPORT_SOURCE))
+            },
         },
     ]
 }
@@ -281,7 +343,7 @@ mod import_tests {
         let imported_symbols = find_imports(&matches, &node_fqn_map);
 
         for symbol in &imported_symbols {
-            println!("symbol: {:?}", symbol);
+            println!("symbol: {symbol:?}");
         }
 
         assert_eq!(
@@ -311,11 +373,13 @@ mod import_tests {
                     )
                 });
 
-
             if expected_identifier.is_some() {
                 println!(
                     "Found: type={:?}, path={}, name={:?}, alias={:?}",
-                    expected_type, expected_path, expected_identifier.as_ref().unwrap().name, expected_identifier.as_ref().unwrap().alias
+                    expected_type,
+                    expected_path,
+                    expected_identifier.as_ref().unwrap().name,
+                    expected_identifier.as_ref().unwrap().alias
                 );
             } else {
                 println!(
@@ -323,7 +387,7 @@ mod import_tests {
                     expected_type, expected_path, "None", "None"
                 );
             }
-        } 
+        }
         println!("✅ All assertions passed for: {description}\n");
     }
 
@@ -340,7 +404,9 @@ mod import_tests {
         let imported_symbols = find_imports(&matches, &node_fqn_map);
 
         for symbol in &imported_symbols {
-            if symbol.import_type == TypeScriptImportType::SideEffectImport || symbol.import_type == TypeScriptImportType::SideEffectRequire {
+            if symbol.import_type == TypeScriptImportType::SideEffectImport
+                || symbol.import_type == TypeScriptImportType::SideEffectRequire
+            {
                 println!(
                     "Found: type={:?}, path={}, name={:?}, alias={:?}",
                     symbol.import_type, symbol.import_path, "None", "None"
@@ -357,10 +423,38 @@ mod import_tests {
         import React, { useState, useEffect, banana as apple } from 'react';
         "#;
         let expected_imported_symbols = vec![
-            (TypeScriptImportType::DefaultImport, "react", Some(ImportIdentifier { name: "React".to_string(), alias: None })),
-            (TypeScriptImportType::NamedImport, "react", Some(ImportIdentifier { name: "useState".to_string(), alias: None })),
-            (TypeScriptImportType::NamedImport, "react", Some(ImportIdentifier { name: "useEffect".to_string(), alias: None })),
-            (TypeScriptImportType::AliasedImport, "react", Some(ImportIdentifier { name: "banana".to_string(), alias: Some("apple".to_string()) })),
+            (
+                TypeScriptImportType::DefaultImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "React".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::NamedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "useState".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::NamedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "useEffect".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "banana".to_string(),
+                    alias: Some("apple".to_string()),
+                }),
+            ),
         ];
         test_import_extraction(code, expected_imported_symbols, "Mixed imports");
         Ok(())
@@ -375,11 +469,46 @@ mod import_tests {
         const { MyApp : MyAppAlias, BigApple } = require('SOURCE_4');
         "#;
         let expected_imported_symbols = vec![
-            (TypeScriptImportType::RequireImport, "SOURCE_1", Some(ImportIdentifier { name: "APP".to_string(), alias: None })),
-            (TypeScriptImportType::DestructuredRequire, "SOURCE_2", Some(ImportIdentifier { name: "BigApple".to_string(), alias: None })),
-            (TypeScriptImportType::AliasedRequire, "SOURCE_3", Some(ImportIdentifier { name: "MyApp".to_string(), alias: Some("MyAppAlias".to_string()) })),
-            (TypeScriptImportType::AliasedRequire, "SOURCE_4", Some(ImportIdentifier { name: "MyApp".to_string(), alias: Some("MyAppAlias".to_string()) })),
-            (TypeScriptImportType::DestructuredRequire, "SOURCE_4", Some(ImportIdentifier { name: "BigApple".to_string(), alias: None })),
+            (
+                TypeScriptImportType::RequireImport,
+                "SOURCE_1",
+                Some(ImportIdentifier {
+                    name: "APP".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::DestructuredRequire,
+                "SOURCE_2",
+                Some(ImportIdentifier {
+                    name: "BigApple".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedRequire,
+                "SOURCE_3",
+                Some(ImportIdentifier {
+                    name: "MyApp".to_string(),
+                    alias: Some("MyAppAlias".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedRequire,
+                "SOURCE_4",
+                Some(ImportIdentifier {
+                    name: "MyApp".to_string(),
+                    alias: Some("MyAppAlias".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::DestructuredRequire,
+                "SOURCE_4",
+                Some(ImportIdentifier {
+                    name: "BigApple".to_string(),
+                    alias: None,
+                }),
+            ),
         ];
         test_import_extraction(code, expected_imported_symbols, "Require imports");
         Ok(())
@@ -392,8 +521,16 @@ mod import_tests {
         require('reflect-metadata-2');
         "#;
         let expected_imported_symbols = vec![
-            (TypeScriptImportType::SideEffectImport, "reflect-metadata", None),
-            (TypeScriptImportType::SideEffectRequire, "reflect-metadata-2", None),
+            (
+                TypeScriptImportType::SideEffectImport,
+                "reflect-metadata",
+                None,
+            ),
+            (
+                TypeScriptImportType::SideEffectRequire,
+                "reflect-metadata-2",
+                None,
+            ),
         ];
         test_import_extraction(code, expected_imported_symbols, "Side effect imports");
         Ok(())
@@ -406,16 +543,8 @@ import * as React from 'react';
 import * as fs from 'fs';
 "#;
         let expected_imported_symbols = vec![
-            (
-                TypeScriptImportType::NamespaceImport,
-                "react",
-                None,
-            ),
-            (
-                TypeScriptImportType::NamespaceImport,
-                "fs",
-                None,
-            ),
+            (TypeScriptImportType::NamespaceImport, "react", None),
+            (TypeScriptImportType::NamespaceImport, "fs", None),
         ];
         test_import_extraction(code, expected_imported_symbols, "Namespace imports");
     }

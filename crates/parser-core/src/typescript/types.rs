@@ -80,15 +80,23 @@ impl TypeScriptDefinitionType {
     pub fn as_env_var(&self) -> &'static str {
         match &self {
             TypeScriptDefinitionType::Class => ts_definition_meta_vars::CLASS_DEF_NAME,
-            TypeScriptDefinitionType::NamedClassExpression => ts_definition_meta_vars::CLASS_EXPR_NAME,
+            TypeScriptDefinitionType::NamedClassExpression => {
+                ts_definition_meta_vars::CLASS_EXPR_NAME
+            }
             TypeScriptDefinitionType::Method => ts_definition_meta_vars::METHOD_DEF_NAME,
             TypeScriptDefinitionType::Function => ts_definition_meta_vars::FUNCTION_DEF_NAME,
-            TypeScriptDefinitionType::NamedArrowFunction => ts_definition_meta_vars::NAMED_ARROW_FUNC_DEF_NAME,
-            TypeScriptDefinitionType::NamedFunctionExpression => ts_definition_meta_vars::NAMED_FUNC_EXP_NAME,
+            TypeScriptDefinitionType::NamedArrowFunction => {
+                ts_definition_meta_vars::NAMED_ARROW_FUNC_DEF_NAME
+            }
+            TypeScriptDefinitionType::NamedFunctionExpression => {
+                ts_definition_meta_vars::NAMED_FUNC_EXP_NAME
+            }
             TypeScriptDefinitionType::NamedGeneratorFunctionExpression => {
                 ts_definition_meta_vars::NAMED_GENERATOR_FUNC_DEF_NAME
             }
-            TypeScriptDefinitionType::NamedCallExpression => ts_definition_meta_vars::NAMED_CALL_EXP_NAME,
+            TypeScriptDefinitionType::NamedCallExpression => {
+                ts_definition_meta_vars::NAMED_CALL_EXP_NAME
+            }
             TypeScriptDefinitionType::Interface => ts_definition_meta_vars::INTERFACE_DEF_NAME,
             TypeScriptDefinitionType::Namespace => ts_definition_meta_vars::NAMESPACE_DEF_NAME,
             TypeScriptDefinitionType::Type => ts_definition_meta_vars::TYPE_DEF_NAME,
@@ -129,13 +137,13 @@ pub enum TypeScriptImportType {
     DefaultImport,       // import React from 'react'
     NamedImport,         // import { useState } from 'react'
     AliasedImport,       // import { Component as ReactComponent } from 'react'
-    NamespaceImport,     // import * as React from 'react'
-    SideEffectImport,    // import 'reflect-metadata'
-    SideEffectRequire,   // require('reflect-metadata')
-    TypeOnlyImport,      // import type { FC } from 'react'
     RequireImport,       // const fs = require('fs')
     DestructuredRequire, // const { readFile } = require('fs')
     AliasedRequire,      // const { readFile: fsRead } = require('fs')
+    SideEffectImport,    // import 'reflect-metadata'
+    SideEffectRequire,   // require('reflect-metadata')
+    NamespaceImport,     // import * as React from 'react'
+    TypeOnlyImport,      // import type { FC } from 'react'
     DynamicImport,       // await import('module')
     ReExport,            // export { Component } from 'react'
 }
