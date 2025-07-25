@@ -120,57 +120,6 @@ impl TypeScriptDefinitionType {
 
 // Import types
 
-/// Type-safe constants for capture variable names used in the TypeScript import rules
-pub mod ts_import_meta_vars {
-    // Default imports: import React from 'react'
-    pub const DEFAULT_IMPORT_NAME: &str = "DEFAULT_IMPORT_NAME";
-    pub const DEFAULT_IMPORT_SOURCE: &str = "DEFAULT_IMPORT_SOURCE";
-    
-    // Named imports: import { useState } from 'react'
-    pub const NAMED_IMPORT_NAME: &str = "NAMED_IMPORT_NAME";
-    pub const NAMED_IMPORT_SOURCE: &str = "NAMED_IMPORT_SOURCE";
-    
-    // Aliased imports: import { Component as ReactComponent } from 'react'
-    pub const ALIASED_IMPORT_ORIGINAL: &str = "ALIASED_IMPORT_ORIGINAL";
-    pub const ALIASED_IMPORT_ALIAS: &str = "ALIASED_IMPORT_ALIAS";
-    pub const ALIASED_IMPORT_SOURCE: &str = "ALIASED_IMPORT_SOURCE";
-    
-    // Namespace imports: import * as React from 'react'
-    pub const NAMESPACE_IMPORT_ALIAS: &str = "NAMESPACE_IMPORT_ALIAS";
-    pub const NAMESPACE_IMPORT_SOURCE: &str = "NAMESPACE_IMPORT_SOURCE";
-    
-    // Side effect imports: import 'reflect-metadata'
-    pub const SIDE_EFFECT_IMPORT_SOURCE: &str = "SIDE_EFFECT_IMPORT_SOURCE";
-    
-    // Mixed imports: import React, { useState } from 'react'
-    pub const MIXED_IMPORT_DEFAULT_NAME: &str = "MIXED_IMPORT_DEFAULT_NAME";
-    pub const MIXED_IMPORT_NAMED_SYMBOL: &str = "MIXED_IMPORT_NAMED_SYMBOL";
-    pub const MIXED_IMPORT_SOURCE: &str = "MIXED_IMPORT_SOURCE";
-    
-    // Type-only imports: import type { FC } from 'react'
-    pub const TYPE_ONLY_IMPORT_SYMBOL: &str = "TYPE_ONLY_IMPORT_SYMBOL";
-    pub const TYPE_ONLY_IMPORT_SOURCE: &str = "TYPE_ONLY_IMPORT_SOURCE";
-    
-    // Require imports: const fs = require('fs')
-    pub const REQUIRE_IMPORT_NAME: &str = "REQUIRE_IMPORT_NAME";
-    pub const REQUIRE_IMPORT_SOURCE: &str = "REQUIRE_IMPORT_SOURCE";
-    
-    // Destructured require: const { readFile } = require('fs')
-    pub const DESTRUCTURED_REQUIRE_SYMBOL: &str = "DESTRUCTURED_REQUIRE_SYMBOL";
-    pub const DESTRUCTURED_REQUIRE_SOURCE: &str = "DESTRUCTURED_REQUIRE_SOURCE";
-    
-    // Aliased require: const { readFile: fsRead } = require('fs')
-    pub const ALIASED_REQUIRE_ORIGINAL: &str = "ALIASED_REQUIRE_ORIGINAL";
-    pub const ALIASED_REQUIRE_ALIAS: &str = "ALIASED_REQUIRE_ALIAS";
-    pub const ALIASED_REQUIRE_SOURCE: &str = "ALIASED_REQUIRE_SOURCE";
-    
-    // Require side effect: require('reflect-metadata')
-    pub const REQUIRE_SIDE_EFFECT_SOURCE: &str = "REQUIRE_SIDE_EFFECT_SOURCE";
-    
-    // Dynamic imports: await import('module')
-    pub const DYNAMIC_IMPORT_SOURCE: &str = "DYNAMIC_IMPORT_SOURCE";
-}
-
 /// Represents a TypeScript/JS import found in the code
 pub type TypeScriptImportedSymbolInfo = ImportedSymbolInfo<TypeScriptImportType, Fqn<FQNPart>>;
 
@@ -182,12 +131,11 @@ pub enum TypeScriptImportType {
     AliasedImport,       // import { Component as ReactComponent } from 'react'
     NamespaceImport,     // import * as React from 'react'
     SideEffectImport,    // import 'reflect-metadata'
-    MixedImport,         // import React, { useState } from 'react'
+    SideEffectRequire,   // require('reflect-metadata')
     TypeOnlyImport,      // import type { FC } from 'react'
     RequireImport,       // const fs = require('fs')
     DestructuredRequire, // const { readFile } = require('fs')
     AliasedRequire,      // const { readFile: fsRead } = require('fs')
-    RequireSideEffect,   // require('reflect-metadata')
     DynamicImport,       // await import('module')
     ReExport,            // export { Component } from 'react'
 }
@@ -200,12 +148,11 @@ impl ImportTypeInfo for TypeScriptImportType {
             TypeScriptImportType::AliasedImport => "AliasedImport",
             TypeScriptImportType::NamespaceImport => "NamespaceImport",
             TypeScriptImportType::SideEffectImport => "SideEffectImport",
-            TypeScriptImportType::MixedImport => "MixedImport",
             TypeScriptImportType::TypeOnlyImport => "TypeOnlyImport",
             TypeScriptImportType::RequireImport => "RequireImport",
             TypeScriptImportType::DestructuredRequire => "DestructuredRequire",
             TypeScriptImportType::AliasedRequire => "AliasedRequire",
-            TypeScriptImportType::RequireSideEffect => "RequireSideEffect",
+            TypeScriptImportType::SideEffectRequire => "SideEffectRequire",
             TypeScriptImportType::DynamicImport => "DynamicImport",
             TypeScriptImportType::ReExport => "ReExport",
         }

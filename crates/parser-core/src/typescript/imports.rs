@@ -23,11 +23,6 @@ pub mod ts_import_meta_vars {
     pub const ALIASED_IMPORT_ALIAS: &str = "ALIASED_IMPORT_ALIAS";
     pub const ALIASED_IMPORT_SOURCE: &str = "ALIASED_IMPORT_SOURCE";
 
-    // Mixed imports: import React, { useState } from 'react'
-    pub const MIXED_IMPORT_DEFAULT_NAME: &str = "MIXED_IMPORT_DEFAULT_NAME";
-    pub const MIXED_IMPORT_NAMED_SYMBOL: &str = "MIXED_IMPORT_NAMED_SYMBOL";
-    pub const MIXED_IMPORT_SOURCE: &str = "MIXED_IMPORT_SOURCE";
-
     // Require imports: const fs = require('fs')
     pub const REQUIRE_IMPORT_NAME: &str = "REQUIRE_IMPORT_NAME";
     pub const REQUIRE_IMPORT_SOURCE: &str = "REQUIRE_IMPORT_SOURCE";
@@ -47,13 +42,14 @@ pub mod ts_import_meta_vars {
     
     // Side effect imports: import 'reflect-metadata'
     pub const SIDE_EFFECT_IMPORT_SOURCE: &str = "SIDE_EFFECT_IMPORT_SOURCE";
-    
+
+    // Side effect requires: require('reflect-metadata')
+    pub const SIDE_EFFECT_REQUIRE_SOURCE: &str = "SIDE_EFFECT_REQUIRE_SOURCE";
+
     // Type-only imports: import type { FC } from 'react'
     pub const TYPE_ONLY_IMPORT_SYMBOL: &str = "TYPE_ONLY_IMPORT_SYMBOL";
     pub const TYPE_ONLY_IMPORT_SOURCE: &str = "TYPE_ONLY_IMPORT_SOURCE";
     
-    // Require side effect: require('reflect-metadata')
-    pub const REQUIRE_SIDE_EFFECT_SOURCE: &str = "REQUIRE_SIDE_EFFECT_SOURCE";
     
     // Dynamic imports: await import('module')
     pub const DYNAMIC_IMPORT_SOURCE: &str = "DYNAMIC_IMPORT_SOURCE";
@@ -96,7 +92,6 @@ pub fn find_imports(
 /// Create the imported symbol extractors configuration
 fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
     use ts_import_meta_vars::*;
-
     vec![
         // Default imports: import React from 'react'
         ImportedSymbolExtractor {
@@ -133,28 +128,6 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     })
             },
             env_node: |env| env.get("import_statement").or_else(|| env.get(ALIASED_IMPORT_SOURCE)),
-        },
-        // Mixed imports: import React, { useState } from 'react'
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::MixedImport,
-            import_path: |env| env.get(MIXED_IMPORT_SOURCE).map(|node| clean_source_string(&node.text)),
-            identifier: |env| {
-                // For mixed imports, we capture both default and named
-                if let Some(default_name) = env.get(MIXED_IMPORT_DEFAULT_NAME) {
-                    Some(ImportIdentifier {
-                        name: default_name.text.clone(),
-                        alias: None,
-                    })
-                } else if let Some(named_import) = env.get(MIXED_IMPORT_NAMED_SYMBOL) {
-                    Some(ImportIdentifier {
-                        name: named_import.text.clone(),
-                        alias: None,
-                    })
-                } else {
-                    None
-                }
-            },
-            env_node: |env| env.get("import_statement").or_else(|| env.get(MIXED_IMPORT_SOURCE)),
         },
         // Require imports: const fs = require('fs')
         ImportedSymbolExtractor {
@@ -216,6 +189,13 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
             identifier: |_env| None, // Side effect imports don't have identifiers
             env_node: |env| env.get("import_statement").or_else(|| env.get(SIDE_EFFECT_IMPORT_SOURCE)),
         },
+        // Require side effect: require('reflect-metadata')
+        ImportedSymbolExtractor {
+            import_type: TypeScriptImportType::SideEffectRequire,
+            import_path: |env| env.get(SIDE_EFFECT_REQUIRE_SOURCE).map(|node| clean_source_string(&node.text)),
+            identifier: |_env| None, // Side effect requires don't have identifiers
+            env_node: |env| env.get("string").or_else(|| env.get(SIDE_EFFECT_REQUIRE_SOURCE)),
+        },
         // Type-only imports: import type { FC } from 'react'
         ImportedSymbolExtractor {
             import_type: TypeScriptImportType::TypeOnlyImport,
@@ -226,13 +206,6 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|name| ImportIdentifier { name, alias: None })
             },
             env_node: |env| env.get("import_statement").or_else(|| env.get(TYPE_ONLY_IMPORT_SOURCE)),
-        },
-        // Require side effect: require('reflect-metadata')
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::RequireSideEffect,
-            import_path: |env| env.get(REQUIRE_SIDE_EFFECT_SOURCE).map(|node| clean_source_string(&node.text)),
-            identifier: |_env| None, // Side effect requires don't have identifiers
-            env_node: |env| env.get("string").or_else(|| env.get(REQUIRE_SIDE_EFFECT_SOURCE)),
         },
         // Dynamic imports: await import('module')
         ImportedSymbolExtractor {
@@ -355,7 +328,7 @@ mod import_tests {
         let imported_symbols = find_imports(&matches, &node_fqn_map);
 
         for symbol in &imported_symbols {
-            if symbol.import_type == TypeScriptImportType::MixedImport {
+            if symbol.import_type == TypeScriptImportType::SideEffectImport || symbol.import_type == TypeScriptImportType::SideEffectRequire {
                 let identifier = symbol.identifier.as_ref().unwrap();
                 println!(
                     "Found: type={:?}, path={}, name={:?}, alias={:?}",
@@ -364,6 +337,54 @@ mod import_tests {
             }
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_mixed_imports() -> crate::Result<()> {
+        let code = r#"
+        import React, { useState, useEffect, banana as apple } from 'react';
+        "#;
+        let expected_imported_symbols = vec![
+            (TypeScriptImportType::DefaultImport, "react", ImportIdentifier { name: "React".to_string(), alias: None }),
+            (TypeScriptImportType::NamedImport, "react", ImportIdentifier { name: "useState".to_string(), alias: None }),
+            (TypeScriptImportType::NamedImport, "react", ImportIdentifier { name: "useEffect".to_string(), alias: None }),
+            (TypeScriptImportType::AliasedImport, "react", ImportIdentifier { name: "banana".to_string(), alias: Some("apple".to_string()) }),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Mixed imports");
+        Ok(())
+    }
+
+    #[test]
+    fn test_require_imports_advanced() -> crate::Result<()> {
+        let code = r#"
+        const APP = require('SOURCE_1');
+        const { BigApple } = require('SOURCE_2');
+        const { MyApp : MyAppAlias } = require('SOURCE_3');
+        const { MyApp : MyAppAlias, BigApple } = require('SOURCE_4');
+        "#;
+        let expected_imported_symbols = vec![
+            (TypeScriptImportType::RequireImport, "SOURCE_1", ImportIdentifier { name: "APP".to_string(), alias: None }),
+            (TypeScriptImportType::DestructuredRequire, "SOURCE_2", ImportIdentifier { name: "BigApple".to_string(), alias: None }),
+            (TypeScriptImportType::AliasedRequire, "SOURCE_3", ImportIdentifier { name: "MyApp".to_string(), alias: Some("MyAppAlias".to_string()) }),
+            (TypeScriptImportType::AliasedRequire, "SOURCE_4", ImportIdentifier { name: "MyApp".to_string(), alias: Some("MyAppAlias".to_string()) }),
+            (TypeScriptImportType::DestructuredRequire, "SOURCE_4", ImportIdentifier { name: "BigApple".to_string(), alias: None }),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Require imports");
+        Ok(())
+    }
+
+    #[test]
+    fn test_side_effect_imports_all() -> crate::Result<()> {
+        let code = r#"
+        import 'reflect-metadata';
+        require('reflect-metadata-2');
+        "#;
+        let expected_imported_symbols = vec![
+            (TypeScriptImportType::SideEffectImport, "reflect-metadata", ImportIdentifier { name: "".to_string(), alias: None }),
+            (TypeScriptImportType::SideEffectRequire, "reflect-metadata-2", ImportIdentifier { name: "".to_string(), alias: None }),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Side effect imports");
         Ok(())
     }
 
