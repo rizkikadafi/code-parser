@@ -43,14 +43,22 @@ pub enum SegmentType {
 /// use parser_core::references::ReferenceInfo;
 /// use parser_core::python::types::{PythonFqn, PythonDefinitionType, PythonImportType};
 ///
+/// // For a language-specific reference type
+/// #[derive(Debug, Clone, PartialEq)]
+/// enum PythonReferenceType {
+///     MethodCall,
+///     VariableReference,
+///     SuperTypeReference,
+/// }
+///
 /// // Python-specific reference
-/// type PythonReferenceInfo = ReferenceInfo<PythonDefinitionType, PythonImportType, PythonFqn>;
+/// type PythonReferenceInfo = ReferenceInfo<PythonDefinitionType, PythonImportType, PythonReferenceType, PythonFqn, ()>;
 /// ```
 ///
-/// Note that D = DefinitionType, I = ImportType, F = Fqn, and M = Metadata are all generic
+/// Note that D = DefinitionType, I = ImportType, R = ReferenceType, F = Fqn, and M = Metadata are all generic
 /// type parameters.
 #[derive(Debug, Clone)]
-pub struct ReferenceInfo<D, I, F = Fqn<String>, M = ()> {
+pub struct ReferenceInfo<D, I, R, F = Fqn<String>, M = ()> {
     // Name of the reference
     pub alias: String,
     // Location of the reference
@@ -59,20 +67,24 @@ pub struct ReferenceInfo<D, I, F = Fqn<String>, M = ()> {
     pub target: ReferenceTarget<D, I, F>,
     // Language-specific metadata (e.g. argument types)
     pub metadata: Option<M>,
+    // Language-specific reference type
+    pub reference_type: R,
 }
 
-impl<D, I, F, M> ReferenceInfo<D, I, F, M> {
+impl<D, I, R, F, M> ReferenceInfo<D, I, R, F, M> {
     pub fn new(
         alias: String,
         range: Range,
         target: ReferenceTarget<D, I, F>,
         metadata: Option<M>,
+        reference_type: R,
     ) -> Self {
         Self {
             alias,
             range,
             target,
             metadata,
+            reference_type,
         }
     }
 }
