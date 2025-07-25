@@ -8,53 +8,6 @@ use crate::typescript::typescript_ast::TypeScriptMatchKind;
 use crate::utils::{Position, Range};
 use rustc_hash::FxHashMap;
 
-/// Type-safe constants for capture variable names used in the TypeScript import rules
-pub mod ts_import_meta_vars {
-    // Default imports: import React from 'react'
-    pub const DEFAULT_IMPORT_NAME: &str = "DEFAULT_IMPORT_NAME";
-    pub const DEFAULT_IMPORT_SOURCE: &str = "DEFAULT_IMPORT_SOURCE";
-
-    // Named imports: import { useState } from 'react'
-    pub const NAMED_IMPORT_NAME: &str = "NAMED_IMPORT_NAME";
-    pub const NAMED_IMPORT_SOURCE: &str = "NAMED_IMPORT_SOURCE";
-
-    // Aliased imports: import { Component as ReactComponent } from 'react'
-    pub const ALIASED_IMPORT_ORIGINAL: &str = "ALIASED_IMPORT_ORIGINAL";
-    pub const ALIASED_IMPORT_ALIAS: &str = "ALIASED_IMPORT_ALIAS";
-    pub const ALIASED_IMPORT_SOURCE: &str = "ALIASED_IMPORT_SOURCE";
-
-    // Require Or Import imports: const VAR_NAME = opt<await> either(require('SOURCE'), import('SOURCE'))
-    pub const SVA_REQUIRE_OR_IMPORT_NAME: &str = "SVA_REQUIRE_OR_IMPORT_NAME";
-    pub const SVA_REQUIRE_OR_IMPORT_SOURCE: &str = "SVA_REQUIRE_OR_IMPORT_SOURCE";
-
-    // Destructured require: const { readFile } = opt<await> either(require('fs'), import('fs'))
-    pub const DESTRUCTURED_REQUIRE_OR_IMPORT_NAME: &str = "DESTRUCTURED_REQUIRE_OR_IMPORT_NAME";
-    pub const DESTRUCTURED_REQUIRE_OR_IMPORT_SOURCE: &str = "DESTRUCTURED_REQUIRE_OR_IMPORT_SOURCE";
-
-    // Aliased require: const { readFile: fsRead } = opt<await> either(require('fs'), import('fs'))
-    pub const ALIASED_REQUIRE_OR_IMPORT_NAME: &str = "ALIASED_REQUIRE_OR_IMPORT_NAME";
-    pub const ALIASED_REQUIRE_OR_IMPORT_ALIAS: &str = "ALIASED_REQUIRE_OR_IMPORT_ALIAS";
-    pub const ALIASED_REQUIRE_OR_IMPORT_SOURCE: &str = "ALIASED_REQUIRE_OR_IMPORT_SOURCE";
-
-    // Namespace imports: import * as React from 'react'
-    pub const NAMESPACE_IMPORT_NAME: &str = "NAMESPACE_IMPORT_NAME";
-    pub const NAMESPACE_IMPORT_SOURCE: &str = "NAMESPACE_IMPORT_SOURCE";
-
-    // Import-require: import express = require('express')
-    pub const IMPORT_AND_REQUIRE_NAME: &str = "IMPORT_AND_REQUIRE_NAME";
-    pub const IMPORT_AND_REQUIRE_SOURCE: &str = "IMPORT_AND_REQUIRE_SOURCE";
-
-    // Side effect imports: import 'reflect-metadata'
-    pub const SIDE_EFFECT_IMPORT_SOURCE: &str = "SIDE_EFFECT_IMPORT_SOURCE";
-
-    // Side effect requires: opt<await> either(require('SOURCE'), import('SOURCE'))
-    pub const SIDE_EFFECT_IMPORT_OR_REQUIRE_SOURCE: &str = "SIDE_EFFECT_IMPORT_OR_REQUIRE_SOURCE";
-
-    // Type-only imports: import type { FC } from 'react'
-    pub const TYPE_ONLY_IMPORT_NAME: &str = "TYPE_ONLY_IMPORT_NAME";
-    pub const TYPE_ONLY_IMPORT_SOURCE: &str = "TYPE_ONLY_IMPORT_SOURCE";
-}
-
 /// Configuration for extracting different types of imports
 #[derive(Debug)]
 struct ImportedSymbolExtractor {
@@ -91,7 +44,7 @@ pub fn find_imports(
 
 /// Create the imported symbol extractors configuration
 fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
-    use ts_import_meta_vars::*;
+    use crate::typescript::types::ts_import_meta_vars::*;
     vec![
         // Default imports: import React from 'react'
         ImportedSymbolExtractor {
