@@ -165,6 +165,11 @@ fn process_node<'a>(
                 }
             }
         }
+
+        "import_statement" => {
+            println!("Import statement: {:?}", node.text());
+        }
+
         _ => {}
     }
 
@@ -234,10 +239,8 @@ pub fn typescript_fqn_to_string(fqn: &Fqn<FQNPart>) -> String {
 pub fn find_typescript_fqn_for_node<'a>(
     range: &Range,
     node_fqn_map: &TypeScriptNodeFqnMap<'a>,
-) -> Option<Arc<Fqn<FQNPart>>> {
-    node_fqn_map.get(range).map(|(_, fqn_parts)| {
-        Arc::new(Fqn {
-            parts: fqn_parts.clone(),
-        })
+) -> Option<Fqn<FQNPart>> {
+    node_fqn_map.get(range).map(|(_, fqn_parts)| Fqn {
+        parts: fqn_parts.clone(),
     })
 }

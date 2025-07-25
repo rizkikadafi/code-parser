@@ -20,7 +20,7 @@ pub type TypeScriptNodeFqnMap<'a> =
 pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, Fqn<FQNPart>>;
 
 /// Type-safe constants for capture variable names used in JS rule definitions
-pub mod ts_meta_vars {
+pub mod ts_definition_meta_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
     pub const CLASS_EXPR_NAME: &str = "CLASS_EXPR_NAME";
     pub const CLASS_EXPR_BODY: &str = "CLASS_EXPR_BODY";
@@ -79,20 +79,20 @@ impl TypeScriptDefinitionType {
 
     pub fn as_env_var(&self) -> &'static str {
         match &self {
-            TypeScriptDefinitionType::Class => ts_meta_vars::CLASS_DEF_NAME,
-            TypeScriptDefinitionType::NamedClassExpression => ts_meta_vars::CLASS_EXPR_NAME,
-            TypeScriptDefinitionType::Method => ts_meta_vars::METHOD_DEF_NAME,
-            TypeScriptDefinitionType::Function => ts_meta_vars::FUNCTION_DEF_NAME,
-            TypeScriptDefinitionType::NamedArrowFunction => ts_meta_vars::NAMED_ARROW_FUNC_DEF_NAME,
-            TypeScriptDefinitionType::NamedFunctionExpression => ts_meta_vars::NAMED_FUNC_EXP_NAME,
+            TypeScriptDefinitionType::Class => ts_definition_meta_vars::CLASS_DEF_NAME,
+            TypeScriptDefinitionType::NamedClassExpression => ts_definition_meta_vars::CLASS_EXPR_NAME,
+            TypeScriptDefinitionType::Method => ts_definition_meta_vars::METHOD_DEF_NAME,
+            TypeScriptDefinitionType::Function => ts_definition_meta_vars::FUNCTION_DEF_NAME,
+            TypeScriptDefinitionType::NamedArrowFunction => ts_definition_meta_vars::NAMED_ARROW_FUNC_DEF_NAME,
+            TypeScriptDefinitionType::NamedFunctionExpression => ts_definition_meta_vars::NAMED_FUNC_EXP_NAME,
             TypeScriptDefinitionType::NamedGeneratorFunctionExpression => {
-                ts_meta_vars::NAMED_GENERATOR_FUNC_DEF_NAME
+                ts_definition_meta_vars::NAMED_GENERATOR_FUNC_DEF_NAME
             }
-            TypeScriptDefinitionType::NamedCallExpression => ts_meta_vars::NAMED_CALL_EXP_NAME,
-            TypeScriptDefinitionType::Interface => ts_meta_vars::INTERFACE_DEF_NAME,
-            TypeScriptDefinitionType::Namespace => ts_meta_vars::NAMESPACE_DEF_NAME,
-            TypeScriptDefinitionType::Type => ts_meta_vars::TYPE_DEF_NAME,
-            TypeScriptDefinitionType::Enum => ts_meta_vars::ENUM_DEF_NAME,
+            TypeScriptDefinitionType::NamedCallExpression => ts_definition_meta_vars::NAMED_CALL_EXP_NAME,
+            TypeScriptDefinitionType::Interface => ts_definition_meta_vars::INTERFACE_DEF_NAME,
+            TypeScriptDefinitionType::Namespace => ts_definition_meta_vars::NAMESPACE_DEF_NAME,
+            TypeScriptDefinitionType::Type => ts_definition_meta_vars::TYPE_DEF_NAME,
+            TypeScriptDefinitionType::Enum => ts_definition_meta_vars::ENUM_DEF_NAME,
         }
     }
 
@@ -119,6 +119,19 @@ impl TypeScriptDefinitionType {
 }
 
 // Import types
+
+pub mod ts_import_meta_vars {
+    pub const IMPORT_STATEMENT: &str = "IMPORT_STATEMENT";
+    pub const SOURCE: &str = "SOURCE";
+    pub const ORIGINAL: &str = "ORIGINAL";
+    pub const ALIAS: &str = "ALIAS";
+    pub const DEFAULT_NAME: &str = "DEFAULT_NAME";
+    pub const VAR_NAME: &str = "VAR_NAME";
+    pub const NAMESPACE_ALIAS: &str = "NAMESPACE_ALIAS";
+    pub const NAMED_IMPORT: &str = "NAMED_IMPORT";
+    pub const TYPE_NAME: &str = "TYPE_NAME";
+}
+
 
 /// Represents a TypeScript/JS import found in the code
 pub type TypeScriptImportedSymbolInfo = ImportedSymbolInfo<TypeScriptImportType, Fqn<FQNPart>>;

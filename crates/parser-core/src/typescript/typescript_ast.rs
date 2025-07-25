@@ -26,6 +26,7 @@ pub static RULE_ID_KIND_MAP: LazyLock<HashMap<&'static str, TypeScriptMatchKind>
     LazyLock::new(|| {
         let mut m = HashMap::new();
         m.insert("typescript-definitions", TypeScriptMatchKind::Definition);
+        m.insert("typescript-imports", TypeScriptMatchKind::Import);
         m
     });
 

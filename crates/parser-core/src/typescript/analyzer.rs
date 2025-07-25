@@ -373,7 +373,7 @@ mod tests {
         );
         assert_eq!(
             type_def_range,
-            Range::new(Position::new(384, 11), Position::new(384, 36), (9179, 9204)),
+            Range::new(Position::new(388, 11), Position::new(388, 36), (9278, 9303)),
             "Type definition range should be {type_def_range:?}"
         );
 
@@ -396,7 +396,7 @@ mod tests {
         );
         assert_eq!(
             config_def_range,
-            Range::new(Position::new(375, 9), Position::new(377, 3), (9018, 9061)),
+            Range::new(Position::new(379, 9), Position::new(381, 3), (9117, 9160)),
             "Config definition range should be {config_def_range:?}"
         );
 
@@ -405,7 +405,7 @@ mod tests {
             if part.node_type == "Namespace" {
                 assert_eq!(
                     part.range,
-                    Range::new(Position::new(374, 0), Position::new(386, 1), (8985, 9210)),
+                    Range::new(Position::new(378, 0), Position::new(390, 1), (9084, 9309)),
                     "Config definition range should be {:?}",
                     part.range
                 );
@@ -413,7 +413,7 @@ mod tests {
             if part.node_type == "Interface" {
                 assert_eq!(
                     part.range,
-                    Range::new(Position::new(375, 9), Position::new(377, 3), (9018, 9061)),
+                    Range::new(Position::new(379, 9), Position::new(381, 3), (9117, 9160)),
                     "Config definition range should be {:?}",
                     part.range
                 );
@@ -437,7 +437,7 @@ mod tests {
         );
         assert_eq!(
             namespace_def_range,
-            Range::new(Position::new(374, 0), Position::new(386, 1), (8985, 9210)),
+            Range::new(Position::new(378, 0), Position::new(390, 1), (9084, 9309)),
             "Namespace definition range should be {namespace_def_range:?}"
         );
 
@@ -477,7 +477,7 @@ mod tests {
         );
         assert_eq!(
             enum_def_range,
-            Range::new(Position::new(10, 0), Position::new(10, 66), (288, 354)),
+            Range::new(Position::new(14, 0), Position::new(14, 66), (387, 453)),
             "Enum definition range should be {enum_def_range:?}"
         );
 
