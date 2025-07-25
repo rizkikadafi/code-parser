@@ -37,7 +37,7 @@ pub mod ts_import_meta_vars {
     pub const ALIASED_REQUIRE_OR_IMPORT_SOURCE: &str = "ALIASED_REQUIRE_OR_IMPORT_SOURCE";
 
     // Namespace imports: import * as React from 'react'
-    pub const NAMESPACE_IMPORT_ALIAS: &str = "NAMESPACE_IMPORT_ALIAS";
+    pub const NAMESPACE_IMPORT_NAME: &str = "NAMESPACE_IMPORT_NAME";
     pub const NAMESPACE_IMPORT_SOURCE: &str = "NAMESPACE_IMPORT_SOURCE";
 
     // Import-require: import express = require('express')
@@ -228,7 +228,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|node| clean_source_string(&node.text))
             },
             identifier: |env| {
-                env.get(NAMESPACE_IMPORT_ALIAS)
+                env.get(NAMESPACE_IMPORT_NAME)
                     .map(|node| node.text.clone())
                     .map(|alias| ImportIdentifier {
                         name: "*".to_string(),
@@ -729,8 +729,22 @@ mod import_tests {
         import * as fs from 'fs';
         "#;
         let expected_imported_symbols = vec![
-            (TypeScriptImportType::NamespaceImport, "react", None),
-            (TypeScriptImportType::NamespaceImport, "fs", None),
+            (
+                TypeScriptImportType::NamespaceImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "*".to_string(),
+                    alias: Some("React".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::NamespaceImport,
+                "fs",
+                Some(ImportIdentifier {
+                    name: "*".to_string(),
+                    alias: Some("fs".to_string()),
+                }),
+            ),
         ];
         test_import_extraction(code, expected_imported_symbols, "Namespace imports");
     }
