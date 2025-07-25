@@ -41,6 +41,34 @@ rule:
               field: source
               pattern: $ALIASED_IMPORT_SOURCE
 
+    # # TYPE-ONLY IMPORTS (Check this after aliases - but takes precedence over named imports)
+    # # ------------------------------------------------------------
+    # # import type { FC } from 'react'
+    # # ------------------------------------------------------------
+    # - all:
+    #     - kind: import_statement
+    #     - has:
+    #         kind: import_clause
+    #         # Look for type-only import clause
+    #         any:
+    #           # Type-only named import
+    #           - has:
+    #               kind: named_imports
+    #               has:
+    #                 kind: import_specifier
+    #                 has:
+    #                   field: name
+    #                   pattern: $TYPE_ONLY_IMPORT_NAME
+    #           # Type-only default import
+    #           - has:
+    #               kind: identifier
+    #               pattern: $TYPE_ONLY_IMPORT_NAME
+    #     - has:
+    #         field: source
+    #         pattern: $TYPE_ONLY_IMPORT_SOURCE
+    #     # Check if this is a type-only import (has 'type' keyword)
+    #     - regex: "import\\s+type\\s+"
+    
     # NAMED IMPORTS (Check this after aliases - less specific)
     # ------------------------------------------------------------
     # import { ORIGINAL } from 'SOURCE'
@@ -60,35 +88,35 @@ rule:
               field: source
               pattern: $NAMED_IMPORT_SOURCE
 
-    # # DYNAMIC IMPORTS (Single Variable Assignment)
-    # # ------------------------------------------------------------
-    # # const VAR_NAME = require('SOURCE')
-    # # ------------------------------------------------------------
+    # DYNAMIC IMPORTS (Single Variable Assignment)
+    # ------------------------------------------------------------
+    # const VAR_NAME = opt<await> either(require('SOURCE'), import('SOURCE'))
+    # ------------------------------------------------------------
     - all:
         - kind: variable_declarator
         - has:
             field: name
             kind: identifier
-            pattern: $REQUIRE_IMPORT_NAME # Capture the single variable name
+            pattern: $SVA_REQUIRE_OR_IMPORT_NAME # Capture the single variable name
         - has:
             field: value
             any:
-              # Direct call
-              - all: # Wrap conditions in all
+              # Handle direct call
+              - all:
                   - kind: call_expression
                   - has: { field: function, regex: '^(require|import)$' }
-                  - has: { field: arguments, has: { kind: string, pattern: $REQUIRE_IMPORT_SOURCE } } # Capture source
-              # Awaited call
+                  - has: { field: arguments, has: { kind: string, pattern: $SVA_REQUIRE_OR_IMPORT_SOURCE } }
+              # Handle await
               - kind: await_expression
                 has:
-                  all: # Wrap conditions in all
+                  all:
                     - kind: call_expression
                     - has: { field: function, regex: '^(require|import)$' }
-                    - has: { field: arguments, has: { kind: string, pattern: $REQUIRE_IMPORT_SOURCE } } # Capture source
+                    - has: { field: arguments, has: { kind: string, pattern: $SVA_REQUIRE_OR_IMPORT_SOURCE } }
              
     # DYNAMIC IMPORTS (Destructured Alias Assignment)
     # ------------------------------------------------------------
-    # const { NAME: ALIAS } = require('SOURCE')
+    # const { NAME: ALIAS } = opt<await> either(require('SOURCE'), import('SOURCE'))
     # ------------------------------------------------------------
     - all:
         # 1. Target the pair_pattern for aliased destructuring
@@ -97,12 +125,12 @@ rule:
         - has:
             field: key
             kind: property_identifier # Could be string/number literal too, but property_identifier is common
-            pattern: $ALIASED_REQUIRE_NAME
+            pattern: $ALIASED_REQUIRE_OR_IMPORT_NAME
         # 3. Capture the alias identifier (value)
         - has:
             field: value
             kind: identifier
-            pattern: $ALIASED_REQUIRE_ALIAS
+            pattern: $ALIASED_REQUIRE_OR_IMPORT_ALIAS
         # 4. Ensure it's inside an object_pattern that is the name of a variable_declarator
         - inside:
             kind: object_pattern
@@ -116,25 +144,25 @@ rule:
                   - all:
                       - kind: call_expression
                       - has: { field: function, regex: '^(require|import)$' }
-                      - has: { field: arguments, has: { kind: string, pattern: $ALIASED_REQUIRE_SOURCE } } # Capture source
+                      - has: { field: arguments, has: { kind: string, pattern: $ALIASED_REQUIRE_OR_IMPORT_SOURCE } } # Capture source
                   # Awaited call
                   - kind: await_expression
                     has:
                       all:
                         - kind: call_expression
                         - has: { field: function, regex: '^(require|import)$' }
-                        - has: { field: arguments, has: { kind: string, pattern: $ALIASED_REQUIRE_SOURCE } } # Capture source
+                        - has: { field: arguments, has: { kind: string, pattern: $ALIASED_REQUIRE_OR_IMPORT_SOURCE } } # Capture source
               stopBy: end # Search ancestors to find the correct variable_declarator
             stopBy: end # Ensure we check ancestors for the variable_declarator
     
     # # DYNAMIC IMPORTS (Destructured Shorthand Assignment)
     # ------------------------------------------------------------
-    # const { NAME } = require('SOURCE')
+    # const { NAME } = opt<await> either(require('SOURCE'), import('SOURCE'))
     # ------------------------------------------------------------
     - all:
         # 1. Target the shorthand identifier within the pattern
         - kind: shorthand_property_identifier_pattern
-        - pattern: $DESTRUCTURED_REQUIRE_NAME
+        - pattern: $DESTRUCTURED_REQUIRE_OR_IMPORT_NAME
         # 2. Ensure it's inside an object_pattern that is the name of a variable_declarator
         - inside:
             kind: object_pattern
@@ -148,14 +176,14 @@ rule:
                   - all:
                       - kind: call_expression
                       - has: { field: function, regex: '^(require|import)$' }
-                      - has: { field: arguments, has: { kind: string, pattern: $DESTRUCTURED_REQUIRE_SOURCE } } # Capture source
+                      - has: { field: arguments, has: { kind: string, pattern: $DESTRUCTURED_REQUIRE_OR_IMPORT_SOURCE } } # Capture source
                   # Awaited call
                   - kind: await_expression
                     has:
                       all:
                         - kind: call_expression
                         - has: { field: function, regex: '^(require|import)$' }
-                        - has: { field: arguments, has: { kind: string, pattern: $DESTRUCTURED_REQUIRE_SOURCE } } # Capture source
+                        - has: { field: arguments, has: { kind: string, pattern: $DESTRUCTURED_REQUIRE_OR_IMPORT_SOURCE } } # Capture source
               stopBy: end # Search ancestors to find the correct variable_declarator
 
     # IMPORT-REQUIRE SYNTAX (TypeScript)
@@ -188,7 +216,7 @@ rule:
 
     # SIDE EFFECT IMPORTS (Require only)
     # ------------------------------------------------------------
-    # require('SOURCE')
+    # either(require('SOURCE'), import('SOURCE'))
     # ------------------------------------------------------------
     - all:
         - kind: call_expression
@@ -199,7 +227,7 @@ rule:
             field: arguments
             has:
               kind: string
-              pattern: $SIDE_EFFECT_REQUIRE_SOURCE
+              pattern: $SIDE_EFFECT_IMPORT_OR_REQUIRE_SOURCE
         - not:
             inside:
               any:
@@ -224,62 +252,3 @@ rule:
         - has:
             field: source
             pattern: $NAMESPACE_IMPORT_SOURCE
-
-    # # TYPE-ONLY IMPORTS
-    # # ------------------------------------------------------------
-    # # import type { FC } from 'react'
-    # # ------------------------------------------------------------
-    # - all:
-    #     - kind: import_statement
-    #     - has:
-    #         kind: import_clause
-    #         # Look for type-only import clause
-    #         any:
-    #           # Type-only named import
-    #           - has:
-    #               kind: named_imports
-    #               has:
-    #                 kind: import_specifier
-    #                 has:
-    #                   field: name
-    #                   pattern: $TYPE_NAME
-    #           # Type-only default import
-    #           - has:
-    #               kind: identifier
-    #               pattern: $TYPE_NAME
-    #     - has:
-    #         field: source
-    #         pattern: $SOURCE
-    #     # Check if this is a type-only import (has 'type' keyword)
-    #     - regex: "import\\s+type\\s+"
-
-    # DYNAMIC IMPORTS
-    # ------------------------------------------------------------
-    # await import('module') or import('module')
-    # ------------------------------------------------------------
-    - any:
-        # Awaited dynamic import: await import('module')
-        - all:
-            - kind: await_expression
-            - has:
-                kind: call_expression
-                all:
-                  - has:
-                      field: function
-                      kind: import
-                  - has:
-                      field: arguments
-                      has:
-                        kind: string
-                        pattern: $AWAITED_DYNAMIC_IMPORT_SOURCE
-        # Regular dynamic import: import('module')
-        - all:
-            - kind: call_expression
-            - has:
-                field: function
-                kind: import
-            - has:
-                field: arguments
-                has:
-                  kind: string
-                  pattern: $DYNAMIC_IMPORT_SOURCE

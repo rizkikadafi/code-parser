@@ -134,19 +134,19 @@ pub type TypeScriptImportedSymbolInfo = ImportedSymbolInfo<TypeScriptImportType,
 /// Types of imported symbols that can be found in TypeScript/JavaScript code
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TypeScriptImportType {
-    DefaultImport,       // import React from 'react'
-    NamedImport,         // import { useState } from 'react'
-    AliasedImport,       // import { Component as ReactComponent } from 'react'
-    RequireImport,       // const fs = require('fs')
-    DestructuredRequire, // const { readFile } = require('fs')
-    AliasedRequire,      // const { readFile: fsRead } = require('fs')
-    SideEffectImport,    // import 'reflect-metadata'
-    SideEffectRequire,   // require('reflect-metadata')
-    ImportAndRequire,    // import express = require('express')
-    NamespaceImport,     // import * as React from 'react'
-    TypeOnlyImport,      // import type { FC } from 'react'
-    DynamicImport,       // await import('module') or import('module')
-    // ReExport,            // export { Component } from 'react'
+    DefaultImport,               // import React from 'react'
+    NamedImport,                 // import { useState } from 'react'
+    AliasedImport,               // import { Component as ReactComponent } from 'react'
+    SvaRequireOrImport, // const VAR_NAME = opt<await> either(require('SOURCE'), import('SOURCE'))
+    DestructuredImportOrRequire, // const { readFile } = opt<await> either(require('fs'), import('fs'))
+    AliasedImportOrRequire, // const { readFile: fsRead } = opt<await> either(require('fs'), import('fs'))
+    SideEffectImport,       // import 'reflect-metadata'
+    SideEffectImportOrRequire, // import('reflect-metadata') or require('reflect-metadata')
+    ImportAndRequire,       // import express = require('express')
+    NamespaceImport,        // import * as React from 'react'
+    // TODO: Capture type-information too
+    TypeOnlyImport, // import type { FC } from 'react'
+                    // ReExport,            // export { Component } from 'react'
 }
 
 impl ImportTypeInfo for TypeScriptImportType {
@@ -159,11 +159,10 @@ impl ImportTypeInfo for TypeScriptImportType {
             TypeScriptImportType::NamespaceImport => "NamespaceImport",
             TypeScriptImportType::SideEffectImport => "SideEffectImport",
             TypeScriptImportType::TypeOnlyImport => "TypeOnlyImport",
-            TypeScriptImportType::RequireImport => "RequireImport",
-            TypeScriptImportType::DestructuredRequire => "DestructuredRequire",
-            TypeScriptImportType::AliasedRequire => "AliasedRequire",
-            TypeScriptImportType::SideEffectRequire => "SideEffectRequire",
-            TypeScriptImportType::DynamicImport => "DynamicImport",
+            TypeScriptImportType::SvaRequireOrImport => "SvaRequireOrImport",
+            TypeScriptImportType::SideEffectImportOrRequire => "SideEffectImportOrRequire",
+            TypeScriptImportType::DestructuredImportOrRequire => "DestructuredImportOrRequire",
+            TypeScriptImportType::AliasedImportOrRequire => "AliasedImportOrRequire",
             // TypeScriptImportType::ReExport => "ReExport",
         }
     }
