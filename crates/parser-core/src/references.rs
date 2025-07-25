@@ -6,22 +6,22 @@ use crate::imports::ImportedSymbolInfo;
 use crate::utils::Range;
 
 #[derive(Debug, Clone)]
-pub enum ReferenceTarget<D, I, F = Fqn<String>> {
+pub enum ReferenceTarget<DefinitionType, ImportType, FqnType = Fqn<String>> {
     // Reference to a definition in the same file
-    Definition(DefinitionInfo<D, F>),
+    Definition(DefinitionInfo<DefinitionType, FqnType>),
     // Reference to an imported symbol
-    Import(ImportedSymbolInfo<I, F>),
+    Import(ImportedSymbolInfo<ImportType, FqnType>),
     // Partially resolved cross-file reference
-    PartialResolution(Vec<PathSegment<D, I, F>>),
+    PartialResolution(Vec<PathSegment<DefinitionType, ImportType, FqnType>>),
     // Unresolved reference, e.g. to a global, namespace-defined, or built-in symbol
     Unresolved(),
 }
 
 #[derive(Debug, Clone)]
-pub struct PathSegment<D, I, F = Fqn<String>> {
+pub struct PathSegment<DefinitionType, ImportType, FqnType = Fqn<String>> {
     pub name: String,
     pub segment_type: SegmentType,
-    pub target: Option<ReferenceTarget<D, I, F>>,
+    pub target: Option<ReferenceTarget<DefinitionType, ImportType, FqnType>>,
 }
 
 #[derive(Debug, Clone)]
@@ -43,35 +43,55 @@ pub enum SegmentType {
 /// use parser_core::references::ReferenceInfo;
 /// use parser_core::python::types::{PythonFqn, PythonDefinitionType, PythonImportType};
 ///
+/// // For a language-specific reference type
+/// #[derive(Debug, Clone, PartialEq)]
+/// enum PythonReferenceType {
+///     MethodCall,
+///     VariableReference,
+///     SuperTypeReference,
+/// }
+///
 /// // Python-specific reference
-/// type PythonReferenceInfo = ReferenceInfo<PythonDefinitionType, PythonImportType, PythonFqn>;
+/// type PythonReferenceInfo = ReferenceInfo<PythonDefinitionType, PythonImportType, PythonReferenceType, PythonFqn, ()>;
 /// ```
 ///
-/// Note that D = DefinitionType, I = ImportType, F = Fqn, and M = Metadata are all generic
+/// Note that DefinitionType, ImportType, ReferenceType, FqnType, and Metadata are all generic
 /// type parameters.
 #[derive(Debug, Clone)]
-pub struct ReferenceInfo<D, I, F = Fqn<String>, M = ()> {
+pub struct ReferenceInfo<
+    DefinitionType,
+    ImportType,
+    ReferenceType,
+    FqnType = Fqn<String>,
+    Metadata = (),
+> {
     // Name of the reference
     pub alias: String,
     // Location of the reference
     pub range: Range,
     // What's being referenced
-    pub target: ReferenceTarget<D, I, F>,
+    pub target: ReferenceTarget<DefinitionType, ImportType, FqnType>,
+    // Language-specific reference type
+    pub reference_type: ReferenceType,
     // Language-specific metadata (e.g. argument types)
-    pub metadata: Option<M>,
+    pub metadata: Option<Metadata>,
 }
 
-impl<D, I, F, M> ReferenceInfo<D, I, F, M> {
+impl<DefinitionType, ImportType, ReferenceType, FqnType, Metadata>
+    ReferenceInfo<DefinitionType, ImportType, ReferenceType, FqnType, Metadata>
+{
     pub fn new(
         alias: String,
         range: Range,
-        target: ReferenceTarget<D, I, F>,
-        metadata: Option<M>,
+        target: ReferenceTarget<DefinitionType, ImportType, FqnType>,
+        reference_type: ReferenceType,
+        metadata: Option<Metadata>,
     ) -> Self {
         Self {
             alias,
             range,
             target,
+            reference_type,
             metadata,
         }
     }
