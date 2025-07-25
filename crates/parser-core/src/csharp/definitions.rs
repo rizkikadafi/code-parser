@@ -44,7 +44,6 @@ pub type CSharpDefinitionInfo = DefinitionInfo<CSharpDefinitionType, CSharpFqn>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CSharpDefinitionType {
-    Namespace,
     Class,
     InstanceMethod,
     StaticMethod,
@@ -143,10 +142,6 @@ fn extract_definition_info(
 
 static DEFINITION_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
     vec![
-        DefinitionExtractor {
-            definition_type: CSharpDefinitionType::Namespace,
-            extractor: |meta_var_map| meta_var_map.get(meta_vars::NAMESPACE_IDENTIFIER),
-        },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Class,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::CLASS_IDENTIFIER),
