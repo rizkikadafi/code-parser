@@ -65,10 +65,10 @@ pub struct ReferenceInfo<D, I, R, F = Fqn<String>, M = ()> {
     pub range: Range,
     // What's being referenced
     pub target: ReferenceTarget<D, I, F>,
-    // Language-specific metadata (e.g. argument types)
-    pub metadata: Option<M>,
     // Language-specific reference type
     pub reference_type: R,
+    // Language-specific metadata (e.g. argument types)
+    pub metadata: Option<M>,
 }
 
 impl<D, I, R, F, M> ReferenceInfo<D, I, R, F, M> {
@@ -76,15 +76,15 @@ impl<D, I, R, F, M> ReferenceInfo<D, I, R, F, M> {
         alias: String,
         range: Range,
         target: ReferenceTarget<D, I, F>,
-        metadata: Option<M>,
         reference_type: R,
+        metadata: Option<M>,
     ) -> Self {
         Self {
             alias,
             range,
             target,
-            metadata,
             reference_type,
+            metadata,
         }
     }
 }
