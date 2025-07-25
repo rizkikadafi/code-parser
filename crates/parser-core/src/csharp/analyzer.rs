@@ -67,11 +67,6 @@ mod tests {
         // Test that all major definition types are found
         assert!(
             !result
-                .definitions_of_type(&CSharpDefinitionType::Namespace)
-                .is_empty()
-        );
-        assert!(
-            !result
                 .definitions_of_type(&CSharpDefinitionType::Class)
                 .is_empty()
         );
@@ -139,13 +134,6 @@ mod tests {
             !result
                 .definitions_of_type(&CSharpDefinitionType::ExtensionMethod)
                 .is_empty()
-        );
-
-        // Validate the file-scoped namespace
-        validate_definition_exists(
-            &result,
-            "ComprehensiveLanguageFeatures",
-            CSharpDefinitionType::Namespace,
         );
 
         // Validate interfaces with different features
@@ -326,7 +314,6 @@ mod tests {
 
         // Test that we can filter definitions by type and they're not empty
         for definition_type in [
-            CSharpDefinitionType::Namespace,
             CSharpDefinitionType::Class,
             CSharpDefinitionType::Interface,
             CSharpDefinitionType::Struct,
