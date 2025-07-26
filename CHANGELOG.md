@@ -1,3 +1,23 @@
+## [0.8.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.7.0...v0.8.0) (2025-07-26)
+
+### :sparkles: Features
+
+* **chunker:** expose error message for easier debugging ([cc1cf8a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/cc1cf8a2b5b082dff62db6bc7a22c489bf254752)) by Pam Artiaga
+* **csharp:** do not consider namespace a definition, consider file namespace a scope ([23f0c99](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/23f0c99f4c1121e26f5545a9c7d76f4b5a7eac3b)) by Bohdan Parkhomchuk
+* **go-bindings:** add Length to Chunk struct ([b6c46c2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/b6c46c291ee60cab9b08649803403dd3c2540918)) by Vitali Tatarintev
+* **parser:** add ReferenceType to ReferenceInfo ([9914e38](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/9914e38710d3a8f96305fbfd010e9da3a2a6b389)) by Jean-Gabriel Doyon
+* **parser:** added generic references data structure ([fd32d80](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/fd32d80c2ea0b10066f2380582e4e75311acd084)) by Jonathan Shobrook
+* **ts:** import parsing for typescript and javascript ([6898645](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/689864540eb087081826fb2b8dc19c7da681eee0)) by Michael Usachenko
+
+### :bug: Fixes
+
+* **kotlin:** ignore Kotlin lambdas that can't be called ([bcb03ef](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/bcb03ef719752cdfb8b999cdb660ee2b56506940)) by Jean-Gabriel Doyon
+
+### :repeat: Chore
+
+* **deps:** bump dependencies + bump xtasks ([84b2e5a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/84b2e5ab8b69093cf6ab5e43259ac6a9d85326ec)) by Michael Usachenko
+* **ts:** move typescript to iterative fqn resolution for better performance ([d77577d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/d77577d6aba8bb5411baa4cffed48305d9d108e9)) by Michael Usachenko
+
 ## [0.7.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.6.0...v0.7.0) (2025-07-21)
 
 ### :sparkles: Features
