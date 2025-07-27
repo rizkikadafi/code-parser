@@ -37,6 +37,7 @@ struct ImportedSymbolExtractor {
     import_type: PythonImportType,
     import_path: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
     identifier: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<ImportIdentifier>,
+    node: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<&crate::rules::MetaVarNode>,
 }
 
 /// Unified entry point for finding imported symbols
@@ -76,6 +77,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
+            node: |env| env.get(IMPORT_PATH),
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::AliasedImport,
@@ -88,6 +90,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                         alias: env.get(ALIASED_IMPORT_ALIAS).map(|node| node.text.clone()),
                     })
             },
+            node: |env| env.get(ALIASED_IMPORT_PATH),
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::FromImport,
@@ -97,6 +100,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
+            node: |env| env.get(FROM_IMPORT_SYMBOL),
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::AliasedFromImport,
@@ -114,6 +118,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                             .map(|node| node.text.clone()),
                     })
             },
+            node: |env| env.get(ALIASED_FROM_IMPORT_SYMBOL),
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::WildcardImport,
@@ -126,6 +131,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                         alias: None,
                     })
             },
+            node: |env| env.get(WILDCARD_IMPORT_PATH),
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::RelativeWildcardImport,
@@ -141,6 +147,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                         alias: None,
                     })
             },
+            node: |env| env.get(RELATIVE_WILDCARD_IMPORT_PATH),
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::RelativeImport,
@@ -150,6 +157,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
+            node: |env| env.get(RELATIVE_IMPORT_SYMBOL),
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::AliasedRelativeImport,
@@ -167,6 +175,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                             .map(|node| node.text.clone()),
                     })
             },
+            node: |env| env.get(ALIASED_RELATIVE_IMPORT_SYMBOL),
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::FutureImport,
@@ -182,6 +191,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
+            node: |env| env.get(FUTURE_IMPORT_SYMBOL),
         },
         ImportedSymbolExtractor {
             import_type: PythonImportType::AliasedFutureImport,
@@ -202,6 +212,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                             .map(|node| node.text.clone()),
                     })
             },
+            node: |env| env.get(ALIASED_FUTURE_IMPORT_SYMBOL),
         },
     ]
 }
@@ -215,7 +226,7 @@ fn extract_imported_symbol_info(
     // Try each extractor until we find one that matches
     for extractor in create_imported_symbol_extractors() {
         if let Some(import_path) = (extractor.import_path)(env) {
-            if let Some(env_node) = env.get(meta_vars::IMPORT_STATEMENT) {
+            if let Some(env_node) = (extractor.node)(env) {
                 let range = Range::new(
                     Position::new(env_node.range.0, env_node.range.1),
                     Position::new(env_node.range.2, env_node.range.3),
