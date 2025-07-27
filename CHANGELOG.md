@@ -1,3 +1,9 @@
+## [0.8.2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.8.1...v0.8.2) (2025-07-27)
+
+### :bug: Fixes
+
+* **py:** fixed scope detection for Python imports ([e3112b3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/e3112b3073bf3253b8e42aed33620b81df67d16e)) by Jonathan Shobrook
+
 ## [0.8.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.8.0...v0.8.1) (2025-07-27)
 
 ### :bug: Fixes
