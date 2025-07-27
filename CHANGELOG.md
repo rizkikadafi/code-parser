@@ -1,3 +1,10 @@
+## [0.8.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.8.0...v0.8.1) (2025-07-27)
+
+### :bug: Fixes
+
+* **py:** fixed imported symbol range ([da0cd32](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/da0cd32c8e7081694a05bcb87b0e2b9e6750927e)) by Jonathan Shobrook
+* **ts:** fix typescript import range captures ([52f55a1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/52f55a1ecb1d4b519d71367544726d3d1a573f7f)) by Michael Usachenko
+
 ## [0.8.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.7.0...v0.8.0) (2025-07-26)
 
 ### :sparkles: Features
