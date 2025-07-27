@@ -129,6 +129,7 @@ impl TypeScriptDefinitionType {
 // Import types
 
 /// Represents a TypeScript/JS import found in the code
+/// 
 pub type TypeScriptImportedSymbolInfo = ImportedSymbolInfo<TypeScriptImportType, Fqn<FQNPart>>;
 
 /// Types of imported symbols that can be found in TypeScript/JavaScript code
