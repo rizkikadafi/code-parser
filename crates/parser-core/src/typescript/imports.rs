@@ -58,10 +58,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
-            env_node: |env| {
-                env.get("import_statement")
-                    .or_else(|| env.get(DEFAULT_IMPORT_SOURCE))
-            },
+            env_node: |env| env.get(DEFAULT_IMPORT_NAME),
         },
         // Named imports: import { useState } from 'react'
         ImportedSymbolExtractor {
@@ -75,10 +72,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
-            env_node: |env| {
-                env.get("import_statement")
-                    .or_else(|| env.get(NAMED_IMPORT_SOURCE))
-            },
+            env_node: |env| env.get(NAMED_IMPORT_NAME),
         },
         // Aliased imports: import { Component as ReactComponent } from 'react'
         ImportedSymbolExtractor {
@@ -95,10 +89,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                         alias: env.get(ALIASED_IMPORT_ALIAS).map(|node| node.text.clone()),
                     })
             },
-            env_node: |env| {
-                env.get("import_statement")
-                    .or_else(|| env.get(ALIASED_IMPORT_SOURCE))
-            },
+            env_node: |env| env.get(ALIASED_IMPORT_SOURCE),
         },
         // Require imports: const fs = require('fs')
         ImportedSymbolExtractor {
@@ -112,10 +103,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
-            env_node: |env| {
-                env.get("variable_declarator")
-                    .or_else(|| env.get(SVA_REQUIRE_OR_IMPORT_SOURCE))
-            },
+            env_node: |env| env.get(SVA_REQUIRE_OR_IMPORT_NAME),
         },
         // Destructured require: const { readFile } = require('fs')
         ImportedSymbolExtractor {
@@ -129,10 +117,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
-            env_node: |env| {
-                env.get("shorthand_property_identifier_pattern")
-                    .or_else(|| env.get(DESTRUCTURED_REQUIRE_OR_IMPORT_SOURCE))
-            },
+            env_node: |env| env.get(DESTRUCTURED_REQUIRE_OR_IMPORT_NAME),
         },
         // Aliased require: const { readFile: fsRead } = require('fs')
         ImportedSymbolExtractor {
@@ -151,10 +136,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                             .map(|node| node.text.clone()),
                     })
             },
-            env_node: |env| {
-                env.get("pair_pattern")
-                    .or_else(|| env.get(ALIASED_REQUIRE_OR_IMPORT_SOURCE))
-            },
+            env_node: |env| env.get(ALIASED_REQUIRE_OR_IMPORT_ALIAS),
         },
         // Import-require: import express = require('express')
         ImportedSymbolExtractor {
@@ -168,10 +150,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|node| node.text.clone())
                     .map(|name| ImportIdentifier { name, alias: None })
             },
-            env_node: |env| {
-                env.get("import_statement")
-                    .or_else(|| env.get(IMPORT_AND_REQUIRE_SOURCE))
-            },
+            env_node: |env| env.get(IMPORT_AND_REQUIRE_NAME),
         },
         // Namespace imports: import * as React from 'react'
         ImportedSymbolExtractor {
@@ -188,10 +167,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                         alias: Some(alias),
                     })
             },
-            env_node: |env| {
-                env.get("import_statement")
-                    .or_else(|| env.get(NAMESPACE_IMPORT_SOURCE))
-            },
+            env_node: |env| env.get(NAMESPACE_IMPORT_NAME),
         },
         // Side effect imports: import 'reflect-metadata'
         ImportedSymbolExtractor {
@@ -201,10 +177,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                     .map(|node| clean_source_string(&node.text))
             },
             identifier: |_env| None, // Side effect imports don't have identifiers
-            env_node: |env| {
-                env.get("import_statement")
-                    .or_else(|| env.get(SIDE_EFFECT_IMPORT_SOURCE))
-            },
+            env_node: |env| env.get(SIDE_EFFECT_IMPORT_SOURCE),
         },
         // Require side effect: either(require('reflect-metadata'), import('reflect-metadata'))
         ImportedSymbolExtractor {
@@ -264,6 +237,7 @@ mod import_tests {
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::rules::{RuleManager, run_rules};
     use crate::typescript::fqn::build_fqn_and_node_indices;
+    use rustc_hash::FxHashSet;
 
     fn test_import_extraction(
         code: &str,
@@ -291,6 +265,13 @@ mod import_tests {
             "Expected {} imported symbols, found {}",
             expected_imported_symbols.len(),
             imported_symbols.len()
+        );
+
+        let ranges = FxHashSet::from_iter(imported_symbols.iter().map(|i| i.range));
+        assert_eq!(
+            ranges.len(),
+            imported_symbols.len(),
+            "Imported symbols have duplicate ranges"
         );
 
         println!("Found {} imported symbols:", imported_symbols.len());
@@ -340,15 +321,13 @@ mod import_tests {
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
 
         let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
-        let imported_symbols = find_imports(&matches, &node_fqn_map);
-
-        for symbol in &imported_symbols {
-            if symbol.import_type == TypeScriptImportType::SideEffectImport {
-                println!(
-                    "Found: type={:?}, path={}, name={:?}, alias={:?}",
-                    symbol.import_type, symbol.import_path, "None", "None"
-                );
-            }
+        for symbol in &find_imports(&matches, &node_fqn_map) {
+            println!(
+                "Found: type={:?}, path={}, name={:?}, alias={:?}",
+                symbol.import_type, symbol.import_path, "None", "None"
+            );
+            let range = symbol.range;
+            println!("Imported symbol range: {range:?}");
         }
 
         Ok(())
