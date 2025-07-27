@@ -160,9 +160,9 @@ dependencies = [
 
 [[package]]
 name = "ast-grep-core"
-version = "0.39.1"
+version = "0.39.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f7bb04bda57008274a2ce9d326df90bd8f52de5e25699f00ac9dbeb2881c301"
+checksum = "14deaa3db5c47c733b4d154b8a8c46d54c4f5273a8799ab058300d2a3a0cb215"
 dependencies = [
  "bit-set",
  "regex",
