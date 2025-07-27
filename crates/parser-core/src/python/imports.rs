@@ -1,7 +1,9 @@
 use crate::imports::ImportIdentifier;
 use crate::python::fqn::find_python_fqn_for_node;
 use crate::python::python_ast::PythonMatchKind;
-use crate::python::types::{PythonImportType, PythonImportedSymbolInfo, PythonNodeFqnMap};
+use crate::python::types::{
+    PythonFqn, PythonImportType, PythonImportedSymbolInfo, PythonNodeFqnMap,
+};
 use crate::rules::MatchWithNodes;
 use crate::utils::{Position, Range};
 use rustc_hash::FxHashMap;
@@ -232,7 +234,7 @@ fn extract_imported_symbol_info(
                     Position::new(env_node.range.2, env_node.range.3),
                     env_node.byte_offset,
                 );
-                let scope = find_python_fqn_for_node(range, node_fqn_map);
+                let scope = get_import_scope(env, node_fqn_map);
 
                 return Some(PythonImportedSymbolInfo {
                     import_type: extractor.import_type,
@@ -243,6 +245,22 @@ fn extract_imported_symbol_info(
                 });
             }
         }
+    }
+
+    None
+}
+
+fn get_import_scope(
+    env: &FxHashMap<String, crate::rules::MetaVarNode>,
+    node_fqn_map: &PythonNodeFqnMap,
+) -> Option<PythonFqn> {
+    if let Some(env_node) = env.get(meta_vars::IMPORT_STATEMENT) {
+        let range = Range::new(
+            Position::new(env_node.range.0, env_node.range.1),
+            Position::new(env_node.range.2, env_node.range.3),
+            env_node.byte_offset,
+        );
+        return find_python_fqn_for_node(range, node_fqn_map);
     }
 
     None
