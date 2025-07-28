@@ -35,6 +35,24 @@ pub enum ReferenceResolution {
     },
 }
 
+impl ReferenceResolution {
+    pub fn name(&self) -> &str {
+        match self {
+            ReferenceResolution::LocalDefinition { .. } => "local_definition",
+            ReferenceResolution::ImportedSymbol { .. } => "imported_symbol",
+            ReferenceResolution::Unresolved { .. } => "unresolved",
+        }
+    }
+
+    pub fn definition_fqn(&self) -> Option<String> {
+        match self {
+            ReferenceResolution::LocalDefinition { definition_fqn, .. } => Some(definition_fqn.to_string("::")),
+            _ => None,
+        }
+    }
+    
+}
+
 /// Scope chain for tracking lexical scoping during traversal
 #[derive(Debug, Clone)]
 struct ScopeChain {
@@ -505,5 +523,109 @@ mod tests {
                 reference.resolution
             );
         }
+    }
+
+    #[test]
+    fn test_complex_realworld_patterns() {
+        let code = include_str!("fixtures/typescript/references/complex.ts");
+        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
+        let parse_result = parser.parse(code, Some("complex_test.ts")).unwrap();
+        
+        let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
+        let matches = run_rules(&parse_result.ast, Some("complex_test.ts"), &rule_manager);
+        let imported_symbols = find_imports(&matches, &node_fqn_map);
+        
+        let references = resolve_references(&parse_result.ast, &node_fqn_map, &imported_symbols);
+        
+        println!("Found {} references in complex test:", references.len());
+        
+        // Categorize references for analysis
+        let mut import_refs = FxHashSet::default();
+        let mut local_refs = FxHashSet::default();
+        let mut unresolved_refs = FxHashSet::default();
+        
+        for reference in &references {
+            match &reference.resolution {
+                ReferenceResolution::ImportedSymbol { .. } => {
+                    import_refs.insert(reference.clone());
+                }
+                ReferenceResolution::LocalDefinition { .. } => {
+                    local_refs.insert(reference.clone());
+                }
+                ReferenceResolution::Unresolved { .. } => {
+                    unresolved_refs.insert(reference.clone());
+                }
+            }
+        }
+
+        let mut import_refs = import_refs.into_iter().collect::<Vec<_>>();
+        let mut local_refs = local_refs.into_iter().collect::<Vec<_>>();
+        let mut unresolved_refs = unresolved_refs.into_iter().collect::<Vec<_>>();
+
+        // Sort by range start line and column
+        import_refs.sort_by_key(|r| (r.reference_range.start.line));
+        local_refs.sort_by_key(|r| (r.reference_range.start.line));
+        unresolved_refs.sort_by_key(|r| (r.reference_range.start.line));
+        
+        for reference in &import_refs {
+            println!("Import ref name={}, range=[sl={}, sc={}, el={}, ec={}]", 
+                reference.reference_text, 
+                reference.reference_range.start.line,
+                reference.reference_range.start.column,
+                reference.reference_range.end.line,
+                reference.reference_range.end.column,
+            );
+        }
+        println!("--------------------------------");
+        for reference in &local_refs {
+            println!("Local ref name={}, range=[sl={}, sc={}, el={}, ec={}] def_fqn={:?}", 
+                reference.reference_text, 
+                reference.reference_range.start.line,
+                reference.reference_range.start.column,
+                reference.reference_range.end.line,
+                reference.reference_range.end.column,
+                reference.resolution.definition_fqn().unwrap()
+            );
+        }
+        println!("--------------------------------");
+        for reference in &unresolved_refs {
+            println!("Unresolved ref name={}, range=[sl={}, sc={}, el={}, ec={}] resolution={:?}", 
+                reference.reference_text, 
+                reference.reference_range.start.line,
+                reference.reference_range.start.column,
+                reference.reference_range.end.line,
+                reference.reference_range.end.column,
+                reference.resolution.definition_fqn()
+            );
+        }
+        
+        // Verify we found the expected patterns
+        assert!(references.len() > 100, "Should find many references in complex code");
+        assert!(import_refs.len() > 0, "Should find import references");
+        assert!(local_refs.len() > 0, "Should find local references");
+        
+        // Verify specific patterns work
+        let logger_refs: Vec<_> = references.iter()
+            .filter(|r| r.reference_text == "logger")
+            .collect();
+        assert!(!logger_refs.is_empty(), "Should find logger references");
+        
+        let processor_refs: Vec<_> = references.iter()
+            .filter(|r| r.reference_text == "processor")
+            .collect();
+        assert!(!processor_refs.is_empty(), "Should find processor references");
+        
+        // Verify inheritance and method override patterns
+        let super_refs: Vec<_> = references.iter()
+            .filter(|r| r.reference_text == "super")
+            .collect();
+        assert!(!super_refs.is_empty(), "Should find super references in inheritance");
+        
+        // Verify enum references
+        let enum_refs: Vec<_> = references.iter()
+            .filter(|r| r.reference_text == "NotificationType" || r.reference_text == "Priority")
+            .collect();
+        assert!(!enum_refs.is_empty(), "Should find enum references");
     }
 }
