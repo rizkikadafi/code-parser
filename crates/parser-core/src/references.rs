@@ -7,14 +7,22 @@ use crate::utils::Range;
 
 #[derive(Debug, Clone)]
 pub enum ReferenceTarget<DefinitionType, ImportType, FqnType = Fqn<String>> {
+    // Single, definitively resolved reference
+    Resolved(TargetResolution<DefinitionType, ImportType, FqnType>),
+    // Multiple possible targets (ambiguous reference)
+    Ambiguous(Vec<TargetResolution<DefinitionType, ImportType, FqnType>>),
+    // Could not be resolved at all (e.g. a global, namespace-defined, or built-in symbol)
+    Unresolved()
+}
+
+#[derive(Debug, Clone)]
+pub enum TargetResolution<DefinitionType, ImportType, FqnType = Fqn<String>> {
     // Reference to a definition in the same file
     Definition(DefinitionInfo<DefinitionType, FqnType>),
     // Reference to an imported symbol
     Import(ImportedSymbolInfo<ImportType, FqnType>),
-    // Partially resolved cross-file reference
-    PartialResolution(Vec<PathSegment<DefinitionType, ImportType, FqnType>>),
-    // Unresolved reference, e.g. to a global, namespace-defined, or built-in symbol
-    Unresolved(),
+    // Partial resolution (for cross-file references)
+    PartialResolution(Vec<PathSegment<DefinitionType, ImportType, FqnType>>)
 }
 
 #[derive(Debug, Clone)]
