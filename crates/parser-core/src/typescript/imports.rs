@@ -89,7 +89,7 @@ fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
                         alias: env.get(ALIASED_IMPORT_ALIAS).map(|node| node.text.clone()),
                     })
             },
-            env_node: |env| env.get(ALIASED_IMPORT_SOURCE),
+            env_node: |env| env.get(ALIASED_IMPORT_ALIAS),
         },
         // Require imports: const fs = require('fs')
         ImportedSymbolExtractor {
@@ -267,7 +267,7 @@ mod import_tests {
             imported_symbols.len()
         );
 
-        let ranges = FxHashSet::from_iter(imported_symbols.iter().map(|i| i.range));
+        let ranges = FxHashSet::from_iter(imported_symbols.iter().map(|i| i.range.byte_offset));
         assert_eq!(
             ranges.len(),
             imported_symbols.len(),
