@@ -74,8 +74,6 @@ const fn support_lang_to_str(lang: SupportLang) -> &'static str {
         SupportLang::Tsx => LANG_TSX,
         SupportLang::TypeScript => LANG_TYPESCRIPT,
         SupportLang::Yaml => LANG_YAML,
-        // Add more cases as needed
-        _ => "",
     }
 }
 
