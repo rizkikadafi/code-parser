@@ -12,7 +12,7 @@ pub enum ReferenceTarget<DefinitionType, ImportType, FqnType = Fqn<String>> {
     // Multiple possible targets (ambiguous reference)
     Ambiguous(Vec<TargetResolution<DefinitionType, ImportType, FqnType>>),
     // Could not be resolved at all (e.g. a global, namespace-defined, or built-in symbol)
-    Unresolved()
+    Unresolved(),
 }
 
 #[derive(Debug, Clone)]
@@ -22,7 +22,7 @@ pub enum TargetResolution<DefinitionType, ImportType, FqnType = Fqn<String>> {
     // Reference to an imported symbol
     Import(ImportedSymbolInfo<ImportType, FqnType>),
     // Partial resolution (for cross-file references)
-    PartialResolution(Vec<PathSegment<DefinitionType, ImportType, FqnType>>)
+    PartialResolution(Vec<PathSegment<DefinitionType, ImportType, FqnType>>),
 }
 
 #[derive(Debug, Clone)]
@@ -54,9 +54,7 @@ pub enum SegmentType {
 /// // For a language-specific reference type
 /// #[derive(Debug, Clone, PartialEq)]
 /// enum PythonReferenceType {
-///     MethodCall,
-///     VariableReference,
-///     SuperTypeReference,
+///     Call,
 /// }
 ///
 /// // Python-specific reference
