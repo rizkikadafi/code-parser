@@ -14,6 +14,25 @@ pub struct ResolvedReference {
     pub reference_range: Range,
     pub reference_text: String,
     pub resolution: ReferenceResolution,
+    pub context: ReferenceContext,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ReferenceContext {
+    /// Reference is the function being called
+    FunctionCall,
+    /// Reference is in function call arguments
+    CallArgument,
+    /// Reference is the object in a method call (obj.method())
+    MethodCallObject,
+    /// Reference is the method in a method call (obj.method())
+    MethodCallFunction,
+    /// Reference is in a method chain
+    MethodChain,
+    /// Reference is a constructor call (new Something())
+    ConstructorCall,
+    // /// Reference is a super call (super() or super.method())
+    // SuperCall,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -50,7 +69,6 @@ impl ReferenceResolution {
             _ => None,
         }
     }
-    
 }
 
 /// Scope chain for tracking lexical scoping during traversal
@@ -94,7 +112,7 @@ impl ScopeChain {
     }
 }
 
-/// Main entry point for resolving references in a TypeScript/JavaScript file
+/// Main entry point for resolving function call references in a TypeScript/JavaScript file
 pub fn resolve_references<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
     node_fqn_map: &'a TypeScriptNodeFqnMap<'a>,
@@ -160,7 +178,7 @@ impl<'a> ReferenceResolver<'a> {
                 stack.push((node.clone(), true));
             }
 
-            // Process current node for definitions and references
+            // Process current node for definitions and call expressions
             self.process_node(node.clone());
 
             // Add children to stack (in reverse order for left-to-right traversal)
@@ -218,65 +236,41 @@ impl<'a> ReferenceResolver<'a> {
                 }
             }
 
-            // Handle identifier references
-            "identifier" => {
-                // Skip if this identifier is part of a declaration
-                if !self.is_declaration_context(&node) {
-                    self.process_identifier_reference(node);
-                }
-            }
-
-            // Handle member expressions (obj.prop)
-            "member_expression" => {
-                if let Some(object) = node.field("object") {
-                    self.process_node(object);
-                }
-                // Don't process the property as it's not a reference to a binding
-            }
-
-            // Handle call expressions
+            // PRIMARY FOCUS: Handle call expressions
             "call_expression" => {
-                if let Some(function) = node.field("function") {
-                    match function.kind().as_ref() {
-                        "identifier" => {
-                            self.process_identifier_reference(function);
-                        }
-                        "member_expression" => {
-                            self.process_node(function);
-                        }
-                        _ => {}
-                    }
+                self.process_call_expression(node);
+            }
+
+            // Handle constructor calls: new Something()
+            "new_expression" => {
+                if let Some(constructor) = node.field("constructor") {
+                    self.process_expression_for_references(constructor, ReferenceContext::ConstructorCall);
                 }
-                
                 // Process arguments
                 if let Some(arguments) = node.field("arguments") {
                     for arg in arguments.children() {
-                        self.process_node(arg);
+                        self.process_expression_for_references(arg, ReferenceContext::CallArgument);
                     }
                 }
             }
 
-            // Handle assignment expressions
-            "assignment_expression" => {
-                // Process right side first
-                if let Some(right) = node.field("right") {
-                    self.process_node(right);
+            // Handle return statements that might contain function calls
+            "return_statement" => {
+                for child in node.children() {
+                    self.process_expression_for_references(child, ReferenceContext::CallArgument);
                 }
-                // Left side might be a reference (not assignment to new variable)
-                if let Some(left) = node.field("left") {
-                    if left.kind() == "identifier" {
-                        self.process_identifier_reference(left);
-                    } else {
-                        self.process_node(left);
-                    }
+            }
+
+            // Handle assignment expressions that might contain function calls
+            "assignment_expression" => {
+                if let Some(right) = node.field("right") {
+                    self.process_expression_for_references(right, ReferenceContext::CallArgument);
                 }
             }
 
             _ => {
-                // For other nodes, process all children
-                for child in node.children() {
-                    self.process_node(child);
-                }
+                // For other nodes, just handle any definitions they might contain
+                // but don't process references unless they're in call expressions
             }
         }
     }
@@ -343,22 +337,92 @@ impl<'a> ReferenceResolver<'a> {
         }
     }
 
-    fn process_identifier_reference(&mut self, node: Node<StrDoc<SupportLang>>) {
-        let name = node.text();
-        let range = node_to_range(&node);
+    fn process_call_expression(&mut self, node: Node<StrDoc<SupportLang>>) {
+        if let Some(function) = node.field("function") {
+            match function.kind().as_ref() {
+                "identifier" => {
+                    // Simple function call: functionName()
+                    self.process_function_call(function, ReferenceContext::FunctionCall);
+                }
+                "member_expression" => {
+                    // Method call: object.method()
+                    self.process_member_expression_call(function);
+                }
+                _ => {
+                    // Other types of calls (e.g., higher-order functions)
+                    // Process recursively to find any nested references
+                    self.process_expression_for_references(function, ReferenceContext::FunctionCall);
+                }
+            }
+        }
 
-        // Try to resolve the reference
+        // Process arguments - this is where we capture references in call arguments
+        if let Some(arguments) = node.field("arguments") {
+            for arg in arguments.children() {
+                self.process_expression_for_references(arg, ReferenceContext::CallArgument);
+            }
+        }
+    }
+
+    fn process_member_expression_call(&mut self, member_expr: Node<StrDoc<SupportLang>>) {
+        // For obj.method(), process both object and method
+        if let Some(object) = member_expr.field("object") {
+            self.process_expression_for_references(object, ReferenceContext::MethodCallObject);
+        }
+
+        if let Some(property) = member_expr.field("property") {
+            if property.kind() == "identifier" {
+                self.process_function_call(property, ReferenceContext::MethodCallFunction);
+            }
+        }
+    }
+
+    fn process_expression_for_references(&mut self, node: Node<StrDoc<SupportLang>>, context: ReferenceContext) {
+        match node.kind().as_ref() {
+            "identifier" => {
+                self.process_function_call(node, context);
+            }
+            "member_expression" => {
+                // Handle property access chains
+                if let Some(object) = node.field("object") {
+                    self.process_expression_for_references(object, context.clone());
+                }
+                if let Some(property) = node.field("property") {
+                    if property.kind() == "identifier" {
+                        self.process_function_call(property, ReferenceContext::MethodChain);
+                    }
+                }
+            }
+            "call_expression" => {
+                // Nested call expressions (method chaining)
+                self.process_call_expression(node);
+            }
+            _ => {
+                // For other expression types, recursively process children
+                for child in node.children() {
+                    self.process_expression_for_references(child, context.clone());
+                }
+            }
+        }
+    }
+
+    fn process_function_call(&mut self, function_node: Node<StrDoc<SupportLang>>, context: ReferenceContext) {
+        let name = function_node.text();
+        let range = node_to_range(&function_node);
+
+        // Try to resolve the function call
         let resolution = self.resolve_identifier_reference(&name, &range);
 
         self.resolved_references.insert(ResolvedReference {
             reference_range: range,
             reference_text: name.to_string(),
             resolution,
+            context,
         });
     }
 
     fn resolve_identifier_reference(&self, name: &str, range: &Range) -> ReferenceResolution {
-        // 1. First check imports
+        // 1. First check imports (functions, enums, types that can be called)
         if let Some(import_info) = self.import_name_map.get(name) {
             return ReferenceResolution::ImportedSymbol {
                 import_info: (*import_info).clone(),
@@ -387,8 +451,7 @@ impl<'a> ReferenceResolver<'a> {
             }
         }
 
-        // 3. Check if it's a global reference by looking in FQN map
-        // This handles cases like referencing classes/functions defined elsewhere
+        // 3. Check if it's a local function/class by looking in FQN map
         for (def_range, (_, fqn_parts)) in self.node_fqn_map {
             if let Some(last_part) = fqn_parts.last() {
                 if last_part.node_name == name {
@@ -406,43 +469,6 @@ impl<'a> ReferenceResolver<'a> {
         ReferenceResolution::Unresolved {
             reason: format!("Could not resolve identifier '{}'", name),
         }
-    }
-
-    fn is_declaration_context(&self, node: &Node<StrDoc<SupportLang>>) -> bool {
-        if let Some(parent) = node.parent() {
-            let parent_kind = parent.kind();
-            match parent_kind.as_ref() {
-                "variable_declarator" => {
-                    // Check if this identifier is the name being declared
-                    if let Some(name_field) = parent.field("name") {
-                        return name_field.range() == node.range();
-                    }
-                }
-                "function_declaration" | "class_declaration" | "interface_declaration" 
-                | "type_alias_declaration" | "enum_declaration" => {
-                    if let Some(name_field) = parent.field("name") {
-                        return name_field.range() == node.range();
-                    }
-                }
-                "method_definition" => {
-                    if let Some(name_field) = parent.field("name") {
-                        return name_field.range() == node.range();
-                    }
-                }
-                "import_specifier" => {
-                    // This is an import, not a reference
-                    return true;
-                }
-                "pair" => {
-                    // Check if this is a property key, not a value
-                    if let Some(key_field) = parent.field("key") {
-                        return key_field.range() == node.range();
-                    }
-                }
-                _ => {}
-            }
-        }
-        false
     }
 }
 
@@ -478,9 +504,10 @@ mod tests {
         
         println!("Found {} references:", references.len());
         for reference in &references {
-            println!("Reference '{}' at {:?}: {:?}", 
+            println!("Reference '{}' at {:?} (context: {:?}): {:?}", 
                 reference.reference_text, 
                 reference.reference_range,
+                reference.context,
                 reference.resolution
             );
         }
@@ -518,8 +545,9 @@ mod tests {
         assert!(!use_state_refs.is_empty());
         
         for reference in &references {
-            println!("Reference '{}': {:?}", 
+            println!("Reference '{}' (context: {:?}): {:?}", 
                 reference.reference_text, 
+                reference.context,
                 reference.resolution
             );
         }
@@ -551,10 +579,14 @@ mod tests {
                     import_refs.insert(reference.clone());
                 }
                 ReferenceResolution::LocalDefinition { .. } => {
-                    local_refs.insert(reference.clone());
+                    if reference.context != ReferenceContext::CallArgument {
+                        local_refs.insert(reference.clone());
+                    }
                 }
                 ReferenceResolution::Unresolved { .. } => {
-                    unresolved_refs.insert(reference.clone());
+                    if reference.context != ReferenceContext::CallArgument {
+                        unresolved_refs.insert(reference.clone());
+                    }
                 }
             }
         }
@@ -569,8 +601,9 @@ mod tests {
         unresolved_refs.sort_by_key(|r| (r.reference_range.start.line));
         
         for reference in &import_refs {
-            println!("Import ref name={}, range=[sl={}, sc={}, el={}, ec={}]", 
+            println!("Import ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}]", 
                 reference.reference_text, 
+                reference.context,
                 reference.reference_range.start.line,
                 reference.reference_range.start.column,
                 reference.reference_range.end.line,
@@ -579,8 +612,9 @@ mod tests {
         }
         println!("--------------------------------");
         for reference in &local_refs {
-            println!("Local ref name={}, range=[sl={}, sc={}, el={}, ec={}] def_fqn={:?}", 
+            println!("Local ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}] def_fqn={:?}", 
                 reference.reference_text, 
+                reference.context,
                 reference.reference_range.start.line,
                 reference.reference_range.start.column,
                 reference.reference_range.end.line,
@@ -590,8 +624,9 @@ mod tests {
         }
         println!("--------------------------------");
         for reference in &unresolved_refs {
-            println!("Unresolved ref name={}, range=[sl={}, sc={}, el={}, ec={}] resolution={:?}", 
+            println!("Unresolved ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}] resolution={:?}", 
                 reference.reference_text, 
+                reference.context,
                 reference.reference_range.start.line,
                 reference.reference_range.start.column,
                 reference.reference_range.end.line,
@@ -601,7 +636,7 @@ mod tests {
         }
         
         // Verify we found the expected patterns
-        assert!(references.len() > 100, "Should find many references in complex code");
+        assert!(references.len() > 90, "Should find many references in complex code");
         assert!(import_refs.len() > 0, "Should find import references");
         assert!(local_refs.len() > 0, "Should find local references");
         
