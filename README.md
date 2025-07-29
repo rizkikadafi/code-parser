@@ -20,6 +20,12 @@ It powers multiple GitLab features, such as the [Knowledge Graph](https://gitla
 | Purpose                   | Minimum Version |
 | ------------------------- | --------------- |
 | Rust tool‑chain           | stable (via mise) |
+| Git LFS (for Go bindings) | latest          |
+
+> **Note for Go users**: This repository uses [Git LFS](https://git-lfs.github.io/) to store static library binaries required for Go bindings. Please ensure you have Git LFS installed before cloning:
+> ```bash
+> git lfs install
+> ```
 
 ### Setup with mise
 
