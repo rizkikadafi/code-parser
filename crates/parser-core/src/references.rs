@@ -27,8 +27,8 @@ pub enum TargetResolution<DefinitionInfoType, ImportedSymbolInfoType, PartialRes
 /// Here is an example of how you'd implement this for Python:
 ///
 /// ```rust
-/// use parser_core::references::ReferenceInfo;
-/// use parser_core::python::types::{PythonFqn, PythonDefinitionType, PythonImportType};
+/// use parser_core::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
+/// use parser_core::python::types::{PythonFqn, PythonDefinitionInfo, PythonImportedSymbolInfo};
 ///
 /// // Types of references (for now, we only care about function calls)
 /// #[derive(Debug, Clone, PartialEq)]
@@ -55,7 +55,8 @@ pub enum TargetResolution<DefinitionInfoType, ImportedSymbolInfoType, PartialRes
 /// }
 ///
 /// // A partial resolution (a chain of connected symbols, i.e. an expression)
-/// type PythonExpression = Vec<AnnotatedSymbol<SymbolType, PythonTargetResolution>>;
+/// #[derive(Debug, Clone)]
+/// struct PythonExpression(Vec<AnnotatedSymbol<SymbolType, PythonTargetResolution>>);
 ///
 /// // A resolved (or partially resolved) reference target
 /// type PythonTargetResolution = TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, PythonExpression>;
