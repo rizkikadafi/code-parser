@@ -1,0 +1,151 @@
+id: rust-definitions
+language: rust
+
+rule:
+  any:
+    # Struct definition
+    - all:
+        - kind: struct_item
+        - has:
+            field: name
+            kind: type_identifier
+            pattern: $STRUCT_DEF_NAME
+
+    # Enum definition
+    - all:
+        - kind: enum_item
+        - has:
+            field: name
+            kind: type_identifier
+            pattern: $ENUM_DEF_NAME
+
+    # Union definition
+    - all:
+        - kind: union_item
+        - has:
+            field: name
+            kind: type_identifier
+            pattern: $UNION_DEF_NAME
+
+    # Trait definition
+    - all:
+        - kind: trait_item
+        - has:
+            field: name
+            kind: type_identifier
+            pattern: $TRAIT_DEF_NAME
+
+    # Regular function (not async, not const, not method)
+    - all:
+        - kind: function_item
+        - not:
+            inside:
+              kind: impl_item
+        - not:
+            inside:
+              kind: trait_item
+        - not:
+            pattern: "async fn $$$"
+        - not:
+            pattern: "const fn $$$"
+        - has:
+            field: name
+            kind: identifier
+            pattern: $FUNCTION_DEF_NAME
+
+    # Const function
+    - all:
+        - kind: function_item
+        - not:
+            inside:
+              kind: impl_item
+        - not:
+            inside:
+              kind: trait_item
+        - pattern: "const fn $$$"
+        - has:
+            field: name
+            kind: identifier
+            pattern: $CONST_FUNCTION_DEF_NAME
+
+    # Async function
+    - all:
+        - kind: function_item
+        - not:
+            inside:
+              kind: impl_item
+        - not:
+            inside:
+              kind: trait_item
+        - pattern: "async fn $$$"
+        - has:
+            field: name
+            kind: identifier
+            pattern: $ASYNC_FUNCTION_DEF_NAME
+
+    # Method (inside impl block, not async)
+    - all:
+        - kind: function_item
+        - inside:
+            kind: impl_item
+            stopBy:
+              kind: function_item
+        - not:
+            pattern: "async fn $$$"
+        - has:
+            field: name
+            kind: identifier
+            pattern: $METHOD_DEF_NAME
+
+    # Async method (inside impl block)
+    - all:
+        - kind: function_item
+        - inside:
+            kind: impl_item
+            stopBy:
+              kind: function_item
+        - pattern: "async fn $$$"
+        - has:
+            field: name
+            kind: identifier
+            pattern: $ASYNC_METHOD_DEF_NAME
+
+    # Constant definition
+    - all:
+        - kind: const_item
+        - has:
+            field: name
+            kind: identifier
+            pattern: $CONSTANT_DEF_NAME
+
+    # Static definition
+    - all:
+        - kind: static_item
+        - has:
+            field: name
+            kind: identifier
+            pattern: $STATIC_DEF_NAME
+
+    # Type alias
+    - all:
+        - kind: type_item
+        - has:
+            field: name
+            kind: type_identifier
+            pattern: $TYPE_ALIAS_DEF_NAME
+
+    # Module definition
+    - all:
+        - kind: mod_item
+        - has:
+            field: name
+            kind: identifier
+            pattern: $MODULE_DEF_NAME
+
+    # Macro definition (macro_rules!)
+    - all:
+        - kind: macro_definition
+        - has:
+            field: name
+            kind: identifier
+            pattern: $MACRO_DEF_NAME

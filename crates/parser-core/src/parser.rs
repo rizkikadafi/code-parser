@@ -147,6 +147,11 @@ define_languages! {
         name: "java",
         extensions: ["java"],
         names: ["java"]
+    },
+    Rust {
+        name: "rust",
+        extensions: ["rs"],
+        names: ["rust"]
     }
 }
 
