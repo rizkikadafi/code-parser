@@ -42,13 +42,6 @@ macro_rules! define_languages {
                 }
             }
 
-            pub fn from_support_lang(lang: SupportLang) -> Option<Self> {
-                match lang {
-                    $(SupportLang::$variant => Some(SupportedLanguage::$variant),)+
-                    _ => None,
-                }
-            }
-
             pub const fn as_str(&self) -> &'static str {
                 match self {
                     $(SupportedLanguage::$variant => $name),+

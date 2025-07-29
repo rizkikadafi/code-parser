@@ -1,5 +1,4 @@
 use crate::{Chunk, ChunkError, File, FileChunker};
-use parser_core::SupportedLanguage;
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::{Language, LanguageExt, SupportLang};
 use std::path::Path;
@@ -48,7 +47,6 @@ const LANG_TYPESCRIPT: &str = "typescript";
 const LANG_YAML: &str = "yaml";
 
 // Helper function to get the const string for a ast_grep_language::SupportLang
-#[allow(unreachable_patterns)]
 const fn support_lang_to_str(lang: SupportLang) -> &'static str {
     match lang {
         SupportLang::Bash => LANG_BASH,
@@ -76,7 +74,6 @@ const fn support_lang_to_str(lang: SupportLang) -> &'static str {
         SupportLang::Tsx => LANG_TSX,
         SupportLang::TypeScript => LANG_TYPESCRIPT,
         SupportLang::Yaml => LANG_YAML,
-        _ => "",
     }
 }
 
@@ -93,34 +90,6 @@ impl SplitCodeChunker {
         self
     }
 
-    // pub fn language_ptr(mut self, lang: SupportLang) -> *const c_char {
-    //     match lang {
-    //         SupportLang::Bash => b"bash\0".as_ptr() as *const c_char,
-    //         SupportLang::C => b"c\0".as_ptr() as *const c_char,
-    //         SupportLang::Cpp => b"cpp\0".as_ptr() as *const c_char,
-    //         SupportLang::CSharp => b"csharp\0".as_ptr() as *const c_char,
-    //         SupportLang::Css => b"css\0".as_ptr() as *const c_char,
-    //         SupportLang::Go => b"go\0".as_ptr() as *const c_char,
-    //         SupportLang::Elixir => b"elixir\0".as_ptr() as *const c_char,
-    //         SupportLang::Haskell => b"haskell\0".as_ptr() as *const c_char,
-    //         SupportLang::Html => b"html\0".as_ptr() as *const c_char,
-    //         SupportLang::Java => b"java\0".as_ptr() as *const c_char,
-    //         SupportLang::JavaScript => b"javascript\0".as_ptr() as *const c_char,
-    //         SupportLang::Json => b"json\0".as_ptr() as *const c_char,
-    //         SupportLang::Kotlin => b"kotlin\0".as_ptr() as *const c_char,
-    //         SupportLang::Lua => b"lua\0".as_ptr() as *const c_char,
-    //         SupportLang::Php => b"php\0".as_ptr() as *const c_char,
-    //         SupportLang::Python => b"python\0".as_ptr() as *const c_char,
-    //         SupportLang::Ruby => b"ruby\0".as_ptr() as *const c_char,
-    //         SupportLang::Rust => b"rust\0".as_ptr() as *const c_char,
-    //         SupportLang::Scala => b"scala\0".as_ptr() as *const c_char,
-    //         SupportLang::Swift => b"swift\0".as_ptr() as *const c_char,
-    //         SupportLang::Tsx => b"tsx\0".as_ptr() as *const c_char,
-    //         SupportLang::TypeScript => b"typescript\0".as_ptr() as *const c_char,
-    //         SupportLang::Yaml => b"yaml\0".as_ptr() as *const c_char,
-    //     }
-    // }
-
     fn chunk_ast_grep<'a>(
         &self,
         target: &mut Vec<Chunk<'a>>,
@@ -129,43 +98,21 @@ impl SplitCodeChunker {
     ) -> Result<(), ChunkError> {
         let split_points = self.find_split_points_ast_grep(root);
 
-        println!("tgao 3.5 rust split_points = {:?}", split_points);
-
         let mut start_split = SplitPoint { position: 0 };
         let mut last_split = SplitPoint { position: 0 };
 
-        println!("tgao 4 rust language = {:?}", root.lang());
-
         for split in split_points {
-            println!("tgao 4.1 rust split_points = {:?}", split);
-
             let chunk_size = split.position - start_split.position;
-            println!("tgao 4.2 rust chunk_size = {:?}", chunk_size);
-            println!("tgao 4.2 rust max_chunk_size = {:?}", self.max_chunk_size);
 
             if chunk_size > self.max_chunk_size {
-                println!("tgao 4.3 rust chunk_size = {:?}", chunk_size);
-
                 if start_split.position == last_split.position {
-                    let fallback = self
-                        .fallback
-                        .as_ref()
-                        .ok_or(ChunkError::NoSuitableSplitPoints)?;
-
-                    let n = target.len();
-                    fallback.chunk_file(
+                    self.chunk_files_fallback(
                         target,
-                        &File {
-                            source_code: &file.source_code[start_split.position..split.position],
-                            file_path: file.file_path,
-                        },
+                        file,
+                        start_split.position,
+                        split.position,
+                        *root.lang(),
                     )?;
-
-                    for c in target.iter_mut().skip(n) {
-                        c.start_byte += start_split.position;
-                        c.end_byte += start_split.position;
-                        c.language = support_lang_to_str(*root.lang());
-                    }
 
                     start_split = split.clone();
                     last_split = split;
@@ -179,6 +126,7 @@ impl SplitCodeChunker {
                     content: &file.source_code[start_split.position..last_split.position],
                     language: support_lang_to_str(*root.lang()),
                 };
+
                 target.push(chunk);
 
                 start_split = last_split;
@@ -190,18 +138,58 @@ impl SplitCodeChunker {
         if start_split.position < file.source_code.len() {
             let chunk_size = file.source_code.len() - start_split.position;
             if chunk_size > self.max_chunk_size {
-                return Err(ChunkError::NoSuitableSplitPoints);
+                self.chunk_files_fallback(
+                    target,
+                    file,
+                    start_split.position,
+                    file.source_code.len(),
+                    *root.lang(),
+                )?;
+            } else {
+                let last_chunk = Chunk {
+                    file_path: file.file_path,
+                    start_byte: start_split.position,
+                    end_byte: file.source_code.len(),
+                    content: &file.source_code[start_split.position..file.source_code.len()],
+                    language: support_lang_to_str(*root.lang()),
+                };
+
+                target.push(last_chunk);
             }
+        }
 
-            let last_chunk = Chunk {
+        Ok(())
+    }
+
+    // Try to use the fallback chunker to split the file between two byte offsets.
+    //
+    // Assumes that fallback will only append to target.
+    fn chunk_files_fallback<'a>(
+        &self,
+        target: &mut Vec<Chunk<'a>>,
+        file: &File<'a>,
+        start_byte: usize,
+        end_byte: usize,
+        language: SupportLang,
+    ) -> Result<(), ChunkError> {
+        let fallback = self
+            .fallback
+            .as_ref()
+            .ok_or(ChunkError::NoSuitableSplitPoints)?;
+
+        let n = target.len();
+        fallback.chunk_file(
+            target,
+            &File {
+                source_code: &file.source_code[start_byte..end_byte],
                 file_path: file.file_path,
-                start_byte: start_split.position,
-                end_byte: file.source_code.len(),
-                content: &file.source_code[start_split.position..file.source_code.len()],
-                language: support_lang_to_str(*root.lang()),
-            };
+            },
+        )?;
 
-            target.push(last_chunk);
+        for c in target.iter_mut().skip(n) {
+            c.start_byte += start_byte;
+            c.end_byte += start_byte;
+            c.language = support_lang_to_str(language);
         }
 
         Ok(())
@@ -316,11 +304,7 @@ impl FileChunker for SplitCodeChunker {
 
         let path = Path::new(file.file_path);
 
-        println!("tgao 2 rust {}", file.file_path);
         if let Some(supported_lang) = SupportLang::from_path(path) {
-            println!("tgao 3 rust language = {:?}", supported_lang);
-            // println!("tgao 4 rust language = {}", supported_lang.display());
-
             let ast_grep = supported_lang.ast_grep(file.source_code);
             let root = ast_grep.root();
             return self.chunk_ast_grep(target, &root, file);
@@ -429,6 +413,45 @@ mod tests {
             source_code: &("fn main() {\n    println!(\"Hell".to_owned()
                 + &"o".repeat(100)
                 + "\");\n}"),
+            file_path: "large.rs",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        assert!(result.is_ok());
+        assert_complete_chunks(chunks, file.source_code, "rust");
+    }
+
+    #[test]
+    fn test_chunk_file_too_large_last_chunk() {
+        let chunker = create_code_chunker();
+
+        let file = File {
+            source_code: &("fn main() {\n    println!(\"Hello\");\n".to_owned()
+                + &" ".repeat(100)
+                + "}"),
+            file_path: "large.rs",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        match result {
+            Ok(..) => panic!("expected an error"),
+            Err(e) => assert!(matches!(e, ChunkError::NoSuitableSplitPoints)),
+        }
+    }
+
+    #[test]
+    fn test_chunk_file_too_large_last_chunk_with_fallback() {
+        let fallback = Box::new(SizeChunker::new(TEST_CHUNK_SIZE, 0).unwrap());
+        let chunker = create_code_chunker().with_fallback(fallback);
+
+        let file = File {
+            source_code: &("fn main() {\n    println!(\"Hello\");\n".to_owned()
+                + &" ".repeat(100)
+                + "}"),
             file_path: "large.rs",
         };
 

@@ -117,8 +117,6 @@ func (c *Chunker) ChunkFiles() error {
 	}
 
 	var errStringSlice C.CStringSlice
-	fmt.Printf("tgao 4 golang %d \n", len(c.files))
-	//fmt.Printf("tgao 5 golang %d \n", len(c.chunks))
 	result := C.chunker_chunk_files(
 		c.chunker,
 		&c.files[0],
@@ -126,7 +124,6 @@ func (c *Chunker) ChunkFiles() error {
 		c.chunks,
 		&errStringSlice,
 	)
-	//fmt.Printf("tgao 5 golang %d \n", len(c.chunks))
 
 	if result != C.CHUNKER_SUCCESS {
 		return fmt.Errorf("chunking failed with status %d: %s", result, stringSliceToGo(errStringSlice))

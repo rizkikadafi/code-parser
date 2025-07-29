@@ -28,7 +28,6 @@ impl FileChunker for SizeChunker {
         target: &mut Vec<Chunk<'a>>,
         file: &File<'a>,
     ) -> Result<(), ChunkError> {
-        // tgao rust
         let mut start_byte = 0;
         let total_length = file.source_code.len();
 

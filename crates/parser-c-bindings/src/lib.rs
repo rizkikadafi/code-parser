@@ -158,7 +158,6 @@ pub unsafe extern "C" fn chunker_chunk_files(
     chunks: *mut CChunkArray,
     error: *mut CStringSlice,
 ) -> c_int {
-    println!("tgao rust 01");
     if chunker.is_null() || files.is_null() || chunks.is_null() || files_count == 0 {
         return CHUNKER_ERROR_NULL_POINTER;
     }
@@ -272,7 +271,6 @@ pub unsafe extern "C" fn chunker_enumerate_chunks(
     unsafe {
         let chunk_array = &mut *(chunks as *mut Vec<Chunk>);
 
-        println!("tgao 6 rust {}", chunk_array.len());
         for chunk in chunk_array {
             let result = yield_fn(
                 &CChunk {

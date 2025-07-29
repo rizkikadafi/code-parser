@@ -1,7 +1,6 @@
 package chunker
 
 import (
-	"fmt"
 	"slices"
 	"testing"
 
@@ -46,7 +45,7 @@ If the split does not occur at a new line, the simple chunker
 
 	err = chunker.ChunkFiles()
 	require.NoError(t, err)
-	
+
 	result := slices.Collect(chunker.Chunks())
 
 	require.Len(t, result, 3)
@@ -83,4 +82,54 @@ If the split does not occur at a new line, the simple chunker
 
 	result = slices.Collect(chunker.Chunks())
 	require.Len(t, result, 3)
+}
+
+func TestSplitCodeChunkerForPython(t *testing.T) {
+	const PYTHON_TEST_CONTENT = `from pydantic import BaseModel
+
+__all__ = [
+    "Token",
+]
+
+
+class Token(BaseModel):
+    token: str
+    expires_at: int
+
+`
+
+	chunker, err := NewChunkerSplitCode(200)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		chunker.Close()
+	})
+
+	chunker.AddFile("typing.py", PYTHON_TEST_CONTENT)
+
+	err = chunker.ChunkFiles()
+	require.NoError(t, err)
+	result := slices.Collect(chunker.Chunks())
+
+	require.Len(t, result, 1)
+
+	chunk1 := result[0]
+
+	require.Equal(t, PYTHON_TEST_CONTENT, chunk1.Content)
+	require.Equal(t, 0, chunk1.StartByte)
+	require.Equal(t, chunk1.EndByte-chunk1.StartByte, chunk1.Length)
+	require.Equal(t, len(chunk1.Content), chunk1.Length)
+	require.Equal(t, "python", chunk1.Language)
+
+	chunker.Clear()
+
+	result = slices.Collect(chunker.Chunks())
+	require.Empty(t, result)
+
+	chunker.AddFile("typing.py", PYTHON_TEST_CONTENT)
+
+	err = chunker.ChunkFiles()
+	require.NoError(t, err)
+
+	result = slices.Collect(chunker.Chunks())
+	require.Len(t, result, 1)
 }

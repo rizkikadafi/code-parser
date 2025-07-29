@@ -9,7 +9,6 @@ path = "src/lib.rs"
 [dependencies]
 ast-grep-core = { workspace = true }
 ast-grep-language = { workspace = true }
-parser-core = { path = "../parser-core" }
 
 [dev-dependencies]
 criterion = { workspace = true }

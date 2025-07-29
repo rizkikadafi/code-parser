@@ -9,7 +9,6 @@ crate-type = ["staticlib", "cdylib"]
 
 [dependencies]
 chunker = { path = "../chunker" }
-parser-core = { path = "../parser-core" }
 
 [build-dependencies]
 cbindgen = "0.29"
