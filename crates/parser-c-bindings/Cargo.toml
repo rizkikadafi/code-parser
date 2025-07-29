@@ -11,4 +11,4 @@ crate-type = ["staticlib", "cdylib"]
 chunker = { path = "../chunker" }
 
 [build-dependencies]
-cbindgen = "0.29"
+cbindgen = { workspace = true }
