@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/parser-core", "crates/chunker", "crates/parser-c-bindings", "crates/xtask"]
 
 [workspace.package]
-version = "0.8.2"
+version = "0.8.3"
 license = "MIT"
 authors = ["GitLab Inc."]
 description = "A single, efficient, and extensible static code‑analysis library written in Rust."
@@ -32,3 +32,4 @@ smallvec = "1.15.1"
 reqwest = { version = "0.12.20", features = ["json"] }
 tokio = { version = "1.45.1", features = ["rt-multi-thread", "macros"] }
 zip = "4.1.0"
+cbindgen = "0.29"

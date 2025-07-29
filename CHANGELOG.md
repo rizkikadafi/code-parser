@@ -1,3 +1,15 @@
+## [0.8.3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.8.2...v0.8.3) (2025-07-29)
+
+### :bug: Fixes
+
+* **ts:** correct byte range was not being captured for aliased imports ([55a892d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/55a892d6976f779d5b277f1820ae01b42c6c47f7)) by Michael Usachenko
+
+### :repeat: Chore
+
+* **deps:** update rust crate ast-grep-config to v0.39.2 ([494bea1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/494bea159e0cd3b7b4e9b9815f6fa0330e221516)) by GitLab Renovate Bot
+* **deps:** update rust crate toml to v0.9.3 ([df52b61](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/df52b6168b6bba076ed1d21cf6216934f87a6870)) by GitLab Renovate Bot
+* **references:** refactored references data structure to accommodate ambiguous references ([8511fe3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/8511fe34af5f126519998ade55acd41a6282b8ea)) by Jonathan Shobrook
+
 ## [0.8.2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.8.1...v0.8.2) (2025-07-27)
 
 ### :bug: Fixes
