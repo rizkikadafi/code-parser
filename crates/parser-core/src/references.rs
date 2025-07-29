@@ -61,7 +61,7 @@ pub enum TargetResolution<DefinitionInfoType, ImportedSymbolInfoType, PartialRes
 /// // A resolved (or partially resolved) reference target
 /// type PythonTargetResolution = TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, PythonExpression>;
 ///
-/// // Finally, the Python-specific reference
+/// // ~~Finally, the Python-specific reference~~
 /// type PythonReferenceInfo = ReferenceInfo<PythonTargetResolution, PythonReferenceType>;
 /// ```
 #[derive(Debug, Clone)]
