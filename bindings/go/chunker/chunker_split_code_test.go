@@ -131,3 +131,77 @@ pub enum ReferenceTarget<D, I, F = Fqn<String>> {
 	result = slices.Collect(chunker.Chunks())
 	require.Len(t, result, 2)
 }
+
+func TestSplitCodeChunkerForJavascript(t *testing.T) {
+	const JAVASCRIPT_TEST_CONTENT = `// This is a manifest file that'll be compiled into including all the files listed below.
+// Add new JavaScript/Coffee code in separate files in this directory and they'll automatically
+// be included in the compiled file accessible from http://example.com/assets/application.js
+// It's not advisable to add code directly here, but if you do, it'll appear at the bottom of the
+// the compiled file.
+//
+//= require jquery
+//= require jquery.ui.all
+//= require jquery_ujs
+//= require jquery.cookie
+//= require jquery.endless-scroll
+//= require jquery.highlight
+//= require jquery.history
+//= require jquery.waitforimages
+//= require jquery.atwho
+//= require jquery.scrollto
+//= require jquery.blockUI
+//= require turbolinks
+//= require jquery.turbolinks
+//= require bootstrap
+//= require modernizr
+//= require select2
+//= require raphael
+//= require g.raphael-min
+//= require g.bar-min
+//= require branch-graph
+//= require highlightjs.min
+//= require ace/ace
+//= require_tree .
+//= require d3
+//= require underscore
+`
+
+	const CHUNK_1 = `// This is a manifest file that'll be compiled into including all the files listed below.
+// Add new JavaScript/Coffee code in separate files in this directory and they'll automatically
+`
+
+	chunker, err := NewChunkerSplitCode(1000)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		chunker.Close()
+	})
+
+	chunker.AddFile("application.js", JAVASCRIPT_TEST_CONTENT)
+
+	err = chunker.ChunkFiles()
+	require.NoError(t, err)
+	result := slices.Collect(chunker.Chunks())
+
+	require.Len(t, result, 6)
+
+	chunk1 := result[0]
+
+	require.Equal(t, CHUNK_1, chunk1.Content)
+	require.Equal(t, 0, chunk1.StartByte)
+	require.Equal(t, chunk1.EndByte-chunk1.StartByte, chunk1.Length)
+	require.Equal(t, len(chunk1.Content), chunk1.Length)
+	require.Equal(t, "javascript", chunk1.Language)
+
+	chunker.Clear()
+
+	result = slices.Collect(chunker.Chunks())
+	require.Empty(t, result)
+
+	chunker.AddFile("application.js", JAVASCRIPT_TEST_CONTENT)
+
+	err = chunker.ChunkFiles()
+	require.NoError(t, err)
+
+	result = slices.Collect(chunker.Chunks())
+	require.Len(t, result, 6)
+}
