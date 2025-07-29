@@ -13,21 +13,13 @@ pub enum ReferenceTarget<TargetResolutionType> {
 }
 
 #[derive(Debug, Clone)]
-pub enum TargetResolution<DefinitionInfoType, ImportedSymbolInfoType, SymbolWithConnectorType> {
+pub enum TargetResolution<DefinitionInfoType, ImportedSymbolInfoType, PartialResolutionType> {
     // A definition (from the same file)
     Definition(DefinitionInfoType),
     // An imported symbol
     ImportedSymbol(ImportedSymbolInfoType),
     // An expression to be resolved later (e.g. in the indexer)
-    Expression(Vec<SymbolWithConnectorType>),
-}
-
-#[derive(Debug, Clone)]
-pub struct SymbolWithConnector<ConnectorType, ReferenceTargetType, Metadata = ()> {
-    pub symbol: String,
-    pub connector: ConnectorType,
-    pub target: Option<ReferenceTargetType>,
-    pub metadata: Option<Metadata>,
+    PartialResolution(PartialResolutionType),
 }
 
 /// Generic reference data structure
@@ -38,15 +30,23 @@ pub struct SymbolWithConnector<ConnectorType, ReferenceTargetType, Metadata = ()
 /// use parser_core::references::ReferenceInfo;
 /// use parser_core::python::types::{PythonFqn, PythonDefinitionType, PythonImportType};
 ///
-/// // Type of reference. For now we only consider function calls.
+/// // Types of references (for now, we only care about function calls)
 /// #[derive(Debug, Clone, PartialEq)]
 /// enum PythonReferenceType {
 ///     Call // func()
 /// }
 ///
-/// // Type of connectors between symbols (e.g. `foo.bar[0]` -> [Identifier, Attribute, Index])
+/// // Symbol used in an expression
+/// #[derive(Debug, Clone)]
+/// struct AnnotatedSymbol<SymbolType, TargetResolution, Metadata = ()> {
+///     pub symbol: String,
+///     pub symbol_type: SymbolType,
+///     pub target: Option<ReferenceTarget<TargetResolution>>,
+///     pub metadata: Option<Metadata> // To include call args, or index keys
+/// }
+///
 /// #[derive(Debug, Clone, PartialEq)]
-/// enum PythonConnectorType {
+/// enum SymbolType {
 ///     Identifier, // obj
 ///     Attribute,  // obj.attr
 ///     Method,     // obj.method()
@@ -54,11 +54,11 @@ pub struct SymbolWithConnector<ConnectorType, ReferenceTargetType, Metadata = ()
 ///     Call        // obj()
 /// }
 ///
-/// // A symbol that connects to a prior symbol in an expression
-/// type PythonSymbolWithConnector = SymbolWithConnector<PythonConnectorType, PythonReferenceTarget>;
+/// // A partial resolution (a chain of connected symbols, i.e. an expression)
+/// type PythonExpression = Vec<AnnotatedSymbol<SymbolType, PythonTargetResolution>>;
 ///
-/// // Resolved (or partially resolved) reference target
-/// type PythonTargetResolution = TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, PythonSymbolWithConnector>;
+/// // A resolved (or partially resolved) reference target
+/// type PythonTargetResolution = TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, PythonExpression>;
 ///
 /// // Finally, the Python-specific reference
 /// type PythonReferenceInfo = ReferenceInfo<PythonTargetResolution, PythonReferenceType>;
