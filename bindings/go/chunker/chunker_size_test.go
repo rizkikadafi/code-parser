@@ -46,10 +46,7 @@ If the split does not occur at a new line, the simple chunker
 
 	err = chunker.ChunkFiles()
 	require.NoError(t, err)
-
-
-	fmt.Printf("tgao go 2 %s ", chunker.chunks)
-
+	
 	result := slices.Collect(chunker.Chunks())
 
 	require.Len(t, result, 3)

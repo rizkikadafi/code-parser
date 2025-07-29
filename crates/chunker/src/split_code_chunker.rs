@@ -48,6 +48,7 @@ const LANG_TYPESCRIPT: &str = "typescript";
 const LANG_YAML: &str = "yaml";
 
 // Helper function to get the const string for a ast_grep_language::SupportLang
+#[allow(unreachable_patterns)]
 const fn support_lang_to_str(lang: SupportLang) -> &'static str {
     match lang {
         SupportLang::Bash => LANG_BASH,
@@ -75,6 +76,7 @@ const fn support_lang_to_str(lang: SupportLang) -> &'static str {
         SupportLang::Tsx => LANG_TSX,
         SupportLang::TypeScript => LANG_TYPESCRIPT,
         SupportLang::Yaml => LANG_YAML,
+        _ => "",
     }
 }
 
