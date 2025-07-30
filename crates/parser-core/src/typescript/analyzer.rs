@@ -84,10 +84,12 @@ mod tests {
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        assert_eq!(result.definitions.len(), 47, "Should find 47 definitions");
 
         // Check specific constructs
         let classes = result.definitions_of_type(&TypeScriptDefinitionType::Class);
         println!("Classes: {:?}", classes.len());
+        assert_eq!(classes.len(), 5, "Should find 5 classes");
         print_definitions(&classes);
 
         // Class FQN tests + class methods
@@ -139,15 +141,18 @@ mod tests {
 
         let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
         println!("Methods: {:?}", methods.len());
+        assert_eq!(methods.len(), 26, "Should find 26 methods");
         print_definitions(&methods);
 
         let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
         println!("Functions: {:?}", functions.len());
+        assert_eq!(functions.len(), 1, "Should find 1 function");
         print_definitions(&functions);
 
         let arrow_functions =
             result.definitions_of_type(&TypeScriptDefinitionType::NamedArrowFunction);
         println!("Arrow Functions: {:?}", arrow_functions.len());
+        assert_eq!(arrow_functions.len(), 2, "Should find 2 arrow functions");
         print_definitions(&arrow_functions);
 
         Ok(())
@@ -162,6 +167,7 @@ mod tests {
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        assert_eq!(result.definitions.len(), 43, "Should find 43 definitions");
 
         // make sure we find all functions
         let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
@@ -267,6 +273,7 @@ mod tests {
             .map(|def| def.definition_type)
             .collect::<std::collections::HashSet<_>>();
         println!("Unique Types: {:?}", unique_types.len());
+        assert_eq!(unique_types.len(), 6, "Should find 6 unique types");
         println!("Unique Types: {unique_types:?}");
 
         Ok(())
@@ -281,6 +288,7 @@ mod tests {
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        assert_eq!(result.definitions.len(), 55, "Should find 55 definitions");
 
         // Check specific constructs
         let classes = result.definitions_of_type(&TypeScriptDefinitionType::Class);
@@ -345,10 +353,12 @@ mod tests {
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        assert_eq!(result.definitions.len(), 86, "Should find 86 definitions");
 
         // Check specific constructs
         let types = result.definitions_of_type(&TypeScriptDefinitionType::Type);
         println!("Types: {:?}", types.len());
+        assert_eq!(types.len(), 45, "Should find 45 types");
         print_definitions(&types);
 
         // Definition FQN: "MyNamespace::Nested::NestedType"
@@ -373,6 +383,7 @@ mod tests {
         let interfaces = result.definitions_of_type(&TypeScriptDefinitionType::Interface);
         println!("Interfaces: {:?}", interfaces.len());
         print_definitions(&interfaces);
+        assert_eq!(interfaces.len(), 9, "Should find 9 interfaces");
 
         // Config definition FQN: "MyNamespace::Config"
         let config_defs = result.definitions_by_name("Config");
@@ -415,6 +426,7 @@ mod tests {
 
         let namespaces = result.definitions_of_type(&TypeScriptDefinitionType::Namespace);
         print_definitions(&namespaces);
+        assert_eq!(namespaces.len(), 2, "Should find 2 namespaces");
         // Namespace definition FQN: "MyNamespace"
         let namespace_defs = result.definitions_by_name("MyNamespace");
         let namespace_def = namespace_defs.first().unwrap();
@@ -447,6 +459,7 @@ mod tests {
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
+        assert_eq!(result.definitions.len(), 23, "Should find 23 definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // Check specific constructs
