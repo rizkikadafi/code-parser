@@ -66,15 +66,15 @@ impl KotlinSymbolTable {
 
     // Looks up a symbol in the symbol table.
     pub fn lookup(&self, name: &str, start_scope: &Scope) -> Option<&KotlinSymbol> {
-        let mut current_scope = Some(start_scope.clone());
+        let mut current_scope = Some(start_scope);
 
         while let Some(scope) = current_scope {
-            if let Some(scope_data) = self.scopes.get(&scope) {
+            if let Some(scope_data) = self.scopes.get(scope) {
                 if let Some(symbol) = scope_data.symbols.get(name) {
                     return Some(symbol);
                 }
 
-                current_scope = scope_data.parent.clone();
+                current_scope = scope_data.parent.as_ref();
             } else {
                 break;
             }

@@ -4,14 +4,12 @@ use crate::kotlin::{fqn::kotlin_fqn_to_string, types::KotlinFqn};
 
 pub const ROOT_SCOPE: &str = "<root>";
 
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
-#[derive(Default)]
+#[derive(Debug, Clone, Hash, PartialEq, Eq, Default)]
 pub enum Scope {
     #[default]
     Root,
     Fqn(KotlinFqn),
 }
-
 
 impl From<&KotlinFqn> for Scope {
     fn from(fqn: &KotlinFqn) -> Self {
