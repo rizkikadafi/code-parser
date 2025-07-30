@@ -1,15 +1,15 @@
-use crate::fqn::{FQNPart, Fqn};
-use crate::typescript::types::TypeScriptDefinitionType;
 use crate::typescript::types::TypeScriptNodeFqnMap;
+use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart};
 use crate::utils::{Range, node_to_range};
 
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
+use smallvec::{SmallVec, smallvec};
 use std::collections::HashMap;
-use std::sync::Arc;
 
-type ScopeStack = Vec<FQNPart>;
+type ScopeStack = SmallVec<[TypeScriptFqnPart; 8]>;
+pub const TS_FQN_SEPARATOR: &str = "::";
 
 /// FQN indexing and computation functionality for JS/TS
 /// This handles the core logic for building FQN maps from AST traversal
@@ -19,7 +19,7 @@ pub fn build_fqn_and_node_indices<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
 ) -> TypeScriptNodeFqnMap<'a> {
     let mut node_fqn_map = HashMap::new();
-    let mut current_scope: ScopeStack = Vec::new(); // Start with empty scope
+    let mut current_scope: ScopeStack = smallvec![]; // Start with empty scope
 
     // Stack of nodes to process
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = vec![];
@@ -53,7 +53,7 @@ fn process_node<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
-) -> Option<FQNPart> {
+) -> Option<TypeScriptFqnPart> {
     let node_kind = node.kind();
 
     match node_kind.as_ref() {
@@ -151,16 +151,15 @@ fn process_node<'a>(
                     if let Some(name_node) = node.field("name") {
                         let var_name = name_node.text();
                         let mut fqn_parts = current_scope.to_owned();
-                        let new_part = FQNPart::new(
-                            TypeScriptDefinitionType::NamedCallExpression
-                                .as_str()
-                                .to_string(),
+                        let new_part = TypeScriptFqnPart::new(
+                            TypeScriptDefinitionType::NamedCallExpression,
                             var_name.to_string(),
                             node_to_range(&name_node),
                         );
-                        fqn_parts.push(new_part.clone());
+                        fqn_parts.push(new_part);
                         let name_range = node_to_range(&name_node);
-                        node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
+                        let fqn = TypeScriptFqn::new(fqn_parts.into());
+                        node_fqn_map.insert(name_range, (name_node.clone(), fqn));
                     }
                 }
             }
@@ -172,7 +171,8 @@ fn process_node<'a>(
         | "pair_pattern"
         | "await_expression" => {
             let fqn_parts = current_scope.clone();
-            node_fqn_map.insert(node_to_range(&node), (node.clone(), Arc::new(fqn_parts)));
+            let fqn = TypeScriptFqn::new(fqn_parts.into());
+            node_fqn_map.insert(node_to_range(&node), (node.clone(), fqn));
         }
 
         _ => {}
@@ -204,48 +204,47 @@ fn handle_named_declaration<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
     definition_node: &Node<'a, StrDoc<SupportLang>>,
     definition_type: TypeScriptDefinitionType,
-    current_scope: &mut [FQNPart],
+    current_scope: &mut ScopeStack,
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
-) -> Option<FQNPart> {
+) -> Option<TypeScriptFqnPart> {
     let name = name_node.text();
     let mut fqn_parts = current_scope.to_owned();
 
     // TODO: Add metadata to FQNPart
     let _metadata = compute_metadata(name_node, definition_type);
-    let definition_range = node_to_range(definition_node);
-
-    let new_part = FQNPart::new(
-        definition_type.as_str().to_string(),
+    let new_part = TypeScriptFqnPart::new(
+        definition_type,
         name.to_string(),
-        definition_range,
+        node_to_range(definition_node),
     );
 
     fqn_parts.push(new_part.clone());
 
     let name_range = node_to_range(name_node);
-    node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
+    let fqn = TypeScriptFqn::new(fqn_parts.into());
+    node_fqn_map.insert(name_range, (name_node.clone(), fqn));
 
     Some(new_part)
 }
 
 /// Converts a TypeScript FQN to a string by joining node names with '::'
-pub fn typescript_fqn_to_string(fqn: &Fqn<FQNPart>) -> String {
-    if fqn.parts.is_empty() {
+pub fn typescript_fqn_to_string(fqn: &TypeScriptFqn) -> String {
+    if fqn.is_empty() {
         return String::new();
     }
-    fqn.parts
+    fqn.as_ref()
         .iter()
         .map(|part| part.node_name.as_str())
         .collect::<Vec<_>>()
-        .join("::")
+        .join(TS_FQN_SEPARATOR)
 }
 
 /// Find TypeScript FQN with metadata
 pub fn find_typescript_fqn_for_node<'a>(
     range: &Range,
     node_fqn_map: &TypeScriptNodeFqnMap<'a>,
-) -> Option<Fqn<FQNPart>> {
-    node_fqn_map.get(range).map(|(_, fqn_parts)| Fqn {
-        parts: fqn_parts.clone(),
-    })
+) -> Option<TypeScriptFqn> {
+    node_fqn_map
+        .get(range)
+        .map(|(_, fqn_parts)| fqn_parts.clone())
 }
