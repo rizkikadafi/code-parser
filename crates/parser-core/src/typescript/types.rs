@@ -1,26 +1,28 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
+use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 use crate::definitions::DefinitionInfo;
-use crate::fqn::{FQNPart, Fqn};
-use crate::imports::{ImportTypeInfo, ImportedSymbolInfo};
+use crate::fqn::FQNPart;
+use crate::imports::ImportTypeInfo;
+use crate::imports::ImportedSymbolInfo;
 use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
-
 use crate::utils::Range;
 
 // typescript/fqn.rs
 
-pub type TypeScriptFqn = Fqn<FQNPart>;
+pub type TypeScriptFqnPart = FQNPart<TypeScriptDefinitionType>;
+pub type TypeScriptFqn = Arc<SmallVec<[TypeScriptFqnPart; 8]>>;
 
 pub type TypeScriptNodeFqnMap<'a> =
-    HashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
+    FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, TypeScriptFqn)>;
 
 // typescript/definitions.rs
-pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, Fqn<FQNPart>>;
+pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, TypeScriptFqn>;
 
 /// Type-safe constants for capture variable names used in JS rule definitions
 pub mod ts_definition_meta_vars {
@@ -132,8 +134,7 @@ impl TypeScriptDefinitionType {
 // Import types
 
 /// Represents a TypeScript/JS import found in the code
-/// 
-pub type TypeScriptImportedSymbolInfo = ImportedSymbolInfo<TypeScriptImportType, Fqn<FQNPart>>;
+pub type TypeScriptImportedSymbolInfo = ImportedSymbolInfo<TypeScriptImportType, TypeScriptFqn>;
 
 /// Types of imported symbols that can be found in TypeScript/JavaScript code
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
