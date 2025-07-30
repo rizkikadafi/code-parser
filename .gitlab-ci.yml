@@ -27,6 +27,7 @@ workflow:
 
 variables:
   GLAB_VERSION: "1.55.0"
+  GITLAB_XTASKS_VERSION: "1.2.0"
 
 default:
   image: ${GITLAB_DEPENDENCY_PROXY}alpine:3.21
@@ -39,6 +40,9 @@ gemnasium-dependency_scanning:
 
 secret_detection:
   rules: *workflow_rules
+
+.install-gitlab-xtasks: &install-gitlab-xtasks |
+    cargo install --git https://gitlab.com/gitlab-org/rust/gitlab-xtasks --tag v${GITLAB_XTASKS_VERSION} --force
 
 danger-review:
   stage: test
@@ -300,10 +304,13 @@ lint:xtask-version-check:
     - cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- check-versions
   extends: .rust-job-template
 
-lint:xtask-newlines-check:
+lint:xtasks-verify-newlines:
+  tags:
+    - saas-linux-medium-amd64
   stage: test
   script:
-    - cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- verify-newlines
+    - *install-gitlab-xtasks
+    - gitlab-xtasks lint verify-newlines --file-extensions rs,md,yml,yaml,toml,astro,js,ts,json,mdx,vue,rb,css,mjs --directory .
   extends: .rust-job-template
 
 # Release job that publishes a new version and commits pre-built binaries
