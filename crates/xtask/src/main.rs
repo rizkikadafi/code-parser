@@ -63,12 +63,6 @@ enum Commands {
         #[clap(long, default_value = "public")]
         output_dir: PathBuf,
     },
-    /// Verifies that all non-gitignored files end with newlines.
-    VerifyNewlines {
-        /// The files to exclude from the verification.
-        #[clap(long)]
-        exclude_files: Option<Vec<String>>,
-    },
 }
 
 // Entrypoint for the xtask CLI - A utility for performing project tasks.
@@ -102,7 +96,6 @@ async fn main() -> anyhow::Result<()> {
             token,
             output_dir,
         } => combine_artifacts(gitlab_url, project_id, token, &output_dir).await,
-        Commands::VerifyNewlines { exclude_files } => verify_newlines(exclude_files),
     }
 }
 
@@ -245,119 +238,6 @@ fn check_versions() -> anyhow::Result<()> {
         Err(anyhow!("Version mismatches found"))
     } else {
         info!("All Cargo.toml versions match the VERSION file.");
-        Ok(())
-    }
-}
-
-fn verify_newlines(exclude_files: Option<Vec<String>>) -> anyhow::Result<()> {
-    let cwd = std::env::current_dir()?;
-
-    let exclude_patterns: Vec<String> = exclude_files.unwrap_or_default();
-    let missing_newlines = Mutex::new(Vec::new());
-    let errors = Mutex::new(Vec::new());
-
-    info!(
-        "Verifying that all files end with newlines for {}",
-        cwd.display()
-    );
-
-    WalkBuilder::new(&cwd)
-        .hidden(false)
-        .standard_filters(true)
-        .build_parallel()
-        .run(|| {
-            Box::new(|entry_result| {
-                match entry_result {
-                    Ok(entry) => {
-                        if entry.file_type().is_some_and(|ft| ft.is_file()) {
-                            let file_path = entry.path();
-                            let relative_path = file_path.strip_prefix(&cwd).unwrap_or(file_path);
-                            let path_str = relative_path.to_string_lossy();
-
-                            // Skip .git directory entirely
-                            if path_str.starts_with(".git/") {
-                                return ignore::WalkState::Continue;
-                            }
-
-                            // Skip excluded files
-                            if exclude_patterns
-                                .iter()
-                                .any(|pattern| path_str.contains(pattern))
-                            {
-                                return ignore::WalkState::Continue;
-                            }
-
-                            // Only check specific file extensions
-                            let should_check = if let Some(extension) = file_path.extension() {
-                                let ext = extension.to_string_lossy().to_lowercase();
-                                matches!(ext.as_str(), "rs" | "toml" | "md" | "sh" | "yml" | "yaml")
-                            } else {
-                                false
-                            };
-
-                            if !should_check {
-                                return ignore::WalkState::Continue;
-                            }
-
-                            match fs::read(file_path) {
-                                Ok(contents) => {
-                                    // Skip empty files
-                                    if contents.is_empty() {
-                                        return ignore::WalkState::Continue;
-                                    }
-
-                                    // Check if file ends with newline
-                                    if !contents.ends_with(b"\n") {
-                                        missing_newlines
-                                            .lock()
-                                            .unwrap()
-                                            .push(relative_path.to_path_buf());
-                                    }
-                                }
-                                Err(e) => {
-                                    // Skip files that can't be read (likely binary or permission issues)
-                                    if e.kind() == std::io::ErrorKind::InvalidData {
-                                        return ignore::WalkState::Continue;
-                                    }
-                                    errors.lock().unwrap().push(anyhow!(e).context(format!(
-                                        "Failed to read {}",
-                                        file_path.display()
-                                    )));
-                                }
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        errors
-                            .lock()
-                            .unwrap()
-                            .push(anyhow!(err).context("Error walking directory"));
-                    }
-                }
-                ignore::WalkState::Continue
-            })
-        });
-
-    let collected_errors = errors.into_inner().unwrap();
-    if !collected_errors.is_empty() {
-        for err in collected_errors {
-            error!("{:?}", err);
-        }
-        return Err(anyhow!("Errors occurred during newline verification"));
-    }
-
-    let files_missing_newlines = missing_newlines.into_inner().unwrap();
-    if !files_missing_newlines.is_empty() {
-        error!("Files missing trailing newlines:");
-        for file in &files_missing_newlines {
-            error!("  {}", file.display());
-        }
-        Err(anyhow!(
-            "{} files are missing trailing newlines",
-            files_missing_newlines.len()
-        ))
-    } else {
-        info!("All files end with newlines.");
         Ok(())
     }
 }
