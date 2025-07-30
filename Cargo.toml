@@ -36,4 +36,4 @@ cbindgen = "0.29.0"
 
 [profile.release]
 lto = "thin"
-opt-level = "s"
+opt-level = 3
