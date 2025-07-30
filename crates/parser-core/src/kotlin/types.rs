@@ -102,9 +102,29 @@ pub enum KotlinReferenceType {
     PropertyReference,
 }
 
-// TODO: Support partial resolution
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum KotlinExpressionPartType {
+    Identifier,
+    Attribute,
+    Call,
+}
+
+#[derive(Debug, Clone)]
+pub struct KotlinExpressionPart {
+    pub name: String,
+    pub part_type: KotlinExpressionPartType,
+    pub target: Option<KotlinReferenceTarget>,
+}
+
+#[derive(Debug, Clone)]
+pub struct KotlinExpression {
+    pub parts: Vec<KotlinExpressionPart>,
+}
+
+// The type of a resolved target. Either a definition, an imported symbol, or a partially resolved expression.
 pub type KotlinTargetResolution =
-    TargetResolution<KotlinDefinitionInfo, KotlinImportedSymbolInfo, KotlinFqn>;
+    TargetResolution<KotlinDefinitionInfo, KotlinImportedSymbolInfo, KotlinExpression>;
+// The type of a reference target. Either a resolved target, an ambiguous target, or an unresolved target.
 pub type KotlinReferenceTarget = ReferenceTarget<KotlinTargetResolution>;
-pub type KotlinReferenceInfo =
-    ReferenceInfo<KotlinTargetResolution, KotlinReferenceType, KotlinFqn>;
+// The type of a reference.
+pub type KotlinReferenceInfo = ReferenceInfo<KotlinTargetResolution, KotlinReferenceType>;

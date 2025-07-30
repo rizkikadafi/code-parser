@@ -2,12 +2,13 @@ use crate::{
     kotlin::{
         fqn::find_kotlin_fqn_for_node,
         kotlin_ast::KotlinMatchKind,
-        symbols_table::{scope::Scope, table::KotlinSymbolTable},
+        symbols_table::{scope::Scope, table::KotlinSymbolTable, types::KotlinSymbolType},
         types::{
             KotlinFqn, KotlinNodeFqnMap, KotlinReferenceInfo, KotlinReferenceTarget,
             KotlinReferenceType, KotlinTargetResolution,
         },
     },
+    references::ReferenceTarget,
     rules::{MatchWithNodes, MetaVarNode},
     utils::node_to_range,
 };
@@ -86,7 +87,6 @@ fn extract_reference_info(
     let env = &match_item.match_info.meta_var_map;
     let raw_node = &match_item.raw_node;
 
-    // Try each extractor until we find one that matches
     for extractor in &*REFERENCE_EXTRACTORS {
         let reference_name = match (extractor.extract_name)(env) {
             Some(name) => name,
@@ -111,14 +111,39 @@ fn extract_reference_info(
     None
 }
 
+fn resolve_reference_target_v2(
+    reference_path: &[String],
+    closest_scope: Option<KotlinFqn>,
+    symbols: &KotlinSymbolTable,
+) -> KotlinReferenceTarget {
+    // If there's no reference path, we can't resolve anything
+    if reference_path.is_empty() {
+        return ReferenceTarget::Unresolved();
+    }
+
+    let resolved_segments: Vec<KotlinTargetResolution> = Vec::new();
+    let current_scope = Scope::from(closest_scope);
+
+    // Try to resolve each segment of the reference path
+    for segment in reference_path {
+        let symbol = symbols.lookup(segment, &current_scope);
+
+        // If we can't find the symbol, we can't resolve anything. Stop here.
+        if symbol.is_none() {
+            break;
+        }
+
+        let symbol = symbol.unwrap();
+    }
+
+    todo!()
+}
+
 fn resolve_reference_target(
     reference_path: &[String],
     closest_scope: Option<KotlinFqn>,
     symbols: &KotlinSymbolTable,
 ) -> KotlinReferenceTarget {
-    use crate::kotlin::symbols_table::types::KotlinSymbolType;
-    use crate::references::ReferenceTarget;
-
     // If there's no reference path, we can't resolve anything
     if reference_path.is_empty() {
         return ReferenceTarget::Unresolved();
@@ -128,11 +153,11 @@ fn resolve_reference_target(
     let starting_scope = Scope::from(closest_scope);
 
     // Try to resolve each segment of the reference path
-    let mut resolved_segments = Vec::new();
+    let mut resolved_segments: Vec<KotlinTargetResolution> = Vec::new();
     let mut current_scope = starting_scope;
 
     for (i, segment_name) in reference_path.iter().enumerate() {
-        if let Some(symbol) = symbols.find_symbol(segment_name, &current_scope) {
+        if let Some(symbol) = symbols.lookup(segment_name, &current_scope) {
             // Store the resolved symbol for this segment
             match &symbol.read(|data| data.resolved_type.clone()) {
                 KotlinSymbolType::Definition(def_info) => {
@@ -308,12 +333,12 @@ fn print_resolution_details(resolution: &KotlinTargetResolution, indent: &str) {
             println!(
                 "{}🔗 Partial Resolution ({} segments):",
                 indent,
-                segments.len()
+                segments.parts.len()
             );
-            for (i, segment) in segments.iter().enumerate() {
-                let is_last = i == segments.len() - 1;
+            for (i, segment) in segments.parts.iter().enumerate() {
+                let is_last = i == segments.parts.len() - 1;
                 let sub_prefix = if is_last { "└── " } else { "├── " };
-                println!("{}  {}{}", indent, sub_prefix, segment.node_name);
+                println!("{}  {}{}", indent, sub_prefix, segment.name);
             }
         }
     }
