@@ -1,9 +1,9 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
+use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use crate::definitions::DefinitionInfo;
@@ -17,7 +17,8 @@ use crate::utils::Range;
 pub type TypeScriptFqnPart = FQNPart<TypeScriptDefinitionType>;
 pub type TypeScriptFqn = Arc<SmallVec<[TypeScriptFqnPart; 8]>>;
 
-pub type TypeScriptNodeFqnMap<'a> = HashMap<Range, (Node<'a, StrDoc<SupportLang>>, TypeScriptFqn)>;
+pub type TypeScriptNodeFqnMap<'a> =
+    FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, TypeScriptFqn)>;
 
 // typescript/definitions.rs
 pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, TypeScriptFqn>;

@@ -5,8 +5,8 @@ use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
+use rustc_hash::FxHashMap;
 use smallvec::{SmallVec, smallvec};
-use std::collections::HashMap;
 
 type ScopeStack = SmallVec<[TypeScriptFqnPart; 8]>;
 pub const TS_FQN_SEPARATOR: &str = "::";
@@ -18,7 +18,7 @@ pub const TS_FQN_SEPARATOR: &str = "::";
 pub fn build_fqn_and_node_indices<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
 ) -> TypeScriptNodeFqnMap<'a> {
-    let mut node_fqn_map = HashMap::new();
+    let mut node_fqn_map = FxHashMap::default();
     let mut current_scope: ScopeStack = smallvec![]; // Start with empty scope
 
     // Stack of nodes to process
