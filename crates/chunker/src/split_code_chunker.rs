@@ -46,25 +46,13 @@ impl SplitCodeChunker {
 
             if chunk_size > self.max_chunk_size {
                 if start_split.position == last_split.position {
-                    let fallback = self
-                        .fallback
-                        .as_ref()
-                        .ok_or(ChunkError::NoSuitableSplitPoints)?;
-
-                    let n = target.len();
-                    fallback.chunk_file(
+                    self.chunk_files_fallback(
                         target,
-                        &File {
-                            source_code: &file.source_code[start_split.position..split.position],
-                            file_path: file.file_path,
-                        },
+                        file,
+                        start_split.position,
+                        split.position,
+                        Some(*root.lang()),
                     )?;
-
-                    for c in target.iter_mut().skip(n) {
-                        c.start_byte += start_split.position;
-                        c.end_byte += start_split.position;
-                        c.language = Some(*root.lang());
-                    }
 
                     start_split = split.clone();
                     last_split = split;
@@ -90,18 +78,58 @@ impl SplitCodeChunker {
         if start_split.position < file.source_code.len() {
             let chunk_size = file.source_code.len() - start_split.position;
             if chunk_size > self.max_chunk_size {
-                return Err(ChunkError::NoSuitableSplitPoints);
+                self.chunk_files_fallback(
+                    target,
+                    file,
+                    start_split.position,
+                    file.source_code.len(),
+                    Some(*root.lang()),
+                )?;
+            } else {
+                let last_chunk = Chunk {
+                    file_path: file.file_path,
+                    start_byte: start_split.position,
+                    end_byte: file.source_code.len(),
+                    content: &file.source_code[start_split.position..file.source_code.len()],
+                    language: Some(*root.lang()),
+                };
+
+                target.push(last_chunk);
             }
+        }
 
-            let last_chunk = Chunk {
+        Ok(())
+    }
+
+    // Try to use the fallback chunker to split the file between two byte offsets.
+    //
+    // Assumes that fallback will only append to target.
+    fn chunk_files_fallback<'a>(
+        &self,
+        target: &mut Vec<Chunk<'a>>,
+        file: &File<'a>,
+        start_byte: usize,
+        end_byte: usize,
+        language: Option<SupportLang>,
+    ) -> Result<(), ChunkError> {
+        let fallback = self
+            .fallback
+            .as_ref()
+            .ok_or(ChunkError::NoSuitableSplitPoints)?;
+
+        let n = target.len();
+        fallback.chunk_file(
+            target,
+            &File {
+                source_code: &file.source_code[start_byte..end_byte],
                 file_path: file.file_path,
-                start_byte: start_split.position,
-                end_byte: file.source_code.len(),
-                content: &file.source_code[start_split.position..file.source_code.len()],
-                language: Some(*root.lang()),
-            };
+            },
+        )?;
 
-            target.push(last_chunk);
+        for c in target.iter_mut().skip(n) {
+            c.start_byte += start_byte;
+            c.end_byte += start_byte;
+            c.language = language;
         }
 
         Ok(())
@@ -331,6 +359,45 @@ mod tests {
             source_code: &("fn main() {\n    println!(\"Hell".to_owned()
                 + &"o".repeat(100)
                 + "\");\n}"),
+            file_path: "large.rs",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        assert!(result.is_ok());
+        assert_complete_chunks(chunks, file.source_code, Some(Rust.into()));
+    }
+
+    #[test]
+    fn test_chunk_file_too_large_last_chunk() {
+        let chunker = create_code_chunker();
+
+        let file = File {
+            source_code: &("fn main() {\n    println!(\"Hello\");\n".to_owned()
+                + &" ".repeat(100)
+                + "}"),
+            file_path: "large.rs",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        match result {
+            Ok(..) => panic!("expected an error"),
+            Err(e) => assert!(matches!(e, ChunkError::NoSuitableSplitPoints)),
+        }
+    }
+
+    #[test]
+    fn test_chunk_file_too_large_last_chunk_with_fallback() {
+        let fallback = Box::new(SizeChunker::new(TEST_CHUNK_SIZE, 0).unwrap());
+        let chunker = create_code_chunker().with_fallback(fallback);
+
+        let file = File {
+            source_code: &("fn main() {\n    println!(\"Hello\");\n".to_owned()
+                + &" ".repeat(100)
+                + "}"),
             file_path: "large.rs",
         };
 
