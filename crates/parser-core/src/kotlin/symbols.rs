@@ -1,286 +1,43 @@
-use std::sync::Arc;
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
-use smallvec::SmallVec;
 
 use crate::{
     kotlin::{
-        fqn::{find_kotlin_fqn_for_node, kotlin_fqn_to_string},
+        fqn::find_kotlin_fqn_for_node,
         kotlin_ast::KotlinMatchKind,
+        symbols_table::{
+            scope::Scope,
+            table::KotlinSymbolTable,
+            types::{KotlinSymbol, KotlinSymbolData, KotlinSymbolType},
+        },
         types::{
-            KotlinDefinitionInfo, KotlinFqn, KotlinFqnPart, KotlinImportType,
+            KotlinDefinitionInfo, KotlinFqn, KotlinImportType,
             KotlinImportedSymbolInfo, KotlinNodeFqnMap,
         },
     },
     rules::MatchWithNodes,
 };
 
-const ROOT_SCOPE: &str = "<root>";
-
-#[derive(Clone, Debug)]
-pub struct KotlinSymbol {
-    pub name: String,
-    pub extension_type: Option<KotlinResolvedType>,
-    pub resolved_type: KotlinResolvedType,
-    pub super_types: Vec<KotlinResolvedType>,
-}
-
-impl KotlinSymbol {
-    pub fn base(name: String, resolved_type: KotlinResolvedType) -> Self {
-        Self {
-            name,
-            extension_type: None,
-            resolved_type,
-            super_types: vec![],
-        }
-    }
-
-    pub fn class(
-        name: String,
-        resolved_type: KotlinResolvedType,
-        super_types: Vec<KotlinResolvedType>,
-    ) -> Self {
-        Self {
-            name,
-            extension_type: None,
-            resolved_type,
-            super_types,
-        }
-    }
-
-    pub fn function(
-        name: String,
-        extension_type: Option<KotlinResolvedType>,
-        resolved_type: KotlinResolvedType,
-    ) -> Self {
-        Self {
-            name,
-            extension_type,
-            resolved_type,
-            super_types: vec![],
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub enum KotlinResolvedType {
-    Definition(KotlinDefinitionInfo),
-    Import(KotlinImportedSymbolInfo),
-    Unresolved(String),
-    Unit,
-    Unknown,
-}
-
-#[derive(Debug, Default)]
-struct KotlinSymbolScope {
-    // The parent scope path to tracerse the stack of scopes.
-    parent: Option<String>,
-    // The symbols in this scope. Ensures that symbols references are shared between scopes.
-    // "" is the root scope.
-    symbols: HashMap<String, Rc<RefCell<KotlinSymbol>>>,
-}
-
-impl KotlinSymbolScope {
-    pub fn new(fqn: &KotlinFqn) -> Self {
-        Self {
-            parent: get_parent_fqn_string(fqn).or(Some(ROOT_SCOPE.to_string())),
-            symbols: HashMap::new(),
-        }
-    }
-
-    pub fn root() -> Self {
-        Self {
-            parent: None,
-            symbols: HashMap::new(),
-        }
-    }
-}
-
-#[derive(Debug)]
-pub struct KotlinSymbolTable {
-    imported_symbols: HashMap<String, Rc<RefCell<KotlinSymbol>>>,
-    // Quick lookups: scope_path -> scope
-    scopes: HashMap<String, KotlinSymbolScope>,
-    // This is used to quickly lookup the scope path for a given FQN.
-    fqn_to_scope_path: HashMap<KotlinFqn, String>,
-}
-
-impl Default for KotlinSymbolTable {
-    fn default() -> Self {
-        Self {
-            imported_symbols: HashMap::new(),
-            scopes: HashMap::from([(ROOT_SCOPE.to_string(), KotlinSymbolScope::root())]),
-            fqn_to_scope_path: HashMap::new(),
-        }
-    }
-}
-
+// Symbol resolution specific methods.
 impl KotlinSymbolTable {
-    pub fn add_import(&mut self, import: &KotlinImportedSymbolInfo) {
+    fn add_import(&mut self, import: &KotlinImportedSymbolInfo) {
         if import.import_type == KotlinImportType::Import
             || import.import_type == KotlinImportType::AliasedImport
         {
-            let mut name = import.import_path.clone();
-
-            if let Some(import_identifier) = import.identifier.clone() {
-                if let Some(alias) = import_identifier.alias {
-                    name = alias;
-                } else {
-                    name = import_identifier
-                        .name
-                        .split(".")
-                        .last()
-                        .unwrap()
-                        .to_string();
-                }
-            }
-
-            let symbol = Rc::new(RefCell::new(KotlinSymbol::base(
-                name.clone(),
-                KotlinResolvedType::Import(import.to_owned()),
-            )));
-            self.imported_symbols.insert(name, symbol);
+            let symbol = KotlinSymbol::from(import.clone());
+            self.add_symbol(&Scope::Root, symbol);
         }
     }
 
-    pub fn add_definition(&mut self, definition: &KotlinDefinitionInfo) {
-        let Some(fully_qualified_name) = &definition.fqn else {
+    fn add_definition(&mut self, definition: &KotlinDefinitionInfo) {
+        if definition.fqn.is_none() {
             return;
-        };
-
-        let scope_path = kotlin_fqn_to_string(fully_qualified_name);
-        let symbol = Rc::new(RefCell::new(KotlinSymbol::base(
-            definition.name.clone(),
-            KotlinResolvedType::Definition(definition.to_owned()),
-        )));
-
-        self.ensure_scope_exists(fully_qualified_name);
-
-        let parent_path = self.get_parent_scope_path(&scope_path);
-        self.add_symbol_to_scope(&scope_path, &definition.name, symbol.clone());
-        self.add_symbol_to_scope(&parent_path, &definition.name, symbol.clone());
-    }
-
-    pub fn add_symbol(&mut self, fqn: &KotlinFqn, symbol: Rc<RefCell<KotlinSymbol>>) {
-        self.ensure_scope_exists(fqn);
-
-        let scope_path = kotlin_fqn_to_string(fqn);
-        self.add_symbol_to_scope(&scope_path, &symbol.borrow().name, symbol.clone());
-
-        let parent_path = self.get_parent_scope_path(&scope_path);
-        self.add_symbol_to_scope(&parent_path, &symbol.borrow().name, symbol.clone());
-    }
-
-    /// Non-mutable version of get_symbol_by_name for use in reference resolution
-    pub fn lookup_symbol_by_name(
-        &self,
-        fqn: &KotlinFqn,
-        name: &str,
-    ) -> Option<Rc<RefCell<KotlinSymbol>>> {
-        let mut scope_with_symbol = None;
-        let mut current_scope_key = self.fqn_to_scope_path.get(fqn).cloned();
-
-        while let Some(current_scope) = current_scope_key.clone() {
-            if let Some(scope) = self.scopes.get(&current_scope) {
-                if scope.symbols.contains_key(name) {
-                    scope_with_symbol = Some(current_scope);
-                    break;
-                }
-                current_scope_key = scope.parent.clone();
-            } else {
-                break; // Should not happen with consistent data.
-            }
         }
 
-        if let Some(scope_key) = scope_with_symbol {
-            // Unwrap is safe because we know the scope exists.
-            return self
-                .scopes
-                .get(&scope_key)
-                .unwrap()
-                .symbols
-                .get(name)
-                .cloned();
-        }
-
-        if let Some(imported_symbol) = self.imported_symbols.get(name) {
-            return Some(imported_symbol.clone());
-        }
-
-        None
-    }
-
-    /// Helper method to resolve a reference path step by step
-    /// Returns the resolved symbols for each segment that could be resolved
-    pub fn resolve_reference_path(
-        &self,
-        starting_fqn: &KotlinFqn,
-        path: &[String],
-    ) -> Vec<Option<Rc<RefCell<KotlinSymbol>>>> {
-        let mut resolved_symbols = Vec::new();
-        let current_scope = starting_fqn.clone();
-
-        for segment in path {
-            if let Some(symbol) = self.lookup_symbol_by_name(&current_scope, segment) {
-                resolved_symbols.push(Some(symbol.clone()));
-
-                // Try to update current_scope based on the resolved symbol's type
-                // For now, we'll keep using the same scope as we don't have nested scope navigation
-                // This could be enhanced later to support navigating into class/object scopes
-            } else {
-                resolved_symbols.push(None);
-                // Once we fail to resolve a segment, all subsequent segments will also fail
-                for _ in (resolved_symbols.len())..path.len() {
-                    resolved_symbols.push(None);
-                }
-                break;
-            }
-        }
-
-        resolved_symbols
-    }
-
-    fn add_symbol_to_scope(
-        &mut self,
-        scope_path: &str,
-        symbol_name: &str,
-        symbol: Rc<RefCell<KotlinSymbol>>,
-    ) {
-        if let Some(scope) = self.scopes.get_mut(scope_path) {
-            scope.symbols.insert(symbol_name.to_string(), symbol);
-        }
-    }
-
-    fn ensure_scope_exists(&mut self, target_fqn: &KotlinFqn) {
-        let mut fqn_to_create = target_fqn.clone();
-
-        loop {
-            // Create the scope if it doesn't exist.
-            let scope_path = kotlin_fqn_to_string(&fqn_to_create);
-            if !self.scopes.contains_key(&scope_path) {
-                let new_scope = KotlinSymbolScope::new(&fqn_to_create);
-                self.scopes.insert(scope_path.clone(), new_scope);
-                self.fqn_to_scope_path
-                    .insert(fqn_to_create.clone(), scope_path);
-            }
-
-            // Traverse up the FQN to create the scopes for all parent FQNs if they are missing.
-            let parent_fqn = get_parent_fqn(&fqn_to_create);
-            if parent_fqn.is_none() {
-                break;
-            }
-
-            fqn_to_create = parent_fqn.unwrap();
-        }
-    }
-
-    fn get_parent_scope_path(&self, scope_path: &str) -> String {
-        self.scopes
-            .get(scope_path)
-            .and_then(|scope| scope.parent.clone())
-            .unwrap_or(ROOT_SCOPE.to_string())
+        let symbol = KotlinSymbol::from(definition.clone());
+        let scope = Scope::from(definition.fqn.clone());
+        self.add_symbol(&scope, symbol);
     }
 }
 
@@ -357,8 +114,8 @@ fn extract_class_declaration(
                 None => continue,
             };
 
-            if let Some(symbol) = database.lookup_symbol_by_name(fqn, &type_identifier.text()) {
-                resolved_super_types.push(symbol.borrow().resolved_type.clone());
+            if let Some(symbol) = database.find_symbol(&type_identifier.text(), &Scope::from(fqn)) {
+                resolved_super_types.push(symbol.data.borrow().resolved_type.clone());
             }
         }
 
@@ -374,17 +131,16 @@ fn extract_class_declaration(
                 None => continue,
             };
 
-            if let Some(symbol) = database.lookup_symbol_by_name(fqn, &type_identifier.text()) {
-                resolved_super_types.push(symbol.borrow().resolved_type.clone());
+            if let Some(symbol) = database.find_symbol(&type_identifier.text(), &Scope::from(fqn)) {
+                resolved_super_types.push(symbol.data.borrow().resolved_type.clone());
             }
         }
     }
 
-    if let Some(class_symbol) = database.lookup_symbol_by_name(fqn, &class_name) {
-        class_symbol
-            .borrow_mut()
-            .super_types
-            .extend(resolved_super_types);
+    if let Some(class_symbol) = database.find_symbol(&class_name, &Scope::from(fqn)) {
+        class_symbol.update(|data| {
+            data.super_types.extend(resolved_super_types);
+        });
     }
 }
 
@@ -406,25 +162,27 @@ fn extract_function_declaration(
     // Resolved extension type
     let extension_type = match extension_type {
         Some(type_name) => database
-            .lookup_symbol_by_name(fqn, &type_name)
-            .map(|symbol| symbol.borrow().resolved_type.clone())
-            .or(Some(KotlinResolvedType::Unresolved(type_name.clone()))),
+            .find_symbol(&type_name, &Scope::from(fqn))
+            .map(|symbol| symbol.data.borrow().resolved_type.clone())
+            .or(Some(KotlinSymbolType::Unresolved(type_name.clone()))),
         None => None,
     };
 
     // Resolved return type
     let return_type = match return_type {
         Some(type_name) => database
-            .lookup_symbol_by_name(fqn, &type_name)
-            .map(|symbol| symbol.borrow().resolved_type.clone())
-            .unwrap_or_else(|| KotlinResolvedType::Unresolved(type_name.clone())),
-        None => KotlinResolvedType::Unit,
+            .find_symbol(&type_name, &Scope::from(fqn))
+            .map(|symbol| symbol.data.borrow().resolved_type.clone())
+            .unwrap_or_else(|| KotlinSymbolType::Unresolved(type_name.clone())),
+        None => KotlinSymbolType::Unit,
     };
 
-    let function_symbol = database.lookup_symbol_by_name(fqn, &function_name);
+    let function_symbol = database.find_symbol(&function_name, &Scope::from(fqn));
     if let Some(function_symbol) = function_symbol {
-        function_symbol.borrow_mut().extension_type = extension_type;
-        function_symbol.borrow_mut().resolved_type = return_type;
+        function_symbol.update(|data| {
+            data.extension_type = extension_type;
+            data.resolved_type = return_type;
+        });
     }
 
     // Extract parameters
@@ -442,14 +200,18 @@ fn extract_function_declaration(
         let parameter_type = extract_type_from_child(&parameter);
         let resolve_parameter_type = match parameter_type {
             Some(type_name) => database
-                .lookup_symbol_by_name(fqn, &type_name)
-                .map(|symbol| symbol.borrow().resolved_type.clone())
-                .unwrap_or_else(|| KotlinResolvedType::Unresolved(type_name.clone())),
-            None => KotlinResolvedType::Unknown,
+                .find_symbol(&type_name, &Scope::from(fqn))
+                .map(|symbol| symbol.data.borrow().resolved_type.clone())
+                .unwrap_or_else(|| KotlinSymbolType::Unresolved(type_name.clone())),
+            None => KotlinSymbolType::Unknown,
         };
 
-        let parameter_symbol = KotlinSymbol::base(parameter_name, resolve_parameter_type);
-        database.add_symbol(fqn, Rc::new(RefCell::new(parameter_symbol)));
+        let parameter_symbol = KotlinSymbol::new(KotlinSymbolData::base(
+            parameter_name,
+            resolve_parameter_type,
+        ));
+        let scope = Scope::from(Some(fqn.clone()));
+        database.add_symbol(&scope, parameter_symbol);
     }
 }
 
@@ -503,24 +265,26 @@ fn extract_property_declaration(
 
     let extension_type = match extension_type {
         Some(type_name) => database
-            .lookup_symbol_by_name(fqn, &type_name)
-            .map(|symbol| symbol.borrow().resolved_type.clone())
-            .or(Some(KotlinResolvedType::Unresolved(type_name.clone()))),
+            .find_symbol(&type_name, &Scope::from(fqn))
+            .map(|symbol| symbol.data.borrow().resolved_type.clone())
+            .or(Some(KotlinSymbolType::Unresolved(type_name.clone()))),
         None => None,
     };
 
     let property_type = match property_type {
         Some(type_name) => database
-            .lookup_symbol_by_name(fqn, &type_name)
-            .map(|symbol| symbol.borrow().resolved_type.clone())
-            .unwrap_or_else(|| KotlinResolvedType::Unresolved(type_name.clone())),
-        None => KotlinResolvedType::Unknown,
+            .find_symbol(&type_name, &Scope::from(fqn))
+            .map(|symbol| symbol.data.borrow().resolved_type.clone())
+            .unwrap_or_else(|| KotlinSymbolType::Unresolved(type_name.clone())),
+        None => KotlinSymbolType::Unknown,
     };
 
-    let property_symbol = database.lookup_symbol_by_name(fqn, &property_name);
+    let property_symbol = database.find_symbol(&property_name, &Scope::from(fqn));
     if let Some(property_symbol) = property_symbol {
-        property_symbol.borrow_mut().extension_type = extension_type;
-        property_symbol.borrow_mut().resolved_type = property_type;
+        property_symbol.update(|data| {
+            data.extension_type = extension_type;
+            data.resolved_type = property_type;
+        });
     }
 }
 
@@ -539,15 +303,17 @@ fn extract_variable_declaration(
     let return_type = extract_type_from_child(raw_node);
     let return_type = match return_type {
         Some(type_name) => database
-            .lookup_symbol_by_name(fqn, &type_name)
-            .map(|symbol| symbol.borrow().resolved_type.clone())
-            .unwrap_or_else(|| KotlinResolvedType::Unresolved(type_name.clone())),
-        None => KotlinResolvedType::Unknown,
+            .find_symbol(&type_name, &Scope::from(fqn))
+            .map(|symbol| symbol.data.borrow().resolved_type.clone())
+            .unwrap_or_else(|| KotlinSymbolType::Unresolved(type_name.clone())),
+        None => KotlinSymbolType::Unknown,
     };
 
-    let property_symbol = database.lookup_symbol_by_name(fqn, &property_name);
+    let property_symbol = database.find_symbol(&property_name, &Scope::from(fqn));
     if let Some(property_symbol) = property_symbol {
-        property_symbol.borrow_mut().resolved_type = return_type;
+        property_symbol.update(|data| {
+            data.resolved_type = return_type;
+        });
     }
 }
 
@@ -565,15 +331,17 @@ fn extract_class_parameter(
 
     let parameter_type = match parameter_type {
         Some(type_name) => database
-            .lookup_symbol_by_name(fqn, &type_name)
-            .map(|symbol| symbol.borrow().resolved_type.clone())
-            .unwrap_or_else(|| KotlinResolvedType::Unresolved(type_name.clone())),
-        None => KotlinResolvedType::Unknown,
+            .find_symbol(&type_name, &Scope::from(fqn))
+            .map(|symbol| symbol.data.borrow().resolved_type.clone())
+            .unwrap_or_else(|| KotlinSymbolType::Unresolved(type_name.clone())),
+        None => KotlinSymbolType::Unknown,
     };
 
-    let parameter_symbol = database.lookup_symbol_by_name(fqn, &parameter_name);
+    let parameter_symbol = database.find_symbol(&parameter_name, &Scope::from(fqn));
     if let Some(parameter_symbol) = parameter_symbol {
-        parameter_symbol.borrow_mut().resolved_type = parameter_type;
+        parameter_symbol.update(|data| {
+            data.resolved_type = parameter_type;
+        });
     }
 }
 
@@ -597,8 +365,8 @@ fn extract_object_declaration(
                 None => continue,
             };
 
-            if let Some(symbol) = database.lookup_symbol_by_name(fqn, &type_identifier.text()) {
-                resolved_super_types.push(symbol.borrow().resolved_type.clone());
+            if let Some(symbol) = database.find_symbol(&type_identifier.text(), &Scope::from(fqn)) {
+                resolved_super_types.push(symbol.data.borrow().resolved_type.clone());
             }
         }
 
@@ -614,17 +382,16 @@ fn extract_object_declaration(
                 None => continue,
             };
 
-            if let Some(symbol) = database.lookup_symbol_by_name(fqn, &type_identifier.text()) {
-                resolved_super_types.push(symbol.borrow().resolved_type.clone());
+            if let Some(symbol) = database.find_symbol(&type_identifier.text(), &Scope::from(fqn)) {
+                resolved_super_types.push(symbol.data.borrow().resolved_type.clone());
             }
         }
     }
 
-    if let Some(class_symbol) = database.lookup_symbol_by_name(fqn, &class_name) {
-        class_symbol
-            .borrow_mut()
-            .super_types
-            .extend(resolved_super_types);
+    if let Some(class_symbol) = database.find_symbol(&class_name, &Scope::from(fqn)) {
+        class_symbol.update(|data| {
+            data.super_types.extend(resolved_super_types);
+        });
     }
 }
 
@@ -646,8 +413,8 @@ fn extract_companion_object_declaration(
                 None => continue,
             };
 
-            if let Some(symbol) = database.lookup_symbol_by_name(fqn, &type_identifier.text()) {
-                resolved_super_types.push(symbol.borrow().resolved_type.clone());
+            if let Some(symbol) = database.find_symbol(&type_identifier.text(), &Scope::from(fqn)) {
+                resolved_super_types.push(symbol.data.borrow().resolved_type.clone());
             }
         }
 
@@ -663,17 +430,16 @@ fn extract_companion_object_declaration(
                 None => continue,
             };
 
-            if let Some(symbol) = database.lookup_symbol_by_name(fqn, &type_identifier.text()) {
-                resolved_super_types.push(symbol.borrow().resolved_type.clone());
+            if let Some(symbol) = database.find_symbol(&type_identifier.text(), &Scope::from(fqn)) {
+                resolved_super_types.push(symbol.data.borrow().resolved_type.clone());
             }
         }
     }
 
-    if let Some(companion_symbol) = database.lookup_symbol_by_name(fqn, companion_name) {
-        companion_symbol
-            .borrow_mut()
-            .super_types
-            .extend(resolved_super_types);
+    if let Some(companion_symbol) = database.find_symbol(companion_name, &Scope::from(fqn)) {
+        companion_symbol.update(|data| {
+            data.super_types.extend(resolved_super_types);
+        });
     }
 }
 
@@ -684,7 +450,8 @@ fn extract_type_from_child(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
     };
 
     match get_node_by_kind(&type_node, "user_type") {
-        Some(user_type) => get_node_by_kind(&user_type, "type_identifier").map(|type_identifier| type_identifier.text().to_string()),
+        Some(user_type) => get_node_by_kind(&user_type, "type_identifier")
+            .map(|type_identifier| type_identifier.text().to_string()),
         None => None,
     }
 }
@@ -697,7 +464,8 @@ fn extract_type_from_node(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
         },
         "nullable_type" => {
             if let Some(user_type) = get_node_by_kind(node, "user_type") {
-                get_node_by_kind(&user_type, "type_identifier").map(|type_identifier| type_identifier.text().to_string())
+                get_node_by_kind(&user_type, "type_identifier")
+                    .map(|type_identifier| type_identifier.text().to_string())
             } else {
                 None
             }
@@ -724,43 +492,22 @@ fn get_node_by_kind<'a>(
     node.children().find(|child| child.kind().as_ref() == kind)
 }
 
-fn get_parent_fqn_string(fqn: &KotlinFqn) -> Option<String> {
-    if fqn.len() <= 1 {
-        return None;
-    }
-
-    Some(
-        fqn[..fqn.len() - 1]
-            .iter()
-            .map(|part| part.node_name.as_str())
-            .collect::<Vec<&str>>()
-            .join("."),
-    )
-}
-
-fn get_parent_fqn(fqn: &KotlinFqn) -> Option<KotlinFqn> {
-    if fqn.len() <= 1 {
-        return None;
-    }
-
-    let parent_parts: SmallVec<[KotlinFqnPart; 8]> = fqn[..fqn.len() - 1].iter().cloned().collect();
-    Some(Arc::new(parent_parts))
-}
-
 #[cfg(test)]
 mod tests {
     use crate::kotlin::symbols::build_symbol_table;
+    use crate::kotlin::symbols_table::scope::Scope;
     use crate::{
         LanguageParser, SupportedLanguage,
         kotlin::{
-            definitions::find_definitions, fqn::build_fqn_and_node_indices, imports::find_imports,
+            definitions::find_definitions,
+            fqn::build_fqn_and_node_indices,
+            imports::find_imports,
+            symbols_table::{table::KotlinSymbolTable, types::KotlinSymbolType},
             types::KotlinDefinitionInfo,
         },
         parser::GenericParser,
         rules::{RuleManager, run_rules},
     };
-
-    use super::{KotlinResolvedType, KotlinSymbolTable};
 
     fn setup_symbol_table(kotlin_code: &str) -> (KotlinSymbolTable, Vec<KotlinDefinitionInfo>) {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
@@ -801,12 +548,12 @@ mod tests {
             .as_ref()
             .unwrap();
 
-        let button_symbol = db.lookup_symbol_by_name(button_fqn, "Button").unwrap();
-        let button_borrowed = button_symbol.borrow();
+        let button_symbol = db.find_symbol("Button", &Scope::from(button_fqn)).unwrap();
+        let button_borrowed = button_symbol.data.borrow();
 
         assert_eq!(button_borrowed.super_types.len(), 1);
         match &button_borrowed.super_types[0] {
-            KotlinResolvedType::Definition(def) => assert_eq!(def.name, "BaseView"),
+            KotlinSymbolType::Definition(def) => assert_eq!(def.name, "BaseView"),
             _ => panic!("Expected Definition type for super type"),
         }
 
@@ -819,12 +566,14 @@ mod tests {
             .as_ref()
             .unwrap();
 
-        let base_view_symbol = db.lookup_symbol_by_name(base_view_fqn, "BaseView").unwrap();
-        let base_view_borrowed = base_view_symbol.borrow();
+        let base_view_symbol = db
+            .find_symbol("BaseView", &Scope::from(base_view_fqn))
+            .unwrap();
+        let base_view_borrowed = base_view_symbol.data.borrow();
 
         assert_eq!(base_view_borrowed.super_types.len(), 1);
         match &base_view_borrowed.super_types[0] {
-            KotlinResolvedType::Definition(def) => assert_eq!(def.name, "Clickable"),
+            KotlinSymbolType::Definition(def) => assert_eq!(def.name, "Clickable"),
             _ => panic!("Expected Definition type for super type"),
         }
     }
@@ -848,12 +597,12 @@ mod tests {
         let display_def = definitions.iter().find(|d| d.name == "display").unwrap();
 
         let display_symbol = db
-            .lookup_symbol_by_name(display_def.fqn.as_ref().unwrap(), "display")
+            .find_symbol("display", &Scope::from(display_def.fqn.as_ref().unwrap()))
             .unwrap();
 
-        let display_borrowed = display_symbol.borrow();
+        let display_borrowed = display_symbol.data.borrow();
         match &display_borrowed.extension_type {
-            Some(KotlinResolvedType::Definition(def)) => assert_eq!(def.name, "Project"),
+            Some(KotlinSymbolType::Definition(def)) => assert_eq!(def.name, "Project"),
             _ => panic!("Expected Project as extension type"),
         }
 
@@ -861,12 +610,12 @@ mod tests {
         let is_valid_def = definitions.iter().find(|d| d.name == "isValid").unwrap();
 
         let is_valid_symbol = db
-            .lookup_symbol_by_name(is_valid_def.fqn.as_ref().unwrap(), "isValid")
+            .find_symbol("isValid", &Scope::from(is_valid_def.fqn.as_ref().unwrap()))
             .unwrap();
 
-        let is_valid_borrowed = is_valid_symbol.borrow();
+        let is_valid_borrowed = is_valid_symbol.data.borrow();
         match &is_valid_borrowed.extension_type {
-            Some(KotlinResolvedType::Unresolved(type_name)) => assert_eq!(type_name, "String"),
+            Some(KotlinSymbolType::Unresolved(type_name)) => assert_eq!(type_name, "String"),
             _ => panic!("Expected String as extension type"),
         }
     }
@@ -894,11 +643,13 @@ mod tests {
             .as_ref()
             .unwrap();
 
-        let companion_symbol = db.lookup_symbol_by_name(project_fqn, "Companion").unwrap();
+        let companion_symbol = db
+            .find_symbol("Companion", &Scope::from(project_fqn))
+            .unwrap();
 
-        let companion_borrowed = companion_symbol.borrow();
+        let companion_borrowed = companion_symbol.data.borrow();
         match &companion_borrowed.super_types[0] {
-            KotlinResolvedType::Import(import) => {
+            KotlinSymbolType::Import(import) => {
                 assert_eq!(import.import_path, "java.util.logging.LoggingExtension")
             }
             _ => panic!("Expected LoggingExtension as super type"),
@@ -921,23 +672,26 @@ mod tests {
         let find_user_def = definitions.iter().find(|d| d.name == "findUser").unwrap();
 
         let find_user_symbol = db
-            .lookup_symbol_by_name(find_user_def.fqn.as_ref().unwrap(), "findUser")
+            .find_symbol(
+                "findUser",
+                &Scope::from(find_user_def.fqn.as_ref().unwrap()),
+            )
             .unwrap();
 
-        let find_user_borrowed = find_user_symbol.borrow();
+        let find_user_borrowed = find_user_symbol.data.borrow();
         match &find_user_borrowed.resolved_type {
-            KotlinResolvedType::Definition(def) => assert_eq!(def.name, "User"),
+            KotlinSymbolType::Definition(def) => assert_eq!(def.name, "User"),
             _ => panic!("Expected User as return type"),
         }
 
         // Check function parameter is available in scope
         let id_symbol = db
-            .lookup_symbol_by_name(find_user_def.fqn.as_ref().unwrap(), "id")
+            .find_symbol("id", &Scope::from(find_user_def.fqn.as_ref().unwrap()))
             .unwrap();
 
-        let id_borrowed = id_symbol.borrow();
+        let id_borrowed = id_symbol.data.borrow();
         match &id_borrowed.resolved_type {
-            KotlinResolvedType::Unresolved(name) => assert_eq!(name, "String"),
+            KotlinSymbolType::Unresolved(name) => assert_eq!(name, "String"),
             _ => panic!("Expected String as parameter type"),
         }
     }
@@ -970,20 +724,22 @@ mod tests {
             .as_ref()
             .unwrap();
 
-        let list_symbol = db.lookup_symbol_by_name(service_fqn, "List").unwrap();
-        let list_borrowed = list_symbol.borrow();
+        let list_symbol = db.find_symbol("List", &Scope::from(service_fqn)).unwrap();
+        let list_borrowed = list_symbol.data.borrow();
         match &list_borrowed.resolved_type {
-            KotlinResolvedType::Import(import) => {
+            KotlinSymbolType::Import(import) => {
                 assert_eq!(import.import_path, "java.util.List");
             }
             _ => panic!("Expected Import type for List"),
         }
 
         // Check aliased import TimeClock is available
-        let clock_symbol = db.lookup_symbol_by_name(service_fqn, "TimeClock").unwrap();
-        let clock_borrowed = clock_symbol.borrow();
+        let clock_symbol = db
+            .find_symbol("TimeClock", &Scope::from(service_fqn))
+            .unwrap();
+        let clock_borrowed = clock_symbol.data.borrow();
         match &clock_borrowed.resolved_type {
-            KotlinResolvedType::Import(import) => {
+            KotlinSymbolType::Import(import) => {
                 assert_eq!(import.import_path, "java.time.Clock");
                 assert_eq!(
                     import.identifier.as_ref().unwrap().alias.as_ref().unwrap(),
@@ -1016,17 +772,17 @@ mod tests {
             .as_ref()
             .unwrap();
 
-        let name_symbol = db.lookup_symbol_by_name(person_fqn, "name").unwrap();
-        let name_borrowed = name_symbol.borrow();
+        let name_symbol = db.find_symbol("name", &Scope::from(person_fqn)).unwrap();
+        let name_borrowed = name_symbol.data.borrow();
         match &name_borrowed.resolved_type {
-            KotlinResolvedType::Unresolved(type_name) => assert_eq!(type_name, "String"),
+            KotlinSymbolType::Unresolved(type_name) => assert_eq!(type_name, "String"),
             _ => panic!("Expected String type for name parameter"),
         }
 
-        let age_symbol = db.lookup_symbol_by_name(person_fqn, "age").unwrap();
-        let age_borrowed = age_symbol.borrow();
+        let age_symbol = db.find_symbol("age", &Scope::from(person_fqn)).unwrap();
+        let age_borrowed = age_symbol.data.borrow();
         match &age_borrowed.resolved_type {
-            KotlinResolvedType::Unresolved(type_name) => assert_eq!(type_name, "Int"),
+            KotlinSymbolType::Unresolved(type_name) => assert_eq!(type_name, "Int"),
             _ => panic!("Expected Int type for age parameter"),
         }
 
@@ -1039,10 +795,12 @@ mod tests {
             .as_ref()
             .unwrap();
 
-        let repository_symbol = db.lookup_symbol_by_name(service_fqn, "repository").unwrap();
-        let repository_borrowed = repository_symbol.borrow();
+        let repository_symbol = db
+            .find_symbol("repository", &Scope::from(service_fqn))
+            .unwrap();
+        let repository_borrowed = repository_symbol.data.borrow();
         match &repository_borrowed.resolved_type {
-            KotlinResolvedType::Definition(def) => assert_eq!(def.name, "Repository"),
+            KotlinSymbolType::Definition(def) => assert_eq!(def.name, "Repository"),
             _ => panic!("Expected Repository type for repository parameter"),
         }
     }
@@ -1075,31 +833,34 @@ mod tests {
 
         // Check user parameter
         let user_symbol = db
-            .lookup_symbol_by_name(process_user_def.fqn.as_ref().unwrap(), "user")
+            .find_symbol("user", &Scope::from(process_user_def.fqn.as_ref().unwrap()))
             .unwrap();
-        let user_borrowed = user_symbol.borrow();
+        let user_borrowed = user_symbol.data.borrow();
         match &user_borrowed.resolved_type {
-            KotlinResolvedType::Definition(def) => assert_eq!(def.name, "User"),
+            KotlinSymbolType::Definition(def) => assert_eq!(def.name, "User"),
             _ => panic!("Expected User type for user parameter"),
         }
 
         // Check db parameter
         let db_symbol = db
-            .lookup_symbol_by_name(process_user_def.fqn.as_ref().unwrap(), "db")
+            .find_symbol("db", &Scope::from(process_user_def.fqn.as_ref().unwrap()))
             .unwrap();
-        let db_borrowed = db_symbol.borrow();
+        let db_borrowed = db_symbol.data.borrow();
         match &db_borrowed.resolved_type {
-            KotlinResolvedType::Definition(def) => assert_eq!(def.name, "Database"),
+            KotlinSymbolType::Definition(def) => assert_eq!(def.name, "Database"),
             _ => panic!("Expected Database type for db parameter"),
         }
 
         // Check timeout parameter with primitive type
         let timeout_symbol = db
-            .lookup_symbol_by_name(process_user_def.fqn.as_ref().unwrap(), "timeout")
+            .find_symbol(
+                "timeout",
+                &Scope::from(process_user_def.fqn.as_ref().unwrap()),
+            )
             .unwrap();
-        let timeout_borrowed = timeout_symbol.borrow();
+        let timeout_borrowed = timeout_symbol.data.borrow();
         match &timeout_borrowed.resolved_type {
-            KotlinResolvedType::Unresolved(type_name) => assert_eq!(type_name, "Int"),
+            KotlinSymbolType::Unresolved(type_name) => assert_eq!(type_name, "Int"),
             _ => panic!("Expected Int type for timeout parameter"),
         }
 
@@ -1107,17 +868,22 @@ mod tests {
         let validate_def = definitions.iter().find(|d| d.name == "validate").unwrap();
 
         let max_length_symbol = db
-            .lookup_symbol_by_name(validate_def.fqn.as_ref().unwrap(), "maxLength")
+            .find_symbol(
+                "maxLength",
+                &Scope::from(validate_def.fqn.as_ref().unwrap()),
+            )
             .unwrap();
-        let max_length_borrowed = max_length_symbol.borrow();
+        let max_length_borrowed = max_length_symbol.data.borrow();
         match &max_length_borrowed.resolved_type {
-            KotlinResolvedType::Unresolved(type_name) => assert_eq!(type_name, "Int"),
+            KotlinSymbolType::Unresolved(type_name) => assert_eq!(type_name, "Int"),
             _ => panic!("Expected Int type for maxLength parameter"),
         }
 
         // Check that function-scoped variable is also available as symbol
-        let result_symbol =
-            db.lookup_symbol_by_name(process_user_def.fqn.as_ref().unwrap(), "result");
+        let result_symbol = db.find_symbol(
+            "result",
+            &Scope::from(process_user_def.fqn.as_ref().unwrap()),
+        );
         assert!(
             result_symbol.is_some(),
             "Function-scoped variable 'result' should be available as symbol"
@@ -1141,19 +907,23 @@ mod tests {
         // Check enum class is available
         let status_def = definitions.iter().find(|d| d.name == "Status").unwrap();
 
-        let status_symbol = db.lookup_symbol_by_name(status_def.fqn.as_ref().unwrap(), "Status");
+        let status_symbol =
+            db.find_symbol("Status", &Scope::from(status_def.fqn.as_ref().unwrap()));
         assert!(status_symbol.is_some());
 
         // Check function return type resolves to enum
         let get_status_def = definitions.iter().find(|d| d.name == "getStatus").unwrap();
 
         let get_status_symbol = db
-            .lookup_symbol_by_name(get_status_def.fqn.as_ref().unwrap(), "getStatus")
+            .find_symbol(
+                "getStatus",
+                &Scope::from(get_status_def.fqn.as_ref().unwrap()),
+            )
             .unwrap();
 
-        let get_status_borrowed = get_status_symbol.borrow();
+        let get_status_borrowed = get_status_symbol.data.borrow();
         match &get_status_borrowed.resolved_type {
-            KotlinResolvedType::Definition(def) => assert_eq!(def.name, "Status"),
+            KotlinSymbolType::Definition(def) => assert_eq!(def.name, "Status"),
             _ => panic!("Expected Status as return type"),
         }
     }

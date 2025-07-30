@@ -2,7 +2,7 @@ use crate::{
     kotlin::{
         fqn::find_kotlin_fqn_for_node,
         kotlin_ast::KotlinMatchKind,
-        symbols::KotlinSymbolTable,
+        symbols_table::{scope::Scope, table::KotlinSymbolTable},
         types::{
             KotlinFqn, KotlinNodeFqnMap, KotlinReferenceInfo, KotlinReferenceTarget,
             KotlinReferenceType, KotlinTargetResolution,
@@ -15,7 +15,6 @@ use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
 use once_cell::sync::Lazy;
 use rustc_hash::FxHashMap;
-use smallvec::smallvec;
 
 type AstNode<'a> = Node<'a, StrDoc<SupportLang>>;
 
@@ -117,7 +116,7 @@ fn resolve_reference_target(
     closest_scope: Option<KotlinFqn>,
     symbols: &KotlinSymbolTable,
 ) -> KotlinReferenceTarget {
-    use crate::kotlin::symbols::KotlinResolvedType;
+    use crate::kotlin::symbols_table::types::KotlinSymbolType;
     use crate::references::ReferenceTarget;
 
     // If there's no reference path, we can't resolve anything
@@ -126,38 +125,23 @@ fn resolve_reference_target(
     }
 
     // Use the closest scope, or create a minimal root scope if none provided
-    let starting_scope = closest_scope.unwrap_or_else(|| {
-        use crate::kotlin::types::{KotlinFqnPart, KotlinFqnPartType};
-        use crate::utils::{Position, Range};
-        use smallvec::smallvec;
-        use std::sync::Arc;
-
-        // FIXME: This is a hack to get the root scope.
-        Arc::new(smallvec![KotlinFqnPart {
-            node_type: KotlinFqnPartType::Package,
-            node_name: "<root>".to_string(),
-            range: Range::new(Position::new(0, 0), Position::new(0, 0), (0, 0)),
-            metadata: None,
-        }])
-    });
+    let starting_scope = Scope::from(closest_scope);
 
     // Try to resolve each segment of the reference path
     let mut resolved_segments = Vec::new();
     let mut current_scope = starting_scope;
 
     for (i, segment_name) in reference_path.iter().enumerate() {
-        if let Some(symbol) = symbols.lookup_symbol_by_name(&current_scope, segment_name) {
-            let symbol_borrowed = symbol.borrow();
-
+        if let Some(symbol) = symbols.find_symbol(segment_name, &current_scope) {
             // Store the resolved symbol for this segment
-            match &symbol_borrowed.resolved_type {
-                KotlinResolvedType::Definition(def_info) => {
+            match &symbol.read(|data| data.resolved_type.clone()) {
+                KotlinSymbolType::Definition(def_info) => {
                     resolved_segments.push(KotlinTargetResolution::Definition(def_info.clone()));
 
                     // Search the next segment in the definition's scope.
-                    current_scope = def_info.fqn.clone().unwrap();
+                    current_scope = Scope::from(def_info.fqn.clone().unwrap());
                 }
-                KotlinResolvedType::Import(import_info) => {
+                KotlinSymbolType::Import(import_info) => {
                     resolved_segments
                         .push(KotlinTargetResolution::ImportedSymbol(import_info.clone()));
                 }

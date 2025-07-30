@@ -5,4 +5,5 @@ pub mod imports;
 pub mod kotlin_ast;
 pub mod references;
 pub mod symbols;
+pub mod symbols_table;
 pub mod types;

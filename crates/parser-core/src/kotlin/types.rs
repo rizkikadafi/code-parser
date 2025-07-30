@@ -102,6 +102,7 @@ pub enum KotlinReferenceType {
     PropertyReference,
 }
 
+// TODO: Support partial resolution
 pub type KotlinTargetResolution =
     TargetResolution<KotlinDefinitionInfo, KotlinImportedSymbolInfo, KotlinFqn>;
 pub type KotlinReferenceTarget = ReferenceTarget<KotlinTargetResolution>;
