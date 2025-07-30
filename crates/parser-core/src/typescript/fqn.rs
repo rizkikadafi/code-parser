@@ -158,7 +158,7 @@ fn process_node<'a>(
                         );
                         fqn_parts.push(new_part);
                         let name_range = node_to_range(&name_node);
-                        let fqn = TypeScriptFqn::new(fqn_parts.into());
+                        let fqn = TypeScriptFqn::new(fqn_parts);
                         node_fqn_map.insert(name_range, (name_node.clone(), fqn));
                     }
                 }
@@ -171,7 +171,7 @@ fn process_node<'a>(
         | "pair_pattern"
         | "await_expression" => {
             let fqn_parts = current_scope.clone();
-            let fqn = TypeScriptFqn::new(fqn_parts.into());
+            let fqn = TypeScriptFqn::new(fqn_parts);
             node_fqn_map.insert(node_to_range(&node), (node.clone(), fqn));
         }
 
@@ -221,7 +221,7 @@ fn handle_named_declaration<'a>(
     fqn_parts.push(new_part.clone());
 
     let name_range = node_to_range(name_node);
-    let fqn = TypeScriptFqn::new(fqn_parts.into());
+    let fqn = TypeScriptFqn::new(fqn_parts);
     node_fqn_map.insert(name_range, (name_node.clone(), fqn));
 
     Some(new_part)
