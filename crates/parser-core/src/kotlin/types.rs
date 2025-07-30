@@ -7,6 +7,8 @@ use smallvec::SmallVec;
 
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
 use crate::fqn::FQNPart;
+use crate::imports::ImportedSymbolInfo;
+use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
 use crate::utils::Range;
 
 // FQN types
@@ -80,3 +82,28 @@ impl DefinitionTypeInfo for KotlinDefinitionType {
         }
     }
 }
+
+// Imports
+
+pub type KotlinImportedSymbolInfo = ImportedSymbolInfo<KotlinImportType, KotlinFqn>;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum KotlinImportType {
+    Import,
+    WildcardImport,
+    AliasedImport,
+}
+
+// Reference types
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum KotlinReferenceType {
+    MethodCall,
+    PropertyReference,
+}
+
+pub type KotlinTargetResolution =
+    TargetResolution<KotlinDefinitionInfo, KotlinImportedSymbolInfo, KotlinFqn>;
+pub type KotlinReferenceTarget = ReferenceTarget<KotlinTargetResolution>;
+pub type KotlinReferenceInfo =
+    ReferenceInfo<KotlinTargetResolution, KotlinReferenceType, KotlinFqn>;

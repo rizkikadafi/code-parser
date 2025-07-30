@@ -1,0 +1,121 @@
+id: kotlin-references
+language: Kotlin
+rule:
+  any:
+    ###############
+    ## Functions ##
+    ###############
+    # Functions call with annotated lambda in long reference chain: a.b{}.c()
+    - kind: call_expression
+      has:
+        kind: navigation_expression
+        all:
+          - has: 
+              kind: call_expression
+              pattern: $FUNCTION_CALL_PATH
+          - has:
+              kind: navigation_suffix
+              has:
+                kind: simple_identifier
+                pattern: $FUNCTION_CALL_NAME
+        pattern: $FUNCTION_CALL
+        
+
+    # Function calls with a long reference chain: a.b.call()
+    - kind: call_expression
+      has:
+        kind: navigation_expression
+        all:
+          - has:
+              kind: navigation_expression
+              pattern: $FUNCTION_CALL_PATH
+          - has:
+              kind: navigation_suffix
+              has:
+                kind: simple_identifier
+                pattern: $FUNCTION_CALL_NAME
+      pattern: $FUNCTION_CALL
+
+    # Function call directly on an instance: a.call()
+    - kind: call_expression
+      has:
+        kind: navigation_expression
+        all:
+          - has:
+              kind: simple_identifier
+              pattern: $FUNCTION_CALL_PATH
+          - has:
+              kind: navigation_suffix
+              has:
+                kind: simple_identifier
+                pattern: $FUNCTION_CALL_NAME
+      pattern: $FUNCTION_CALL
+
+    # Function call: call()
+    - kind: call_expression
+      has: 
+        kind: simple_identifier
+        pattern: $FUNCTION_CALL_NAME
+      pattern: $FUNCTION_CALL
+
+    ################
+    ## Properties ##
+    ################
+    # Property reference with a call in between: a.call().b
+    - kind: navigation_expression
+      all:
+        - has:
+            kind: call_expression
+            pattern: $PROPERTY_REFERENCE_PATH
+        - has:
+            kind: navigation_suffix
+            has:
+              kind: simple_identifier
+              pattern: $PROPERTY_REFERENCE_NAME
+      pattern: $PROPERTY_REFERENCE
+      not:
+        inside:
+          kind: call_expression
+
+    # Property reference with long chain: a.b.c.myProperty
+    - kind: navigation_expression
+      all:
+        - has:
+            kind: navigation_expression
+            pattern: $PROPERTY_REFERENCE_PATH
+        - has:
+            kind: navigation_suffix
+            has:
+              kind: simple_identifier
+              pattern: $PROPERTY_REFERENCE_NAME
+      pattern: $PROPERTY_REFERENCE
+      not:
+        inside:
+          kind: call_expression
+
+    # Property reference directly from instance: a.myProperty
+    - kind: navigation_expression
+      all:
+        - has:
+            kind: simple_identifier
+            pattern: $PROPERTY_REFERENCE_PATH
+        - has:
+            kind: navigation_suffix
+            has: 
+              kind: simple_identifier
+              pattern: $PROPERTY_REFERENCE_NAME
+      pattern: $PROPERTY_REFERENCE
+      not:
+        inside:
+          kind: call_expression
+
+    # Simple access to a property: return myProperty;
+    - kind: simple_identifier
+      pattern: $PROPERTY_REFERENCE
+      inside:
+        any:
+          - kind: jump_expression
+          - kind: property_declaration
+          - kind: function_value_parameters
+          - kind: function_body
+          - kind: statements

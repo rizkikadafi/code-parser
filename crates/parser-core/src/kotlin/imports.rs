@@ -1,7 +1,10 @@
 use crate::{
     Position, Range,
-    imports::{ImportIdentifier, ImportTypeInfo, ImportedSymbolInfo},
-    kotlin::{kotlin_ast::KotlinMatchKind, types::KotlinFqn},
+    imports::{ImportIdentifier, ImportTypeInfo},
+    kotlin::{
+        kotlin_ast::KotlinMatchKind,
+        types::{KotlinImportType, KotlinImportedSymbolInfo},
+    },
     rules::MatchWithNodes,
 };
 use rustc_hash::FxHashMap;
@@ -22,15 +25,6 @@ struct ImportedSymbolExtractor {
         fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<ImportIdentifier>,
     env_node:
         fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<&crate::rules::MetaVarNode>,
-}
-
-pub type KotlinImportedSymbolInfo = ImportedSymbolInfo<KotlinImportType, KotlinFqn>;
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum KotlinImportType {
-    Import,
-    WildcardImport,
-    AliasedImport,
 }
 
 impl ImportTypeInfo for KotlinImportType {
