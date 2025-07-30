@@ -1,13 +1,13 @@
-use crate::fqn::{FQNPart, Fqn};
-use crate::typescript::types::{TypeScriptImportedSymbolInfo, TypeScriptNodeFqnMap};
+use crate::typescript::fqn::typescript_fqn_to_string;
+use crate::typescript::types::{TypeScriptFqn, TypeScriptImportedSymbolInfo, TypeScriptNodeFqnMap};
 use crate::utils::{Range, node_to_range};
 
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
-use std::sync::Arc;
 use rustc_hash::FxHashSet;
+use smallvec::smallvec;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResolvedReference {
@@ -39,7 +39,7 @@ pub enum ReferenceContext {
 pub enum ReferenceResolution {
     /// Reference resolves to a local definition
     LocalDefinition {
-        definition_fqn: Fqn<FQNPart>,
+        definition_fqn: TypeScriptFqn,
         definition_range: Range,
     },
     /// Reference resolves to an imported symbol
@@ -65,7 +65,7 @@ impl ReferenceResolution {
 
     pub fn definition_fqn(&self) -> Option<String> {
         match self {
-            ReferenceResolution::LocalDefinition { definition_fqn, .. } => Some(definition_fqn.to_string("::")),
+            ReferenceResolution::LocalDefinition { definition_fqn, .. } => Some(typescript_fqn_to_string(definition_fqn)),
             _ => None,
         }
     }
@@ -495,17 +495,13 @@ impl<'a> ReferenceResolver<'a> {
             // Try to get the FQN for this definition
             if let Some(fqn) = self.node_fqn_map.get(&definition_range) {
                 return ReferenceResolution::LocalDefinition {
-                    definition_fqn: Fqn {
-                        parts: fqn.1.clone(),
-                    },
+                    definition_fqn: fqn.1.clone(),
                     definition_range,
                 };
             } else {
                 // Found in scope but no FQN (e.g., local variable)
                 return ReferenceResolution::LocalDefinition {
-                    definition_fqn: Fqn {
-                        parts: Arc::new(vec![]),
-                    },
+                    definition_fqn: TypeScriptFqn::new(smallvec![]),
                     definition_range,
                 };
             }
@@ -516,9 +512,7 @@ impl<'a> ReferenceResolver<'a> {
             if let Some(last_part) = fqn_parts.last() {
                 if last_part.node_name == name {
                     return ReferenceResolution::LocalDefinition {
-                        definition_fqn: Fqn {
-                            parts: fqn_parts.clone(),
-                        },
+                        definition_fqn: fqn_parts.clone(),
                         definition_range: *def_range,
                     };
                 }
