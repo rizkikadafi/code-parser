@@ -7,11 +7,14 @@ use ast_grep_language::SupportLang;
 
 use crate::definitions::DefinitionInfo;
 use crate::fqn::{FQNPart, Fqn};
-use crate::imports::ImportTypeInfo;
-use crate::imports::ImportedSymbolInfo;
+use crate::imports::{ImportTypeInfo, ImportedSymbolInfo};
+use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
+
 use crate::utils::Range;
 
 // typescript/fqn.rs
+
+pub type TypeScriptFqn = Fqn<FQNPart>;
 
 pub type TypeScriptNodeFqnMap<'a> =
     HashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
@@ -215,3 +218,19 @@ pub mod ts_import_meta_vars {
     pub const TYPE_ONLY_IMPORT_NAME: &str = "TYPE_ONLY_IMPORT_NAME";
     pub const TYPE_ONLY_IMPORT_SOURCE: &str = "TYPE_ONLY_IMPORT_SOURCE";
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TypeScriptReferenceType {
+    FunctionCall,
+    MethodCall,
+    PropertyAccess,
+    ConstructorCall,
+    VariableReference,
+}
+
+// TODO: Support partial resolution
+pub type TypeScriptTargetResolution =
+    TargetResolution<TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptFqn>;
+pub type TypeScriptReferenceTarget = ReferenceTarget<TypeScriptTargetResolution>;
+pub type TypeScriptReferenceInfo =
+    ReferenceInfo<TypeScriptTargetResolution, TypeScriptReferenceType, TypeScriptFqn>;

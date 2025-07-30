@@ -59,7 +59,7 @@ const blockBody = (x) => {
 // =============================================================================
 // ARROW FUNCTIONS - Parameter Edge Cases
 // =============================================================================
-``
+
 // Arrow function with default parameters
 const arrowDefaults = (a = 1, b = 2) => a + b;
 
