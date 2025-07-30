@@ -257,14 +257,19 @@ impl<'a> ReferenceResolver<'a> {
             // Handle return statements that might contain function calls
             "return_statement" => {
                 for child in node.children() {
-                    self.process_expression_for_references(child, ReferenceContext::CallArgument);
+                    if child.kind() == "call_expression" || child.kind() == "new_expression" {
+                        self.process_node(child);
+                    }
                 }
             }
 
             // Handle assignment expressions that might contain function calls
             "assignment_expression" => {
                 if let Some(right) = node.field("right") {
-                    self.process_expression_for_references(right, ReferenceContext::CallArgument);
+                    // Only process actual call expressions, not all expressions
+                    if right.kind() == "call_expression" || right.kind() == "new_expression" {
+                        self.process_node(right);
+                    }
                 }
             }
 
@@ -371,7 +376,7 @@ impl<'a> ReferenceResolver<'a> {
         }
 
         if let Some(property) = member_expr.field("property") {
-            if property.kind() == "identifier" {
+            if property.kind() == "identifier" || property.kind() == "property_identifier" {
                 self.process_function_call(property, ReferenceContext::MethodCallFunction);
             }
         }
@@ -380,27 +385,82 @@ impl<'a> ReferenceResolver<'a> {
     fn process_expression_for_references(&mut self, node: Node<StrDoc<SupportLang>>, context: ReferenceContext) {
         match node.kind().as_ref() {
             "identifier" => {
-                self.process_function_call(node, context);
+                // Only capture identifiers if we're in a function call context or call argument context
+                match context {
+                    ReferenceContext::FunctionCall 
+                    | ReferenceContext::MethodCallFunction 
+                    | ReferenceContext::ConstructorCall
+                    | ReferenceContext::CallArgument
+                    | ReferenceContext::MethodCallObject => {
+                        self.process_function_call(node, context);
+                    }
+                    _ => {
+                        // Don't capture identifiers in other contexts (like property access chains)
+                    }
+                }
             }
             "member_expression" => {
-                // Handle property access chains
-                if let Some(object) = node.field("object") {
-                    self.process_expression_for_references(object, context.clone());
-                }
-                if let Some(property) = node.field("property") {
-                    if property.kind() == "identifier" {
-                        self.process_function_call(property, ReferenceContext::MethodChain);
+                // For member expressions, only process if they're in a call context
+                match context {
+                    ReferenceContext::FunctionCall 
+                    | ReferenceContext::MethodCallFunction 
+                    | ReferenceContext::MethodCallObject
+                    | ReferenceContext::CallArgument => {
+                        if let Some(object) = node.field("object") {
+                            self.process_expression_for_references(object, ReferenceContext::MethodCallObject);
+                        }
+                        if let Some(property) = node.field("property") {
+                            if property.kind() == "identifier" || property.kind() == "property_identifier" {
+                                self.process_function_call(property, ReferenceContext::MethodChain);
+                            }
+                        }
+                    }
+                    _ => {
+                        // For other contexts, only look for nested call expressions
+                        self.find_nested_calls(node);
                     }
                 }
             }
             "call_expression" => {
-                // Nested call expressions (method chaining)
+                // Always process call expressions
                 self.process_call_expression(node);
             }
             _ => {
-                // For other expression types, recursively process children
-                for child in node.children() {
-                    self.process_expression_for_references(child, context.clone());
+                // For other expression types, look for nested calls
+                self.find_nested_calls(node);
+            }
+        }
+    }
+
+    /// Find nested call expressions without capturing intermediate property accesses
+    fn find_nested_calls(&mut self, node: Node<StrDoc<SupportLang>>) {
+        for child in node.children() {
+            match child.kind().as_ref() {
+                "call_expression" => {
+                    self.process_call_expression(child);
+                }
+                "new_expression" => {
+                    self.process_node(child);
+                }
+                "object" => {
+                    // Process expressions in object literals (e.g., {method: HttpMethod.POST})
+                    for pair in child.children() {
+                        if pair.kind() == "pair" {
+                            if let Some(value) = pair.field("value") {
+                                self.process_expression_for_references(value, ReferenceContext::CallArgument);
+                            }
+                        }
+                    }
+                }
+                "array" => {
+                    // Process expressions in array literals
+                    for element in child.children() {
+                        self.process_expression_for_references(element, ReferenceContext::CallArgument);
+                    }
+                }
+                _ => {
+                    // Continue searching in children
+                    self.find_nested_calls(child);
                 }
             }
         }
@@ -421,7 +481,7 @@ impl<'a> ReferenceResolver<'a> {
         });
     }
 
-    fn resolve_identifier_reference(&self, name: &str, range: &Range) -> ReferenceResolution {
+    fn resolve_identifier_reference(&self, name: &str, _range: &Range) -> ReferenceResolution {
         // 1. First check imports (functions, enums, types that can be called)
         if let Some(import_info) = self.import_name_map.get(name) {
             return ReferenceResolution::ImportedSymbol {
