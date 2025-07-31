@@ -13,12 +13,15 @@ rule:
 
     - kind: simple_identifier
       not:
-        inside:
-          kind: value_argument
-        nthChild: 
-          position: 1
+        precedes:
+          kind: simple_identifier
+          stopBy: 
+            kind: value_argument
       pattern: $PROPERTY_REFERENCE
-  
+    
+    - kind: interpolated_identifier
+      pattern: $PROPERTY_REFERENCE
+
   inside:
     any: 
       - kind: jump_expression
@@ -50,3 +53,4 @@ rule:
       - kind: as_expression
       - kind: source_file
       - kind: infix_expression
+      - kind: string_literal

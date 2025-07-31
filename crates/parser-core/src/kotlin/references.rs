@@ -43,9 +43,8 @@ pub fn find_references(
             continue;
         }
 
-        if let Some(reference_info) = extract_reference_info(match_item, node_fqn_map, symbols) {
-            references.push(reference_info);
-        }
+        let extracted_references = extract_reference_info(match_item, node_fqn_map, symbols);
+        references.extend(extracted_references);
     }
 
     references
@@ -55,39 +54,38 @@ fn extract_reference_info(
     match_item: &MatchWithNodes,
     node_fqn_map: &KotlinNodeFqnMap,
     symbols: &KotlinSymbolTable,
-) -> Option<KotlinReferenceInfo> {
+) -> Vec<KotlinReferenceInfo> {
     let raw_node = &match_item.raw_node;
 
     let mut reference_path = Vec::new();
     collect_call_segments(raw_node, &mut reference_path);
 
     if reference_path.is_empty() {
-        return None;
+        return Vec::new();
     }
 
-    let reference_type: KotlinReferenceType;
-    if match_item
-        .env_nodes
-        .contains_key(meta_vars::PROPERTY_REFERENCE)
-    {
-        reference_type = KotlinReferenceType::PropertyReference;
-    } else if match_item.env_nodes.contains_key(meta_vars::FUNCTION_CALL) {
-        reference_type = KotlinReferenceType::MethodCall;
-    } else {
-        return None;
+    let mut references = Vec::new();
+    let closest_scope = get_closest_scope(raw_node, node_fqn_map);
+
+    // For method chaining, create individual r{eferences for each call in the chain
+    for i in 0..reference_path.len() {
+        let segment = &reference_path[i];
+        let partial_path = &reference_path[0..=i];
+        let target = resolve_reference_target(partial_path, closest_scope.clone(), symbols);
+
+        references.push(KotlinReferenceInfo {
+            name: segment.0.clone(),
+            range: match_item.match_info.range, // Note: This gives the same range for all, which isn't perfect but functional
+            reference_type: match segment.1 {
+                KotlinExpressionPartType::Call => KotlinReferenceType::MethodCall,
+                _ => KotlinReferenceType::PropertyReference,
+            },
+            target,
+            metadata: None,
+        });
     }
 
-    Some(KotlinReferenceInfo {
-        name: reference_path.last().unwrap().0.to_string(),
-        range: match_item.match_info.range,
-        reference_type,
-        target: resolve_reference_target(
-            &reference_path,
-            get_closest_scope(raw_node, node_fqn_map),
-            symbols,
-        ),
-        metadata: None,
-    })
+    references
 }
 
 fn resolve_reference_target(
@@ -120,7 +118,7 @@ fn resolve_reference_target(
                 resolved_segments.push(symbol);
 
                 // Update scope for next iteration
-                // For properties/variables, use their type's scope instead of their own scope
+                // For properties/variables/functions, use their type's scope instead of their own scope
                 match &symbol.data {
                     KotlinSymbolData::Property { type_ref, .. }
                     | KotlinSymbolData::Parameter { type_ref, .. } => {
@@ -128,6 +126,14 @@ fn resolve_reference_target(
                         if let Some(type_symbol) = symbols.get_symbol(*type_ref) {
                             if let Some(type_fqn) = &type_symbol.fqn {
                                 current_scope = Scope::Fqn(type_fqn.clone());
+                            }
+                        }
+                    }
+                    KotlinSymbolData::Function { return_type, .. } => {
+                        // For functions, use the return type's scope for method chaining
+                        if let Some(return_type_symbol) = symbols.get_symbol(*return_type) {
+                            if let Some(return_type_fqn) = &return_type_symbol.fqn {
+                                current_scope = Scope::Fqn(return_type_fqn.clone());
                             }
                         }
                     }
@@ -156,23 +162,71 @@ fn resolve_reference_target(
     match resolved_segments.len() {
         0 => ReferenceTarget::Unresolved(),
         len if len == reference_path.len() => {
-            // All segments resolved - return the last one as fully resolved
+            // All segments resolved - but check if it's actually meaningful
             let last_segment = resolved_segments.last().unwrap();
-            ReferenceTarget::Resolved(symbol_to_target_resolution(last_segment))
+            let target_resolution = symbol_to_target_resolution(last_segment);
+
+            // Check if this is a meaningful resolution
+            let is_meaningful = match &target_resolution {
+                KotlinTargetResolution::Definition(_)
+                | KotlinTargetResolution::ImportedSymbol(_) => true,
+                KotlinTargetResolution::PartialResolution(expr) => {
+                    // Check if any part in the partial resolution has an actual target
+                    expr.parts.iter().any(|part| {
+                        matches!(
+                            part.target.as_ref(),
+                            Some(ReferenceTarget::Resolved(
+                                KotlinTargetResolution::Definition(_)
+                                    | KotlinTargetResolution::ImportedSymbol(_)
+                            ))
+                        )
+                    })
+                }
+            };
+
+            if is_meaningful {
+                ReferenceTarget::Resolved(target_resolution)
+            } else {
+                // Single segment with no meaningful resolution should be unresolved
+                ReferenceTarget::Unresolved()
+            }
         }
         _ => {
             // Partial resolution - some segments resolved, some not
             let mut expression_parts = Vec::new();
+            let mut has_actual_resolutions = false;
 
             // Add resolved parts
             for (i, symbol) in resolved_segments.iter().enumerate() {
                 let segment = &reference_path[i];
+                let target_resolution = symbol_to_target_resolution(symbol);
+
+                // Check if this is an actual resolution (not just a partial resolution for unknown origin)
+                let is_actual_resolution = match &target_resolution {
+                    KotlinTargetResolution::Definition(_)
+                    | KotlinTargetResolution::ImportedSymbol(_) => true,
+                    KotlinTargetResolution::PartialResolution(expr) => {
+                        // Check if any part in the partial resolution has an actual target
+                        expr.parts.iter().any(|part| {
+                            matches!(
+                                part.target.as_ref(),
+                                Some(ReferenceTarget::Resolved(
+                                    KotlinTargetResolution::Definition(_)
+                                        | KotlinTargetResolution::ImportedSymbol(_)
+                                ))
+                            )
+                        })
+                    }
+                };
+
+                if is_actual_resolution {
+                    has_actual_resolutions = true;
+                }
+
                 expression_parts.push(KotlinExpressionPart {
                     name: segment.0.clone(),
                     part_type: segment.1,
-                    target: Some(ReferenceTarget::Resolved(symbol_to_target_resolution(
-                        symbol,
-                    ))),
+                    target: Some(ReferenceTarget::Resolved(target_resolution)),
                 });
             }
 
@@ -183,6 +237,11 @@ fn resolve_reference_target(
                     part_type: segment.1,
                     target: Some(ReferenceTarget::Unresolved()),
                 });
+            }
+
+            // If no segments have actual resolutions, return unresolved
+            if !has_actual_resolutions {
+                return ReferenceTarget::Unresolved();
             }
 
             ReferenceTarget::Resolved(KotlinTargetResolution::PartialResolution(
@@ -230,7 +289,7 @@ fn resolve_symbol<'a>(
         }
     }
 
-    // If we're in a class scope, check inheritance chain (super types and extension types)
+    // Check inheritance chain and extension types
     if let Scope::Fqn(fqn) = current_scope {
         if let Some(scope_symbol) = symbols.lookup_by_fqn(fqn) {
             match &scope_symbol.data {
@@ -300,7 +359,22 @@ fn symbol_to_target_resolution(symbol: &KotlinSymbol) -> KotlinTargetResolution 
             // This is a simplified version - in a real implementation you'd want to store more details
             KotlinTargetResolution::ImportedSymbol(import_info.clone())
         }
-        _ => panic!("Expected Definition or Import origin for symbol"),
+        KotlinSymbolOrigin::Unknown => {
+            // Handle parameters and other symbols with unknown origins
+            // Create a partial resolution with just this segment
+            KotlinTargetResolution::PartialResolution(KotlinExpression {
+                parts: vec![KotlinExpressionPart {
+                    name: symbol.name.clone(),
+                    part_type: match &symbol.data {
+                        KotlinSymbolData::Parameter { .. } => KotlinExpressionPartType::Identifier,
+                        KotlinSymbolData::Property { .. } => KotlinExpressionPartType::Property,
+                        KotlinSymbolData::Function { .. } => KotlinExpressionPartType::Call,
+                        _ => KotlinExpressionPartType::Identifier,
+                    },
+                    target: None, // Unknown origin, so no specific target
+                }],
+            })
+        }
     }
 }
 
@@ -310,7 +384,7 @@ pub fn collect_call_segments(node: &AstNode, segments: &mut Vec<ExpressionSegmen
         "call_expression" => handle_call_expression(node, segments),
         "navigation_expression" => handle_navigation_expression(node, segments),
         "indexing_expression" => handle_indexing_expression(node, segments),
-        "simple_identifier" => {
+        "simple_identifier" | "interpolated_identifier" => {
             segments.push((
                 node.text().to_string(),
                 KotlinExpressionPartType::Identifier,
@@ -350,6 +424,12 @@ fn handle_call_expression(node: &AstNode, segments: &mut Vec<ExpressionSegment>)
 }
 
 fn handle_navigation_expression(node: &AstNode, segments: &mut Vec<ExpressionSegment>) {
+    // Check if this navigation expression is the target of a call expression
+    let is_call_target = node
+        .parent()
+        .map(|parent| parent.kind().as_ref() == "call_expression")
+        .unwrap_or(false);
+
     for child in node.children() {
         match child.kind().as_ref() {
             "simple_identifier" => {
@@ -360,7 +440,15 @@ fn handle_navigation_expression(node: &AstNode, segments: &mut Vec<ExpressionSeg
             }
             "navigation_expression" => handle_navigation_expression(&child, segments),
             "call_expression" => handle_call_expression(&child, segments),
-            "navigation_suffix" => handle_navigation_suffix(&child, segments),
+            "navigation_suffix" => {
+                if is_call_target {
+                    // If this navigation expression is the target of a call,
+                    // the last identifier should be treated as a call
+                    handle_navigation_suffix_as_call(&child, segments);
+                } else {
+                    handle_navigation_suffix(&child, segments);
+                }
+            }
             _ => collect_from_children(&child, segments),
         }
     }
@@ -380,6 +468,14 @@ fn handle_navigation_suffix(node: &AstNode, segments: &mut Vec<ExpressionSegment
     for child in node.children() {
         if child.kind().as_ref() == "simple_identifier" {
             segments.push((child.text().to_string(), KotlinExpressionPartType::Property));
+        }
+    }
+}
+
+fn handle_navigation_suffix_as_call(node: &AstNode, segments: &mut Vec<ExpressionSegment>) {
+    for child in node.children() {
+        if child.kind().as_ref() == "simple_identifier" {
+            segments.push((child.text().to_string(), KotlinExpressionPartType::Call));
         }
     }
 }
@@ -588,46 +684,338 @@ fn format_definition_type(def_type: crate::kotlin::types::KotlinDefinitionType) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kotlin::definitions::find_definitions;
-    use crate::kotlin::fqn::build_fqn_and_node_indices;
-    use crate::kotlin::imports::find_imports;
-    use crate::kotlin::symbols::build_symbol_table;
-    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::rules::{RuleManager, run_rules};
+    use crate::{
+        LanguageParser,
+        kotlin::types::{KotlinDefinitionInfo, KotlinDefinitionType, KotlinImportedSymbolInfo},
+    };
+
+    impl KotlinReferenceTarget {
+        fn get_resolved_definition(&self) -> KotlinDefinitionInfo {
+            match self {
+                KotlinReferenceTarget::Resolved(resolution) => match resolution {
+                    KotlinTargetResolution::Definition(def) => def.clone(),
+                    _ => panic!("Expected a definition, got {resolution:?}."),
+                },
+                _ => panic!("Expected a definition, got {self:?}."),
+            }
+        }
+
+        fn get_resolved_import(&self) -> KotlinImportedSymbolInfo {
+            match self {
+                KotlinReferenceTarget::Resolved(resolution) => match resolution {
+                    KotlinTargetResolution::ImportedSymbol(import) => import.clone(),
+                    _ => panic!("Expected an imported symbol, got {resolution:?}."),
+                },
+                _ => panic!("Expected an imported symbol, got {self:?}."),
+            }
+        }
+
+        fn is_unresolved(&self) -> bool {
+            matches!(self, KotlinReferenceTarget::Unresolved())
+        }
+    }
+
+    fn resolve_references_for_code(code: &str) -> Vec<KotlinReferenceInfo> {
+        let parser = crate::parser::GenericParser::default_for_language(
+            crate::parser::SupportedLanguage::Kotlin,
+        );
+        let parse_result = parser.parse(code, Some("test.kt")).unwrap();
+        let rule_manager = crate::rules::RuleManager::new(crate::parser::SupportedLanguage::Kotlin);
+        let matches = crate::rules::run_rules(&parse_result.ast, Some("test.kt"), &rule_manager);
+
+        let kotlin_node_fqn_map = crate::kotlin::fqn::build_fqn_and_node_indices(&parse_result.ast);
+        let definitions =
+            crate::kotlin::definitions::find_definitions(&matches, &kotlin_node_fqn_map);
+        let imports = crate::kotlin::imports::find_imports(&matches);
+        let symbols = crate::kotlin::symbols::build_symbol_table(
+            &matches,
+            &kotlin_node_fqn_map,
+            &definitions,
+            &imports,
+        );
+
+        find_references(&matches, &kotlin_node_fqn_map, &symbols)
+    }
 
     #[test]
-    fn test_reference_extraction_runs() {
-        let code = r#"
-            import kotlin.Random.nextInt
+    fn test_imported_class_instantiation() {
+        let references = resolve_references_for_code(
+            r#"
+            import kotlin.io.File
 
-            interface Base {
-                fun doSomething() = nextInt()
+            fun main() {
+                val file = File("test.txt")
+            }
+        "#,
+        );
+
+        assert_eq!(references.len(), 1);
+        let file = find_single_reference_by_name(&references, "File");
+        assert_eq!(file.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            file.target.get_resolved_import().import_path,
+            "kotlin.io.File"
+        );
+    }
+
+    #[test]
+    fn test_call_imported_function() {
+        let references = resolve_references_for_code(
+            r#"
+            import kotlin.io.println
+
+            fun main() {
+                println("Hello, world!")
+            }
+        "#,
+        );
+
+        assert_eq!(references.len(), 1);
+        let println = find_single_reference_by_name(&references, "println");
+        assert_eq!(println.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            println.target.get_resolved_import().import_path,
+            "kotlin.io.println"
+        );
+    }
+
+    #[test]
+    fn test_call_imported_value() {
+        let references = resolve_references_for_code(
+            r#"
+            import kotlin.io.ROOT_PATH
+
+            fun main() {
+                println(ROOT_PATH)
+            }
+        "#,
+        );
+
+        assert_eq!(references.len(), 2);
+
+        let root_path = find_single_reference_by_name(&references, "ROOT_PATH");
+        assert_eq!(
+            root_path.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(
+            root_path.target.get_resolved_import().import_path,
+            "kotlin.io.ROOT_PATH"
+        );
+
+        let println = find_single_reference_by_name(&references, "println");
+        assert_eq!(println.reference_type, KotlinReferenceType::MethodCall);
+        assert!(println.target.is_unresolved());
+    }
+
+    #[test]
+    fn test_references_code_from_extension_function_type() {
+        let references = resolve_references_for_code(
+            r#"
+            data class A(val foo: String = "foo") {
+                fun bar() = "bar"
             }
 
-            open class Derived : Base
-
-            class DeeplyDerived : Derived()
-
-            fun main(d: DeeplyDerived) {
-                d.doSomething()
+            fun A.execute() {
+                println(foo + bar())
             }
-        "#;
 
-        println!("Testing reference extraction with code");
+            fun main() {
+                A().execute()
+            }
+        "#,
+        );
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
-        let parse_result = parser.parse(code, Some("test.kt")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Kotlin);
-        let matches = run_rules(&parse_result.ast, Some("test.kt"), &rule_manager);
+        assert_eq!(references.len(), 5);
 
-        let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = find_definitions(&matches, &kotlin_node_fqn_map);
-        let imports = find_imports(&matches);
-        let symbols = build_symbol_table(&matches, &kotlin_node_fqn_map, &definitions, &imports);
+        let a = find_single_reference_by_name(&references, "A");
+        assert_eq!(
+            a.reference_type,
+            KotlinReferenceType::MethodCall,
+            "A should be a method call"
+        );
+        assert_eq!(
+            a.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::DataClass,
+            "A should be a data class"
+        );
 
-        // Just run the function to make sure it doesn't panic
-        let references = find_references(&matches, &kotlin_node_fqn_map, &symbols);
+        let foo = find_single_reference_by_name(&references, "foo");
+        assert_eq!(
+            foo.reference_type,
+            KotlinReferenceType::PropertyReference,
+            "foo should be a property reference"
+        );
+        assert_eq!(
+            foo.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property,
+            "foo should be a property"
+        );
+
+        let bar = find_single_reference_by_name(&references, "bar");
+        assert_eq!(
+            bar.reference_type,
+            KotlinReferenceType::MethodCall,
+            "bar should be a method call"
+        );
+        assert_eq!(
+            bar.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function,
+            "bar should be a function"
+        );
+
+        let execute = find_single_reference_by_name(&references, "execute");
+        assert_eq!(
+            execute.reference_type,
+            KotlinReferenceType::MethodCall,
+            "execute should be a method call"
+        );
+        assert_eq!(
+            execute.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function,
+            "execute should be a function"
+        );
+
+        let println = find_single_reference_by_name(&references, "println");
+        assert_eq!(
+            println.reference_type,
+            KotlinReferenceType::MethodCall,
+            "println should be a method call"
+        );
+        assert!(
+            println.target.is_unresolved(),
+            "println should be unresolved"
+        );
+    }
+
+    #[test]
+    fn test_references_code_from_extension_property_type() {
+        let references = resolve_references_for_code(
+            r#"
+            data class ServerInfo(val name: String) {
+                fun randomPort() = 999
+            }
+
+            val ServerInfo.host: String = "$name:${randomPort()}"
+
+            fun main() {
+                ServerInfo("localhost").host
+            }
+        "#,
+        );
+
+        assert_eq!(references.len(), 4);
+
+        let host = find_single_reference_by_name(&references, "host");
+        assert_eq!(host.reference_type, KotlinReferenceType::PropertyReference);
+        assert_eq!(
+            host.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let server_info = find_single_reference_by_name(&references, "ServerInfo");
+        assert_eq!(server_info.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            server_info.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::DataClass
+        );
+
+        let name = find_single_reference_by_name(&references, "name");
+        assert_eq!(name.reference_type, KotlinReferenceType::PropertyReference);
+        assert_eq!(
+            name.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let random_port = find_single_reference_by_name(&references, "randomPort");
+        assert_eq!(random_port.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            random_port.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+    }
+
+    #[test]
+    fn test_chain_of_method_calls() {
+        let references = resolve_references_for_code(
+            r#"
+            class A {
+                fun doB(): B {
+                    return B()
+                }
+            }
+
+            class B {
+                fun doC(): C {
+                    return C()
+                }
+            }
+
+            class C {
+                fun print() = println("C")
+            }
+
+            fun main(a: A) {
+                a.doB().doC().print()
+            }
+        "#,
+        );
 
         pretty_print_references(&references);
+
+        assert_eq!(references.len(), 7);
+
+        let b = find_single_reference_by_name(&references, "B");
+        assert_eq!(b.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            b.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Class
+        );
+
+        let c = find_single_reference_by_name(&references, "C");
+        assert_eq!(c.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            c.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Class
+        );
+
+        let println = find_single_reference_by_name(&references, "println");
+        assert_eq!(println.reference_type, KotlinReferenceType::MethodCall);
+        assert!(println.target.is_unresolved());
+
+        let a = find_single_reference_by_name(&references, "a");
+        assert_eq!(a.reference_type, KotlinReferenceType::PropertyReference);
+        assert!(a.target.is_unresolved());
+
+        let do_b = find_single_reference_by_name(&references, "doB");
+        assert_eq!(do_b.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            do_b.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+
+        let do_c = find_single_reference_by_name(&references, "doC");
+        assert_eq!(do_c.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            do_c.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+
+        let print = find_single_reference_by_name(&references, "print");
+        assert_eq!(print.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            print.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+    }
+
+    fn find_single_reference_by_name<'a>(
+        references: &'a [KotlinReferenceInfo],
+        name: &str,
+    ) -> &'a KotlinReferenceInfo {
+        references
+            .iter()
+            .find(|reference| reference.name == name)
+            .unwrap()
     }
 }
