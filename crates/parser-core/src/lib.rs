@@ -15,6 +15,7 @@ pub mod python;
 pub mod references;
 pub mod ruby;
 pub mod rules;
+pub mod rust;
 pub mod typescript;
 pub mod utils;
 
