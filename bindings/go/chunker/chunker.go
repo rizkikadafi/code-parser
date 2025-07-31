@@ -22,7 +22,7 @@ type Chunk struct {
 	Length    int
 	Content   string
 	FilePath  string
-	Language  int
+	Language  string
 }
 
 // Chunker wraps the C chunker
@@ -143,7 +143,7 @@ func goChunkerYieldFunc(chunk *C.CChunk, data unsafe.Pointer) C.int {
 		EndByte:   int(chunk.end_byte),
 		Length:    int(chunk.length),
 		Content:   stringSliceToGo(chunk.content),
-		Language:  int(chunk.language),
+		Language:  stringSliceToGo(chunk.language),
 	})
 
 	if !ok {
