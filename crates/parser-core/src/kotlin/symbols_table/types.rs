@@ -45,6 +45,12 @@ pub enum KotlinSymbolOrigin {
     Unknown,
 }
 
+impl KotlinSymbolOrigin {
+    pub fn is_unknown(&self) -> bool {
+        matches!(self, KotlinSymbolOrigin::Unknown)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum KotlinSymbolData {
     Class {

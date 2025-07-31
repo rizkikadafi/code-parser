@@ -105,7 +105,8 @@ pub enum KotlinReferenceType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum KotlinExpressionPartType {
     Identifier,
-    Attribute,
+    Property,
+    Index,
     Call,
 }
 

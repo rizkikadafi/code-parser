@@ -8,58 +8,25 @@ use crate::{
             types::{KotlinSymbol, KotlinSymbolData, KotlinSymbolOrigin},
         },
         types::{
-            KotlinFqn, KotlinNodeFqnMap, KotlinReferenceInfo, KotlinReferenceTarget,
-            KotlinReferenceType, KotlinTargetResolution,
+            KotlinExpressionPartType, KotlinFqn, KotlinNodeFqnMap, KotlinReferenceInfo,
+            KotlinReferenceTarget, KotlinReferenceType, KotlinTargetResolution,
         },
     },
     references::ReferenceTarget,
-    rules::{MatchWithNodes, MetaVarNode},
+    rules::MatchWithNodes,
     utils::node_to_range,
 };
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
-use once_cell::sync::Lazy;
-use rustc_hash::FxHashMap;
 
 type AstNode<'a> = Node<'a, StrDoc<SupportLang>>;
+type ExpressionSegment = (String, KotlinExpressionPartType);
 
 /// Type-safe constants for capture variable names used in Kotlin reference rules
 pub mod meta_vars {
-    pub const FUNCTION_CALL_PATH: &str = "FUNCTION_CALL_PATH";
-    pub const FUNCTION_CALL_NAME: &str = "FUNCTION_CALL_NAME";
     pub const FUNCTION_CALL: &str = "FUNCTION_CALL";
-    pub const PROPERTY_REFERENCE_PATH: &str = "PROPERTY_REFERENCE_PATH";
-    pub const PROPERTY_REFERENCE_NAME: &str = "PROPERTY_REFERENCE_NAME";
     pub const PROPERTY_REFERENCE: &str = "PROPERTY_REFERENCE";
 }
-
-/// Configuration for extracting different types of references
-/// Each extractor is configured with a specific reference type and extraction function
-#[derive(Debug)]
-struct ReferenceExtractor {
-    /// The type of reference this extractor handles
-    reference_type: KotlinReferenceType,
-    /// The function that extracts the reference name from the meta variable
-    extract_name: fn(&FxHashMap<String, MetaVarNode>) -> Option<String>,
-}
-
-static REFERENCE_EXTRACTORS: Lazy<Vec<ReferenceExtractor>> = Lazy::new(|| {
-    use meta_vars::*;
-
-    vec![
-        ReferenceExtractor {
-            reference_type: KotlinReferenceType::MethodCall,
-            extract_name: |env| env.get(FUNCTION_CALL_NAME).map(|node| node.text.clone()),
-        },
-        ReferenceExtractor {
-            reference_type: KotlinReferenceType::PropertyReference,
-            extract_name: |env| {
-                env.get(PROPERTY_REFERENCE_NAME)
-                    .map(|node| node.text.clone())
-            },
-        },
-    ]
-});
 
 pub fn find_references(
     matches: &[MatchWithNodes],
@@ -88,41 +55,42 @@ fn extract_reference_info(
     node_fqn_map: &KotlinNodeFqnMap,
     symbols: &KotlinSymbolTable,
 ) -> Option<KotlinReferenceInfo> {
-    let env = &match_item.match_info.meta_var_map;
     let raw_node = &match_item.raw_node;
 
-    for extractor in &*REFERENCE_EXTRACTORS {
-        let reference_name = match (extractor.extract_name)(env) {
-            Some(name) => name,
-            None => continue,
-        };
+    let mut reference_path = Vec::new();
+    collect_call_segments(raw_node, &mut reference_path);
 
-        let mut reference_path = Vec::new();
-        collect_navigation_path(raw_node, &mut reference_path);
-
-        // For simple function calls, we want to keep the function name
-        // For navigation expressions like obj.method(), we remove the last element
-        // since it's the method being called
-        if reference_path.len() > 1 {
-            reference_path.pop();
-        }
-
-        let closest_scope = get_closest_scope(raw_node, node_fqn_map);
-
-        return Some(KotlinReferenceInfo {
-            name: reference_name.clone(),
-            range: match_item.match_info.range,
-            reference_type: extractor.reference_type,
-            target: resolve_reference_target(&reference_path, closest_scope, symbols),
-            metadata: None,
-        });
+    if reference_path.is_empty() {
+        return None;
     }
 
-    None
+    let reference_type: KotlinReferenceType;
+    if match_item
+        .env_nodes
+        .contains_key(meta_vars::PROPERTY_REFERENCE)
+    {
+        reference_type = KotlinReferenceType::PropertyReference;
+    } else if match_item.env_nodes.contains_key(meta_vars::FUNCTION_CALL) {
+        reference_type = KotlinReferenceType::MethodCall;
+    } else {
+        return None;
+    }
+
+    Some(KotlinReferenceInfo {
+        name: reference_path.last().unwrap().0.to_string(),
+        range: match_item.match_info.range,
+        reference_type,
+        target: resolve_reference_target(
+            &reference_path,
+            get_closest_scope(raw_node, node_fqn_map),
+            symbols,
+        ),
+        metadata: None,
+    })
 }
 
 fn resolve_reference_target(
-    reference_path: &[String],
+    reference_path: &[ExpressionSegment],
     closest_scope: Option<KotlinFqn>,
     symbols: &KotlinSymbolTable,
 ) -> KotlinReferenceTarget {
@@ -140,6 +108,11 @@ fn resolve_reference_target(
             0 => break, // Cannot resolve this segment, stop
             1 => {
                 let symbol = found_symbols[0];
+
+                if symbol.origin.is_unknown() {
+                    return ReferenceTarget::Unresolved();
+                }
+
                 resolved_segments.push(symbol);
 
                 // Update scope for next iteration
@@ -151,6 +124,7 @@ fn resolve_reference_target(
                 // Ambiguous - multiple symbols found
                 let targets = found_symbols
                     .into_iter()
+                    .filter(|symbol| !symbol.origin.is_unknown()) //
                     .map(symbol_to_target_resolution)
                     .collect();
 
@@ -164,16 +138,16 @@ fn resolve_reference_target(
         0 => ReferenceTarget::Unresolved(),
         1 => ReferenceTarget::Resolved(symbol_to_target_resolution(resolved_segments[0])),
         _ => {
-            // Multiple segments resolved - return the last one
-            let last_symbol = resolved_segments.last().unwrap();
-            ReferenceTarget::Resolved(symbol_to_target_resolution(last_symbol))
+            // Return the last segment as the resolved target
+            let last_segment = resolved_segments.last().unwrap();
+            ReferenceTarget::Resolved(symbol_to_target_resolution(last_segment))
         }
     }
 }
 
 /// Resolves all possible symbols for a given segment in the current scope
 fn resolve_segment_symbols<'a>(
-    segment: &str,
+    segment: &ExpressionSegment,
     current_scope: &Scope,
     symbols: &'a KotlinSymbolTable,
 ) -> Vec<&'a KotlinSymbol> {
@@ -189,18 +163,20 @@ fn resolve_segment_symbols<'a>(
 
 /// Resolves a symbol by searching through the scope hierarchy, including super types and extension types
 fn resolve_symbol<'a>(
-    name: &str,
+    segment: &ExpressionSegment,
     current_scope: &Scope,
     symbols: &'a KotlinSymbolTable,
 ) -> Option<&'a KotlinSymbol> {
+    let (name, part_type) = segment;
+
     // Check current scope
-    if let Some(symbol) = symbols.lookup(name, current_scope) {
+    if let Some(symbol) = symbols.lookup_strictly_in_scope(name, current_scope) {
         return Some(symbol);
     }
 
     // Check parent scope (lexical)
     if let Some(parent_scope) = current_scope.parent() {
-        if let Some(symbol) = resolve_symbol(name, &parent_scope, symbols) {
+        if let Some(symbol) = resolve_symbol(segment, &parent_scope, symbols) {
             return Some(symbol);
         }
     }
@@ -213,9 +189,12 @@ fn resolve_symbol<'a>(
                     // Check super types
                     for super_type_id in super_types {
                         if let Some(super_symbol) = symbols.get_symbol(*super_type_id) {
-                            if let Some(super_fqn) = &super_symbol.fqn {
-                                let super_scope = Scope::Fqn(super_fqn.clone());
-                                if let Some(symbol) = resolve_symbol(name, &super_scope, symbols) {
+                            if let Some(super_symbol_fqn) = &super_symbol.fqn {
+                                if let Some(symbol) = resolve_symbol(
+                                    segment,
+                                    &Scope::from(super_symbol_fqn.clone()),
+                                    symbols,
+                                ) {
                                     return Some(symbol);
                                 }
                             }
@@ -226,9 +205,28 @@ fn resolve_symbol<'a>(
                     // Check extension type
                     if let Some(extension_id) = extension_of {
                         if let Some(extension_symbol) = symbols.get_symbol(*extension_id) {
-                            if let Some(ext_fqn) = &extension_symbol.fqn {
-                                let ext_scope = Scope::Fqn(ext_fqn.clone());
-                                if let Some(symbol) = resolve_symbol(name, &ext_scope, symbols) {
+                            if let Some(extension_fqn) = &extension_symbol.fqn {
+                                if let Some(symbol) = resolve_symbol(
+                                    segment,
+                                    &Scope::from(extension_fqn.clone()),
+                                    symbols,
+                                ) {
+                                    return Some(symbol);
+                                }
+                            }
+                        }
+                    }
+                }
+                KotlinSymbolData::Property { extension_of, .. } => {
+                    // Check extension type
+                    if let Some(extension_id) = extension_of {
+                        if let Some(extension_symbol) = symbols.get_symbol(*extension_id) {
+                            if let Some(extension_fqn) = &extension_symbol.fqn {
+                                if let Some(symbol) = resolve_symbol(
+                                    segment,
+                                    &Scope::from(extension_fqn.clone()),
+                                    symbols,
+                                ) {
                                     return Some(symbol);
                                 }
                             }
@@ -258,32 +256,111 @@ fn symbol_to_target_resolution(symbol: &KotlinSymbol) -> KotlinTargetResolution 
 }
 
 /// Recursively collects path segments from a navigation expression
-fn collect_navigation_path(node: &AstNode, path_segments: &mut Vec<String>) {
+pub fn collect_call_segments(node: &AstNode, segments: &mut Vec<ExpressionSegment>) {
+    match node.kind().as_ref() {
+        "call_expression" => handle_call_expression(node, segments),
+        "navigation_expression" => handle_navigation_expression(node, segments),
+        "indexing_expression" => handle_indexing_expression(node, segments),
+        "simple_identifier" => {
+            segments.push((
+                node.text().to_string(),
+                KotlinExpressionPartType::Identifier,
+            ));
+        }
+        _ => collect_from_children(node, segments),
+    }
+}
+
+fn handle_call_expression(node: &AstNode, segments: &mut Vec<ExpressionSegment>) {
+    // First collect the target being called
+    if let Some(target) = node.children().next() {
+        collect_call_segments(&target, segments);
+
+        // Add the call itself - find the identifier being called
+        add_call_segment_for_target(&target, segments);
+    }
+}
+
+fn handle_navigation_expression(node: &AstNode, segments: &mut Vec<ExpressionSegment>) {
     for child in node.children() {
         match child.kind().as_ref() {
             "simple_identifier" => {
-                path_segments.push(child.text().to_string());
+                segments.push((
+                    child.text().to_string(),
+                    KotlinExpressionPartType::Identifier,
+                ));
             }
-            "navigation_expression" => collect_navigation_path(&child, path_segments),
-            "call_expression" => collect_navigation_path(&child, path_segments),
-            "call_suffix" => collect_navigation_path(&child, path_segments),
-            _ => collect_navigation_path_from_grandchildren(&child, path_segments),
+            "navigation_expression" => handle_navigation_expression(&child, segments),
+            "call_expression" => handle_call_expression(&child, segments),
+            "navigation_suffix" => handle_navigation_suffix(&child, segments),
+            _ => collect_from_children(&child, segments),
         }
     }
 }
 
-/// Helper function to collect identifiers from grandchildren nodes
-fn collect_navigation_path_from_grandchildren(node: &AstNode, path_segments: &mut Vec<String>) {
-    for grandchild in node.children() {
-        match grandchild.kind().as_ref() {
-            "simple_identifier" => {
-                path_segments.push(grandchild.text().to_string());
-            }
-            "navigation_expression" => collect_navigation_path(&grandchild, path_segments),
-            "call_expression" => collect_navigation_path(&grandchild, path_segments),
-            "call_suffix" => collect_navigation_path(&grandchild, path_segments),
-            _ => {} // Continue to other children
+fn handle_indexing_expression(node: &AstNode, segments: &mut Vec<ExpressionSegment>) {
+    // First collect the target being indexed
+    if let Some(target) = node.children().next() {
+        collect_call_segments(&target, segments);
+
+        // Add the indexing operation
+        segments.push((target.text().to_string(), KotlinExpressionPartType::Index));
+    }
+}
+
+fn handle_navigation_suffix(node: &AstNode, segments: &mut Vec<ExpressionSegment>) {
+    for child in node.children() {
+        if child.kind().as_ref() == "simple_identifier" {
+            segments.push((child.text().to_string(), KotlinExpressionPartType::Property));
         }
+    }
+}
+
+fn add_call_segment_for_target(target: &AstNode, segments: &mut Vec<ExpressionSegment>) {
+    match target.kind().as_ref() {
+        "simple_identifier" => {
+            segments.push((target.text().to_string(), KotlinExpressionPartType::Call));
+        }
+        "navigation_expression" => {
+            // Find the last identifier in the navigation chain
+            if let Some(last_identifier) = find_last_identifier(target) {
+                segments.push((last_identifier, KotlinExpressionPartType::Call));
+            }
+        }
+        _ => {
+            // Fallback: use the entire target text
+            segments.push((target.text().to_string(), KotlinExpressionPartType::Call));
+        }
+    }
+}
+
+fn find_last_identifier(node: &AstNode) -> Option<String> {
+    let mut last_identifier = None;
+
+    for child in node.children() {
+        match child.kind().as_ref() {
+            "navigation_suffix" => {
+                for grandchild in child.children() {
+                    if grandchild.kind().as_ref() == "simple_identifier" {
+                        last_identifier = Some(grandchild.text().to_string());
+                    }
+                }
+            }
+            "simple_identifier" => {
+                if last_identifier.is_none() {
+                    last_identifier = Some(child.text().to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    last_identifier
+}
+
+fn collect_from_children(node: &AstNode, segments: &mut Vec<ExpressionSegment>) {
+    for child in node.children() {
+        collect_call_segments(&child, segments);
     }
 }
 
@@ -295,6 +372,7 @@ fn get_closest_scope(raw_node: &AstNode, node_fqn_map: &KotlinNodeFqnMap) -> Opt
         if node.kind() == "class_declaration"
             || node.kind() == "object_declaration"
             || node.kind() == "function_declaration"
+            || node.kind() == "property_declaration"
         {
             let range = node_to_range(&node);
             let fqn = find_kotlin_fqn_for_node(range, node_fqn_map);
@@ -424,17 +502,45 @@ mod tests {
     #[test]
     fn test_reference_extraction_runs() {
         let code = r#"
-            interface MyInterface {
-                fun myInterfaceMethod(): Int = 1
-            }
+            // Explicit imports
+import kotlin.collections.List
+import kotlin.collections.MutableMap
+import kotlin.collections.HashMap
+import kotlin.math.PI
+import kotlin.math.sqrt
+import kotlin.random.Random
+import java.time.LocalDate
 
-            class MyOtherClass(val myProperty) : MyInterface {
-                class DeeplyNestedClass {
-                    fun myMethod() {
-                        println(myInterfaceMethod())
-                    }
-                }
-            }
+/**
+ * Data class with explicit types
+ */
+data class Person(
+    val id: Long,
+    val name: String,
+    val age: Int,
+    val email: String?
+)
+
+/**
+ * Class with explicit types
+ */
+class PersonService {
+    
+    private val storage: MutableMap<Long, Person> = HashMap<Long, Person>()
+    private val random: Random = Random.Default
+    
+    fun save(person: Person): Person {
+        val newId: Long = random.nextLong(1000L, 9999L)
+        val savedPerson: Person = person.copy(id = newId)
+        storage[savedPerson.id] = savedPerson
+        return savedPerson
+    }
+    
+    fun findById(id: Long): Person? {
+        val result: Person? = storage[id]
+        return result
+    }
+}
         "#;
 
         println!("Testing reference extraction with code");
@@ -455,7 +561,3 @@ mod tests {
         pretty_print_references(&references);
     }
 }
-
-// TODO: Fix the partial resolution garbage .
-// It should fully resolve.
-// Fix the fact that the first segment is not resolved as a reference.

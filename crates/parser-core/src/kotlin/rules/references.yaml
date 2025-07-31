@@ -2,120 +2,46 @@ id: kotlin-references
 language: Kotlin
 rule:
   any:
-    ###############
-    ## Functions ##
-    ###############
-    # Functions call with annotated lambda in long reference chain: a.b{}.c()
     - kind: call_expression
-      has:
-        kind: navigation_expression
-        all:
-          - has: 
-              kind: call_expression
-              pattern: $FUNCTION_CALL_PATH
-          - has:
-              kind: navigation_suffix
-              has:
-                kind: simple_identifier
-                pattern: $FUNCTION_CALL_NAME
-        pattern: $FUNCTION_CALL
-        
-
-    # Function calls with a long reference chain: a.b.call()
-    - kind: call_expression
-      has:
-        kind: navigation_expression
-        all:
-          - has:
-              kind: navigation_expression
-              pattern: $FUNCTION_CALL_PATH
-          - has:
-              kind: navigation_suffix
-              has:
-                kind: simple_identifier
-                pattern: $FUNCTION_CALL_NAME
       pattern: $FUNCTION_CALL
 
-    # Function call directly on an instance: a.call()
-    - kind: call_expression
-      has:
-        kind: navigation_expression
-        all:
-          - has:
-              kind: simple_identifier
-              pattern: $FUNCTION_CALL_PATH
-          - has:
-              kind: navigation_suffix
-              has:
-                kind: simple_identifier
-                pattern: $FUNCTION_CALL_NAME
-      pattern: $FUNCTION_CALL
-
-    # Function call: call()
-    - kind: call_expression
-      has: 
-        kind: simple_identifier
-        pattern: $FUNCTION_CALL_NAME
-      pattern: $FUNCTION_CALL
-
-    ################
-    ## Properties ##
-    ################
-    # Property reference with a call in between: a.call().b
     - kind: navigation_expression
-      all:
-        - has:
-            kind: call_expression
-            pattern: $PROPERTY_REFERENCE_PATH
-        - has:
-            kind: navigation_suffix
-            has:
-              kind: simple_identifier
-              pattern: $PROPERTY_REFERENCE_NAME
       pattern: $PROPERTY_REFERENCE
-      not:
-        inside:
-          kind: call_expression
 
-    # Property reference with long chain: a.b.c.myProperty
-    - kind: navigation_expression
-      all:
-        - has:
-            kind: navigation_expression
-            pattern: $PROPERTY_REFERENCE_PATH
-        - has:
-            kind: navigation_suffix
-            has:
-              kind: simple_identifier
-              pattern: $PROPERTY_REFERENCE_NAME
+    - kind: indexing_expression
       pattern: $PROPERTY_REFERENCE
-      not:
-        inside:
-          kind: call_expression
 
-    # Property reference directly from instance: a.myProperty
-    - kind: navigation_expression
-      all:
-        - has:
-            kind: simple_identifier
-            pattern: $PROPERTY_REFERENCE_PATH
-        - has:
-            kind: navigation_suffix
-            has: 
-              kind: simple_identifier
-              pattern: $PROPERTY_REFERENCE_NAME
-      pattern: $PROPERTY_REFERENCE
-      not:
-        inside:
-          kind: call_expression
-
-    # Simple access to a property: return myProperty;
     - kind: simple_identifier
       pattern: $PROPERTY_REFERENCE
-      inside:
-        any:
-          - kind: jump_expression
-          - kind: property_declaration
-          - kind: function_value_parameters
-          - kind: function_body
-          - kind: statements
+  
+  inside:
+    any: 
+      - kind: jump_expression
+      - kind: property_declaration
+      - kind: function_value_parameters
+      - kind: function_body
+      - kind: statements
+      - kind: prefix_expression
+      - kind: multiplicative_expression
+      - kind: value_argument
+      - kind: additive_expression
+      - kind: when_subject
+      - kind: when_condition
+      - kind: control_structure_body
+      - kind: postfix_expression
+      - kind: equality_expression
+      - kind: assignment
+      - kind: conjunction_expression
+      - kind: elvis_expression
+      - kind: indexing_suffix
+      - kind: check_expression
+      - kind: if_expression
+      - kind: for_statement
+      - kind: while_statement
+      - kind: do_while_statement
+      - kind: range_expression
+      - kind: comparison_expression
+      - kind: interpolated_expression
+      - kind: as_expression
+      - kind: source_file
+      - kind: infix_expression

@@ -142,6 +142,19 @@ impl KotlinSymbolTable {
             .and_then(|symbol_id| self.symbols.get(symbol_id))
     }
 
+    pub fn lookup_strictly_in_scope(
+        &self,
+        name: &str,
+        start_scope: &Scope,
+    ) -> Option<&KotlinSymbol> {
+        self.scopes.get(start_scope).and_then(|scope| {
+            scope
+                .symbols
+                .get(name)
+                .and_then(|symbol_id| self.symbols.get(symbol_id))
+        })
+    }
+
     pub fn get_symbol(&self, symbol_id: KotlinSymbolId) -> Option<&KotlinSymbol> {
         self.symbols.get(&symbol_id)
     }
