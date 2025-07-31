@@ -124,7 +124,6 @@ rust-build:
   artifacts:
     paths:
       - artifacts/
-      - target/
       - crates/parser-c-bindings/target/include
     expire_in: 1 hour
 
@@ -267,6 +266,13 @@ go-unit-tests:
   dependencies:
     - cross-build-linux-amd64
   script:
+    # Copy artifacts to expected development paths for CI
+    # This allows Go CGO directives to find libraries using development paths
+    # instead of hardcoding CI artifact paths in Go source files
+    - mkdir -p target/x86_64-unknown-linux-gnu/release
+    - cp artifacts/linux_amd64/libparser_c_bindings.a target/x86_64-unknown-linux-gnu/release/
+    - mkdir -p crates/parser-c-bindings/target/include
+    - cp artifacts/parser-c-bindings.h crates/parser-c-bindings/target/include/
     - cd bindings/go
     - go test ./...
   extends: .go-job-template
