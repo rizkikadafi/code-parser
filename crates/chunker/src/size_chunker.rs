@@ -43,7 +43,7 @@ impl FileChunker for SizeChunker {
                     start_byte,
                     end_byte: total_length,
                     content: &file.source_code[start_byte..total_length],
-                    language: None,
+                    language: "",
                 });
                 break;
             }
@@ -59,7 +59,7 @@ impl FileChunker for SizeChunker {
                 start_byte,
                 end_byte,
                 content: &file.source_code[start_byte..end_byte],
-                language: None,
+                language: "",
             });
 
             if self.chunk_overlap > 0 {
