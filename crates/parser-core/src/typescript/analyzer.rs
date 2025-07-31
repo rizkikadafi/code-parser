@@ -1,16 +1,16 @@
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::fqn::{FQNPart, Fqn};
 use crate::parser::ParseResult;
 use crate::rules::MatchWithNodes;
 use crate::typescript::definitions::find_definitions;
 use crate::typescript::fqn::build_fqn_and_node_indices;
-use crate::typescript::types::TypeScriptDefinitionType;
-
-pub const TS_FQN_SEPARATOR: &str = "::";
+use crate::typescript::imports::find_imports;
+use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
 
 /// Type aliases for Typescript-specific analyzer and analysis result
-pub type TypeScriptAnalyzer = Analyzer<Fqn<FQNPart>, TypeScriptDefinitionType>;
-pub type TypeScriptAnalysisResult = AnalysisResult<Fqn<FQNPart>, TypeScriptDefinitionType>;
+pub type TypeScriptAnalyzer =
+    Analyzer<TypeScriptFqn, TypeScriptDefinitionType, TypeScriptImportType>;
+pub type TypeScriptAnalysisResult =
+    AnalysisResult<TypeScriptFqn, TypeScriptDefinitionType, TypeScriptImportType>;
 
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
@@ -21,7 +21,7 @@ impl TypeScriptAnalyzer {
     ) -> crate::Result<TypeScriptAnalysisResult> {
         let ts_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
         let definitions = find_definitions(matches, &ts_node_fqn_map);
-        let imports = Vec::new();
+        let imports = find_imports(matches, &ts_node_fqn_map);
 
         Ok(TypeScriptAnalysisResult {
             definitions,
@@ -37,6 +37,7 @@ mod tests {
     use crate::parser::SupportedLanguage;
     use crate::parser::{GenericParser, LanguageParser};
     use crate::rules::{RuleManager, run_rules};
+    use crate::typescript::fqn::typescript_fqn_to_string;
     use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType};
     use crate::utils::{Position, Range};
     use std::fs;
@@ -58,7 +59,7 @@ mod tests {
         let mut defns_without_fqn = Vec::new();
         for def in result {
             if let Some(fqn) = &def.fqn {
-                println!("Definition FQN: {:?}", fqn.to_string(TS_FQN_SEPARATOR));
+                println!("Definition FQN: {:?}", typescript_fqn_to_string(fqn));
             } else {
                 num_without_fqn += 1;
                 defns_without_fqn.push(def);
@@ -77,24 +78,25 @@ mod tests {
     #[test]
     fn test_analyze_simple_js_code() -> crate::Result<()> {
         let analyzer = TypeScriptAnalyzer::new();
-        let fqn_separator = TS_FQN_SEPARATOR;
         let test_path = "src/typescript/fixtures/javascript/sample.js";
         let result = get_analysis_result(&analyzer, test_path)?;
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        assert_eq!(result.definitions.len(), 47, "Should find 47 definitions");
 
         // Check specific constructs
         let classes = result.definitions_of_type(&TypeScriptDefinitionType::Class);
         println!("Classes: {:?}", classes.len());
+        assert_eq!(classes.len(), 5, "Should find 5 classes");
         print_definitions(&classes);
 
         // Class FQN tests + class methods
         let class_defs = result.definitions_by_name("BaseAuthController");
         let class_def = class_defs.first().unwrap();
-        let class_def_range = class_def.match_info.range;
-        let class_def_fqn = class_def.fqn.as_ref().unwrap().to_string(fqn_separator);
+        let class_def_range = class_def.range;
+        let class_def_fqn = typescript_fqn_to_string(class_def.fqn.as_ref().unwrap());
         assert_eq!(
             class_def_fqn, "BaseAuthController",
             "Class definition FQN should be BaseAuthController"
@@ -116,8 +118,8 @@ mod tests {
 
         let class_defs_2 = result.definitions_by_name("findForGitClient");
         let class_def_2 = class_defs_2.first().unwrap();
-        let class_def_2_fqn = class_def_2.fqn.as_ref().unwrap().to_string(fqn_separator);
-        let class_def_2_range = class_def_2.match_info.range;
+        let class_def_2_fqn = typescript_fqn_to_string(class_def_2.fqn.as_ref().unwrap());
+        let class_def_2_range = class_def_2.range;
         assert_eq!(
             class_def_2_fqn, "JwtController::findForGitClient",
             "Class definition FQN should be JwtController::findForGitClient"
@@ -139,15 +141,18 @@ mod tests {
 
         let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
         println!("Methods: {:?}", methods.len());
+        assert_eq!(methods.len(), 26, "Should find 26 methods");
         print_definitions(&methods);
 
         let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
         println!("Functions: {:?}", functions.len());
+        assert_eq!(functions.len(), 1, "Should find 1 function");
         print_definitions(&functions);
 
         let arrow_functions =
             result.definitions_of_type(&TypeScriptDefinitionType::NamedArrowFunction);
         println!("Arrow Functions: {:?}", arrow_functions.len());
+        assert_eq!(arrow_functions.len(), 2, "Should find 2 arrow functions");
         print_definitions(&arrow_functions);
 
         Ok(())
@@ -156,13 +161,13 @@ mod tests {
     #[test]
     fn test_js_analyze_edge_cases_functions() -> crate::Result<()> {
         let analyzer = TypeScriptAnalyzer::new();
-        let fqn_separator = TS_FQN_SEPARATOR;
         let test_path = "src/typescript/fixtures/javascript/functions.js";
         let result = get_analysis_result(&analyzer, test_path)?;
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        assert_eq!(result.definitions.len(), 43, "Should find 43 definitions");
 
         // make sure we find all functions
         let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
@@ -173,8 +178,8 @@ mod tests {
         // make sure nested function has correct FQN
         let nested_defs = result.definitions_by_name("nested");
         let nested_def = nested_defs.first().unwrap();
-        let nested_def_fqn = nested_def.fqn.as_ref().unwrap().to_string(fqn_separator);
-        let nested_def_range = nested_def.match_info.range;
+        let nested_def_fqn = typescript_fqn_to_string(nested_def.fqn.as_ref().unwrap());
+        let nested_def_range = nested_def.range;
         assert_eq!(
             nested_def_fqn, "withNestedDeclaration::nested",
             "Nested definition FQN should be withNestedDeclaration::nested"
@@ -198,12 +203,9 @@ mod tests {
         // mixed nesting FQN (making sure anonymous functions are not included)
         let mixed_nesting_defs = result.definitions_by_name("mixedNesting");
         let mixed_nesting_def = mixed_nesting_defs.first().unwrap();
-        let mixed_nesting_def_fqn = mixed_nesting_def
-            .fqn
-            .as_ref()
-            .unwrap()
-            .to_string(fqn_separator);
-        let mixed_nesting_def_range = mixed_nesting_def.match_info.range;
+        let mixed_nesting_def_fqn =
+            typescript_fqn_to_string(mixed_nesting_def.fqn.as_ref().unwrap());
+        let mixed_nesting_def_range = mixed_nesting_def.range;
         assert_eq!(
             mixed_nesting_def_fqn, "mixedNesting",
             "Mixed nesting definition FQN should be mixedNesting"
@@ -271,6 +273,7 @@ mod tests {
             .map(|def| def.definition_type)
             .collect::<std::collections::HashSet<_>>();
         println!("Unique Types: {:?}", unique_types.len());
+        assert_eq!(unique_types.len(), 6, "Should find 6 unique types");
         println!("Unique Types: {unique_types:?}");
 
         Ok(())
@@ -285,6 +288,7 @@ mod tests {
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        assert_eq!(result.definitions.len(), 55, "Should find 55 definitions");
 
         // Check specific constructs
         let classes = result.definitions_of_type(&TypeScriptDefinitionType::Class);
@@ -349,17 +353,19 @@ mod tests {
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        assert_eq!(result.definitions.len(), 86, "Should find 86 definitions");
 
         // Check specific constructs
         let types = result.definitions_of_type(&TypeScriptDefinitionType::Type);
         println!("Types: {:?}", types.len());
+        assert_eq!(types.len(), 45, "Should find 45 types");
         print_definitions(&types);
 
         // Definition FQN: "MyNamespace::Nested::NestedType"
         let type_defs = result.definitions_by_name("NestedType");
         let type_def = type_defs.first().unwrap();
-        let type_def_fqn = type_def.fqn.as_ref().unwrap().to_string(TS_FQN_SEPARATOR);
-        let type_def_range = type_def.match_info.range;
+        let type_def_fqn = typescript_fqn_to_string(type_def.fqn.as_ref().unwrap());
+        let type_def_range = type_def.range;
         assert_eq!(
             type_def_fqn, "MyNamespace::Nested::NestedType",
             "Type definition FQN should be MyNamespace::Nested::NestedType"
@@ -370,19 +376,20 @@ mod tests {
         );
         assert_eq!(
             type_def_range,
-            Range::new(Position::new(384, 11), Position::new(384, 36), (9179, 9204)),
+            Range::new(Position::new(388, 11), Position::new(388, 36), (9278, 9303)),
             "Type definition range should be {type_def_range:?}"
         );
 
         let interfaces = result.definitions_of_type(&TypeScriptDefinitionType::Interface);
         println!("Interfaces: {:?}", interfaces.len());
         print_definitions(&interfaces);
+        assert_eq!(interfaces.len(), 9, "Should find 9 interfaces");
 
         // Config definition FQN: "MyNamespace::Config"
         let config_defs = result.definitions_by_name("Config");
         let config_def = config_defs.first().unwrap();
-        let config_def_fqn = config_def.fqn.as_ref().unwrap().to_string(TS_FQN_SEPARATOR);
-        let config_def_range = config_def.match_info.range;
+        let config_def_fqn = typescript_fqn_to_string(config_def.fqn.as_ref().unwrap());
+        let config_def_range = config_def.range;
         assert_eq!(
             config_def_fqn, "MyNamespace::Config",
             "Config definition FQN should be MyNamespace::Config"
@@ -393,24 +400,24 @@ mod tests {
         );
         assert_eq!(
             config_def_range,
-            Range::new(Position::new(375, 9), Position::new(377, 3), (9018, 9061)),
+            Range::new(Position::new(379, 9), Position::new(381, 3), (9117, 9160)),
             "Config definition range should be {config_def_range:?}"
         );
 
         // FQN part range validation
-        for part in config_def.fqn.as_ref().unwrap().parts.iter() {
-            if part.node_type == "Namespace" {
+        for part in config_def.fqn.as_ref().unwrap().iter() {
+            if part.node_type == TypeScriptDefinitionType::Namespace {
                 assert_eq!(
                     part.range,
-                    Range::new(Position::new(374, 0), Position::new(386, 1), (8985, 9210)),
+                    Range::new(Position::new(378, 0), Position::new(390, 1), (9084, 9309)),
                     "Config definition range should be {:?}",
                     part.range
                 );
             }
-            if part.node_type == "Interface" {
+            if part.node_type == TypeScriptDefinitionType::Interface {
                 assert_eq!(
                     part.range,
-                    Range::new(Position::new(375, 9), Position::new(377, 3), (9018, 9061)),
+                    Range::new(Position::new(379, 9), Position::new(381, 3), (9117, 9160)),
                     "Config definition range should be {:?}",
                     part.range
                 );
@@ -419,22 +426,19 @@ mod tests {
 
         let namespaces = result.definitions_of_type(&TypeScriptDefinitionType::Namespace);
         print_definitions(&namespaces);
+        assert_eq!(namespaces.len(), 2, "Should find 2 namespaces");
         // Namespace definition FQN: "MyNamespace"
         let namespace_defs = result.definitions_by_name("MyNamespace");
         let namespace_def = namespace_defs.first().unwrap();
-        let namespace_def_fqn = namespace_def
-            .fqn
-            .as_ref()
-            .unwrap()
-            .to_string(TS_FQN_SEPARATOR);
-        let namespace_def_range = namespace_def.match_info.range;
+        let namespace_def_fqn = typescript_fqn_to_string(namespace_def.fqn.as_ref().unwrap());
+        let namespace_def_range = namespace_def.range;
         assert_eq!(
             namespace_def_fqn, "MyNamespace",
             "Namespace definition FQN should be MyNamespace"
         );
         assert_eq!(
             namespace_def_range,
-            Range::new(Position::new(374, 0), Position::new(386, 1), (8985, 9210)),
+            Range::new(Position::new(378, 0), Position::new(390, 1), (9084, 9309)),
             "Namespace definition range should be {namespace_def_range:?}"
         );
 
@@ -455,6 +459,7 @@ mod tests {
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
+        assert_eq!(result.definitions.len(), 23, "Should find 23 definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // Check specific constructs
@@ -466,15 +471,15 @@ mod tests {
         // Computed
         let enum_defs = result.definitions_by_name("Computed");
         let enum_def = enum_defs.first().unwrap();
-        let enum_def_fqn = enum_def.fqn.as_ref().unwrap().to_string(TS_FQN_SEPARATOR);
-        let enum_def_range = enum_def.match_info.range;
+        let enum_def_fqn = typescript_fqn_to_string(enum_def.fqn.as_ref().unwrap());
+        let enum_def_range = enum_def.range;
         assert_eq!(
             enum_def_fqn, "Computed",
             "Enum definition FQN should be Computed"
         );
         assert_eq!(
             enum_def_range,
-            Range::new(Position::new(10, 0), Position::new(10, 66), (288, 354)),
+            Range::new(Position::new(14, 0), Position::new(14, 66), (387, 453)),
             "Enum definition range should be {enum_def_range:?}"
         );
 

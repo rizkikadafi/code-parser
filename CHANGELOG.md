@@ -1,3 +1,48 @@
+## [0.8.3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.8.2...v0.8.3) (2025-07-29)
+
+### :bug: Fixes
+
+* **ts:** correct byte range was not being captured for aliased imports ([55a892d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/55a892d6976f779d5b277f1820ae01b42c6c47f7)) by Michael Usachenko
+
+### :repeat: Chore
+
+* **deps:** update rust crate ast-grep-config to v0.39.2 ([494bea1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/494bea159e0cd3b7b4e9b9815f6fa0330e221516)) by GitLab Renovate Bot
+* **deps:** update rust crate toml to v0.9.3 ([df52b61](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/df52b6168b6bba076ed1d21cf6216934f87a6870)) by GitLab Renovate Bot
+* **references:** refactored references data structure to accommodate ambiguous references ([8511fe3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/8511fe34af5f126519998ade55acd41a6282b8ea)) by Jonathan Shobrook
+
+## [0.8.2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.8.1...v0.8.2) (2025-07-27)
+
+### :bug: Fixes
+
+* **py:** fixed scope detection for Python imports ([e3112b3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/e3112b3073bf3253b8e42aed33620b81df67d16e)) by Jonathan Shobrook
+
+## [0.8.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.8.0...v0.8.1) (2025-07-27)
+
+### :bug: Fixes
+
+* **py:** fixed imported symbol range ([da0cd32](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/da0cd32c8e7081694a05bcb87b0e2b9e6750927e)) by Jonathan Shobrook
+* **ts:** fix typescript import range captures ([52f55a1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/52f55a1ecb1d4b519d71367544726d3d1a573f7f)) by Michael Usachenko
+
+## [0.8.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.7.0...v0.8.0) (2025-07-26)
+
+### :sparkles: Features
+
+* **chunker:** expose error message for easier debugging ([cc1cf8a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/cc1cf8a2b5b082dff62db6bc7a22c489bf254752)) by Pam Artiaga
+* **csharp:** do not consider namespace a definition, consider file namespace a scope ([23f0c99](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/23f0c99f4c1121e26f5545a9c7d76f4b5a7eac3b)) by Bohdan Parkhomchuk
+* **go-bindings:** add Length to Chunk struct ([b6c46c2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/b6c46c291ee60cab9b08649803403dd3c2540918)) by Vitali Tatarintev
+* **parser:** add ReferenceType to ReferenceInfo ([9914e38](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/9914e38710d3a8f96305fbfd010e9da3a2a6b389)) by Jean-Gabriel Doyon
+* **parser:** added generic references data structure ([fd32d80](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/fd32d80c2ea0b10066f2380582e4e75311acd084)) by Jonathan Shobrook
+* **ts:** import parsing for typescript and javascript ([6898645](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/689864540eb087081826fb2b8dc19c7da681eee0)) by Michael Usachenko
+
+### :bug: Fixes
+
+* **kotlin:** ignore Kotlin lambdas that can't be called ([bcb03ef](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/bcb03ef719752cdfb8b999cdb660ee2b56506940)) by Jean-Gabriel Doyon
+
+### :repeat: Chore
+
+* **deps:** bump dependencies + bump xtasks ([84b2e5a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/84b2e5ab8b69093cf6ab5e43259ac6a9d85326ec)) by Michael Usachenko
+* **ts:** move typescript to iterative fqn resolution for better performance ([d77577d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/d77577d6aba8bb5411baa4cffed48305d9d108e9)) by Michael Usachenko
+
 ## [0.7.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.6.0...v0.7.0) (2025-07-21)
 
 ### :sparkles: Features

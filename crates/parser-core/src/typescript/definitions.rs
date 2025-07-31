@@ -1,12 +1,11 @@
-use crate::fqn::{FQNPart, Fqn};
 use crate::rules::MatchWithNodes;
+use crate::typescript::fqn::find_typescript_fqn_for_node;
 use crate::typescript::types::TypeScriptNodeFqnMap;
 use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType};
 use crate::typescript::typescript_ast::TypeScriptMatchKind;
 use crate::utils::{Position, Range};
 
 use rustc_hash::FxHashMap;
-use std::sync::Arc;
 use std::sync::LazyLock;
 
 /// Configuration for extracting different types of definitions
@@ -17,7 +16,7 @@ struct DefinitionExtractor {
 }
 
 static DEFINITION_EXTRACTORS: LazyLock<Vec<DefinitionExtractor>> = LazyLock::new(|| {
-    use crate::typescript::types::ts_meta_vars::*;
+    use crate::typescript::types::ts_definition_meta_vars::*;
     vec![
         DefinitionExtractor {
             definition_type: TypeScriptDefinitionType::Function,
@@ -98,13 +97,6 @@ pub fn find_definitions(
     definitions
 }
 
-/// Create a FQN from a byte range and a NodeFqnMap (lookup)
-fn from_node_fqn_map<'a>(range: Range, fqn_map: &TypeScriptNodeFqnMap<'a>) -> Option<Fqn<FQNPart>> {
-    fqn_map.get(&range).map(|(_name_node, fqn_parts_arc)| Fqn {
-        parts: Arc::new((*fqn_parts_arc).iter().cloned().collect()),
-    })
-}
-
 /// Extract definition information that combines DefinitionExtractor with FQN computation
 /// and captures all variables
 fn extract_definition_info(
@@ -124,7 +116,7 @@ fn extract_definition_info(
                     Position::new(env_node.range.2, env_node.range.3),
                     env_node.byte_offset,
                 );
-                from_node_fqn_map(range, js_node_fqn_map)
+                find_typescript_fqn_for_node(&range, js_node_fqn_map)
             } else {
                 None
             };
@@ -133,7 +125,7 @@ fn extract_definition_info(
                 definition_type: extractor.definition_type,
                 name,
                 fqn,
-                match_info: match_item.match_info.clone(),
+                range: match_item.match_info.range,
             });
         }
     }

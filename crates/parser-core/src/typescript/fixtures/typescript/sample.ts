@@ -1,3 +1,7 @@
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// @ts-nocheck
+/* eslint-disable */
+
 // TypeScript Features Parser Stress Test - Comprehensive Coverage
 
 // =============================================================================

@@ -44,7 +44,6 @@ pub type CSharpDefinitionInfo = DefinitionInfo<CSharpDefinitionType, CSharpFqn>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CSharpDefinitionType {
-    Namespace,
     Class,
     InstanceMethod,
     StaticMethod,
@@ -118,14 +117,14 @@ fn extract_definition_info(
                         .map(|part| part.node_name.clone())
                         .unwrap_or("operator".to_string()),
                     fqn.cloned(),
-                    match_item.match_info.clone(),
+                    match_item.match_info.range,
                 ));
             } else if extractor.definition_type == CSharpDefinitionType::Indexer {
                 return Some(CSharpDefinitionInfo::new(
                     CSharpDefinitionType::Indexer,
                     "indexer".to_string(),
                     fqn.cloned(),
-                    match_item.match_info.clone(),
+                    match_item.match_info.range,
                 ));
             }
 
@@ -133,7 +132,7 @@ fn extract_definition_info(
                 extractor.definition_type,
                 meta_var_node.text.clone(),
                 fqn.cloned(),
-                match_item.match_info.clone(),
+                match_item.match_info.range,
             ));
         }
     }
@@ -143,10 +142,6 @@ fn extract_definition_info(
 
 static DEFINITION_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
     vec![
-        DefinitionExtractor {
-            definition_type: CSharpDefinitionType::Namespace,
-            extractor: |meta_var_map| meta_var_map.get(meta_vars::NAMESPACE_IDENTIFIER),
-        },
         DefinitionExtractor {
             definition_type: CSharpDefinitionType::Class,
             extractor: |meta_var_map| meta_var_map.get(meta_vars::CLASS_IDENTIFIER),

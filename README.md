@@ -20,6 +20,12 @@ It powers multiple GitLab features, such as the [Knowledge Graph](https://gitla
 | Purpose                   | Minimum Version |
 | ------------------------- | --------------- |
 | Rust tool‑chain           | stable (via mise) |
+| Git LFS (for Go bindings) | latest          |
+
+> **Note for Go users**: This repository uses [Git LFS](https://git-lfs.github.io/) to store static library binaries required for Go bindings. Please ensure you have Git LFS installed before cloning:
+> ```bash
+> git lfs install
+> ```
 
 ### Setup with mise
 
@@ -67,23 +73,9 @@ Follow progress in the 👉 [One Parser epic](https://gitlab.com/groups/gitlab-o
 
 ## Development
 
-### Testing
+See [mise.toml](./mise.toml) for available tasks.
 
-Run all tests:
+You can run the following commands to see the available tasks:
 ```bash
-cargo test --all
-```
-
-### Linting (clippy)
-
-Run [clippy](https://github.com/rust-lang/rust-clippy) for lint checks:
-```bash
-cargo clippy --all -- -D warnings
-```
-
-### Formatting
-
-Format the codebase using [rustfmt](https://github.com/rust-lang/rustfmt):
-```bash
-cargo fmt --all
+mise tasks
 ```

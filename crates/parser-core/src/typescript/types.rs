@@ -1,24 +1,30 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
+use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 use crate::definitions::DefinitionInfo;
-use crate::fqn::{FQNPart, Fqn};
+use crate::fqn::FQNPart;
+use crate::imports::ImportTypeInfo;
+use crate::imports::ImportedSymbolInfo;
 use crate::utils::Range;
 
 // typescript/fqn.rs
 
+pub type TypeScriptFqnPart = FQNPart<TypeScriptDefinitionType>;
+pub type TypeScriptFqn = Arc<SmallVec<[TypeScriptFqnPart; 8]>>;
+
 pub type TypeScriptNodeFqnMap<'a> =
-    HashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
+    FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, TypeScriptFqn)>;
 
 // typescript/definitions.rs
-pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, Fqn<FQNPart>>;
+pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, TypeScriptFqn>;
 
 /// Type-safe constants for capture variable names used in JS rule definitions
-pub mod ts_meta_vars {
+pub mod ts_definition_meta_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
     pub const CLASS_EXPR_NAME: &str = "CLASS_EXPR_NAME";
     pub const CLASS_EXPR_BODY: &str = "CLASS_EXPR_BODY";
@@ -77,20 +83,28 @@ impl TypeScriptDefinitionType {
 
     pub fn as_env_var(&self) -> &'static str {
         match &self {
-            TypeScriptDefinitionType::Class => ts_meta_vars::CLASS_DEF_NAME,
-            TypeScriptDefinitionType::NamedClassExpression => ts_meta_vars::CLASS_EXPR_NAME,
-            TypeScriptDefinitionType::Method => ts_meta_vars::METHOD_DEF_NAME,
-            TypeScriptDefinitionType::Function => ts_meta_vars::FUNCTION_DEF_NAME,
-            TypeScriptDefinitionType::NamedArrowFunction => ts_meta_vars::NAMED_ARROW_FUNC_DEF_NAME,
-            TypeScriptDefinitionType::NamedFunctionExpression => ts_meta_vars::NAMED_FUNC_EXP_NAME,
-            TypeScriptDefinitionType::NamedGeneratorFunctionExpression => {
-                ts_meta_vars::NAMED_GENERATOR_FUNC_DEF_NAME
+            TypeScriptDefinitionType::Class => ts_definition_meta_vars::CLASS_DEF_NAME,
+            TypeScriptDefinitionType::NamedClassExpression => {
+                ts_definition_meta_vars::CLASS_EXPR_NAME
             }
-            TypeScriptDefinitionType::NamedCallExpression => ts_meta_vars::NAMED_CALL_EXP_NAME,
-            TypeScriptDefinitionType::Interface => ts_meta_vars::INTERFACE_DEF_NAME,
-            TypeScriptDefinitionType::Namespace => ts_meta_vars::NAMESPACE_DEF_NAME,
-            TypeScriptDefinitionType::Type => ts_meta_vars::TYPE_DEF_NAME,
-            TypeScriptDefinitionType::Enum => ts_meta_vars::ENUM_DEF_NAME,
+            TypeScriptDefinitionType::Method => ts_definition_meta_vars::METHOD_DEF_NAME,
+            TypeScriptDefinitionType::Function => ts_definition_meta_vars::FUNCTION_DEF_NAME,
+            TypeScriptDefinitionType::NamedArrowFunction => {
+                ts_definition_meta_vars::NAMED_ARROW_FUNC_DEF_NAME
+            }
+            TypeScriptDefinitionType::NamedFunctionExpression => {
+                ts_definition_meta_vars::NAMED_FUNC_EXP_NAME
+            }
+            TypeScriptDefinitionType::NamedGeneratorFunctionExpression => {
+                ts_definition_meta_vars::NAMED_GENERATOR_FUNC_DEF_NAME
+            }
+            TypeScriptDefinitionType::NamedCallExpression => {
+                ts_definition_meta_vars::NAMED_CALL_EXP_NAME
+            }
+            TypeScriptDefinitionType::Interface => ts_definition_meta_vars::INTERFACE_DEF_NAME,
+            TypeScriptDefinitionType::Namespace => ts_definition_meta_vars::NAMESPACE_DEF_NAME,
+            TypeScriptDefinitionType::Type => ts_definition_meta_vars::TYPE_DEF_NAME,
+            TypeScriptDefinitionType::Enum => ts_definition_meta_vars::ENUM_DEF_NAME,
         }
     }
 
@@ -114,4 +128,93 @@ impl TypeScriptDefinitionType {
             _ => None,
         }
     }
+}
+
+// Import types
+
+/// Represents a TypeScript/JS import found in the code
+pub type TypeScriptImportedSymbolInfo = ImportedSymbolInfo<TypeScriptImportType, TypeScriptFqn>;
+
+/// Types of imported symbols that can be found in TypeScript/JavaScript code
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum TypeScriptImportType {
+    DefaultImport,               // import React from 'react'
+    NamedImport,                 // import { useState } from 'react'
+    AliasedImport,               // import { Component as ReactComponent } from 'react'
+    SvaRequireOrImport, // const VAR_NAME = opt<await> either(require('SOURCE'), import('SOURCE'))
+    DestructuredImportOrRequire, // const { readFile } = opt<await> either(require('fs'), import('fs'))
+    AliasedImportOrRequire, // const { readFile: fsRead } = opt<await> either(require('fs'), import('fs'))
+    SideEffectImport,       // import 'reflect-metadata'
+    SideEffectImportOrRequire, // import('reflect-metadata') or require('reflect-metadata')
+    ImportAndRequire,       // import express = require('express')
+    NamespaceImport,        // import * as React from 'react'
+    // TODO: Capture type-information too
+    TypeOnlyImport, // import type { FC } from 'react'
+                    // ReExport,            // export { Component } from 'react'
+}
+
+impl ImportTypeInfo for TypeScriptImportType {
+    fn as_str(&self) -> &str {
+        match self {
+            TypeScriptImportType::DefaultImport => "DefaultImport",
+            TypeScriptImportType::NamedImport => "NamedImport",
+            TypeScriptImportType::AliasedImport => "AliasedImport",
+            TypeScriptImportType::ImportAndRequire => "ImportAndRequire",
+            TypeScriptImportType::NamespaceImport => "NamespaceImport",
+            TypeScriptImportType::SideEffectImport => "SideEffectImport",
+            TypeScriptImportType::TypeOnlyImport => "TypeOnlyImport",
+            TypeScriptImportType::SvaRequireOrImport => "SvaRequireOrImport",
+            TypeScriptImportType::SideEffectImportOrRequire => "SideEffectImportOrRequire",
+            TypeScriptImportType::DestructuredImportOrRequire => "DestructuredImportOrRequire",
+            TypeScriptImportType::AliasedImportOrRequire => "AliasedImportOrRequire",
+            // TypeScriptImportType::ReExport => "ReExport",
+        }
+    }
+}
+
+/// Type-safe constants for capture variable names used in the TypeScript import rules
+pub mod ts_import_meta_vars {
+    // Default imports: import React from 'react'
+    pub const DEFAULT_IMPORT_NAME: &str = "DEFAULT_IMPORT_NAME";
+    pub const DEFAULT_IMPORT_SOURCE: &str = "DEFAULT_IMPORT_SOURCE";
+
+    // Named imports: import { useState } from 'react'
+    pub const NAMED_IMPORT_NAME: &str = "NAMED_IMPORT_NAME";
+    pub const NAMED_IMPORT_SOURCE: &str = "NAMED_IMPORT_SOURCE";
+
+    // Aliased imports: import { Component as ReactComponent } from 'react'
+    pub const ALIASED_IMPORT_ORIGINAL: &str = "ALIASED_IMPORT_ORIGINAL";
+    pub const ALIASED_IMPORT_ALIAS: &str = "ALIASED_IMPORT_ALIAS";
+    pub const ALIASED_IMPORT_SOURCE: &str = "ALIASED_IMPORT_SOURCE";
+
+    // Require Or Import imports: const VAR_NAME = opt<await> either(require('SOURCE'), import('SOURCE'))
+    pub const SVA_REQUIRE_OR_IMPORT_NAME: &str = "SVA_REQUIRE_OR_IMPORT_NAME";
+    pub const SVA_REQUIRE_OR_IMPORT_SOURCE: &str = "SVA_REQUIRE_OR_IMPORT_SOURCE";
+
+    // Destructured require: const { readFile } = opt<await> either(require('fs'), import('fs'))
+    pub const DESTRUCTURED_REQUIRE_OR_IMPORT_NAME: &str = "DESTRUCTURED_REQUIRE_OR_IMPORT_NAME";
+    pub const DESTRUCTURED_REQUIRE_OR_IMPORT_SOURCE: &str = "DESTRUCTURED_REQUIRE_OR_IMPORT_SOURCE";
+
+    // Aliased require: const { readFile: fsRead } = opt<await> either(require('fs'), import('fs'))
+    pub const ALIASED_REQUIRE_OR_IMPORT_NAME: &str = "ALIASED_REQUIRE_OR_IMPORT_NAME";
+    pub const ALIASED_REQUIRE_OR_IMPORT_ALIAS: &str = "ALIASED_REQUIRE_OR_IMPORT_ALIAS";
+    pub const ALIASED_REQUIRE_OR_IMPORT_SOURCE: &str = "ALIASED_REQUIRE_OR_IMPORT_SOURCE";
+
+    // Namespace imports: import * as React from 'react'
+    pub const NAMESPACE_IMPORT_NAME: &str = "NAMESPACE_IMPORT_NAME";
+    pub const NAMESPACE_IMPORT_SOURCE: &str = "NAMESPACE_IMPORT_SOURCE";
+
+    // Import-require: import express = require('express')
+    pub const IMPORT_AND_REQUIRE_NAME: &str = "IMPORT_AND_REQUIRE_NAME";
+    pub const IMPORT_AND_REQUIRE_SOURCE: &str = "IMPORT_AND_REQUIRE_SOURCE";
+
+    // Side effect imports: import 'reflect-metadata'
+    pub const SIDE_EFFECT_IMPORT_SOURCE: &str = "SIDE_EFFECT_IMPORT_SOURCE";
+
+    // Side effect requires: opt<await> either(require('SOURCE'), import('SOURCE'))
+    pub const SIDE_EFFECT_IMPORT_OR_REQUIRE_SOURCE: &str = "SIDE_EFFECT_IMPORT_OR_REQUIRE_SOURCE";
+
+    // Type-only imports: import type { FC } from 'react'
+    pub const TYPE_ONLY_IMPORT_NAME: &str = "TYPE_ONLY_IMPORT_NAME";
+    pub const TYPE_ONLY_IMPORT_SOURCE: &str = "TYPE_ONLY_IMPORT_SOURCE";
 }

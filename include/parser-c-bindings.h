@@ -41,6 +41,7 @@ typedef struct CChunkArray {
 typedef struct CChunk {
   uintptr_t start_byte;
   uintptr_t end_byte;
+  uintptr_t length;
   struct CStringSlice content;
   struct CStringSlice file_path;
   int32_t language;
@@ -101,7 +102,8 @@ void chunker_free(struct CChunker *chunker);
 int chunker_chunk_files(struct CChunker *chunker,
                         const struct CFile *files,
                         uintptr_t files_count,
-                        struct CChunkArray *chunks);
+                        struct CChunkArray *chunks,
+                        struct CStringSlice *error);
 
 /**
  * Creates a new empty chunk array
