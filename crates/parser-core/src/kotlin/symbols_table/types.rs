@@ -1,98 +1,193 @@
-use std::{cell::RefCell, rc::Rc};
+use std::sync::{
+    LazyLock,
+    atomic::{AtomicU64, Ordering},
+};
 
-use crate::kotlin::types::{KotlinDefinitionInfo, KotlinImportedSymbolInfo};
+use crate::kotlin::types::{KotlinDefinitionInfo, KotlinFqn, KotlinImportedSymbolInfo};
 
-#[derive(Clone, Debug)]
-pub struct KotlinSymbolData {
-    pub name: String,
-    pub extension_type: Option<KotlinSymbolType>,
-    pub resolved_type: KotlinSymbolType,
-    pub super_types: Vec<KotlinSymbolType>,
-}
+static KOTLIN_SYMBOL_ID_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-impl KotlinSymbolData {
-    pub fn base(name: String, resolved_type: KotlinSymbolType) -> Self {
-        Self {
-            name,
-            extension_type: None,
-            resolved_type,
-            super_types: vec![],
-        }
-    }
+pub static UNIT_SYMBOL: LazyLock<KotlinSymbol> = LazyLock::new(KotlinSymbol::unit);
+pub static UNKNOWN_SYMBOL: LazyLock<KotlinSymbol> = LazyLock::new(KotlinSymbol::unknown);
 
-    pub fn class(
-        name: String,
-        resolved_type: KotlinSymbolType,
-        super_types: Vec<KotlinSymbolType>,
-    ) -> Self {
-        Self {
-            name,
-            extension_type: None,
-            resolved_type,
-            super_types,
-        }
-    }
+#[derive(Clone, Copy, Debug, Hash, Eq, PartialEq, PartialOrd, Ord)]
+pub struct KotlinSymbolId(pub u64);
 
-    pub fn function(
-        name: String,
-        extension_type: Option<KotlinSymbolType>,
-        resolved_type: KotlinSymbolType,
-    ) -> Self {
-        Self {
-            name,
-            extension_type,
-            resolved_type,
-            super_types: vec![],
-        }
+impl Default for KotlinSymbolId {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
-#[derive(Clone, Debug)]
-pub enum KotlinSymbolType {
-    Definition(KotlinDefinitionInfo),
-    Import(KotlinImportedSymbolInfo),
-    Unresolved(String),
-    Unit,
-    Unknown,
+impl KotlinSymbolId {
+    pub fn new() -> Self {
+        Self(KOTLIN_SYMBOL_ID_COUNTER.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct KotlinSymbol {
-    pub data: Rc<RefCell<KotlinSymbolData>>,
+    pub id: KotlinSymbolId,
+    pub name: String,
+    pub fqn: Option<KotlinFqn>,
+    pub origin: KotlinSymbolOrigin,
+    pub data: KotlinSymbolData,
+}
+
+#[derive(Debug, Clone)]
+pub enum KotlinSymbolOrigin {
+    Import {
+        import_info: KotlinImportedSymbolInfo,
+    },
+    Definition {
+        definition_info: KotlinDefinitionInfo,
+    },
+    Unknown,
+}
+
+#[derive(Debug, Clone)]
+pub enum KotlinSymbolData {
+    Class {
+        super_types: Vec<KotlinSymbolId>,
+    },
+    Function {
+        extension_of: Option<KotlinSymbolId>,
+        return_type: KotlinSymbolId,
+    },
+    Property {
+        type_ref: KotlinSymbolId,
+        extension_of: Option<KotlinSymbolId>,
+    },
+    Parameter {
+        type_ref: KotlinSymbolId,
+    },
+    EnumEntry,
+    Import,
+    Unit,
+    Unknown,
 }
 
 impl KotlinSymbol {
-    pub fn new(data: KotlinSymbolData) -> Self {
+    pub fn new(
+        name: String,
+        fqn: Option<KotlinFqn>,
+        origin: KotlinSymbolOrigin,
+        data: KotlinSymbolData,
+    ) -> Self {
         Self {
-            data: Rc::new(RefCell::new(data)),
+            id: KotlinSymbolId::new(),
+            name,
+            fqn,
+            origin,
+            data,
         }
     }
 
-    pub fn get_name(&self) -> String {
-        self.data.borrow().name.clone()
+    pub fn unit() -> Self {
+        Self::new(
+            "Unit".to_string(),
+            None,
+            KotlinSymbolOrigin::Unknown,
+            KotlinSymbolData::Unit,
+        )
     }
 
-    pub fn update<F>(&self, modifier: F)
-    where
-        F: FnOnce(&mut KotlinSymbolData),
-    {
-        modifier(&mut self.data.borrow_mut());
+    pub fn unknown() -> Self {
+        Self::new(
+            "".to_string(),
+            None,
+            KotlinSymbolOrigin::Unknown,
+            KotlinSymbolData::Unknown,
+        )
     }
 
-    pub fn read<F, T>(&self, reader: F) -> T
-    where
-        F: FnOnce(&KotlinSymbolData) -> T,
-    {
-        reader(&self.data.borrow())
+    pub fn unresolved(name: String) -> Self {
+        Self::new(
+            name,
+            None,
+            KotlinSymbolOrigin::Unknown,
+            KotlinSymbolData::Unknown,
+        )
+    }
+
+    pub fn parameter(name: String, type_ref: KotlinSymbolId) -> Self {
+        Self::new(
+            name,
+            None,
+            KotlinSymbolOrigin::Unknown,
+            KotlinSymbolData::Parameter { type_ref },
+        )
+    }
+
+    pub fn add_super_types(&mut self, new_super_types: Vec<KotlinSymbolId>) {
+        if let KotlinSymbolData::Class { super_types } = &mut self.data {
+            super_types.extend(new_super_types);
+        }
+    }
+
+    pub fn add_return_type(&mut self, new_return_type: KotlinSymbolId) {
+        if let KotlinSymbolData::Function { return_type, .. } = &mut self.data {
+            *return_type = new_return_type;
+        }
+    }
+
+    pub fn add_extension_of(&mut self, new_extension_of: KotlinSymbolId) {
+        match &mut self.data {
+            KotlinSymbolData::Function { extension_of, .. } => {
+                *extension_of = Some(new_extension_of);
+            }
+            KotlinSymbolData::Property { extension_of, .. } => {
+                *extension_of = Some(new_extension_of);
+            }
+            _ => {} // Do nothing for other types
+        }
+    }
+
+    pub fn add_type_ref(&mut self, new_type_ref: KotlinSymbolId) {
+        if let KotlinSymbolData::Property { type_ref, .. } = &mut self.data {
+            *type_ref = new_type_ref;
+        } else if let KotlinSymbolData::Parameter { type_ref } = &mut self.data {
+            *type_ref = new_type_ref;
+        }
     }
 }
 
 impl From<KotlinDefinitionInfo> for KotlinSymbol {
     fn from(definition: KotlinDefinitionInfo) -> Self {
-        Self::new(KotlinSymbolData::base(
+        use crate::kotlin::types::KotlinDefinitionType;
+
+        let symbol_data = match definition.definition_type {
+            KotlinDefinitionType::Class
+            | KotlinDefinitionType::DataClass
+            | KotlinDefinitionType::ValueClass
+            | KotlinDefinitionType::Interface
+            | KotlinDefinitionType::Enum
+            | KotlinDefinitionType::AnnotationClass
+            | KotlinDefinitionType::CompanionObject
+            | KotlinDefinitionType::Object => KotlinSymbolData::Class {
+                super_types: Vec::new(),
+            },
+            KotlinDefinitionType::Function
+            | KotlinDefinitionType::Constructor
+            | KotlinDefinitionType::Lambda => KotlinSymbolData::Function {
+                extension_of: None,
+                return_type: UNKNOWN_SYMBOL.id,
+            },
+            KotlinDefinitionType::Property => KotlinSymbolData::Property {
+                type_ref: UNKNOWN_SYMBOL.id,
+                extension_of: None,
+            },
+            KotlinDefinitionType::EnumEntry => KotlinSymbolData::EnumEntry,
+        };
+
+        Self::new(
             definition.name.clone(),
-            KotlinSymbolType::Definition(definition),
-        ))
+            definition.fqn.clone(),
+            KotlinSymbolOrigin::Definition {
+                definition_info: definition,
+            },
+            symbol_data,
+        )
     }
 }
 
@@ -113,9 +208,13 @@ impl From<KotlinImportedSymbolInfo> for KotlinSymbol {
             }
         }
 
-        Self::new(KotlinSymbolData::base(
+        Self::new(
             name,
-            KotlinSymbolType::Import(import),
-        ))
+            None,
+            KotlinSymbolOrigin::Import {
+                import_info: import,
+            },
+            KotlinSymbolData::Import,
+        )
     }
 }

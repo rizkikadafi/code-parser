@@ -2,7 +2,11 @@ use crate::{
     kotlin::{
         fqn::find_kotlin_fqn_for_node,
         kotlin_ast::KotlinMatchKind,
-        symbols_table::{scope::Scope, table::KotlinSymbolTable, types::KotlinSymbolType},
+        symbols_table::{
+            scope::Scope,
+            table::KotlinSymbolTable,
+            types::{KotlinSymbol, KotlinSymbolData, KotlinSymbolOrigin},
+        },
         types::{
             KotlinFqn, KotlinNodeFqnMap, KotlinReferenceInfo, KotlinReferenceTarget,
             KotlinReferenceType, KotlinTargetResolution,
@@ -95,7 +99,13 @@ fn extract_reference_info(
 
         let mut reference_path = Vec::new();
         collect_navigation_path(raw_node, &mut reference_path);
-        reference_path.pop();
+
+        // For simple function calls, we want to keep the function name
+        // For navigation expressions like obj.method(), we remove the last element
+        // since it's the method being called
+        if reference_path.len() > 1 {
+            reference_path.pop();
+        }
 
         let closest_scope = get_closest_scope(raw_node, node_fqn_map);
 
@@ -111,90 +121,139 @@ fn extract_reference_info(
     None
 }
 
-fn resolve_reference_target_v2(
-    reference_path: &[String],
-    closest_scope: Option<KotlinFqn>,
-    symbols: &KotlinSymbolTable,
-) -> KotlinReferenceTarget {
-    // If there's no reference path, we can't resolve anything
-    if reference_path.is_empty() {
-        return ReferenceTarget::Unresolved();
-    }
-
-    let resolved_segments: Vec<KotlinTargetResolution> = Vec::new();
-    let current_scope = Scope::from(closest_scope);
-
-    // Try to resolve each segment of the reference path
-    for segment in reference_path {
-        let symbol = symbols.lookup(segment, &current_scope);
-
-        // If we can't find the symbol, we can't resolve anything. Stop here.
-        if symbol.is_none() {
-            break;
-        }
-
-        let symbol = symbol.unwrap();
-    }
-
-    todo!()
-}
-
 fn resolve_reference_target(
     reference_path: &[String],
     closest_scope: Option<KotlinFqn>,
     symbols: &KotlinSymbolTable,
 ) -> KotlinReferenceTarget {
-    // If there's no reference path, we can't resolve anything
     if reference_path.is_empty() {
         return ReferenceTarget::Unresolved();
     }
 
-    // Use the closest scope, or create a minimal root scope if none provided
-    let starting_scope = Scope::from(closest_scope);
+    let mut current_scope = Scope::from(closest_scope);
+    let mut resolved_segments = Vec::new();
 
-    // Try to resolve each segment of the reference path
-    let mut resolved_segments: Vec<KotlinTargetResolution> = Vec::new();
-    let mut current_scope = starting_scope;
+    for segment in reference_path {
+        let found_symbols = resolve_segment_symbols(segment, &current_scope, symbols);
 
-    for (i, segment_name) in reference_path.iter().enumerate() {
-        if let Some(symbol) = symbols.lookup(segment_name, &current_scope) {
-            // Store the resolved symbol for this segment
-            match &symbol.read(|data| data.resolved_type.clone()) {
-                KotlinSymbolType::Definition(def_info) => {
-                    resolved_segments.push(KotlinTargetResolution::Definition(def_info.clone()));
+        match found_symbols.len() {
+            0 => break, // Cannot resolve this segment, stop
+            1 => {
+                let symbol = found_symbols[0];
+                resolved_segments.push(symbol);
 
-                    // Search the next segment in the definition's scope.
-                    current_scope = Scope::from(def_info.fqn.clone().unwrap());
-                }
-                KotlinSymbolType::Import(import_info) => {
-                    resolved_segments
-                        .push(KotlinTargetResolution::ImportedSymbol(import_info.clone()));
-                }
-                _ => {
-                    if i == 0 {
-                        // If we can't resolve the first segment, it's completely unresolved
-                        return ReferenceTarget::Unresolved();
-                    } else {
-                        // If we resolved some segments but not this one, it's ambiguous
-                        return ReferenceTarget::Ambiguous(resolved_segments);
-                    }
+                // Update scope for next iteration
+                if let Some(fqn) = &symbol.fqn {
+                    current_scope = Scope::Fqn(fqn.clone());
                 }
             }
-        } else if i == 0 {
-            // If we can't resolve the first segment, it's completely unresolved
-            return ReferenceTarget::Unresolved();
-        } else {
-            // If we resolved some segments but not this one, it's ambiguous
-            return ReferenceTarget::Ambiguous(resolved_segments);
+            _ => {
+                // Ambiguous - multiple symbols found
+                let targets = found_symbols
+                    .into_iter()
+                    .map(symbol_to_target_resolution)
+                    .collect();
+
+                return ReferenceTarget::Ambiguous(targets);
+            }
         }
     }
 
-    // If we successfully resolved all segments, return the final resolved target
-    if let Some(final_resolution) = resolved_segments.last() {
-        ReferenceTarget::Resolved(final_resolution.clone())
-    } else {
-        // This shouldn't happen if reference_path is not empty, but handle it gracefully
-        ReferenceTarget::Unresolved()
+    // Return result based on resolution status
+    match resolved_segments.len() {
+        0 => ReferenceTarget::Unresolved(),
+        1 => ReferenceTarget::Resolved(symbol_to_target_resolution(resolved_segments[0])),
+        _ => {
+            // Multiple segments resolved - return the last one
+            let last_symbol = resolved_segments.last().unwrap();
+            ReferenceTarget::Resolved(symbol_to_target_resolution(last_symbol))
+        }
+    }
+}
+
+/// Resolves all possible symbols for a given segment in the current scope
+fn resolve_segment_symbols<'a>(
+    segment: &str,
+    current_scope: &Scope,
+    symbols: &'a KotlinSymbolTable,
+) -> Vec<&'a KotlinSymbol> {
+    let mut found_symbols = Vec::new();
+
+    // Use the comprehensive resolve_symbol function for all segments
+    if let Some(symbol) = resolve_symbol(segment, current_scope, symbols) {
+        found_symbols.push(symbol);
+    }
+
+    found_symbols
+}
+
+/// Resolves a symbol by searching through the scope hierarchy, including super types and extension types
+fn resolve_symbol<'a>(
+    name: &str,
+    current_scope: &Scope,
+    symbols: &'a KotlinSymbolTable,
+) -> Option<&'a KotlinSymbol> {
+    // Check current scope
+    if let Some(symbol) = symbols.lookup(name, current_scope) {
+        return Some(symbol);
+    }
+
+    // Check parent scope (lexical)
+    if let Some(parent_scope) = current_scope.parent() {
+        if let Some(symbol) = resolve_symbol(name, &parent_scope, symbols) {
+            return Some(symbol);
+        }
+    }
+
+    // If we're in a class scope, check inheritance chain (super types and extension types)
+    if let Scope::Fqn(fqn) = current_scope {
+        if let Some(scope_symbol) = symbols.lookup_by_fqn(fqn) {
+            match &scope_symbol.data {
+                KotlinSymbolData::Class { super_types } => {
+                    // Check super types
+                    for super_type_id in super_types {
+                        if let Some(super_symbol) = symbols.get_symbol(*super_type_id) {
+                            if let Some(super_fqn) = &super_symbol.fqn {
+                                let super_scope = Scope::Fqn(super_fqn.clone());
+                                if let Some(symbol) = resolve_symbol(name, &super_scope, symbols) {
+                                    return Some(symbol);
+                                }
+                            }
+                        }
+                    }
+                }
+                KotlinSymbolData::Function { extension_of, .. } => {
+                    // Check extension type
+                    if let Some(extension_id) = extension_of {
+                        if let Some(extension_symbol) = symbols.get_symbol(*extension_id) {
+                            if let Some(ext_fqn) = &extension_symbol.fqn {
+                                let ext_scope = Scope::Fqn(ext_fqn.clone());
+                                if let Some(symbol) = resolve_symbol(name, &ext_scope, symbols) {
+                                    return Some(symbol);
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {} // Other symbol types don't have inheritance/extension relationships
+            }
+        }
+    }
+
+    None
+}
+
+fn symbol_to_target_resolution(symbol: &KotlinSymbol) -> KotlinTargetResolution {
+    match &symbol.origin {
+        KotlinSymbolOrigin::Definition { definition_info } => {
+            KotlinTargetResolution::Definition(definition_info.clone())
+        }
+        KotlinSymbolOrigin::Import { import_info, .. } => {
+            // Create a basic imported symbol info for compatibility
+            // This is a simplified version - in a real implementation you'd want to store more details
+            KotlinTargetResolution::ImportedSymbol(import_info.clone())
+        }
+        _ => panic!("Expected Definition or Import origin for symbol"),
     }
 }
 
@@ -202,8 +261,12 @@ fn resolve_reference_target(
 fn collect_navigation_path(node: &AstNode, path_segments: &mut Vec<String>) {
     for child in node.children() {
         match child.kind().as_ref() {
-            "simple_identifier" => path_segments.push(child.text().to_string()),
+            "simple_identifier" => {
+                path_segments.push(child.text().to_string());
+            }
             "navigation_expression" => collect_navigation_path(&child, path_segments),
+            "call_expression" => collect_navigation_path(&child, path_segments),
+            "call_suffix" => collect_navigation_path(&child, path_segments),
             _ => collect_navigation_path_from_grandchildren(&child, path_segments),
         }
     }
@@ -213,8 +276,12 @@ fn collect_navigation_path(node: &AstNode, path_segments: &mut Vec<String>) {
 fn collect_navigation_path_from_grandchildren(node: &AstNode, path_segments: &mut Vec<String>) {
     for grandchild in node.children() {
         match grandchild.kind().as_ref() {
-            "simple_identifier" => path_segments.push(grandchild.text().to_string()),
+            "simple_identifier" => {
+                path_segments.push(grandchild.text().to_string());
+            }
             "navigation_expression" => collect_navigation_path(&grandchild, path_segments),
+            "call_expression" => collect_navigation_path(&grandchild, path_segments),
+            "call_suffix" => collect_navigation_path(&grandchild, path_segments),
             _ => {} // Continue to other children
         }
     }
@@ -357,11 +424,16 @@ mod tests {
     #[test]
     fn test_reference_extraction_runs() {
         let code = r#"
-            class MyOtherClass(val myProperty)
-            data class MyDataClass(val otherClass: MyOtherClass)
-            
-            fun main(dataClass: MyDataClass) {
-                println(dataClass.otherClass.myProperty)
+            interface MyInterface {
+                fun myInterfaceMethod(): Int = 1
+            }
+
+            class MyOtherClass(val myProperty) : MyInterface {
+                class DeeplyNestedClass {
+                    fun myMethod() {
+                        println(myInterfaceMethod())
+                    }
+                }
             }
         "#;
 
@@ -383,3 +455,7 @@ mod tests {
         pretty_print_references(&references);
     }
 }
+
+// TODO: Fix the partial resolution garbage .
+// It should fully resolve.
+// Fix the fact that the first segment is not resolved as a reference.
