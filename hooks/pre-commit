@@ -12,7 +12,7 @@ fi
 
 # Run clippy and fix warnings
 echo "Running clippy and fixing warnings..."
-cargo clippy --fix --allow-dirty -- -D warnings
+mise run fix-all
 if [ $? -ne 0 ]; then
     echo "❌ Clippy check failed. Please fix the remaining warnings before committing."
     exit 1
