@@ -321,7 +321,7 @@ comment-benchmark-reports:
       artifacts: false # We don't need artifacts from this job, just that it succeeded
     - job: rust-flamegraph-benchmarks
       artifacts: false # We don't need artifacts from this job, just that it succeeded
-    - job: pages
+    - job: benchmark-pages
       artifacts: false # We don't need artifacts from this job, just that it succeeded
   rules:
     - if: '$CI_MERGE_REQUEST_IID && $GITLAB_TOKEN' # Run only on MRs and if GITLAB_TOKEN is set
