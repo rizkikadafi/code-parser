@@ -1,9 +1,6 @@
 use crate::typescript::types::TypeScriptDefinitionInfo;
 use crate::typescript::types::TypeScriptNodeFqnMap;
 
-/// Unified entry point for finding definitions with FQN computation
-/// This function combines DefinitionExtractor functionality with FQN computation
-/// and ensures all meta_vars are captured for each definition
 pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScriptDefinitionInfo> {
     let mut definitions = Vec::new();
     for (_range, (node, fqn)) in js_node_fqn_map.iter() {
@@ -19,42 +16,6 @@ pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScrip
 
     definitions
 }
-
-// /// Extract definition information that combines DefinitionExtractor with FQN computation
-// /// and captures all variables
-// fn extract_definition_info(
-//     match_item: &MatchWithNodes,
-//     js_node_fqn_map: &TypeScriptNodeFqnMap,
-// ) -> Option<TypeScriptDefinitionInfo> {
-//     let env = &match_item.match_info.meta_var_map;
-
-//     // Try each extractor until we find one that matches
-//     for extractor in DEFINITION_EXTRACTORS.iter() {
-//         if let Some(name) = (extractor.extractor)(env) {
-//             // Try to find FQN for this definition
-//             let env_var_name = extractor.definition_type.as_env_var();
-//             let fqn = if let Some(env_node) = env.get(env_var_name) {
-//                 let range = Range::new(
-//                     Position::new(env_node.range.0, env_node.range.1),
-//                     Position::new(env_node.range.2, env_node.range.3),
-//                     env_node.byte_offset,
-//                 );
-//                 find_typescript_fqn_for_node(&range, js_node_fqn_map)
-//             } else {
-//                 None
-//             };
-
-//             return Some(TypeScriptDefinitionInfo {
-//                 definition_type: extractor.definition_type,
-//                 name,
-//                 fqn,
-//                 range: match_item.match_info.range,
-//             });
-//         }
-//     }
-
-//     None
-// }
 
 #[cfg(test)]
 mod definition_tests {
