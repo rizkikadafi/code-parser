@@ -55,10 +55,14 @@ fn process_node<'a>(
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
 ) -> Option<TypeScriptFqnPart> {
     let node_kind = node.kind();
+    let def_type = TypeScriptDefinitionType::from_node_kind(node_kind.as_ref());
+    // Will return None if the node kind is not a definition type
+    def_type?;
+    let def_type = def_type.unwrap();
 
-    match node_kind.as_ref() {
+    match def_type {
         // Handle anonymous classes with a name assignment E.g with `const foo = class {}`
-        "class" => {
+        TypeScriptDefinitionType::NamedClassExpression => {
             if let Some(parent) = node.parent() {
                 let parent_kind = parent.kind();
                 let name_node = if parent_kind == "variable_declarator"
@@ -70,8 +74,6 @@ fn process_node<'a>(
                 };
 
                 if let Some(name_node) = name_node {
-                    let def_type =
-                        TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                     return handle_named_declaration(
                         &name_node,
                         &node,
@@ -84,16 +86,14 @@ fn process_node<'a>(
         }
 
         // Handle named declarations E.g with `* {}`
-        "class_declaration"
-        | "function_declaration"
-        | "generator_function_declaration"
-        | "enum_declaration" => {
+        TypeScriptDefinitionType::Class
+        | TypeScriptDefinitionType::Function
+        | TypeScriptDefinitionType::NamedGeneratorFunctionDeclaration
+        | TypeScriptDefinitionType::Enum => {
             if let Some(name_node) = node.field("name") {
                 // if name_node.kind() == "computed_property_name" {
                 //     return None;
                 // }
-                let def_type =
-                    TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 return handle_named_declaration(
                     &name_node,
                     &node,
@@ -105,7 +105,7 @@ fn process_node<'a>(
         }
 
         // Only capture methods that are inside a class body, not object literals
-        "method_definition" => {
+        TypeScriptDefinitionType::Method => {
             if let Some(name_node) = node.field("name") {
                 if let Some(parent) = node.parent() {
                     if let Some(grandparent) = parent.parent() {
@@ -113,9 +113,6 @@ fn process_node<'a>(
                         if parent.kind() == "class_body"
                             && grandparent.kind() == "class_declaration"
                         {
-                            let def_type =
-                                TypeScriptDefinitionType::from_node_kind(node_kind.as_ref())
-                                    .unwrap();
                             return handle_named_declaration(
                                 &name_node,
                                 &node,
@@ -130,7 +127,9 @@ fn process_node<'a>(
         }
 
         // Handle anonymous declarations with a name assignment E.g with `() => {}`
-        "arrow_function" | "function_expression" | "generator_function" => {
+        TypeScriptDefinitionType::NamedArrowFunction
+        | TypeScriptDefinitionType::NamedFunctionExpression
+        | TypeScriptDefinitionType::NamedGeneratorFunctionExpression => {
             if let Some(parent) = node.parent() {
                 let parent_kind = parent.kind();
                 let name_node = if parent_kind == "variable_declarator"
@@ -141,8 +140,6 @@ fn process_node<'a>(
                     None
                 };
                 if let Some(name_node) = name_node {
-                    let def_type =
-                        TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                     return handle_named_declaration(
                         &name_node,
                         &parent,
@@ -155,10 +152,10 @@ fn process_node<'a>(
         }
 
         // Capture type declarations
-        "type_alias_declaration" | "interface_declaration" | "internal_module" => {
+        TypeScriptDefinitionType::Type
+        | TypeScriptDefinitionType::Interface
+        | TypeScriptDefinitionType::Namespace => {
             if let Some(name_node) = node.field("name") {
-                let def_type =
-                    TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 return handle_named_declaration(
                     &name_node,
                     &node,

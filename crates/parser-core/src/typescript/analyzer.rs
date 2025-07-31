@@ -277,9 +277,22 @@ mod tests {
         print_definitions(&named_generator_functions);
         assert_eq!(
             named_generator_functions.len(),
-            3,
-            "Should find 3 named generator functions"
+            1,
+            "Should find 1 named generator function"
         );
+
+        let named_generator_func_decls = result
+            .definitions_of_type(&TypeScriptDefinitionType::NamedGeneratorFunctionDeclaration);
+        println!(
+            "Named Generator Function Declarations: {:?}",
+            named_generator_func_decls.len()
+        );
+        assert_eq!(
+            named_generator_func_decls.len(),
+            2,
+            "Should find 2 named generator function declarations"
+        );
+        print_definitions(&named_generator_func_decls);
 
         // EXTRA: Test getters and setters
         let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
@@ -293,7 +306,7 @@ mod tests {
             .map(|def| def.definition_type)
             .collect::<std::collections::HashSet<_>>();
         println!("Unique Types: {:?}", unique_types.len());
-        assert_eq!(unique_types.len(), 6, "Should find 6 unique types");
+        assert_eq!(unique_types.len(), 7, "Should find 7 unique types");
         println!("Unique Types: {unique_types:?}");
 
         Ok(())
