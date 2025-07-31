@@ -114,12 +114,6 @@ impl SplitCodeChunker {
                         *root.lang(),
                     )?;
 
-                    for c in target.iter_mut().skip(n) {
-                        c.start_byte += start_split.position;
-                        c.end_byte += start_split.position;
-                        c.language = support_lang_to_str(*root.lang());
-                    }
-
                     start_split = split.clone();
                     last_split = split;
                     continue;
@@ -188,11 +182,8 @@ impl SplitCodeChunker {
             &File {
                 source_code: &file.source_code[start_byte..end_byte],
                 file_path: file.file_path,
-                start_byte: start_split.position,
-                end_byte: file.source_code.len(),
-                content: &file.source_code[start_split.position..file.source_code.len()],
-                language: support_lang_to_str(*root.lang()),
-            };
+            },
+        )?;
 
         for c in target.iter_mut().skip(n) {
             c.start_byte += start_byte;
