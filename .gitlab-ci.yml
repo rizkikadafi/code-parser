@@ -91,7 +91,7 @@ rust-build:
 # This allows Go users to `go get` the bindings without requiring Rust installation
 
 # Template for Linux compilation jobs (runs on Linux runners)
-.linux-build-template:
+.build-template:
   stage: build
   extends: .rust-job-template
   before_script:
@@ -106,32 +106,15 @@ rust-build:
       - artifacts/
       - crates/parser-c-bindings/target/include
     expire_in: 1 hour
-
-# Template for macOS native builds (runs on macOS M1 runners)
-# Note: We use native macOS runners instead of cross-compilation to avoid 
-# macOS SDK and toolchain complexity when building tree-sitter C dependencies
-.macos-build-template:
-  stage: build
-  tags:
-    - saas-macos-medium-m1
-  image: macos-14-xcode-15
-  needs: []
-  script:
-    - cargo build --release -p parser-c-bindings
-    - mkdir -p artifacts/$PLATFORM_DIR
-    - cp target/release/libparser_c_bindings.a artifacts/$PLATFORM_DIR/
-    - cp crates/parser-c-bindings/target/include/parser-c-bindings.h artifacts/
-  artifacts:
-    paths:
-      - artifacts/
-    expire_in: 1 hour
   rules:
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event' # TODO Remove before merging
 
 # Native Linux x86_64 build (no cross-compilation needed)
 build:linux-amd64:
   extends: .linux-build-template
+  tags:
+    - saas-linux-large-amd64
   variables:
     RUST_TARGET: "x86_64-unknown-linux-gnu"
     PLATFORM_DIR: "linux_amd64"
@@ -139,62 +122,33 @@ build:linux-amd64:
 # Native Linux ARM64 build (no cross-compilation needed)
 # Uses ARM64 runners for native ARM64 compilation
 build:linux-arm64:
-  stage: build
-  extends: .rust-job-template
+  extends: .linux-build-template
   tags:
     - saas-linux-large-arm64
-  script:
-    - cargo build --release -p parser-c-bindings
-    - mkdir -p artifacts/$PLATFORM_DIR
-    - cp target/release/libparser_c_bindings.a artifacts/$PLATFORM_DIR/
-    - cp crates/parser-c-bindings/target/include/parser-c-bindings.h artifacts/
-  artifacts:
-    paths:
-      - artifacts/
-    expire_in: 1 hour
   variables:
+    RUST_TARGET: "aarch64-unknown-linux-gnu"
     PLATFORM_DIR: "linux_arm64"
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # Cross-compile from macOS ARM64 to macOS x86_64 (Intel)
 # Uses macOS runners to avoid Linux-to-macOS cross-compilation complexity
 build:darwin-amd64:
-  extends: .macos-build-template
-  before_script:
-    - rustup target add x86_64-apple-darwin
-  script:
-    - cargo build --release --target x86_64-apple-darwin -p parser-c-bindings
-    - mkdir -p artifacts/$PLATFORM_DIR
-    - cp target/x86_64-apple-darwin/release/libparser_c_bindings.a artifacts/$PLATFORM_DIR/
-    - cp crates/parser-c-bindings/target/include/parser-c-bindings.h artifacts/
+  extends: .build-template
+  tags:
+    - saas-macos-medium-m1
+  image: macos-14-xcode-15
   variables:
+    RUST_TARGET: "x86_64-apple-darwin"
     PLATFORM_DIR: "darwin_amd64"
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # Native macOS ARM64 build (no cross-compilation needed)
 # Uses macOS M1 runners for native ARM64 compilation
 build:darwin-arm64:
-  stage: build
+  extends: .build-template
   tags:
     - saas-macos-medium-m1
   image: macos-14-xcode-15
-  needs: []
-  script:
-    - cargo build --release -p parser-c-bindings
-    - mkdir -p artifacts/$PLATFORM_DIR
-    - cp target/release/libparser_c_bindings.a artifacts/$PLATFORM_DIR/
-    - cp crates/parser-c-bindings/target/include/parser-c-bindings.h artifacts/
-  artifacts:
-    paths:
-      - artifacts/
-    expire_in: 1 hour
-  only:
-    - main
-    - merge_requests
   variables:
-    CARGO_HOME: ${CI_PROJECT_DIR}/.cargo
+    RUST_TARGET: "aarch64-apple-darwin"
     PLATFORM_DIR: "darwin_arm64"
 
 .go-job-template:
