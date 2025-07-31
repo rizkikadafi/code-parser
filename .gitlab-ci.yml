@@ -154,6 +154,8 @@ build:linux-arm64:
     expire_in: 1 hour
   variables:
     PLATFORM_DIR: "linux_arm64"
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # Cross-compile from macOS ARM64 to macOS x86_64 (Intel)
 # Uses macOS runners to avoid Linux-to-macOS cross-compilation complexity
@@ -168,6 +170,8 @@ build:darwin-amd64:
     - cp crates/parser-c-bindings/target/include/parser-c-bindings.h artifacts/
   variables:
     PLATFORM_DIR: "darwin_amd64"
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # Native macOS ARM64 build (no cross-compilation needed)
 # Uses macOS M1 runners for native ARM64 compilation
