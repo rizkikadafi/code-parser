@@ -114,7 +114,9 @@ impl TypeScriptDefinitionType {
             "class_declaration" => Some(TypeScriptDefinitionType::Class),
             "method_definition" => Some(TypeScriptDefinitionType::Method),
             "function_declaration" => Some(TypeScriptDefinitionType::Function),
-            "generator_function_declaration" => Some(TypeScriptDefinitionType::Function),
+            "generator_function_declaration" => {
+                Some(TypeScriptDefinitionType::NamedGeneratorFunctionExpression)
+            }
             "arrow_function" => Some(TypeScriptDefinitionType::NamedArrowFunction),
             "function_expression" => Some(TypeScriptDefinitionType::NamedFunctionExpression),
             "generator_function" => {

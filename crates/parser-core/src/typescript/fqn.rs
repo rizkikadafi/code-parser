@@ -90,6 +90,9 @@ fn process_node<'a>(
         | "generator_function_declaration"
         | "enum_declaration" => {
             if let Some(name_node) = node.field("name") {
+                // if name_node.kind() == "computed_property_name" {
+                //     return None;
+                // }
                 let def_type =
                     TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                 return handle_named_declaration(
@@ -118,7 +121,7 @@ fn process_node<'a>(
                         TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
                     return handle_named_declaration(
                         &name_node,
-                        &node,
+                        &parent,
                         def_type,
                         current_scope,
                         node_fqn_map,
@@ -142,39 +145,59 @@ fn process_node<'a>(
             }
         }
 
-        // Handle variable declarator for named call expressions
-        "variable_declarator" => {
-            // Check if the value is a call_expression
-            if let Some(value_node) = node.field("value") {
-                if value_node.kind().as_ref() == "call_expression" {
-                    // Get the variable name
-                    if let Some(name_node) = node.field("name") {
-                        let var_name = name_node.text();
-                        let mut fqn_parts = current_scope.to_owned();
-                        let new_part = TypeScriptFqnPart::new(
-                            TypeScriptDefinitionType::NamedCallExpression,
-                            var_name.to_string(),
-                            node_to_range(&name_node),
+        "pair" => {
+            // Handle object properties like { methodName: function() {} } or { methodName() {} }
+            if let Some(key_node) = node.field("key") {
+                if let Some(value_node) = node.field("value") {
+                    let value_kind = value_node.kind();
+                    
+                    // Handle arrow functions, function expressions, and method definitions as object properties
+                    if matches!(value_kind.as_ref(), "arrow_function" | "function_expression" | "generator_function") {
+                        let def_type = TypeScriptDefinitionType::from_node_kind(value_kind.as_ref()).unwrap();
+                        return handle_named_declaration(
+                            &key_node,
+                            &node, // Use the pair node for full range
+                            def_type,
+                            current_scope,
+                            node_fqn_map,
                         );
-                        fqn_parts.push(new_part);
-                        let name_range = node_to_range(&name_node);
-                        let fqn = TypeScriptFqn::new(fqn_parts);
-                        node_fqn_map.insert(name_range, (name_node.clone(), fqn));
                     }
                 }
             }
         }
 
-        // FIXME: capture scope for imports properly
-        "import_statement"
-        | "shorthand_property_identifier_pattern"
-        | "pair_pattern"
-        | "await_expression" => {
-            let fqn_parts = current_scope.clone();
-            let fqn = TypeScriptFqn::new(fqn_parts);
-            node_fqn_map.insert(node_to_range(&node), (node.clone(), fqn));
-        }
+        // // Handle variable declarator for named call expressions
+        // "variable_declarator" => {
+        //     // Check if the value is a call_expression
+        //     if let Some(value_node) = node.field("value") {
+        //         if value_node.kind().as_ref() == "call_expression" {
+        //             // Get the variable name
+        //             if let Some(name_node) = node.field("name") {
+        //                 let var_name = name_node.text();
+        //                 let mut fqn_parts = current_scope.to_owned();
+        //                 let new_part = TypeScriptFqnPart::new(
+        //                     TypeScriptDefinitionType::NamedCallExpression,
+        //                     var_name.to_string(),
+        //                     node_to_range(&name_node),
+        //                 );
+        //                 fqn_parts.push(new_part);
+        //                 let name_range = node_to_range(&name_node);
+        //                 let fqn = TypeScriptFqn::new(fqn_parts);
+        //                 node_fqn_map.insert(name_range, (name_node.clone(), fqn));
+        //             }
+        //         }
+        //     }
+        // }
 
+        // // FIXME: capture scope for imports properly
+        // "import_statement"
+        // | "shorthand_property_identifier_pattern"
+        // | "pair_pattern"
+        // | "await_expression" => {
+        //     let fqn_parts = current_scope.clone();
+        //     let fqn = TypeScriptFqn::new(fqn_parts);
+        //     node_fqn_map.insert(node_to_range(&node), (node.clone(), fqn));
+        // }
         _ => {}
     }
 
