@@ -291,7 +291,7 @@ rust-flamegraph-benchmarks:
     paths:
       - target/flamegraphs
 
-pages:
+benchmark-pages:
   stage: bench
   extends: .rust-job-template
   script:
