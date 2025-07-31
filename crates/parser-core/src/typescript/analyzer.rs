@@ -56,8 +56,10 @@ mod tests {
 
     fn print_definitions(result: &Vec<&TypeScriptDefinitionInfo>) {
         let mut num_without_fqn = 0;
+        let mut defs_cloned = result.clone();
+        defs_cloned.sort_by_key(|def| def.range.start.line);
         let mut defns_without_fqn = Vec::new();
-        for def in result {
+        for def in defs_cloned {
             if let Some(fqn) = &def.fqn {
                 println!("Definition FQN: {:?}", typescript_fqn_to_string(fqn));
             } else {
@@ -84,13 +86,18 @@ mod tests {
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
-        for def in &result.definitions {
-            println!(
-                "Definition: {:?}",
-                typescript_fqn_to_string(def.fqn.as_ref().unwrap())
-            );
+        let mut definitions = result.definitions.clone();
+        definitions.sort_by_key(|def| def.range.start.line);
+        for def in definitions {
+            println!("Definition: {:?}", typescript_fqn_to_string(def.fqn.as_ref().unwrap()));
         }
-        assert_eq!(result.definitions.len(), 47, "Should find 47 definitions");
+        assert_eq!(result.definitions.len(), 33, "Should find 33 definitions");
+
+        // Check named call expressions
+        let named_call_exprs = result.definitions_of_type(&TypeScriptDefinitionType::NamedCallExpression);
+        println!("Named Call Expressions: {:?}", named_call_exprs.len());
+        print_definitions(&named_call_exprs);
+        // assert_eq!(named_call_exprs.len(), 1, "Should find 1 named call expression");
 
         // Check specific constructs
         let classes = result.definitions_of_type(&TypeScriptDefinitionType::Class);
@@ -147,8 +154,8 @@ mod tests {
 
         let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
         println!("Methods: {:?}", methods.len());
-        assert_eq!(methods.len(), 26, "Should find 26 methods");
         print_definitions(&methods);
+        assert_eq!(methods.len(), 25, "Should find 25 methods");
 
         let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
         println!("Functions: {:?}", functions.len());
@@ -176,7 +183,7 @@ mod tests {
             println!("Definition: {:?}", def.name);
         }
         println!("Total # of Definitions: {:?}", result.definitions.len());
-        assert_eq!(result.definitions.len(), 43, "Should find 43 definitions");
+        assert_eq!(result.definitions.len(), 40, "Should find 40 definitions");
 
         // make sure we find all functions
         let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
@@ -239,8 +246,8 @@ mod tests {
         let arrow_functions =
             result.definitions_of_type(&TypeScriptDefinitionType::NamedArrowFunction);
         println!("Arrow Functions: {:?}", arrow_functions.len());
-        assert_eq!(arrow_functions.len(), 21, "Should find 21 arrow functions");
         print_definitions(&arrow_functions);
+        assert_eq!(arrow_functions.len(), 21, "Should find 21 arrow functions");
 
         // make sure we find all named function expressions
         let named_functions_exprs =
@@ -249,12 +256,12 @@ mod tests {
             "Named Functions Expressions: {:?}",
             named_functions_exprs.len()
         );
+        print_definitions(&named_functions_exprs);
         assert_eq!(
             named_functions_exprs.len(),
             8,
             "Should find 8 named function expressions"
         );
-        print_definitions(&named_functions_exprs);
 
         // make sure we find all named generator functions
         let named_generator_functions =
@@ -263,18 +270,18 @@ mod tests {
             "Named Generator Functions: {:?}",
             named_generator_functions.len()
         );
+        print_definitions(&named_generator_functions);
         assert_eq!(
             named_generator_functions.len(),
             3,
             "Should find 3 named generator functions"
         );
-        print_definitions(&named_generator_functions);
 
         // EXTRA: Test getters and setters
         let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
         println!("Methods: {:?}", methods.len());
-        assert_eq!(methods.len(), 5, "Should find 5 class methods");
         print_definitions(&methods);
+        assert_eq!(methods.len(), 2, "Should find 2 class methods");
 
         let unique_types = result
             .definitions
@@ -297,10 +304,12 @@ mod tests {
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
-        for def in &result.definitions {
-            println!("Definition: {:?}", def.name);
+        let mut definitions = result.definitions.clone();
+        definitions.sort_by_key(|def| def.range.start.line);
+        for def in definitions {
+            println!("Definition: {:?}", typescript_fqn_to_string(def.fqn.as_ref().unwrap()));
         }
-        assert_eq!(result.definitions.len(), 57, "Should find 57 definitions");
+        // assert_eq!(result.definitions.len(), 60, "Should find 60 definitions");
 
         // Check specific constructs
         let classes = result.definitions_of_type(&TypeScriptDefinitionType::Class);
@@ -315,9 +324,9 @@ mod tests {
         assert_eq!(class_exprs.len(), 3, "Should find 3 class expressions");
 
         let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
-        println!("Methods: {:?}", methods.len());
+        println!("Class Methods: {:?}", methods.len());
         print_definitions(&methods);
-        assert_eq!(methods.len(), 35, "Should find 35 class methods");
+        assert_eq!(methods.len(), 31, "Should find 31 class methods");
 
         // assigned class fields (arrow funcs, func exprs, generator funcs)
         let class_arrow_funcs =

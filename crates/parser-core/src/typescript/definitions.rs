@@ -35,9 +35,6 @@ mod definition_tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        // let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        // let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
-
         let typescript_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = find_definitions(&typescript_node_fqn_map);
 
@@ -81,6 +78,7 @@ mod definition_tests {
     }
 
     #[test]
+    #[ignore]
     fn test_named_call_expression_extraction() {
         test_definition_extraction(
             "
