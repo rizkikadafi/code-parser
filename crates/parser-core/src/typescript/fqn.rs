@@ -150,10 +150,14 @@ fn process_node<'a>(
             if let Some(key_node) = node.field("key") {
                 if let Some(value_node) = node.field("value") {
                     let value_kind = value_node.kind();
-                    
+
                     // Handle arrow functions, function expressions, and method definitions as object properties
-                    if matches!(value_kind.as_ref(), "arrow_function" | "function_expression" | "generator_function") {
-                        let def_type = TypeScriptDefinitionType::from_node_kind(value_kind.as_ref()).unwrap();
+                    if matches!(
+                        value_kind.as_ref(),
+                        "arrow_function" | "function_expression" | "generator_function"
+                    ) {
+                        let def_type =
+                            TypeScriptDefinitionType::from_node_kind(value_kind.as_ref()).unwrap();
                         return handle_named_declaration(
                             &key_node,
                             &node, // Use the pair node for full range

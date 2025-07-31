@@ -85,7 +85,10 @@ mod tests {
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
         for def in &result.definitions {
-            println!("Definition: {:?}", typescript_fqn_to_string(def.fqn.as_ref().unwrap()));
+            println!(
+                "Definition: {:?}",
+                typescript_fqn_to_string(def.fqn.as_ref().unwrap())
+            );
         }
         assert_eq!(result.definitions.len(), 47, "Should find 47 definitions");
 
