@@ -8,8 +8,9 @@ use crate::{
             types::{KotlinSymbol, KotlinSymbolData, KotlinSymbolOrigin},
         },
         types::{
-            KotlinExpressionPartType, KotlinFqn, KotlinNodeFqnMap, KotlinReferenceInfo,
-            KotlinReferenceTarget, KotlinReferenceType, KotlinTargetResolution,
+            KotlinExpression, KotlinExpressionPart, KotlinExpressionPartType, KotlinFqn,
+            KotlinNodeFqnMap, KotlinReferenceInfo, KotlinReferenceTarget, KotlinReferenceType,
+            KotlinTargetResolution,
         },
     },
     references::ReferenceTarget,
@@ -110,14 +111,32 @@ fn resolve_reference_target(
                 let symbol = found_symbols[0];
 
                 if symbol.origin.is_unknown() {
-                    return ReferenceTarget::Unresolved();
+                    // Allow parameters with unknown origins to continue, as they have valid type information
+                    if !symbol.data.is_parameter() {
+                        return ReferenceTarget::Unresolved();
+                    }
                 }
 
                 resolved_segments.push(symbol);
 
                 // Update scope for next iteration
-                if let Some(fqn) = &symbol.fqn {
-                    current_scope = Scope::Fqn(fqn.clone());
+                // For properties/variables, use their type's scope instead of their own scope
+                match &symbol.data {
+                    KotlinSymbolData::Property { type_ref, .. }
+                    | KotlinSymbolData::Parameter { type_ref, .. } => {
+                        // Look up the type symbol and use its scope
+                        if let Some(type_symbol) = symbols.get_symbol(*type_ref) {
+                            if let Some(type_fqn) = &type_symbol.fqn {
+                                current_scope = Scope::Fqn(type_fqn.clone());
+                            }
+                        }
+                    }
+                    _ => {
+                        // For other symbol types, use their own FQN
+                        if let Some(fqn) = &symbol.fqn {
+                            current_scope = Scope::Fqn(fqn.clone());
+                        }
+                    }
                 }
             }
             _ => {
@@ -136,11 +155,41 @@ fn resolve_reference_target(
     // Return result based on resolution status
     match resolved_segments.len() {
         0 => ReferenceTarget::Unresolved(),
-        1 => ReferenceTarget::Resolved(symbol_to_target_resolution(resolved_segments[0])),
-        _ => {
-            // Return the last segment as the resolved target
+        len if len == reference_path.len() => {
+            // All segments resolved - return the last one as fully resolved
             let last_segment = resolved_segments.last().unwrap();
             ReferenceTarget::Resolved(symbol_to_target_resolution(last_segment))
+        }
+        _ => {
+            // Partial resolution - some segments resolved, some not
+            let mut expression_parts = Vec::new();
+
+            // Add resolved parts
+            for (i, symbol) in resolved_segments.iter().enumerate() {
+                let segment = &reference_path[i];
+                expression_parts.push(KotlinExpressionPart {
+                    name: segment.0.clone(),
+                    part_type: segment.1,
+                    target: Some(ReferenceTarget::Resolved(symbol_to_target_resolution(
+                        symbol,
+                    ))),
+                });
+            }
+
+            // Add unresolved parts
+            for segment in &reference_path[resolved_segments.len()..] {
+                expression_parts.push(KotlinExpressionPart {
+                    name: segment.0.clone(),
+                    part_type: segment.1,
+                    target: Some(ReferenceTarget::Unresolved()),
+                });
+            }
+
+            ReferenceTarget::Resolved(KotlinTargetResolution::PartialResolution(
+                KotlinExpression {
+                    parts: expression_parts,
+                },
+            ))
         }
     }
 }
@@ -167,7 +216,7 @@ fn resolve_symbol<'a>(
     current_scope: &Scope,
     symbols: &'a KotlinSymbolTable,
 ) -> Option<&'a KotlinSymbol> {
-    let (name, part_type) = segment;
+    let (name, _part_type) = segment;
 
     // Check current scope
     if let Some(symbol) = symbols.lookup_strictly_in_scope(name, current_scope) {
@@ -274,10 +323,29 @@ pub fn collect_call_segments(node: &AstNode, segments: &mut Vec<ExpressionSegmen
 fn handle_call_expression(node: &AstNode, segments: &mut Vec<ExpressionSegment>) {
     // First collect the target being called
     if let Some(target) = node.children().next() {
-        collect_call_segments(&target, segments);
+        match target.kind().as_ref() {
+            "simple_identifier" => {
+                // For simple identifiers, add as a call
+                segments.push((target.text().to_string(), KotlinExpressionPartType::Call));
+            }
+            "navigation_expression" => {
+                // For navigation expressions, collect all segments normally
+                // The last segment should be marked as a call instead of identifier
+                collect_call_segments(&target, segments);
 
-        // Add the call itself - find the identifier being called
-        add_call_segment_for_target(&target, segments);
+                // Change the last segment type from Identifier to Call
+                if let Some(last_segment) = segments.last_mut() {
+                    if last_segment.1 == KotlinExpressionPartType::Identifier {
+                        last_segment.1 = KotlinExpressionPartType::Call;
+                    }
+                }
+            }
+            _ => {
+                // For other node types, collect normally and add call segment
+                collect_call_segments(&target, segments);
+                add_call_segment_for_target(&target, segments);
+            }
+        }
     }
 }
 
@@ -388,36 +456,43 @@ fn get_closest_scope(raw_node: &AstNode, node_fqn_map: &KotlinNodeFqnMap) -> Opt
     None
 }
 
-/// Pretty prints references in a tree-like format
+/// Pretty prints references in a clean, human-readable format
 fn pretty_print_references(references: &[KotlinReferenceInfo]) {
-    println!("🔍 Reference Analysis Results");
-    println!("═══════════════════════════════");
+    println!("Reference Analysis Results");
+    println!("==========================");
 
     if references.is_empty() {
-        println!("  📝 No references found");
+        println!("  No references found");
         return;
     }
 
     for (i, reference) in references.iter().enumerate() {
         let is_last = i == references.len() - 1;
-        let prefix = if is_last { "└── " } else { "├── " };
+        let prefix = if is_last { "└─ " } else { "├─ " };
 
-        println!("{}📍 {}", prefix, reference.name);
-
-        let continuation = if is_last { "    " } else { "│   " };
-
-        // Print reference type
         println!(
-            "{}├── 🏷️  Type: {:?}",
-            continuation, reference.reference_type
+            "{}{} ({})",
+            prefix,
+            reference.name,
+            format_reference_type(reference.reference_type)
         );
 
-        // Print target resolution
-        println!("{continuation}└── 🎯 Target:");
-        print_target_resolution(&reference.target, &format!("{continuation}    "));
+        let continuation = if is_last { "   " } else { "│  " };
+        print_target_resolution(&reference.target, continuation);
+
+        if !is_last {
+            println!("│");
+        }
     }
 
-    println!("\n📊 Summary: Found {} reference(s)", references.len());
+    println!("\nSummary: {} reference(s) found", references.len());
+}
+
+fn format_reference_type(ref_type: KotlinReferenceType) -> &'static str {
+    match ref_type {
+        KotlinReferenceType::MethodCall => "method call",
+        KotlinReferenceType::PropertyReference => "property",
+    }
 }
 
 /// Helper to print target resolution with proper indentation
@@ -426,27 +501,22 @@ fn print_target_resolution(target: &KotlinReferenceTarget, indent: &str) {
 
     match target {
         ReferenceTarget::Resolved(resolution) => {
-            println!("{indent}✅ Resolved:");
-            print_resolution_details(resolution, &format!("{indent}  "));
+            print_resolution_details(resolution, indent);
         }
         ReferenceTarget::Ambiguous(resolutions) => {
-            println!(
-                "{}⚠️  Ambiguous ({} possible targets):",
-                indent,
-                resolutions.len()
-            );
+            println!("{}-> AMBIGUOUS ({} targets):", indent, resolutions.len());
             for (i, resolution) in resolutions.iter().enumerate() {
                 let is_last = i == resolutions.len() - 1;
-                let sub_prefix = if is_last { "└── " } else { "├── " };
-                println!("{indent}  {sub_prefix}");
+                let sub_prefix = if is_last { "   └─ " } else { "   ├─ " };
+                println!("{indent}{sub_prefix}");
                 print_resolution_details(
                     resolution,
-                    &format!("{}  {}  ", indent, if is_last { " " } else { "│" }),
+                    &format!("{}   {}", indent, if is_last { "   " } else { "│  " }),
                 );
             }
         }
         ReferenceTarget::Unresolved() => {
-            println!("{indent}❌ Unresolved");
+            println!("{indent}-> UNRESOLVED");
         }
     }
 }
@@ -455,37 +525,63 @@ fn print_target_resolution(target: &KotlinReferenceTarget, indent: &str) {
 fn print_resolution_details(resolution: &KotlinTargetResolution, indent: &str) {
     match resolution {
         KotlinTargetResolution::Definition(def) => {
-            println!("{}🏗️  Definition: {}", indent, def.name);
+            println!(
+                "{}-> DEFINITION: {} ({})",
+                indent,
+                def.name,
+                format_definition_type(def.definition_type)
+            );
             if let Some(fqn) = &def.fqn {
                 let fqn_string: Vec<String> =
                     fqn.iter().map(|part| part.node_name.clone()).collect();
-                println!("{}   📦 FQN: {}", indent, fqn_string.join("::"));
+                println!("{}   at {}", indent, fqn_string.join("::"));
             }
-            println!("{}   🏷️  Type: {:?}", indent, def.definition_type);
         }
         KotlinTargetResolution::ImportedSymbol(import) => {
-            println!("{}📥 Import: {}", indent, import.import_path);
+            println!("{}-> IMPORT: {}", indent, import.import_path);
             if let Some(identifier) = &import.identifier {
                 if let Some(alias) = &identifier.alias {
-                    println!("{}   🏷️  Alias: {} -> {}", indent, alias, identifier.name);
+                    println!("{}   as {} (alias for {})", indent, alias, identifier.name);
                 } else {
-                    println!("{}   🏷️  Name: {}", indent, identifier.name);
+                    println!("{}   name: {}", indent, identifier.name);
                 }
             }
-            println!("{}   📦 Type: {:?}", indent, import.import_type);
         }
         KotlinTargetResolution::PartialResolution(segments) => {
-            println!(
-                "{}🔗 Partial Resolution ({} segments):",
-                indent,
-                segments.parts.len()
-            );
+            println!("{}-> PARTIAL ({} segments):", indent, segments.parts.len());
             for (i, segment) in segments.parts.iter().enumerate() {
                 let is_last = i == segments.parts.len() - 1;
-                let sub_prefix = if is_last { "└── " } else { "├── " };
-                println!("{}  {}{}", indent, sub_prefix, segment.name);
+                let sub_prefix = if is_last { "└─ " } else { "├─ " };
+                let status = if let Some(target) = &segment.target {
+                    match target {
+                        crate::references::ReferenceTarget::Resolved(_) => "✓",
+                        crate::references::ReferenceTarget::Unresolved() => "✗",
+                        crate::references::ReferenceTarget::Ambiguous(_) => "?",
+                    }
+                } else {
+                    "?"
+                };
+                println!("{}   {}{} {}", indent, sub_prefix, segment.name, status);
             }
         }
+    }
+}
+
+fn format_definition_type(def_type: crate::kotlin::types::KotlinDefinitionType) -> &'static str {
+    match def_type {
+        crate::kotlin::types::KotlinDefinitionType::Class => "class",
+        crate::kotlin::types::KotlinDefinitionType::DataClass => "data class",
+        crate::kotlin::types::KotlinDefinitionType::ValueClass => "value class",
+        crate::kotlin::types::KotlinDefinitionType::Interface => "interface",
+        crate::kotlin::types::KotlinDefinitionType::Enum => "enum",
+        crate::kotlin::types::KotlinDefinitionType::EnumEntry => "enum entry",
+        crate::kotlin::types::KotlinDefinitionType::AnnotationClass => "annotation class",
+        crate::kotlin::types::KotlinDefinitionType::Function => "function",
+        crate::kotlin::types::KotlinDefinitionType::Property => "property",
+        crate::kotlin::types::KotlinDefinitionType::CompanionObject => "companion object",
+        crate::kotlin::types::KotlinDefinitionType::Constructor => "constructor",
+        crate::kotlin::types::KotlinDefinitionType::Object => "object",
+        crate::kotlin::types::KotlinDefinitionType::Lambda => "lambda",
     }
 }
 
@@ -502,45 +598,19 @@ mod tests {
     #[test]
     fn test_reference_extraction_runs() {
         let code = r#"
-            // Explicit imports
-import kotlin.collections.List
-import kotlin.collections.MutableMap
-import kotlin.collections.HashMap
-import kotlin.math.PI
-import kotlin.math.sqrt
-import kotlin.random.Random
-import java.time.LocalDate
+            import kotlin.Random.nextInt
 
-/**
- * Data class with explicit types
- */
-data class Person(
-    val id: Long,
-    val name: String,
-    val age: Int,
-    val email: String?
-)
+            interface Base {
+                fun doSomething() = nextInt()
+            }
 
-/**
- * Class with explicit types
- */
-class PersonService {
-    
-    private val storage: MutableMap<Long, Person> = HashMap<Long, Person>()
-    private val random: Random = Random.Default
-    
-    fun save(person: Person): Person {
-        val newId: Long = random.nextLong(1000L, 9999L)
-        val savedPerson: Person = person.copy(id = newId)
-        storage[savedPerson.id] = savedPerson
-        return savedPerson
-    }
-    
-    fun findById(id: Long): Person? {
-        val result: Person? = storage[id]
-        return result
-    }
-}
+            open class Derived : Base
+
+            class DeeplyDerived : Derived()
+
+            fun main(d: DeeplyDerived) {
+                d.doSomething()
+            }
         "#;
 
         println!("Testing reference extraction with code");

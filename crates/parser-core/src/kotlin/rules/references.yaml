@@ -12,6 +12,11 @@ rule:
       pattern: $PROPERTY_REFERENCE
 
     - kind: simple_identifier
+      not:
+        inside:
+          kind: value_argument
+        nthChild: 
+          position: 1
       pattern: $PROPERTY_REFERENCE
   
   inside:

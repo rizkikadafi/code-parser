@@ -73,6 +73,12 @@ pub enum KotlinSymbolData {
     Unknown,
 }
 
+impl KotlinSymbolData {
+    pub fn is_parameter(&self) -> bool {
+        matches!(self, KotlinSymbolData::Parameter { .. })
+    }
+}
+
 impl KotlinSymbol {
     pub fn new(
         name: String,
