@@ -1,4 +1,5 @@
 stages:
+  - lint
   - build
   - test
   - bench
@@ -45,7 +46,7 @@ secret_detection:
     cargo install --git https://gitlab.com/gitlab-org/rust/gitlab-xtasks --tag v${GITLAB_XTASKS_VERSION} --force
 
 danger-review:
-  stage: test
+  stage: lint
   needs: []
   before_script:
     - bundle init
@@ -53,68 +54,47 @@ danger-review:
 
 lint:mr-title:
   image: ${GITLAB_DEPENDENCY_PROXY}node:lts-alpine
-  stage: test
-  needs: []
+  stage: lint
   before_script:
     - npm install -g @commitlint/cli @commitlint/config-conventional
   script:
     - ./scripts/check-mr-title.sh
 
 .rust-job-template:
-  image: ${GITLAB_DEPENDENCY_PROXY}rust:latest
+  image: registry.gitlab.com/gitlab-org/rust/build-images/rust-kuzu:latest
   tags:
     - saas-linux-large-amd64
-  needs: []
   before_script:
     - rustc --version && cargo --version
     - export PATH=$PATH:$CARGO_HOME/bin
-  only:
-    - main
-    - merge_requests
-  variables:
-    CARGO_HOME: ${CI_PROJECT_DIR}/.cargo
-  cache:
-    key:
-      files:
-        - Cargo.toml
-        - Cargo.lock
-    paths:
-      - .cargo/bin
-      - .cargo/registry/index
-      - .cargo/registry/cache
-      - target/debug/deps
-      - target/debug/build
-    policy: pull-push
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
-rust-unit-tests:
-  stage: test
-  script:
-    - RUST_BACKTRACE=1 cargo test -- --nocapture
-  extends: .rust-job-template
-
+# Build used for verification and go tests
 rust-build:
   stage: build
   script:
-    - cargo build --release
+    - cargo build --release --target x86_64-unknown-linux-gnu
+    - mkdir -p artifacts
+  needs: []
   extends: .rust-job-template
   artifacts:
     paths:
-      - target/release
+      - target/x86_64-unknown-linux-gnu/release
       - crates/parser-c-bindings/target/include
     expire_in: 1 hour
 
-# Cross-compilation build jobs for Go bindings static library distribution
+# Build jobs for Go bindings static library distribution
 # These jobs build the parser-c-bindings crate for multiple platforms and architectures
 # The resulting static libraries (.a files) are committed to the repository during release
 # This allows Go users to `go get` the bindings without requiring Rust installation
 
-# Template for Linux cross-compilation jobs (runs on Linux runners)
-.cross-build-template:
+# Template for Linux compilation jobs (runs on Linux runners)
+.linux-build-template:
   stage: build
   extends: .rust-job-template
   before_script:
-    - rustc --version && cargo --version
-    - export PATH=$PATH:$CARGO_HOME/bin
     - rustup target add $RUST_TARGET
   script:
     - cargo build --release --target $RUST_TARGET -p parser-c-bindings
@@ -136,9 +116,6 @@ rust-build:
     - saas-macos-medium-m1
   image: macos-14-xcode-15
   needs: []
-  before_script:
-    - rustc --version && cargo --version
-    - export PATH=$PATH:$CARGO_HOME/bin
   script:
     - cargo build --release -p parser-c-bindings
     - mkdir -p artifacts/$PLATFORM_DIR
@@ -148,34 +125,20 @@ rust-build:
     paths:
       - artifacts/
     expire_in: 1 hour
-  only:
-    - main
-    - merge_requests
-  variables:
-    CARGO_HOME: ${CI_PROJECT_DIR}/.cargo
-  cache:
-    key:
-      files:
-        - Cargo.toml
-        - Cargo.lock
-    paths:
-      - .cargo/bin
-      - .cargo/registry/index
-      - .cargo/registry/cache
-      - target/debug/deps
-      - target/debug/build
-    policy: pull-push
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
 # Native Linux x86_64 build (no cross-compilation needed)
-cross-build-linux-amd64:
-  extends: .cross-build-template
+build:linux-amd64:
+  extends: .linux-build-template
   variables:
     RUST_TARGET: "x86_64-unknown-linux-gnu"
     PLATFORM_DIR: "linux_amd64"
 
 # Native Linux ARM64 build (no cross-compilation needed)
 # Uses ARM64 runners for native ARM64 compilation
-cross-build-linux-arm64:
+build:linux-arm64:
   stage: build
   extends: .rust-job-template
   tags:
@@ -194,11 +157,9 @@ cross-build-linux-arm64:
 
 # Cross-compile from macOS ARM64 to macOS x86_64 (Intel)
 # Uses macOS runners to avoid Linux-to-macOS cross-compilation complexity
-cross-build-darwin-amd64:
+build:darwin-amd64:
   extends: .macos-build-template
   before_script:
-    - rustc --version && cargo --version
-    - export PATH=$PATH:$CARGO_HOME/bin
     - rustup target add x86_64-apple-darwin
   script:
     - cargo build --release --target x86_64-apple-darwin -p parser-c-bindings
@@ -210,15 +171,12 @@ cross-build-darwin-amd64:
 
 # Native macOS ARM64 build (no cross-compilation needed)
 # Uses macOS M1 runners for native ARM64 compilation
-cross-build-darwin-arm64:
+build:darwin-arm64:
   stage: build
   tags:
     - saas-macos-medium-m1
   image: macos-14-xcode-15
   needs: []
-  before_script:
-    - rustc --version && cargo --version
-    - export PATH=$PATH:$CARGO_HOME/bin
   script:
     - cargo build --release -p parser-c-bindings
     - mkdir -p artifacts/$PLATFORM_DIR
@@ -234,18 +192,6 @@ cross-build-darwin-arm64:
   variables:
     CARGO_HOME: ${CI_PROJECT_DIR}/.cargo
     PLATFORM_DIR: "darwin_arm64"
-  cache:
-    key:
-      files:
-        - Cargo.toml
-        - Cargo.lock
-    paths:
-      - .cargo/bin
-      - .cargo/registry/index
-      - .cargo/registry/cache
-      - target/debug/deps
-      - target/debug/build
-    policy: pull-push
 
 .go-job-template:
   image: ${GITLAB_DEPENDENCY_PROXY}golang:latest
@@ -264,48 +210,44 @@ cross-build-darwin-arm64:
 go-unit-tests:
   stage: test
   dependencies:
-    - cross-build-linux-amd64
+    - rust-build
   script:
-    # Copy artifacts to expected development paths for CI
-    # This allows Go CGO directives to find libraries using development paths
-    # instead of hardcoding CI artifact paths in Go source files
-    - mkdir -p target/x86_64-unknown-linux-gnu/release
-    - cp artifacts/linux_amd64/libparser_c_bindings.a target/x86_64-unknown-linux-gnu/release/
-    - mkdir -p crates/parser-c-bindings/target/include
-    - cp artifacts/parser-c-bindings.h crates/parser-c-bindings/target/include/
     - cd bindings/go
     - go test ./...
   extends: .go-job-template
 
 rust-unit-test-report:
   stage: test
-  before_script:
-    - rustup toolchain install nightly
-    - cargo install --root . cargo2junit
+  needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    RUST_BACKTRACE: 1
   script:
-    - cargo +nightly test -- -Z unstable-options --format json --report-time | bin/cargo2junit > report.xml
+    - cargo nextest run --profile ci
   extends: .rust-job-template
   artifacts:
     when: always
     reports:
       junit:
-        - report.xml
+        - target/nextest/ci/junit.xml
 
 lint:rust-fmt-check:
-  stage: test
+  stage: lint
   script:
     - cargo fmt --check
   extends: .rust-job-template
 
 lint:rust-lint-check:
-  stage: test
+  stage: lint
   script:
     - rustup component add clippy
     - cargo clippy --all-targets --all-features -- -D warnings
   extends: .rust-job-template
 
 lint:xtask-version-check:
-  stage: test
+  stage: lint
   script:
     - cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- check-versions
   extends: .rust-job-template
@@ -313,7 +255,7 @@ lint:xtask-version-check:
 lint:xtasks-verify-newlines:
   tags:
     - saas-linux-medium-amd64
-  stage: test
+  stage: lint
   script:
     - *install-gitlab-xtasks
     - gitlab-xtasks lint verify-newlines --file-extensions rs,md,yml,yaml,toml,astro,js,ts,json,mdx,vue,rb,css,mjs --directory .
@@ -326,10 +268,10 @@ publish-release::manual:
   image: registry.gitlab.com/gitlab-org/editor-extensions/build-images/node-codesign:22.14.0
   stage: deploy
   dependencies:
-    - cross-build-linux-amd64
-    - cross-build-linux-arm64
-    - cross-build-darwin-amd64
-    - cross-build-darwin-arm64
+    - build:linux-amd64
+    - build:linux-arm64
+    - build:darwin-amd64
+    - build:darwin-arm64
   variables:
     # Prevent rustup from auto-updating to avoid cross-device link issues in Docker
     RUSTUP_UPDATE_ROOT: "false"
@@ -413,7 +355,7 @@ pages:
       artifacts: true
 
 comment-benchmark-reports:
-  stage: deploy
+  stage: bench
   allow_failure: true
   image: registry.gitlab.com/gitlab-org/cli:v${GLAB_VERSION} # Use an image with glab and jq
   needs:
@@ -435,7 +377,7 @@ comment-benchmark-reports:
     - ./scripts/comment-benchmark-reports.sh
 
 set_milestone:
-  stage: test
+  stage: lint
   allow_failure: true
   image: registry.gitlab.com/gitlab-org/cli:v${GLAB_VERSION}
   rules:
