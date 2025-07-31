@@ -23,8 +23,12 @@ run = "cargo clippy --all -- -D warnings"
 description = "Run clippy lint checks"
 
 [tasks.lint-fix]
-run = "cargo clippy --all -- -D warnings --fix"
+run = "cargo clippy --fix --allow-dirty"
 description = "Run clippy lint checks and fix applicable issues"
+
+[tasks.fix-all]
+run = "cargo fmt && cargo clippy --fix --allow-dirty"
+description = "Fix both formatting and linting issues (dirty)"
 
 [tasks.nextest]
 run = "cargo nextest run"

@@ -1,0 +1,18 @@
+id: rust-definitions
+language: rust
+rule:
+  any:
+    # Function definition
+    - kind: function_item
+      has:
+        field: name
+        kind: identifier
+        pattern: $FUNCTION_DEF_NAME
+    
+    # Module definition
+    - kind: mod_item
+      has:
+        field: name
+        kind: identifier
+        pattern: $MODULE_DEF_NAME
+# REST WILL BE ADDED IN FOLLOW UP MR
