@@ -2,15 +2,7 @@
 
 echo "Running pre-commit hooks..."
 
-# Run cargo fmt and fix formatting issues
-echo "Checking and fixing code formatting..."
-cargo fmt
-if [ $? -ne 0 ]; then
-    echo "❌ Code formatting failed."
-    exit 1
-fi
-
-# Run clippy and fix warnings
+# Run clippy and fix warnings (includes formatting via mise fix-all)
 echo "Running clippy and fixing warnings..."
 mise run fix-all
 if [ $? -ne 0 ]; then
