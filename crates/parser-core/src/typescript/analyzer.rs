@@ -4,6 +4,7 @@ use crate::rules::MatchWithNodes;
 use crate::typescript::definitions::find_definitions;
 use crate::typescript::fqn::build_fqn_and_node_indices;
 use crate::typescript::imports::find_imports;
+use crate::typescript::references::find_references;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
 
 /// Type aliases for Typescript-specific analyzer and analysis result
@@ -22,6 +23,8 @@ impl TypeScriptAnalyzer {
         let ts_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
         let definitions = find_definitions(matches, &ts_node_fqn_map);
         let imports = find_imports(matches, &ts_node_fqn_map);
+        let _references =
+            find_references(&parser_result.ast, &ts_node_fqn_map, &definitions, &imports);
 
         Ok(TypeScriptAnalysisResult {
             definitions,

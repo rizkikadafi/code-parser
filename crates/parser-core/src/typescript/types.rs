@@ -238,8 +238,10 @@ pub enum TypeScriptSymbolType {
     Identifier,
     /// Property access: `obj.property`
     Property,
-    /// Method call: `obj.method()`
-    Method,
+    /// Method call object: `obj`
+    MethodCallObject,
+    /// Method call: `obj.method(arg)`
+    MethodCall,
     /// Array/object index: `obj[key]`
     Index,
     /// Function call: `func()`
@@ -250,6 +252,8 @@ pub enum TypeScriptSymbolType {
     Type,
     /// Namespace reference: `Namespace.member`
     Namespace,
+    /// Argument: `func(arg)`
+    Argument,
 }
 
 /// Metadata for different types of references
@@ -339,7 +343,7 @@ impl TypeScriptAnnotatedSymbol {
         Self::new(
             symbol,
             range,
-            TypeScriptSymbolType::Method,
+            TypeScriptSymbolType::MethodCall,
             None,
             Some(TypeScriptReferenceMetadata::Call {
                 arg_count,
@@ -428,7 +432,7 @@ impl TypeScriptExpression {
         self.symbols.len() >= 2
             && matches!(
                 self.symbols.last().map(|s| &s.symbol_type),
-                Some(TypeScriptSymbolType::Method)
+                Some(TypeScriptSymbolType::MethodCall)
             )
     }
 

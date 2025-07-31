@@ -1,75 +1,17 @@
 use crate::typescript::fqn::typescript_fqn_to_string;
-use crate::typescript::types::{TypeScriptFqn, TypeScriptImportedSymbolInfo, TypeScriptNodeFqnMap};
+use crate::typescript::types::{
+    TypeScriptDefinitionInfo, TypeScriptFqn, TypeScriptImportedSymbolInfo, TypeScriptNodeFqnMap,
+    TypeScriptReferenceInfo, TypeScriptReferenceTarget, TypeScriptReferenceType,
+    TypeScriptSymbolType, TypeScriptTargetResolution,
+};
 use crate::utils::{Range, node_to_range};
 
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
-use rustc_hash::FxHashSet;
+// use rustc_hash::FxHashSet;
 use smallvec::smallvec;
 use std::collections::HashMap;
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ResolvedReference {
-    pub reference_range: Range,
-    pub reference_text: String,
-    pub resolution: ReferenceResolution,
-    pub context: ReferenceContext,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum ReferenceContext {
-    /// Reference is the function being called
-    FunctionCall,
-    /// Reference is in function call arguments
-    CallArgument,
-    /// Reference is the object in a method call (obj.method())
-    MethodCallObject,
-    /// Reference is the method in a method call (obj.method())
-    MethodCallFunction,
-    /// Reference is in a method chain
-    MethodChain,
-    /// Reference is a constructor call (new Something())
-    ConstructorCall,
-    // /// Reference is a super call (super() or super.method())
-    // SuperCall,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum ReferenceResolution {
-    /// Reference resolves to a local definition
-    LocalDefinition {
-        definition_fqn: TypeScriptFqn,
-        definition_range: Range,
-    },
-    /// Reference resolves to an imported symbol
-    ImportedSymbol {
-        import_info: TypeScriptImportedSymbolInfo,
-        /// The name being referenced (could be alias or original)
-        referenced_name: String,
-    },
-    /// Reference could not be resolved
-    Unresolved { reason: String },
-}
-
-impl ReferenceResolution {
-    pub fn name(&self) -> &str {
-        match self {
-            ReferenceResolution::LocalDefinition { .. } => "local_definition",
-            ReferenceResolution::ImportedSymbol { .. } => "imported_symbol",
-            ReferenceResolution::Unresolved { .. } => "unresolved",
-        }
-    }
-
-    pub fn definition_fqn(&self) -> Option<String> {
-        match self {
-            ReferenceResolution::LocalDefinition { definition_fqn, .. } => {
-                Some(typescript_fqn_to_string(definition_fqn))
-            }
-            _ => None,
-        }
-    }
-}
 
 /// Scope chain for tracking lexical scoping during traversal
 #[derive(Debug, Clone)]
@@ -113,52 +55,58 @@ impl ScopeChain {
 }
 
 /// Main entry point for resolving function call references in a TypeScript/JavaScript file
-pub fn resolve_references<'a>(
+pub fn find_references<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
     node_fqn_map: &'a TypeScriptNodeFqnMap<'a>,
-    imported_symbols: &'a [TypeScriptImportedSymbolInfo],
-) -> Vec<ResolvedReference> {
-    let resolver = ReferenceResolver::new(node_fqn_map, imported_symbols);
+    definitions: &'a [TypeScriptDefinitionInfo],
+    imports: &'a [TypeScriptImportedSymbolInfo],
+) -> Vec<TypeScriptReferenceInfo> {
+    let resolver = ReferenceResolver::new(node_fqn_map, definitions, imports);
     resolver.resolve_ast(ast)
 }
 
 struct ReferenceResolver<'a> {
     node_fqn_map: &'a TypeScriptNodeFqnMap<'a>,
-    imported_symbols: &'a [TypeScriptImportedSymbolInfo],
+    // definitions: &'a [TypeScriptDefinitionInfo],
+    // imported_symbols: &'a [TypeScriptImportedSymbolInfo],
     /// Map from import alias/name to import info for quick lookup
-    import_name_map: HashMap<String, &'a TypeScriptImportedSymbolInfo>,
-    resolved_references: FxHashSet<ResolvedReference>,
+    import_range_map: HashMap<Range, &'a TypeScriptImportedSymbolInfo>,
+    definition_range_map: HashMap<Range, &'a TypeScriptDefinitionInfo>,
+    references: Vec<TypeScriptReferenceInfo>,
     scope_chain: ScopeChain,
 }
 
 impl<'a> ReferenceResolver<'a> {
     fn new(
         node_fqn_map: &'a TypeScriptNodeFqnMap<'a>,
-        imported_symbols: &'a [TypeScriptImportedSymbolInfo],
+        definitions: &'a [TypeScriptDefinitionInfo],
+        imports: &'a [TypeScriptImportedSymbolInfo],
     ) -> Self {
-        // Build import name map for quick lookups
-        let mut import_name_map = HashMap::new();
-        for import in imported_symbols {
-            if let Some(ref identifier) = import.identifier {
-                // Map both alias and original name to the import
-                if let Some(ref alias) = identifier.alias {
-                    import_name_map.insert(alias.clone(), import);
-                } else {
-                    import_name_map.insert(identifier.name.clone(), import);
-                }
-            }
+        let mut import_range_map = HashMap::new();
+        for import in imports {
+            import_range_map.insert(import.range, import);
+        }
+
+        let mut definition_range_map = HashMap::new();
+        for definition in definitions {
+            definition_range_map.insert(definition.match_info.range, definition);
         }
 
         Self {
             node_fqn_map,
-            imported_symbols,
-            import_name_map,
-            resolved_references: FxHashSet::default(),
+            // definitions,
+            // imported_symbols,
+            import_range_map: HashMap::new(),
+            definition_range_map,
+            references: Vec::new(),
             scope_chain: ScopeChain::new(),
         }
     }
 
-    fn resolve_ast(mut self, ast: &'a AstGrep<StrDoc<SupportLang>>) -> Vec<ResolvedReference> {
+    fn resolve_ast(
+        mut self,
+        ast: &'a AstGrep<StrDoc<SupportLang>>,
+    ) -> Vec<TypeScriptReferenceInfo> {
         let mut stack: Vec<(Node<StrDoc<SupportLang>>, bool)> = vec![(ast.root(), false)];
 
         while let Some((node, is_scope_end)) = stack.pop() {
@@ -188,7 +136,7 @@ impl<'a> ReferenceResolver<'a> {
             }
         }
 
-        self.resolved_references.into_iter().collect()
+        self.references
     }
 
     fn creates_scope(&self, node_kind: &str) -> bool {
@@ -246,13 +194,13 @@ impl<'a> ReferenceResolver<'a> {
                 if let Some(constructor) = node.field("constructor") {
                     self.process_expression_for_references(
                         constructor,
-                        ReferenceContext::ConstructorCall,
+                        TypeScriptSymbolType::Constructor,
                     );
                 }
                 // Process arguments
                 if let Some(arguments) = node.field("arguments") {
                     for arg in arguments.children() {
-                        self.process_expression_for_references(arg, ReferenceContext::CallArgument);
+                        self.process_expression_for_references(arg, TypeScriptSymbolType::Argument);
                     }
                 }
             }
@@ -350,7 +298,7 @@ impl<'a> ReferenceResolver<'a> {
             match function.kind().as_ref() {
                 "identifier" => {
                     // Simple function call: functionName()
-                    self.process_function_call(function, ReferenceContext::FunctionCall);
+                    self.process_function_call(function, TypeScriptSymbolType::Call);
                 }
                 "member_expression" => {
                     // Method call: object.method()
@@ -359,10 +307,7 @@ impl<'a> ReferenceResolver<'a> {
                 _ => {
                     // Other types of calls (e.g., higher-order functions)
                     // Process recursively to find any nested references
-                    self.process_expression_for_references(
-                        function,
-                        ReferenceContext::FunctionCall,
-                    );
+                    self.process_expression_for_references(function, TypeScriptSymbolType::Call);
                 }
             }
         }
@@ -370,7 +315,7 @@ impl<'a> ReferenceResolver<'a> {
         // Process arguments - this is where we capture references in call arguments
         if let Some(arguments) = node.field("arguments") {
             for arg in arguments.children() {
-                self.process_expression_for_references(arg, ReferenceContext::CallArgument);
+                self.process_expression_for_references(arg, TypeScriptSymbolType::Argument);
             }
         }
     }
@@ -378,12 +323,12 @@ impl<'a> ReferenceResolver<'a> {
     fn process_member_expression_call(&mut self, member_expr: Node<StrDoc<SupportLang>>) {
         // For obj.method(), process both object and method
         if let Some(object) = member_expr.field("object") {
-            self.process_expression_for_references(object, ReferenceContext::MethodCallObject);
+            self.process_expression_for_references(object, TypeScriptSymbolType::MethodCallObject);
         }
 
         if let Some(property) = member_expr.field("property") {
             if property.kind() == "identifier" || property.kind() == "property_identifier" {
-                self.process_function_call(property, ReferenceContext::MethodCallFunction);
+                self.process_function_call(property, TypeScriptSymbolType::MethodCall);
             }
         }
     }
@@ -391,17 +336,17 @@ impl<'a> ReferenceResolver<'a> {
     fn process_expression_for_references(
         &mut self,
         node: Node<StrDoc<SupportLang>>,
-        context: ReferenceContext,
+        context: TypeScriptSymbolType,
     ) {
         match node.kind().as_ref() {
             "identifier" => {
                 // Only capture identifiers if we're in a function call context or call argument context
                 match context {
-                    ReferenceContext::FunctionCall
-                    | ReferenceContext::MethodCallFunction
-                    | ReferenceContext::ConstructorCall
-                    | ReferenceContext::CallArgument
-                    | ReferenceContext::MethodCallObject => {
+                    TypeScriptSymbolType::Call
+                    | TypeScriptSymbolType::MethodCall
+                    | TypeScriptSymbolType::Constructor
+                    | TypeScriptSymbolType::Argument
+                    | TypeScriptSymbolType::MethodCallObject => {
                         self.process_function_call(node, context);
                     }
                     _ => {
@@ -412,21 +357,24 @@ impl<'a> ReferenceResolver<'a> {
             "member_expression" => {
                 // For member expressions, only process if they're in a call context
                 match context {
-                    ReferenceContext::FunctionCall
-                    | ReferenceContext::MethodCallFunction
-                    | ReferenceContext::MethodCallObject
-                    | ReferenceContext::CallArgument => {
+                    TypeScriptSymbolType::Call
+                    | TypeScriptSymbolType::MethodCall
+                    | TypeScriptSymbolType::MethodCallObject
+                    | TypeScriptSymbolType::Argument => {
                         if let Some(object) = node.field("object") {
                             self.process_expression_for_references(
                                 object,
-                                ReferenceContext::MethodCallObject,
+                                TypeScriptSymbolType::MethodCallObject,
                             );
                         }
                         if let Some(property) = node.field("property") {
                             if property.kind() == "identifier"
                                 || property.kind() == "property_identifier"
                             {
-                                self.process_function_call(property, ReferenceContext::MethodChain);
+                                self.process_function_call(
+                                    property,
+                                    TypeScriptSymbolType::MethodCall,
+                                );
                             }
                         }
                     }
@@ -464,7 +412,7 @@ impl<'a> ReferenceResolver<'a> {
                             if let Some(value) = pair.field("value") {
                                 self.process_expression_for_references(
                                     value,
-                                    ReferenceContext::CallArgument,
+                                    TypeScriptSymbolType::Argument,
                                 );
                             }
                         }
@@ -475,7 +423,7 @@ impl<'a> ReferenceResolver<'a> {
                     for element in child.children() {
                         self.process_expression_for_references(
                             element,
-                            ReferenceContext::CallArgument,
+                            TypeScriptSymbolType::Argument,
                         );
                     }
                 }
@@ -490,7 +438,7 @@ impl<'a> ReferenceResolver<'a> {
     fn process_function_call(
         &mut self,
         function_node: Node<StrDoc<SupportLang>>,
-        context: ReferenceContext,
+        context: TypeScriptSymbolType,
     ) {
         let name = function_node.text();
         let range = node_to_range(&function_node);
@@ -498,56 +446,66 @@ impl<'a> ReferenceResolver<'a> {
         // Try to resolve the function call
         let resolution = self.resolve_identifier_reference(&name, &range);
 
-        self.resolved_references.insert(ResolvedReference {
-            reference_range: range,
-            reference_text: name.to_string(),
-            resolution,
-            context,
+        let target = match resolution {
+            Some(target_resolution) => TypeScriptReferenceTarget::Resolved(target_resolution),
+            None => TypeScriptReferenceTarget::Unresolved(),
+        };
+
+        self.references.push(TypeScriptReferenceInfo {
+            name: name.to_string(),
+            range,
+            target,
+            reference_type: TypeScriptReferenceType::FunctionCall,
+            metadata: None,
         });
     }
 
-    fn resolve_identifier_reference(&self, name: &str, _range: &Range) -> ReferenceResolution {
+    fn resolve_identifier_reference(
+        &self,
+        name: &str,
+        range: &Range,
+    ) -> Option<TypeScriptTargetResolution> {
         // 1. First check imports (functions, enums, types that can be called)
-        if let Some(import_info) = self.import_name_map.get(name) {
-            return ReferenceResolution::ImportedSymbol {
-                import_info: (*import_info).clone(),
-                referenced_name: name.to_string(),
-            };
+        if let Some(import_info) = self.import_range_map.get(range) {
+            return Some(TypeScriptTargetResolution::ImportedSymbol(
+                (*import_info).clone(),
+            ));
         }
 
         // 2. Check local scope chain
         if let Some(definition_range) = self.scope_chain.resolve_binding(name) {
             // Try to get the FQN for this definition
-            if let Some(fqn) = self.node_fqn_map.get(&definition_range) {
-                return ReferenceResolution::LocalDefinition {
-                    definition_fqn: fqn.1.clone(),
-                    definition_range,
-                };
-            } else {
-                // Found in scope but no FQN (e.g., local variable)
-                return ReferenceResolution::LocalDefinition {
-                    definition_fqn: TypeScriptFqn::new(smallvec![]),
-                    definition_range,
-                };
+            if let Some(definition_info) = self.definition_range_map.get(&definition_range) {
+                return Some(TypeScriptTargetResolution::Definition(
+                    (*definition_info).clone(),
+                ));
             }
+            // } else {
+            //     // Found in scope but no FQN (e.g., local variable)
+            //     return TypeScriptTargetResolution::Definition(()) {
+            //         definition_fqn: TypeScriptFqn::new(smallvec![]),
+            //         definition_range,
+            //     };
+            // }
         }
 
         // 3. Check if it's a local function/class by looking in FQN map
         for (def_range, (_, fqn_parts)) in self.node_fqn_map {
             if let Some(last_part) = fqn_parts.last() {
                 if last_part.node_name == name {
-                    return ReferenceResolution::LocalDefinition {
-                        definition_fqn: fqn_parts.clone(),
-                        definition_range: *def_range,
-                    };
+                    let definition_info = self.definition_range_map.get(def_range);
+                    if let Some(definition_info) = definition_info {
+                        return Some(TypeScriptTargetResolution::Definition(
+                            (*definition_info).clone(),
+                        ));
+                    }
                 }
             }
         }
 
-        // 4. Could not resolve
-        ReferenceResolution::Unresolved {
-            reason: format!("Could not resolve identifier '{}'", name),
-        }
+        None
+        // // 4. Could not resolve
+        // TypeScriptTargetResolution::Unresolved(format!("Could not resolve identifier '{}'", name))
     }
 }
 
@@ -558,6 +516,7 @@ mod tests {
     use crate::rules::{RuleManager, run_rules};
     use crate::typescript::fqn::build_fqn_and_node_indices;
     use crate::typescript::imports::find_imports;
+    use crate::typescript::definitions::find_definitions;
 
     #[test]
     fn test_basic_reference_resolution() {
@@ -578,17 +537,22 @@ mod tests {
         let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
         let imported_symbols = find_imports(&matches, &node_fqn_map);
-
-        let references = resolve_references(&parse_result.ast, &node_fqn_map, &imported_symbols);
+        let definitions = find_definitions(&matches, &node_fqn_map);
+        let references = find_references(
+            &parse_result.ast,
+            &node_fqn_map,
+            &definitions,
+            &imported_symbols,
+        );
 
         println!("Found {} references:", references.len());
         for reference in &references {
             println!(
                 "Reference '{}' at {:?} (context: {:?}): {:?}",
-                reference.reference_text,
-                reference.reference_range,
-                reference.context,
-                reference.resolution
+                reference.name,
+                reference.range,
+                reference.reference_type,
+                reference.target
             );
         }
 
@@ -613,14 +577,15 @@ mod tests {
         let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
         let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
-        let imported_symbols = find_imports(&matches, &node_fqn_map);
+        let imports = find_imports(&matches, &node_fqn_map);
+        let definitions = find_definitions(&matches, &node_fqn_map);
 
-        let references = resolve_references(&parse_result.ast, &node_fqn_map, &imported_symbols);
+        let references = find_references(&parse_result.ast, &node_fqn_map, &definitions, &imports);
 
         // Should find reference to useState that resolves to import
         let use_state_refs: Vec<_> = references
             .iter()
-            .filter(|r| r.reference_text == "useState")
+            .filter(|r| r.name == "useState")
             .collect();
 
         assert!(!use_state_refs.is_empty());
@@ -628,7 +593,7 @@ mod tests {
         for reference in &references {
             println!(
                 "Reference '{}' (context: {:?}): {:?}",
-                reference.reference_text, reference.context, reference.resolution
+                reference.name, reference.reference_type, reference.target
             );
         }
     }
@@ -642,31 +607,34 @@ mod tests {
         let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
         let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some("complex_test.ts"), &rule_manager);
-        let imported_symbols = find_imports(&matches, &node_fqn_map);
-
-        let references = resolve_references(&parse_result.ast, &node_fqn_map, &imported_symbols);
+        let imports = find_imports(&matches, &node_fqn_map);
+        let definitions = find_definitions(&matches, &node_fqn_map);
+        let references = find_references(&parse_result.ast, &node_fqn_map, &definitions, &imports);
 
         println!("Found {} references in complex test:", references.len());
 
         // Categorize references for analysis
-        let mut import_refs = FxHashSet::default();
-        let mut local_refs = FxHashSet::default();
-        let mut unresolved_refs = FxHashSet::default();
+        let mut import_refs = Vec::new();
+        let mut local_refs = Vec::new();
+        let mut unresolved_refs = Vec::new();
 
         for reference in &references {
-            match &reference.resolution {
-                ReferenceResolution::ImportedSymbol { .. } => {
-                    import_refs.insert(reference.clone());
+            match &reference.target {
+                TypeScriptReferenceTarget::Resolved(TypeScriptTargetResolution::ImportedSymbol { .. }) => {
+                    import_refs.push(reference.clone());
                 }
-                ReferenceResolution::LocalDefinition { .. } => {
-                    if reference.context != ReferenceContext::CallArgument {
-                        local_refs.insert(reference.clone());
-                    }
+                TypeScriptReferenceTarget::Resolved(TypeScriptTargetResolution::Definition { .. }) => {
+                    local_refs.push(reference.clone());
+                    // if reference.reference_type != TypeScriptReferenceType::CallArgument {
+                    //     local_refs.push(reference.clone());
+                    // }
                 }
-                ReferenceResolution::Unresolved { .. } => {
-                    if reference.context != ReferenceContext::CallArgument {
-                        unresolved_refs.insert(reference.clone());
-                    }
+                TypeScriptReferenceTarget::Unresolved() => {
+                    unresolved_refs.push(reference.clone());
+                }
+                _ => {
+                    println!("Unhandled reference target: {:?}", reference.target);
+                    unreachable!()
                 }
             }
         }
@@ -676,45 +644,45 @@ mod tests {
         let mut unresolved_refs = unresolved_refs.into_iter().collect::<Vec<_>>();
 
         // Sort by range start line and column
-        import_refs.sort_by_key(|r| (r.reference_range.start.line));
-        local_refs.sort_by_key(|r| (r.reference_range.start.line));
-        unresolved_refs.sort_by_key(|r| (r.reference_range.start.line));
+        import_refs.sort_by_key(|r| (r.range.start.line));
+        local_refs.sort_by_key(|r| (r.range.start.line));
+        unresolved_refs.sort_by_key(|r| (r.range.start.line));
 
         for reference in &import_refs {
             println!(
                 "Import ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}]",
-                reference.reference_text,
-                reference.context,
-                reference.reference_range.start.line,
-                reference.reference_range.start.column,
-                reference.reference_range.end.line,
-                reference.reference_range.end.column,
+                reference.name,
+                reference.reference_type,
+                reference.range.start.line,
+                reference.range.start.column,
+                reference.range.end.line,
+                reference.range.end.column,
             );
         }
         println!("--------------------------------");
         for reference in &local_refs {
             println!(
                 "Local ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}] def_fqn={:?}",
-                reference.reference_text,
-                reference.context,
-                reference.reference_range.start.line,
-                reference.reference_range.start.column,
-                reference.reference_range.end.line,
-                reference.reference_range.end.column,
-                reference.resolution.definition_fqn().unwrap()
+                reference.name,
+                reference.reference_type,
+                reference.range.start.line,
+                reference.range.start.column,
+                reference.range.end.line,
+                reference.range.end.column,
+                reference.target
             );
         }
         println!("--------------------------------");
         for reference in &unresolved_refs {
             println!(
                 "Unresolved ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}] resolution={:?}",
-                reference.reference_text,
-                reference.context,
-                reference.reference_range.start.line,
-                reference.reference_range.start.column,
-                reference.reference_range.end.line,
-                reference.reference_range.end.column,
-                reference.resolution.definition_fqn()
+                reference.name,
+                reference.reference_type,
+                reference.range.start.line,
+                reference.range.start.column,
+                reference.range.end.line,
+                reference.range.end.column,
+                reference.target
             );
         }
 
@@ -729,13 +697,13 @@ mod tests {
         // Verify specific patterns work
         let logger_refs: Vec<_> = references
             .iter()
-            .filter(|r| r.reference_text == "logger")
+            .filter(|r| r.name == "logger")
             .collect();
         assert!(!logger_refs.is_empty(), "Should find logger references");
 
         let processor_refs: Vec<_> = references
             .iter()
-            .filter(|r| r.reference_text == "processor")
+            .filter(|r| r.name == "processor")
             .collect();
         assert!(
             !processor_refs.is_empty(),
@@ -745,7 +713,7 @@ mod tests {
         // Verify inheritance and method override patterns
         let super_refs: Vec<_> = references
             .iter()
-            .filter(|r| r.reference_text == "super")
+            .filter(|r| r.name == "super")
             .collect();
         assert!(
             !super_refs.is_empty(),
@@ -755,7 +723,7 @@ mod tests {
         // Verify enum references
         let enum_refs: Vec<_> = references
             .iter()
-            .filter(|r| r.reference_text == "NotificationType" || r.reference_text == "Priority")
+            .filter(|r| r.name == "NotificationType" || r.name == "Priority")
             .collect();
         assert!(!enum_refs.is_empty(), "Should find enum references");
     }
