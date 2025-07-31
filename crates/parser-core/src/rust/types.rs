@@ -13,6 +13,7 @@
 
 use crate::definitions::DefinitionTypeInfo;
 use crate::fqn::FQNPart;
+use crate::imports::ImportTypeInfo;
 use crate::utils::Range;
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
@@ -148,6 +149,10 @@ pub mod node_types {
     pub const TYPE_IDENTIFIER: &str = "type_identifier";
     pub const SCOPED_IDENTIFIER: &str = "scoped_identifier";
     pub const USE_DECLARATION: &str = "use_declaration";
+    pub const USE_LIST: &str = "use_list";
+    pub const USE_AS_CLAUSE: &str = "use_as_clause";
+    pub const SCOPED_USE_LIST: &str = "scoped_use_list";
+    pub const USE_WILDCARD: &str = "use_wildcard";
     pub const EXTERN_CRATE: &str = "extern_crate_declaration";
     pub const CRATE: &str = "crate";
     pub const SUPER: &str = "super";
@@ -242,3 +247,42 @@ pub type RustNodeFqnMap<'a> = FxHashMap<
 /// Represents a Rust definition found in the code
 /// This is now a type alias using the generic DefinitionInfo with Rust-specific types
 pub type RustDefinitionInfo = crate::definitions::DefinitionInfo<RustDefinitionType, RustFqn>;
+
+/// Macro to define Rust import types covering all import mechanisms in Rust
+macro_rules! define_rust_import_types {
+    ($(($variant:ident, $str_repr:literal, $doc:literal)),* $(,)?) => {
+        /// Comprehensive Rust import types covering all import mechanisms in Rust
+        #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        pub enum RustImportType {
+            $(
+                #[doc = $doc]
+                $variant,
+            )*
+        }
+
+        impl ImportTypeInfo for RustImportType {
+            fn as_str(&self) -> &str {
+                match self {
+                    $(RustImportType::$variant => $str_repr,)*
+                }
+            }
+        }
+    };
+}
+
+// Define the comprehensive Rust import types
+define_rust_import_types! {
+    (Use, "Use", "Basic use statement: `use std::collections::HashMap;`"),
+    (GlobUse, "GlobUse", "Glob import: `use std::collections::*;`"),
+    (AliasedUse, "AliasedUse", "Aliased import: `use std::collections::HashMap as Map;`"),
+    (ExternCrate, "ExternCrate", "Extern crate declaration: `extern crate serde;`"),
+    (AliasedExternCrate, "AliasedExternCrate", "Aliased extern crate: `extern crate serde as ser;`"),
+    (ReExport, "ReExport", "Public re-export: `pub use std::collections::HashMap;`"),
+    (ReExportAliased, "ReExportAliased", "Public re-export with alias: `pub use std::io::Error as PublicError;`"),
+    (ReExportGlob, "ReExportGlob", "Public glob re-export: `pub use std::collections::*;`"),
+    (UseGroup, "UseGroup", "Use group: `use std::io::{Error, Result};`"),
+    (PubUseGroup, "PubUseGroup", "Public use group: `pub use crate::internal::{Config, Database as DB};`"),
+    (NestedUseGroup, "NestedUseGroup", "Nested use group: `use std::{collections::{HashMap}, sync::{Arc}};`"),
+    (TopLevelUseGroup, "TopLevelUseGroup", "Top-level use group: `use std::{collections::{...}, sync::{...}};`"),
+    (ModDeclaration, "ModDeclaration", "Module declaration: `mod my_module;` or `mod my_module { ... }`"),
+}

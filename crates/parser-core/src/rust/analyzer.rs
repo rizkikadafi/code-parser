@@ -3,27 +3,36 @@ use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::rules::MatchWithNodes;
 use crate::rust::definitions::extract_definitions_from_map;
 use crate::rust::fqn::{build_fqn_and_node_indices, rust_fqn_to_string};
-use crate::rust::types::{RustDefinitionType, RustFqn};
+use crate::rust::imports::extract_imported_symbols;
+use crate::rust::rust_ast::RustMatchKind;
+use crate::rust::types::{RustDefinitionType, RustFqn, RustImportType};
 
 /// Type aliases for Rust-specific analyzer and analysis result
-/// Note: Rust doesn't have imports in the same way as other languages, so we use () for import type
-pub type RustAnalyzer = Analyzer<RustFqn, RustDefinitionType, ()>;
-pub type RustAnalysisResult = AnalysisResult<RustFqn, RustDefinitionType, ()>;
+pub type RustAnalyzer = Analyzer<RustFqn, RustDefinitionType, RustImportType>;
+pub type RustAnalysisResult = AnalysisResult<RustFqn, RustDefinitionType, RustImportType>;
 
 impl RustAnalyzer {
     pub fn analyze(
         &self,
-        _matches: &[MatchWithNodes], // Rust FQN computation doesn't use rule matches currently
+        matches: &[MatchWithNodes],
         parser_result: &ParseResult,
     ) -> crate::Result<RustAnalysisResult> {
         // Build FQN index using our iterative approach, which also collects definitions
-        let (_node_fqn_map, _node_index_map, definitions_map) =
+        let (node_fqn_map, _node_index_map, definitions_map) =
             build_fqn_and_node_indices(&parser_result.ast);
 
         // Extract definitions from the map that was populated during FQN traversal
         let definitions = extract_definitions_from_map(&definitions_map);
 
-        let imports = Vec::new();
+        // Filter import matches and extract imported symbols
+        let import_matches: Vec<&MatchWithNodes> = matches
+            .iter()
+            .filter(|match_item| {
+                RustMatchKind::from_rule_id(&match_item.match_info.rule_id) == RustMatchKind::Import
+            })
+            .collect();
+
+        let imports = extract_imported_symbols(&import_matches, Some(&node_fqn_map));
 
         Ok(RustAnalysisResult::new(definitions, imports))
     }
@@ -41,6 +50,7 @@ mod tests {
     use super::*;
     use crate::parser::SupportedLanguage;
     use crate::rules::{RuleManager, run_rules};
+    // RustImportType is already imported at the top of the file
     use crate::{LanguageParser, parser::GenericParser};
 
     #[test]
@@ -102,10 +112,7 @@ pub fn main() {
             definition_names.contains(&&"main".to_string()),
             "Should find 'main' function"
         );
-        assert!(
-            result.imports.is_empty(),
-            "Rust doesn't have imports like other languages"
-        );
+        // Now Rust supports imports parsing!
 
         Ok(())
     }
@@ -335,9 +342,63 @@ pub fn main() {
         );
 
         // No imports expected
+        // Now Rust supports imports parsing!
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_rust_analyzer_integrates_with_imports() -> crate::Result<()> {
+        let analyzer = RustAnalyzer::new();
+        let rust_code = r#"
+use std::collections::HashMap;
+extern crate serde;
+mod my_module;
+
+fn main() {
+    println!("Testing imports integration");
+}
+"#;
+
+        let parser = GenericParser::new(SupportedLanguage::Rust);
+        let parser_result = parser.parse(rust_code, None)?;
+
+        let rule_manager = RuleManager::new(SupportedLanguage::Rust);
+        let matches = run_rules(&parser_result.ast, Some("test.rs"), &rule_manager);
+
+        let analysis = analyzer.analyze(&matches, &parser_result)?;
+
+        // Should find both definitions and imports
+        assert!(!analysis.definitions.is_empty(), "Should find definitions");
+        assert!(!analysis.imports.is_empty(), "Should find imports");
+
+        // Should find the main function
         assert!(
-            result.imports.is_empty(),
-            "Rust doesn't have imports like other languages"
+            analysis.definitions.iter().any(|d| d.name == "main"),
+            "Should find main function"
+        );
+
+        // Should find basic imports
+        assert!(
+            analysis
+                .imports
+                .iter()
+                .any(|i| i.import_type == RustImportType::Use),
+            "Should find use import"
+        );
+        assert!(
+            analysis
+                .imports
+                .iter()
+                .any(|i| i.import_type == RustImportType::ExternCrate),
+            "Should find extern crate"
+        );
+        assert!(
+            analysis
+                .imports
+                .iter()
+                .any(|i| i.import_type == RustImportType::ModDeclaration),
+            "Should find mod declaration"
         );
 
         Ok(())
