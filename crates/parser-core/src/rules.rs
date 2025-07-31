@@ -1110,38 +1110,32 @@ mod tests {
     }
 
     #[test]
-    fn test_rule_manager_with_empty_rules() {
-        // Test that RuleManager gracefully handles languages with no rules (like Rust)
-        let manager = RuleManager::new(SupportedLanguage::Rust);
-        assert_eq!(manager.language, SupportedLanguage::Rust);
-        assert!(manager.rules().is_empty());
+    fn test_empty_rules_yaml_handling() {
+        // Test that load_rules_from_yaml gracefully handles empty/invalid YAML
+        use crate::parser::load_rules_from_yaml;
 
-        // Test that execute_rules returns empty results for empty rule sets
-        let rust_code = "fn main() {\n    println!(\"Hello, world!\");\n}";
-        let ast = SupportedLanguage::Rust
-            .to_support_lang()
-            .ast_grep(rust_code);
+        // Test with YAML that only has metadata (no rule field)
+        let empty_yaml = r#"
+id: test-empty
+language: ruby
+"#;
+        let rules = load_rules_from_yaml(empty_yaml, SupportedLanguage::Ruby);
+        assert!(
+            rules.is_empty(),
+            "Should return empty rules for YAML without rule field"
+        );
 
-        let matches = manager.execute_rules(&ast, Some("test.rs")).unwrap();
-        assert!(matches.is_empty());
+        // Test with completely invalid YAML
+        let invalid_yaml = "not: yaml: content: [unclosed";
+        let rules = load_rules_from_yaml(invalid_yaml, SupportedLanguage::Ruby);
+        assert!(
+            rules.is_empty(),
+            "Should return empty rules for invalid YAML"
+        );
 
-        let matches_no_path = manager.execute_rules(&ast, None).unwrap();
-        assert!(matches_no_path.is_empty());
-    }
-
-    #[test]
-    fn test_run_rules_with_empty_rules() {
-        // Test the convenience function with empty rules
-        let manager = RuleManager::new(SupportedLanguage::Rust);
-        let rust_code = "struct MyStruct {\n    field: i32,\n}";
-        let ast = SupportedLanguage::Rust
-            .to_support_lang()
-            .ast_grep(rust_code);
-
-        let matches = run_rules(&ast, Some("test.rs"), &manager);
-        assert!(matches.is_empty());
-
-        let matches_no_path = run_rules(&ast, None, &manager);
-        assert!(matches_no_path.is_empty());
+        // Test with empty string
+        let empty_string = "";
+        let rules = load_rules_from_yaml(empty_string, SupportedLanguage::Ruby);
+        assert!(rules.is_empty(), "Should return empty rules for empty YAML");
     }
 }
