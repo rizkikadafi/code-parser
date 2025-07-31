@@ -44,7 +44,7 @@ typedef struct CChunk {
   uintptr_t length;
   struct CStringSlice content;
   struct CStringSlice file_path;
-  int32_t language;
+  struct CStringSlice language;
 } CChunk;
 
 typedef int (*CChunkYieldFunc)(const struct CChunk *item, const void *data);
