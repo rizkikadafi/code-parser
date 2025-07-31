@@ -117,14 +117,14 @@ fn extract_definition_info(
                         .map(|part| part.node_name.clone())
                         .unwrap_or("operator".to_string()),
                     fqn.cloned(),
-                    match_item.match_info.clone(),
+                    match_item.match_info.range,
                 ));
             } else if extractor.definition_type == CSharpDefinitionType::Indexer {
                 return Some(CSharpDefinitionInfo::new(
                     CSharpDefinitionType::Indexer,
                     "indexer".to_string(),
                     fqn.cloned(),
-                    match_item.match_info.clone(),
+                    match_item.match_info.range,
                 ));
             }
 
@@ -132,7 +132,7 @@ fn extract_definition_info(
                 extractor.definition_type,
                 meta_var_node.text.clone(),
                 fqn.cloned(),
-                match_item.match_info.clone(),
+                match_item.match_info.range,
             ));
         }
     }

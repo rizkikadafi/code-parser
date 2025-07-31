@@ -95,7 +95,7 @@ mod tests {
         // Class FQN tests + class methods
         let class_defs = result.definitions_by_name("BaseAuthController");
         let class_def = class_defs.first().unwrap();
-        let class_def_range = class_def.match_info.range;
+        let class_def_range = class_def.range;
         let class_def_fqn = typescript_fqn_to_string(class_def.fqn.as_ref().unwrap());
         assert_eq!(
             class_def_fqn, "BaseAuthController",
@@ -119,7 +119,7 @@ mod tests {
         let class_defs_2 = result.definitions_by_name("findForGitClient");
         let class_def_2 = class_defs_2.first().unwrap();
         let class_def_2_fqn = typescript_fqn_to_string(class_def_2.fqn.as_ref().unwrap());
-        let class_def_2_range = class_def_2.match_info.range;
+        let class_def_2_range = class_def_2.range;
         assert_eq!(
             class_def_2_fqn, "JwtController::findForGitClient",
             "Class definition FQN should be JwtController::findForGitClient"
@@ -179,7 +179,7 @@ mod tests {
         let nested_defs = result.definitions_by_name("nested");
         let nested_def = nested_defs.first().unwrap();
         let nested_def_fqn = typescript_fqn_to_string(nested_def.fqn.as_ref().unwrap());
-        let nested_def_range = nested_def.match_info.range;
+        let nested_def_range = nested_def.range;
         assert_eq!(
             nested_def_fqn, "withNestedDeclaration::nested",
             "Nested definition FQN should be withNestedDeclaration::nested"
@@ -205,7 +205,7 @@ mod tests {
         let mixed_nesting_def = mixed_nesting_defs.first().unwrap();
         let mixed_nesting_def_fqn =
             typescript_fqn_to_string(mixed_nesting_def.fqn.as_ref().unwrap());
-        let mixed_nesting_def_range = mixed_nesting_def.match_info.range;
+        let mixed_nesting_def_range = mixed_nesting_def.range;
         assert_eq!(
             mixed_nesting_def_fqn, "mixedNesting",
             "Mixed nesting definition FQN should be mixedNesting"
@@ -365,7 +365,7 @@ mod tests {
         let type_defs = result.definitions_by_name("NestedType");
         let type_def = type_defs.first().unwrap();
         let type_def_fqn = typescript_fqn_to_string(type_def.fqn.as_ref().unwrap());
-        let type_def_range = type_def.match_info.range;
+        let type_def_range = type_def.range;
         assert_eq!(
             type_def_fqn, "MyNamespace::Nested::NestedType",
             "Type definition FQN should be MyNamespace::Nested::NestedType"
@@ -389,7 +389,7 @@ mod tests {
         let config_defs = result.definitions_by_name("Config");
         let config_def = config_defs.first().unwrap();
         let config_def_fqn = typescript_fqn_to_string(config_def.fqn.as_ref().unwrap());
-        let config_def_range = config_def.match_info.range;
+        let config_def_range = config_def.range;
         assert_eq!(
             config_def_fqn, "MyNamespace::Config",
             "Config definition FQN should be MyNamespace::Config"
@@ -431,7 +431,7 @@ mod tests {
         let namespace_defs = result.definitions_by_name("MyNamespace");
         let namespace_def = namespace_defs.first().unwrap();
         let namespace_def_fqn = typescript_fqn_to_string(namespace_def.fqn.as_ref().unwrap());
-        let namespace_def_range = namespace_def.match_info.range;
+        let namespace_def_range = namespace_def.range;
         assert_eq!(
             namespace_def_fqn, "MyNamespace",
             "Namespace definition FQN should be MyNamespace"
@@ -472,7 +472,7 @@ mod tests {
         let enum_defs = result.definitions_by_name("Computed");
         let enum_def = enum_defs.first().unwrap();
         let enum_def_fqn = typescript_fqn_to_string(enum_def.fqn.as_ref().unwrap());
-        let enum_def_range = enum_def.match_info.range;
+        let enum_def_range = enum_def.range;
         assert_eq!(
             enum_def_fqn, "Computed",
             "Enum definition FQN should be Computed"
