@@ -110,9 +110,12 @@ fn process_node<'a>(
                 if let Some(parent) = node.parent() {
                     if let Some(grandparent) = parent.parent() {
                         // Check if we're inside a class_body -> class_declaration
-                        if parent.kind() == "class_body" && grandparent.kind() == "class_declaration" {
+                        if parent.kind() == "class_body"
+                            && grandparent.kind() == "class_declaration"
+                        {
                             let def_type =
-                                TypeScriptDefinitionType::from_node_kind(node_kind.as_ref()).unwrap();
+                                TypeScriptDefinitionType::from_node_kind(node_kind.as_ref())
+                                    .unwrap();
                             return handle_named_declaration(
                                 &name_node,
                                 &node,

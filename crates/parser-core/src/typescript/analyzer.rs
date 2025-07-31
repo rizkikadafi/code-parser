@@ -54,9 +54,9 @@ mod tests {
         analyzer.analyze(&matches, &parse_result)
     }
 
-    fn print_definitions(result: &Vec<&TypeScriptDefinitionInfo>) {
+    fn print_definitions(result: &[&TypeScriptDefinitionInfo]) {
         let mut num_without_fqn = 0;
-        let mut defs_cloned = result.clone();
+        let mut defs_cloned = result.to_owned();
         defs_cloned.sort_by_key(|def| def.range.start.line);
         let mut defns_without_fqn = Vec::new();
         for def in defs_cloned {
@@ -89,12 +89,16 @@ mod tests {
         let mut definitions = result.definitions.clone();
         definitions.sort_by_key(|def| def.range.start.line);
         for def in definitions {
-            println!("Definition: {:?}", typescript_fqn_to_string(def.fqn.as_ref().unwrap()));
+            println!(
+                "Definition: {:?}",
+                typescript_fqn_to_string(def.fqn.as_ref().unwrap())
+            );
         }
         assert_eq!(result.definitions.len(), 33, "Should find 33 definitions");
 
         // Check named call expressions
-        let named_call_exprs = result.definitions_of_type(&TypeScriptDefinitionType::NamedCallExpression);
+        let named_call_exprs =
+            result.definitions_of_type(&TypeScriptDefinitionType::NamedCallExpression);
         println!("Named Call Expressions: {:?}", named_call_exprs.len());
         print_definitions(&named_call_exprs);
         // assert_eq!(named_call_exprs.len(), 1, "Should find 1 named call expression");
@@ -307,7 +311,10 @@ mod tests {
         let mut definitions = result.definitions.clone();
         definitions.sort_by_key(|def| def.range.start.line);
         for def in definitions {
-            println!("Definition: {:?}", typescript_fqn_to_string(def.fqn.as_ref().unwrap()));
+            println!(
+                "Definition: {:?}",
+                typescript_fqn_to_string(def.fqn.as_ref().unwrap())
+            );
         }
         // assert_eq!(result.definitions.len(), 60, "Should find 60 definitions");
 
