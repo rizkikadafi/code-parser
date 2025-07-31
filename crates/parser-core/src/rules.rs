@@ -25,6 +25,7 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use serde::{Deserialize, Serialize};
+use tracing::debug;
 
 /// Type alias for variables mapping
 type MetaVarMap = FxHashMap<String, MetaVarNode>;
@@ -194,21 +195,25 @@ impl RuleManager {
     /// Create a new rule manager for a specific programming language
     ///
     /// This loads all available rules for the language and compiles them into
-    /// an efficient scanner. Panics if no rules are available for the language,
-    /// since that would make the manager useless.
+    /// an efficient scanner. If no rules are available for the language,
+    /// the manager will return empty results when executing rules.
     ///
     /// ## Arguments
     /// * `language` - The programming language to load rules for
     ///
-    /// ## Panics
-    /// Panics if no rules are available for the specified language
+    /// ## Behavior
+    /// When no rules are configured for a language, a warning is logged and
+    /// the manager gracefully handles empty rule sets by returning empty results.
     pub fn new(language: SupportedLanguage) -> Self {
         let rules = Self::load_rules_for_language(language);
         if rules.is_empty() {
-            panic!("No rules available for language: {language:?}");
+            debug!(
+                "No rules configured for language: {language:?}. Rule execution will return empty results."
+            );
         }
 
         // Pre-compile rules into a combined scanner for efficiency
+        // CombinedScan can handle empty rule sets gracefully
         let combined_scan = CombinedScan::new(rules.clone());
 
         Self {
@@ -1102,5 +1107,41 @@ mod tests {
 
         assert_eq!(match_info.line_span(), 3);
         assert_eq!(match_info.byte_length(), 30);
+    }
+
+    #[test]
+    fn test_rule_manager_with_empty_rules() {
+        // Test that RuleManager gracefully handles languages with no rules (like Rust)
+        let manager = RuleManager::new(SupportedLanguage::Rust);
+        assert_eq!(manager.language, SupportedLanguage::Rust);
+        assert!(manager.rules().is_empty());
+
+        // Test that execute_rules returns empty results for empty rule sets
+        let rust_code = "fn main() {\n    println!(\"Hello, world!\");\n}";
+        let ast = SupportedLanguage::Rust
+            .to_support_lang()
+            .ast_grep(rust_code);
+
+        let matches = manager.execute_rules(&ast, Some("test.rs")).unwrap();
+        assert!(matches.is_empty());
+
+        let matches_no_path = manager.execute_rules(&ast, None).unwrap();
+        assert!(matches_no_path.is_empty());
+    }
+
+    #[test]
+    fn test_run_rules_with_empty_rules() {
+        // Test the convenience function with empty rules
+        let manager = RuleManager::new(SupportedLanguage::Rust);
+        let rust_code = "struct MyStruct {\n    field: i32,\n}";
+        let ast = SupportedLanguage::Rust
+            .to_support_lang()
+            .ast_grep(rust_code);
+
+        let matches = run_rules(&ast, Some("test.rs"), &manager);
+        assert!(matches.is_empty());
+
+        let matches_no_path = run_rules(&ast, None, &manager);
+        assert!(matches_no_path.is_empty());
     }
 }
