@@ -153,7 +153,7 @@ fn extract_definition_info(
                 extractor.definition_type,
                 (extractor.extract_name)(node),
                 fqn.cloned(),
-                match_item.match_info.clone(),
+                match_item.match_info.range,
             ));
         }
     }
@@ -204,7 +204,7 @@ mod tests {
 
         // print definitions
         for def in &definitions {
-            println!("Definition: {:?}", def.match_info.matched);
+            println!("Definition: {:?}", def.name);
         }
 
         println!("Found {} definitions:", definitions.len());

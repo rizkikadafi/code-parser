@@ -125,12 +125,12 @@ end
                     def.definition_type,
                     def.name,
                     ruby_fqn_to_string(fqn),
-                    def.match_info.range.start.line
+                    def.range.start.line
                 );
             } else {
                 println!(
                     "  {:?}: {} (line {})",
-                    def.definition_type, def.name, def.match_info.range.start.line
+                    def.definition_type, def.name, def.range.start.line
                 );
             }
         }
@@ -359,12 +359,12 @@ end
                     def.definition_type,
                     def.name,
                     ruby_fqn_to_string(fqn),
-                    def.match_info.range.start.line
+                    def.range.start.line
                 );
             } else {
                 println!(
                     "  {:?}: {} (line {})",
-                    def.definition_type, def.name, def.match_info.range.start.line
+                    def.definition_type, def.name, def.range.start.line
                 );
             }
         }

@@ -154,7 +154,7 @@ fn extract_definition_info(
                 definition_type: extractor.definition_type,
                 name,
                 fqn,
-                match_info: match_item.match_info.clone(),
+                range: match_item.match_info.range,
             });
         }
     }
