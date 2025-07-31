@@ -5,9 +5,9 @@ use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
-use std::collections::HashMap;
 use rustc_hash::FxHashSet;
 use smallvec::smallvec;
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResolvedReference {
@@ -49,9 +49,7 @@ pub enum ReferenceResolution {
         referenced_name: String,
     },
     /// Reference could not be resolved
-    Unresolved {
-        reason: String,
-    },
+    Unresolved { reason: String },
 }
 
 impl ReferenceResolution {
@@ -65,7 +63,9 @@ impl ReferenceResolution {
 
     pub fn definition_fqn(&self) -> Option<String> {
         match self {
-            ReferenceResolution::LocalDefinition { definition_fqn, .. } => Some(typescript_fqn_to_string(definition_fqn)),
+            ReferenceResolution::LocalDefinition { definition_fqn, .. } => {
+                Some(typescript_fqn_to_string(definition_fqn))
+            }
             _ => None,
         }
     }
@@ -244,7 +244,10 @@ impl<'a> ReferenceResolver<'a> {
             // Handle constructor calls: new Something()
             "new_expression" => {
                 if let Some(constructor) = node.field("constructor") {
-                    self.process_expression_for_references(constructor, ReferenceContext::ConstructorCall);
+                    self.process_expression_for_references(
+                        constructor,
+                        ReferenceContext::ConstructorCall,
+                    );
                 }
                 // Process arguments
                 if let Some(arguments) = node.field("arguments") {
@@ -356,7 +359,10 @@ impl<'a> ReferenceResolver<'a> {
                 _ => {
                     // Other types of calls (e.g., higher-order functions)
                     // Process recursively to find any nested references
-                    self.process_expression_for_references(function, ReferenceContext::FunctionCall);
+                    self.process_expression_for_references(
+                        function,
+                        ReferenceContext::FunctionCall,
+                    );
                 }
             }
         }
@@ -382,13 +388,17 @@ impl<'a> ReferenceResolver<'a> {
         }
     }
 
-    fn process_expression_for_references(&mut self, node: Node<StrDoc<SupportLang>>, context: ReferenceContext) {
+    fn process_expression_for_references(
+        &mut self,
+        node: Node<StrDoc<SupportLang>>,
+        context: ReferenceContext,
+    ) {
         match node.kind().as_ref() {
             "identifier" => {
                 // Only capture identifiers if we're in a function call context or call argument context
                 match context {
-                    ReferenceContext::FunctionCall 
-                    | ReferenceContext::MethodCallFunction 
+                    ReferenceContext::FunctionCall
+                    | ReferenceContext::MethodCallFunction
                     | ReferenceContext::ConstructorCall
                     | ReferenceContext::CallArgument
                     | ReferenceContext::MethodCallObject => {
@@ -402,15 +412,20 @@ impl<'a> ReferenceResolver<'a> {
             "member_expression" => {
                 // For member expressions, only process if they're in a call context
                 match context {
-                    ReferenceContext::FunctionCall 
-                    | ReferenceContext::MethodCallFunction 
+                    ReferenceContext::FunctionCall
+                    | ReferenceContext::MethodCallFunction
                     | ReferenceContext::MethodCallObject
                     | ReferenceContext::CallArgument => {
                         if let Some(object) = node.field("object") {
-                            self.process_expression_for_references(object, ReferenceContext::MethodCallObject);
+                            self.process_expression_for_references(
+                                object,
+                                ReferenceContext::MethodCallObject,
+                            );
                         }
                         if let Some(property) = node.field("property") {
-                            if property.kind() == "identifier" || property.kind() == "property_identifier" {
+                            if property.kind() == "identifier"
+                                || property.kind() == "property_identifier"
+                            {
                                 self.process_function_call(property, ReferenceContext::MethodChain);
                             }
                         }
@@ -447,7 +462,10 @@ impl<'a> ReferenceResolver<'a> {
                     for pair in child.children() {
                         if pair.kind() == "pair" {
                             if let Some(value) = pair.field("value") {
-                                self.process_expression_for_references(value, ReferenceContext::CallArgument);
+                                self.process_expression_for_references(
+                                    value,
+                                    ReferenceContext::CallArgument,
+                                );
                             }
                         }
                     }
@@ -455,7 +473,10 @@ impl<'a> ReferenceResolver<'a> {
                 "array" => {
                     // Process expressions in array literals
                     for element in child.children() {
-                        self.process_expression_for_references(element, ReferenceContext::CallArgument);
+                        self.process_expression_for_references(
+                            element,
+                            ReferenceContext::CallArgument,
+                        );
                     }
                 }
                 _ => {
@@ -466,7 +487,11 @@ impl<'a> ReferenceResolver<'a> {
         }
     }
 
-    fn process_function_call(&mut self, function_node: Node<StrDoc<SupportLang>>, context: ReferenceContext) {
+    fn process_function_call(
+        &mut self,
+        function_node: Node<StrDoc<SupportLang>>,
+        context: ReferenceContext,
+    ) {
         let name = function_node.text();
         let range = node_to_range(&function_node);
 
@@ -530,9 +555,9 @@ impl<'a> ReferenceResolver<'a> {
 mod tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+    use crate::rules::{RuleManager, run_rules};
     use crate::typescript::fqn::build_fqn_and_node_indices;
     use crate::typescript::imports::find_imports;
-    use crate::rules::{RuleManager, run_rules};
 
     #[test]
     fn test_basic_reference_resolution() {
@@ -548,24 +573,25 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        
+
         let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
         let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
         let imported_symbols = find_imports(&matches, &node_fqn_map);
-        
+
         let references = resolve_references(&parse_result.ast, &node_fqn_map, &imported_symbols);
-        
+
         println!("Found {} references:", references.len());
         for reference in &references {
-            println!("Reference '{}' at {:?} (context: {:?}): {:?}", 
-                reference.reference_text, 
+            println!(
+                "Reference '{}' at {:?} (context: {:?}): {:?}",
+                reference.reference_text,
                 reference.reference_range,
                 reference.context,
                 reference.resolution
             );
         }
-        
+
         // Should find references to globalVar, localVar, console, log, etc.
         assert!(!references.is_empty());
     }
@@ -583,26 +609,26 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        
+
         let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
         let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
         let imported_symbols = find_imports(&matches, &node_fqn_map);
-        
+
         let references = resolve_references(&parse_result.ast, &node_fqn_map, &imported_symbols);
-        
+
         // Should find reference to useState that resolves to import
-        let use_state_refs: Vec<_> = references.iter()
+        let use_state_refs: Vec<_> = references
+            .iter()
             .filter(|r| r.reference_text == "useState")
             .collect();
-        
+
         assert!(!use_state_refs.is_empty());
-        
+
         for reference in &references {
-            println!("Reference '{}' (context: {:?}): {:?}", 
-                reference.reference_text, 
-                reference.context,
-                reference.resolution
+            println!(
+                "Reference '{}' (context: {:?}): {:?}",
+                reference.reference_text, reference.context, reference.resolution
             );
         }
     }
@@ -612,21 +638,21 @@ mod tests {
         let code = include_str!("fixtures/typescript/references/complex.ts");
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("complex_test.ts")).unwrap();
-        
+
         let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
         let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some("complex_test.ts"), &rule_manager);
         let imported_symbols = find_imports(&matches, &node_fqn_map);
-        
+
         let references = resolve_references(&parse_result.ast, &node_fqn_map, &imported_symbols);
-        
+
         println!("Found {} references in complex test:", references.len());
-        
+
         // Categorize references for analysis
         let mut import_refs = FxHashSet::default();
         let mut local_refs = FxHashSet::default();
         let mut unresolved_refs = FxHashSet::default();
-        
+
         for reference in &references {
             match &reference.resolution {
                 ReferenceResolution::ImportedSymbol { .. } => {
@@ -653,10 +679,11 @@ mod tests {
         import_refs.sort_by_key(|r| (r.reference_range.start.line));
         local_refs.sort_by_key(|r| (r.reference_range.start.line));
         unresolved_refs.sort_by_key(|r| (r.reference_range.start.line));
-        
+
         for reference in &import_refs {
-            println!("Import ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}]", 
-                reference.reference_text, 
+            println!(
+                "Import ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}]",
+                reference.reference_text,
                 reference.context,
                 reference.reference_range.start.line,
                 reference.reference_range.start.column,
@@ -666,8 +693,9 @@ mod tests {
         }
         println!("--------------------------------");
         for reference in &local_refs {
-            println!("Local ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}] def_fqn={:?}", 
-                reference.reference_text, 
+            println!(
+                "Local ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}] def_fqn={:?}",
+                reference.reference_text,
                 reference.context,
                 reference.reference_range.start.line,
                 reference.reference_range.start.column,
@@ -678,8 +706,9 @@ mod tests {
         }
         println!("--------------------------------");
         for reference in &unresolved_refs {
-            println!("Unresolved ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}] resolution={:?}", 
-                reference.reference_text, 
+            println!(
+                "Unresolved ref name={}, context={:?}, range=[sl={}, sc={}, el={}, ec={}] resolution={:?}",
+                reference.reference_text,
                 reference.context,
                 reference.reference_range.start.line,
                 reference.reference_range.start.column,
@@ -688,31 +717,44 @@ mod tests {
                 reference.resolution.definition_fqn()
             );
         }
-        
+
         // Verify we found the expected patterns
-        assert!(references.len() > 90, "Should find many references in complex code");
+        assert!(
+            references.len() > 90,
+            "Should find many references in complex code"
+        );
         assert!(import_refs.len() > 0, "Should find import references");
         assert!(local_refs.len() > 0, "Should find local references");
-        
+
         // Verify specific patterns work
-        let logger_refs: Vec<_> = references.iter()
+        let logger_refs: Vec<_> = references
+            .iter()
             .filter(|r| r.reference_text == "logger")
             .collect();
         assert!(!logger_refs.is_empty(), "Should find logger references");
-        
-        let processor_refs: Vec<_> = references.iter()
+
+        let processor_refs: Vec<_> = references
+            .iter()
             .filter(|r| r.reference_text == "processor")
             .collect();
-        assert!(!processor_refs.is_empty(), "Should find processor references");
-        
+        assert!(
+            !processor_refs.is_empty(),
+            "Should find processor references"
+        );
+
         // Verify inheritance and method override patterns
-        let super_refs: Vec<_> = references.iter()
+        let super_refs: Vec<_> = references
+            .iter()
             .filter(|r| r.reference_text == "super")
             .collect();
-        assert!(!super_refs.is_empty(), "Should find super references in inheritance");
-        
+        assert!(
+            !super_refs.is_empty(),
+            "Should find super references in inheritance"
+        );
+
         // Verify enum references
-        let enum_refs: Vec<_> = references.iter()
+        let enum_refs: Vec<_> = references
+            .iter()
             .filter(|r| r.reference_text == "NotificationType" || r.reference_text == "Priority")
             .collect();
         assert!(!enum_refs.is_empty(), "Should find enum references");

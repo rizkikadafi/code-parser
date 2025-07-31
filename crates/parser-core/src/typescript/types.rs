@@ -229,9 +229,223 @@ pub enum TypeScriptReferenceType {
     VariableReference,
 }
 
-// TODO: Support partial resolution
+// New comprehensive reference system based on generic structures
+
+/// Types of symbols in TypeScript expressions
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TypeScriptSymbolType {
+    /// Simple identifier: `variable`
+    Identifier,
+    /// Property access: `obj.property`
+    Property,
+    /// Method call: `obj.method()`
+    Method,
+    /// Array/object index: `obj[key]`
+    Index,
+    /// Function call: `func()`
+    Call,
+    /// Constructor call: `new Class()`
+    Constructor,
+    /// Type reference: `MyType`
+    Type,
+    /// Namespace reference: `Namespace.member`
+    Namespace,
+}
+
+/// Metadata for different types of references
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypeScriptReferenceMetadata {
+    /// Function or method call with argument information
+    Call {
+        /// Number of arguments passed
+        arg_count: usize,
+        /// Whether this is an async call (await expression)
+        is_async: bool,
+    },
+    /// Property access metadata
+    Property {
+        /// Whether this is optional chaining (?.)
+        is_optional: bool,
+        /// Whether this is computed access ([])
+        is_computed: bool,
+    },
+    /// Constructor call metadata
+    Constructor {
+        /// Number of arguments passed to constructor
+        arg_count: usize,
+    },
+    /// Type reference metadata
+    Type {
+        /// Whether this is a type-only reference
+        is_type_only: bool,
+    },
+    /// No additional metadata
+    None,
+}
+
+/// An annotated symbol representing part of a TypeScript expression
+#[derive(Debug, Clone)]
+pub struct TypeScriptAnnotatedSymbol {
+    /// The symbol text (e.g., "method" in "obj.method()")
+    pub symbol: String,
+    /// The range of this symbol in the source code
+    pub range: Range,
+    /// What type of symbol this is
+    pub symbol_type: TypeScriptSymbolType,
+    /// The resolved target of this symbol (if any)
+    pub target: Option<TypeScriptReferenceTarget>,
+    /// Additional metadata about this symbol
+    pub metadata: Option<TypeScriptReferenceMetadata>,
+}
+
+impl TypeScriptAnnotatedSymbol {
+    pub fn new(
+        symbol: String,
+        range: Range,
+        symbol_type: TypeScriptSymbolType,
+        target: Option<TypeScriptReferenceTarget>,
+        metadata: Option<TypeScriptReferenceMetadata>,
+    ) -> Self {
+        Self {
+            symbol,
+            range,
+            symbol_type,
+            target,
+            metadata,
+        }
+    }
+
+    /// Create a simple identifier symbol
+    pub fn identifier(symbol: String, range: Range) -> Self {
+        Self::new(symbol, range, TypeScriptSymbolType::Identifier, None, None)
+    }
+
+    /// Create a property access symbol
+    pub fn property(symbol: String, range: Range, is_optional: bool, is_computed: bool) -> Self {
+        Self::new(
+            symbol,
+            range,
+            TypeScriptSymbolType::Property,
+            None,
+            Some(TypeScriptReferenceMetadata::Property {
+                is_optional,
+                is_computed,
+            }),
+        )
+    }
+
+    /// Create a method call symbol
+    pub fn method_call(symbol: String, range: Range, arg_count: usize, is_async: bool) -> Self {
+        Self::new(
+            symbol,
+            range,
+            TypeScriptSymbolType::Method,
+            None,
+            Some(TypeScriptReferenceMetadata::Call {
+                arg_count,
+                is_async,
+            }),
+        )
+    }
+
+    /// Create a function call symbol
+    pub fn function_call(symbol: String, range: Range, arg_count: usize, is_async: bool) -> Self {
+        Self::new(
+            symbol,
+            range,
+            TypeScriptSymbolType::Call,
+            None,
+            Some(TypeScriptReferenceMetadata::Call {
+                arg_count,
+                is_async,
+            }),
+        )
+    }
+
+    /// Create a constructor call symbol
+    pub fn constructor_call(symbol: String, range: Range, arg_count: usize) -> Self {
+        Self::new(
+            symbol,
+            range,
+            TypeScriptSymbolType::Constructor,
+            None,
+            Some(TypeScriptReferenceMetadata::Constructor { arg_count }),
+        )
+    }
+}
+
+/// A TypeScript expression as a chain of connected symbols
+/// This represents partial resolution - an expression that may need further resolution
+/// in the indexer to determine the final target.
+///
+/// Examples:
+/// - `obj.method()` -> [identifier("obj"), method("method")]
+/// - `this.service.process()` -> [identifier("this"), property("service"), method("process")]
+/// - `new MyClass().getInstance()` -> [constructor("MyClass"), method("getInstance")]
+#[derive(Debug, Clone)]
+pub struct TypeScriptExpression {
+    /// The chain of symbols that make up this expression
+    pub symbols: Vec<TypeScriptAnnotatedSymbol>,
+    /// The full text of the expression
+    pub full_text: String,
+    /// The range covering the entire expression
+    pub range: Range,
+}
+
+impl TypeScriptExpression {
+    pub fn new(symbols: Vec<TypeScriptAnnotatedSymbol>, full_text: String, range: Range) -> Self {
+        Self {
+            symbols,
+            full_text,
+            range,
+        }
+    }
+
+    /// Create a simple expression with a single symbol
+    pub fn simple(symbol: TypeScriptAnnotatedSymbol) -> Self {
+        let full_text = symbol.symbol.clone();
+        let range = symbol.range;
+        Self::new(vec![symbol], full_text, range)
+    }
+
+    /// Get the root symbol of the expression (the first one)
+    pub fn root_symbol(&self) -> Option<&TypeScriptAnnotatedSymbol> {
+        self.symbols.first()
+    }
+
+    /// Get the final symbol of the expression (the last one)
+    pub fn final_symbol(&self) -> Option<&TypeScriptAnnotatedSymbol> {
+        self.symbols.last()
+    }
+
+    /// Check if this is a simple identifier expression
+    pub fn is_simple_identifier(&self) -> bool {
+        self.symbols.len() == 1 && self.symbols[0].symbol_type == TypeScriptSymbolType::Identifier
+    }
+
+    /// Check if this expression represents a method call
+    pub fn is_method_call(&self) -> bool {
+        self.symbols.len() >= 2
+            && matches!(
+                self.symbols.last().map(|s| &s.symbol_type),
+                Some(TypeScriptSymbolType::Method)
+            )
+    }
+
+    /// Check if this expression represents a property access chain
+    pub fn is_property_chain(&self) -> bool {
+        self.symbols.len() >= 2
+            && self
+                .symbols
+                .iter()
+                .skip(1)
+                .all(|s| matches!(s.symbol_type, TypeScriptSymbolType::Property))
+    }
+}
+
+// Update the existing type aliases to use the new generic structures
 pub type TypeScriptTargetResolution =
-    TargetResolution<TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptFqn>;
+    TargetResolution<TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptExpression>;
 pub type TypeScriptReferenceTarget = ReferenceTarget<TypeScriptTargetResolution>;
 pub type TypeScriptReferenceInfo =
-    ReferenceInfo<TypeScriptTargetResolution, TypeScriptReferenceType, TypeScriptFqn>;
+    ReferenceInfo<TypeScriptTargetResolution, TypeScriptReferenceType, TypeScriptReferenceMetadata>;
