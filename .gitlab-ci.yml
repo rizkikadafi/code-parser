@@ -334,7 +334,7 @@ rust-flamegraph-benchmarks:
       - target/flamegraphs
 
 pages:
-  stage: deploy
+  stage: bench
   extends: .rust-job-template
   script:
     - echo "Deploying benchmark reports to GitLab Pages..."
