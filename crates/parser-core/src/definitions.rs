@@ -6,9 +6,8 @@
 
 use std::collections::HashMap;
 
-use crate::AnalysisResult;
 use crate::fqn::Fqn;
-use crate::rules::MatchInfo;
+use crate::{AnalysisResult, Range};
 
 /// Generic Definition Information structure
 ///
@@ -45,7 +44,7 @@ pub struct DefinitionInfo<DefinitionType, FqnType = Fqn<String>> {
     /// The fully qualified name of the definition (language-specific)
     pub fqn: Option<FqnType>,
     /// The match information from the rule engine
-    pub match_info: MatchInfo,
+    pub range: Range,
 }
 
 impl<DefinitionType, FqnType> DefinitionInfo<DefinitionType, FqnType> {
@@ -54,13 +53,13 @@ impl<DefinitionType, FqnType> DefinitionInfo<DefinitionType, FqnType> {
         definition_type: DefinitionType,
         name: String,
         fqn: Option<FqnType>,
-        match_info: MatchInfo,
+        range: Range,
     ) -> Self {
         Self {
             definition_type,
             name,
             fqn,
-            match_info,
+            range,
         }
     }
 }

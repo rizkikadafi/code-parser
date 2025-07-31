@@ -119,7 +119,7 @@ fn extract_definition_info(
                 extractor.definition_type,
                 meta_var_node.text.clone(),
                 fqn.cloned(),
-                match_item.match_info.clone(),
+                match_item.match_info.range,
             ));
         }
     }
