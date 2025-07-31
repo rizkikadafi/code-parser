@@ -147,6 +147,11 @@ define_languages! {
         name: "java",
         extensions: ["java"],
         names: ["java"]
+    },
+    Rust {
+        name: "rust",
+        extensions: ["rs"],
+        names: ["rust"]
     }
 }
 
@@ -491,7 +496,7 @@ rule:
         let extensions = get_supported_extensions();
 
         // NOTE: Make sure to also update the count in the macro when updating this test.
-        assert_eq!(extensions.len(), 11);
+        assert_eq!(extensions.len(), 12);
 
         assert!(extensions.contains(&"rb"));
         assert!(extensions.contains(&"rbw"));
@@ -504,5 +509,6 @@ rule:
         assert!(extensions.contains(&"kts"));
         assert!(extensions.contains(&"cs"));
         assert!(extensions.contains(&"java"));
+        assert!(extensions.contains(&"rs"));
     }
 }
