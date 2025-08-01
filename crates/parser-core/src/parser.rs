@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::fmt;
+use tracing;
 
 macro_rules! define_languages {
     (
@@ -147,6 +148,11 @@ define_languages! {
         name: "java",
         extensions: ["java"],
         names: ["java"]
+    },
+    Rust {
+        name: "rust",
+        extensions: ["rs"],
+        names: ["rust"]
     }
 }
 
@@ -159,11 +165,19 @@ impl fmt::Display for SupportedLanguage {
 /// Load rules from YAML string for a specific language
 pub fn load_rules_from_yaml(yaml: &str, lang: SupportedLanguage) -> Vec<RuleConfig<SupportLang>> {
     let globals = GlobalRules::default();
-    from_yaml_string::<SupportLang>(yaml, &globals)
-        .expect("Failed to parse YAML rules")
-        .into_iter()
-        .filter(|rule| rule.language == lang.to_support_lang())
-        .collect()
+    match from_yaml_string::<SupportLang>(yaml, &globals) {
+        Ok(rules) => rules
+            .into_iter()
+            .filter(|rule| rule.language == lang.to_support_lang())
+            .collect(),
+        Err(e) => {
+            // Handle case where YAML is empty or only contains metadata without rules
+            tracing::debug!(
+                "Failed to parse YAML rules for {lang:?}: {e}. This may be expected for languages with no rules configured."
+            );
+            Vec::new()
+        }
+    }
 }
 
 /// Result of parsing operations
@@ -388,16 +402,21 @@ rule:
   pattern: "puts $MSG"
 "#;
 
-        let result =
-            std::panic::catch_unwind(|| load_rules_from_yaml(valid_yaml, SupportedLanguage::Ruby));
-        assert!(result.is_ok(), "Function should not panic on input");
+        let result = load_rules_from_yaml(valid_yaml, SupportedLanguage::Ruby);
+        assert!(!result.is_empty(), "Valid YAML should return rules");
 
-        // Test with completely invalid YAML - this should panic due to .expect()
+        // Test with completely invalid YAML - should return empty Vec instead of panicking
         let invalid_yaml = "not: yaml: content: [unclosed";
-        let result = std::panic::catch_unwind(|| {
-            load_rules_from_yaml(invalid_yaml, SupportedLanguage::Ruby)
-        });
-        assert!(result.is_err(), "Function should panic on invalid YAML");
+        let result = load_rules_from_yaml(invalid_yaml, SupportedLanguage::Ruby);
+        assert!(result.is_empty(), "Invalid YAML should return empty Vec");
+
+        // Test with incomplete YAML (missing rule field) - should return empty Vec
+        let incomplete_yaml = r#"
+id: test-rule
+language: Ruby
+"#;
+        let result = load_rules_from_yaml(incomplete_yaml, SupportedLanguage::Ruby);
+        assert!(result.is_empty(), "Incomplete YAML should return empty Vec");
     }
 
     #[test]
@@ -491,7 +510,7 @@ rule:
         let extensions = get_supported_extensions();
 
         // NOTE: Make sure to also update the count in the macro when updating this test.
-        assert_eq!(extensions.len(), 11);
+        assert_eq!(extensions.len(), 12);
 
         assert!(extensions.contains(&"rb"));
         assert!(extensions.contains(&"rbw"));
@@ -504,5 +523,6 @@ rule:
         assert!(extensions.contains(&"kts"));
         assert!(extensions.contains(&"cs"));
         assert!(extensions.contains(&"java"));
+        assert!(extensions.contains(&"rs"));
     }
 }

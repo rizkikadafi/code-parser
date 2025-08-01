@@ -196,7 +196,7 @@ fn extract_definition_info(
                 extractor.definition_type,
                 name,
                 fqn,
-                match_item.match_info.clone(),
+                match_item.match_info.range,
             ));
         }
     }
@@ -1052,8 +1052,8 @@ proc_variable = Proc.new { |data| data.process }
         let definitions = find_definitions(&matches, &ruby_node_fqn_map);
 
         for def in &definitions {
-            let start_byte = def.match_info.range.byte_offset.0;
-            let end_byte = def.match_info.range.byte_offset.1;
+            let start_byte = def.range.byte_offset.0;
+            let end_byte = def.range.byte_offset.1;
             let definition_text = &code[start_byte..end_byte];
 
             match def.definition_type {
@@ -1166,8 +1166,8 @@ end
                     continue;
                 }
 
-                let range1 = &def1.match_info.range.byte_offset;
-                let range2 = &def2.match_info.range.byte_offset;
+                let range1 = &def1.range.byte_offset;
+                let range2 = &def2.range.byte_offset;
 
                 // Check if ranges overlap incorrectly
                 let overlaps = !(range1.1 <= range2.0 || range2.1 <= range1.0);
@@ -1211,8 +1211,8 @@ def single_method; end
         let definitions = find_definitions(&matches, &ruby_node_fqn_map);
 
         for def in &definitions {
-            let start_byte = def.match_info.range.byte_offset.0;
-            let end_byte = def.match_info.range.byte_offset.1;
+            let start_byte = def.range.byte_offset.0;
+            let end_byte = def.range.byte_offset.1;
             let definition_text = &code[start_byte..end_byte];
 
             println!("Single-line definition {}: '{}'", def.name, definition_text);

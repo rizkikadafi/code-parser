@@ -25,6 +25,7 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use serde::{Deserialize, Serialize};
+use tracing::debug;
 
 /// Type alias for variables mapping
 type MetaVarMap = FxHashMap<String, MetaVarNode>;
@@ -194,21 +195,25 @@ impl RuleManager {
     /// Create a new rule manager for a specific programming language
     ///
     /// This loads all available rules for the language and compiles them into
-    /// an efficient scanner. Panics if no rules are available for the language,
-    /// since that would make the manager useless.
+    /// an efficient scanner. If no rules are available for the language,
+    /// the manager will return empty results when executing rules.
     ///
     /// ## Arguments
     /// * `language` - The programming language to load rules for
     ///
-    /// ## Panics
-    /// Panics if no rules are available for the specified language
+    /// ## Behavior
+    /// When no rules are configured for a language, a warning is logged and
+    /// the manager gracefully handles empty rule sets by returning empty results.
     pub fn new(language: SupportedLanguage) -> Self {
         let rules = Self::load_rules_for_language(language);
         if rules.is_empty() {
-            panic!("No rules available for language: {language:?}");
+            debug!(
+                "No rules configured for language: {language:?}. Rule execution will return empty results."
+            );
         }
 
         // Pre-compile rules into a combined scanner for efficiency
+        // CombinedScan can handle empty rule sets gracefully
         let combined_scan = CombinedScan::new(rules.clone());
 
         Self {
@@ -251,6 +256,10 @@ impl RuleManager {
             SupportedLanguage::Java => {
                 let java_rules = &*crate::java::java_ast::RULES_CONFIG;
                 java_rules.iter().collect()
+            }
+            SupportedLanguage::Rust => {
+                let rust_rules = &*crate::rust::rust_ast::RULES_CONFIG;
+                rust_rules.iter().collect()
             }
         }
     }
@@ -1098,5 +1107,35 @@ mod tests {
 
         assert_eq!(match_info.line_span(), 3);
         assert_eq!(match_info.byte_length(), 30);
+    }
+
+    #[test]
+    fn test_empty_rules_yaml_handling() {
+        // Test that load_rules_from_yaml gracefully handles empty/invalid YAML
+        use crate::parser::load_rules_from_yaml;
+
+        // Test with YAML that only has metadata (no rule field)
+        let empty_yaml = r#"
+id: test-empty
+language: ruby
+"#;
+        let rules = load_rules_from_yaml(empty_yaml, SupportedLanguage::Ruby);
+        assert!(
+            rules.is_empty(),
+            "Should return empty rules for YAML without rule field"
+        );
+
+        // Test with completely invalid YAML
+        let invalid_yaml = "not: yaml: content: [unclosed";
+        let rules = load_rules_from_yaml(invalid_yaml, SupportedLanguage::Ruby);
+        assert!(
+            rules.is_empty(),
+            "Should return empty rules for invalid YAML"
+        );
+
+        // Test with empty string
+        let empty_string = "";
+        let rules = load_rules_from_yaml(empty_string, SupportedLanguage::Ruby);
+        assert!(rules.is_empty(), "Should return empty rules for empty YAML");
     }
 }
