@@ -1,3 +1,4 @@
+use crate::rust::definitions::{RustDefinitionsMap, create_definition_from_fqn};
 use crate::rust::types::{RustFqn, RustFqnPart, RustFqnPartType, RustNodeFqnMap, node_types};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::{AstGrep, Node, tree_sitter::StrDoc};
@@ -22,14 +23,33 @@ fn index_node<'a>(node: &Node<'a, StrDoc<SupportLang>>, node_index_map: &mut Nod
     node_index_map.insert(range, node.clone());
 }
 
-/// Store FQN mapping for a specific node
+/// Store FQN mapping for a specific node and create a definition if applicable
 fn store_fqn_mapping<'a>(
     name_node: Node<'a, StrDoc<SupportLang>>,
     fqn_parts: SmallVec<[RustFqnPart; 8]>,
     node_fqn_map: &mut RustNodeFqnMap<'a>,
+    definitions_map: &mut RustDefinitionsMap,
 ) {
     let range = node_to_range(&name_node);
-    node_fqn_map.insert(range, (name_node, Arc::new(fqn_parts)));
+
+    // Create a definition if this FQN part represents a definition
+    if let Some(last_part) = fqn_parts.last() {
+        if last_part.node_type.is_definition() {
+            let fqn = RustFqn::new(fqn_parts.clone());
+            if let Some(definition) = create_definition_from_fqn(
+                &name_node,
+                last_part.node_type,
+                last_part.node_name.clone(),
+                fqn,
+                range,
+            ) {
+                definitions_map.insert(range, definition);
+            }
+        }
+    }
+
+    // Store the FQN mapping after potentially using fqn_parts
+    node_fqn_map.insert(range, (name_node.clone(), Arc::new(fqn_parts)));
 }
 
 /// Create an FQN part from the given information
@@ -69,6 +89,7 @@ fn compute_fqns_and_index_iterative<'a>(
     root: Node<'a, StrDoc<SupportLang>>,
     node_fqn_map: &mut RustNodeFqnMap<'a>,
     node_index_map: &mut NodeIndexMap<'a>,
+    definitions_map: &mut RustDefinitionsMap,
 ) {
     let mut stack = Vec::with_capacity(256);
     let mut current_scope: ScopeStack = smallvec![];
@@ -90,7 +111,7 @@ fn compute_fqns_and_index_iterative<'a>(
 
         index_node(&entry.node, node_index_map);
 
-        let fqn_result = process_node(&entry.node, &current_scope, node_fqn_map);
+        let fqn_result = process_node(&entry.node, &current_scope, node_fqn_map, definitions_map);
 
         // If this node creates a new scope, handle it BEFORE adding children
         if fqn_result.creates_scope {
@@ -123,6 +144,7 @@ fn process_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RustNodeFqnMap<'a>,
+    definitions_map: &mut RustDefinitionsMap,
 ) -> FQNResult {
     let node_kind = node.kind();
 
@@ -135,7 +157,9 @@ fn process_node<'a>(
         | node_types::IMPL
         | node_types::FUNCTION
         | node_types::MACRO_DEFINITION
-        | node_types::UNION => process_scope_creating_node(node, current_scope, node_fqn_map),
+        | node_types::UNION => {
+            process_scope_creating_node(node, current_scope, node_fqn_map, definitions_map)
+        }
 
         // Non-scope-creating but FQN-tracked items
         node_types::CONST
@@ -143,23 +167,23 @@ fn process_node<'a>(
         | node_types::TYPE_ALIAS
         | node_types::VARIANT
         | node_types::FIELD => {
-            process_non_scope_creating_node(node, current_scope, node_fqn_map);
+            process_non_scope_creating_node(node, current_scope, node_fqn_map, definitions_map);
             FQNResult::no_scope()
         }
 
         node_types::FUNCTION_SIGNATURE => {
-            process_trait_method_signature(node, current_scope, node_fqn_map);
+            process_trait_method_signature(node, current_scope, node_fqn_map, definitions_map);
             FQNResult::no_scope()
         }
 
         // Closures and macro calls (special handling)
         node_types::CLOSURE => {
-            process_closure_node(node, current_scope, node_fqn_map);
+            process_closure_node(node, current_scope, node_fqn_map, definitions_map);
             FQNResult::no_scope()
         }
 
         node_types::MACRO_INVOCATION => {
-            process_macro_call_node(node, current_scope, node_fqn_map);
+            process_macro_call_node(node, current_scope, node_fqn_map, definitions_map);
             FQNResult::no_scope()
         }
 
@@ -172,6 +196,7 @@ fn process_scope_creating_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RustNodeFqnMap<'a>,
+    definitions_map: &mut RustDefinitionsMap,
 ) -> FQNResult {
     let node_kind = node.kind();
 
@@ -256,7 +281,7 @@ fn process_scope_creating_node<'a>(
     fqn_parts.push(fqn_part.clone());
 
     // Store the FQN mapping for this node
-    store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map);
+    store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map, definitions_map);
 
     FQNResult::with_scope(fqn_part)
 }
@@ -266,6 +291,7 @@ fn process_non_scope_creating_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RustNodeFqnMap<'a>,
+    definitions_map: &mut RustDefinitionsMap,
 ) {
     let node_kind = node.kind();
 
@@ -316,7 +342,7 @@ fn process_non_scope_creating_node<'a>(
     fqn_parts.push(fqn_part);
 
     // Store the FQN mapping
-    store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map);
+    store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map, definitions_map);
 }
 
 /// Process closure expressions
@@ -324,6 +350,7 @@ fn process_closure_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RustNodeFqnMap<'a>,
+    definitions_map: &mut RustDefinitionsMap,
 ) {
     // Only capture closures that are assigned to variables
     if let Some(closure_name) = extract_closure_variable_name(node) {
@@ -332,7 +359,7 @@ fn process_closure_node<'a>(
         let mut fqn_parts = current_scope.clone();
         fqn_parts.push(fqn_part);
 
-        store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map);
+        store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map, definitions_map);
     }
     // Anonymous closures (not assigned to variables) are not captured at all
 }
@@ -342,6 +369,7 @@ fn process_macro_call_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RustNodeFqnMap<'a>,
+    definitions_map: &mut RustDefinitionsMap,
 ) {
     if let Some(macro_name) = extract_macro_name(node) {
         let fqn_part = create_fqn_part(RustFqnPartType::MacroCall, macro_name, node);
@@ -349,7 +377,7 @@ fn process_macro_call_node<'a>(
         let mut fqn_parts = current_scope.clone();
         fqn_parts.push(fqn_part);
 
-        store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map);
+        store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map, definitions_map);
     }
 }
 
@@ -358,6 +386,7 @@ fn process_trait_method_signature<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RustNodeFqnMap<'a>,
+    definitions_map: &mut RustDefinitionsMap,
 ) {
     // For function_signature_item, the identifier is a direct child, not a field
     let name = node
@@ -378,7 +407,7 @@ fn process_trait_method_signature<'a>(
         let mut fqn_parts = current_scope.clone();
         fqn_parts.push(fqn_part);
 
-        store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map);
+        store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map, definitions_map);
     }
 }
 
@@ -574,22 +603,29 @@ pub fn fqn_from_rust_string(fqn_str: &str) -> crate::fqn::Fqn<String> {
 /// Type alias for node index map
 pub type NodeIndexMap<'a> = FxHashMap<Range, Node<'a, StrDoc<SupportLang>>>;
 
-/// Build FQN and node indices for the entire AST
+/// Build FQN and node indices for the entire AST, also collecting definitions
 ///
 /// This function processes the AST in a single pass and builds:
 /// 1. A map from ranges to nodes with their FQNs
 /// 2. A map from ranges to AST nodes for efficient lookup
+/// 3. A map from ranges to definitions found during FQN traversal
 ///
-/// Returns a tuple of (RustNodeFqnMap, NodeIndexMap)
+/// Returns a tuple of (RustNodeFqnMap, NodeIndexMap, RustDefinitionsMap)
 pub fn build_fqn_and_node_indices<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> (RustNodeFqnMap<'a>, NodeIndexMap<'a>) {
+) -> (RustNodeFqnMap<'a>, NodeIndexMap<'a>, RustDefinitionsMap) {
     let mut node_fqn_map = FxHashMap::with_capacity_and_hasher(512, Default::default());
     let mut node_index_map = FxHashMap::with_capacity_and_hasher(512, Default::default());
+    let mut definitions_map = RustDefinitionsMap::default();
 
-    compute_fqns_and_index_iterative(ast.root(), &mut node_fqn_map, &mut node_index_map);
+    compute_fqns_and_index_iterative(
+        ast.root(),
+        &mut node_fqn_map,
+        &mut node_index_map,
+        &mut definitions_map,
+    );
 
-    (node_fqn_map, node_index_map)
+    (node_fqn_map, node_index_map, definitions_map)
 }
 
 /// Find FQN for a node by looking up its range in the FQN map
@@ -613,7 +649,6 @@ pub fn find_rust_fqn_for_node<'a>(
 mod tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-
     #[test]
     fn test_rust_fqn_computation_with_sample_code() {
         let rust_code = r#"
@@ -678,7 +713,7 @@ pub fn top_level_function() {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (rust_node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _node_index_map, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -743,7 +778,7 @@ mod outer {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("nested.rs")).unwrap();
-        let (rust_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -804,7 +839,7 @@ impl<'a, T> Iterator<'a, T> for Container<T> {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("generics.rs")).unwrap();
-        let (rust_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -849,7 +884,7 @@ fn standalone_function() {}
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("metadata.rs")).unwrap();
-        let (rust_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         // Check that we correctly distinguish between methods and associated functions
         let fqns_with_types: Vec<_> = rust_node_fqn_map
@@ -900,7 +935,7 @@ fn main() {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("closures.rs")).unwrap();
-        let (rust_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -973,7 +1008,7 @@ mod test_mod {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("closure_names.rs")).unwrap();
-        let (rust_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -1038,7 +1073,7 @@ impl AsyncStruct {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("async_unsafe.rs")).unwrap();
-        let (rust_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -1112,7 +1147,7 @@ pub type StringResult<T> = Result<T, String>;
         let parse_result = parser
             .parse(rust_code, Some("complex_generics.rs"))
             .unwrap();
-        let (rust_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -1181,7 +1216,7 @@ impl TraitWithSelfVariations for SelfVariations {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("self_variations.rs")).unwrap();
-        let (rust_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         // Check that methods and associated functions are properly distinguished
         let fqns_with_types: Vec<_> = rust_node_fqn_map
@@ -1297,7 +1332,7 @@ pub struct GenericPair<T, U>(T, U);
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("trait_impls.rs")).unwrap();
-        let (rust_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -1414,7 +1449,7 @@ mod level1 {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("edge_cases.rs")).unwrap();
-        let (rust_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -1479,7 +1514,7 @@ impl ComplexSelf {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("complex_self.rs")).unwrap();
-        let (rust_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let fqns_with_types: Vec<_> = rust_node_fqn_map
             .values()
