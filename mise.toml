@@ -33,3 +33,7 @@ description = "Fix both formatting and linting issues (dirty)"
 [tasks.nextest]
 run = "cargo nextest run"
 description = "Run all tests, requires nextest"
+
+[tasks.fix-newlines]
+run = "gitlab-xtasks lint verify-newlines --file-extensions rs,md,yml,yaml,toml,astro,js,ts,json,mdx,vue,rb,css,mjs --directory ."
+description = "Fix newlines formatting in the codebase"
