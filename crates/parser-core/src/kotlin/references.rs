@@ -43,7 +43,8 @@ pub fn find_references(
             continue;
         }
 
-        let extracted_references = extract_reference_info(match_item, node_fqn_map, symbols);
+        let extracted_references =
+            extract_reference_info(&match_item.raw_node, node_fqn_map, symbols);
         references.extend(extracted_references);
     }
 
@@ -51,21 +52,19 @@ pub fn find_references(
 }
 
 fn extract_reference_info(
-    match_item: &MatchWithNodes,
+    node: &AstNode,
     node_fqn_map: &KotlinNodeFqnMap,
     symbols: &KotlinSymbolTable,
 ) -> Vec<KotlinReferenceInfo> {
-    let raw_node = &match_item.raw_node;
-
     let mut reference_path = Vec::new();
-    collect_call_segments(raw_node, &mut reference_path);
+    collect_call_segments(node, &mut reference_path);
 
     if reference_path.is_empty() {
         return Vec::new();
     }
 
     let mut references = Vec::new();
-    let closest_scope = get_closest_scope(raw_node, node_fqn_map);
+    let closest_scope = get_closest_scope(node, node_fqn_map);
 
     // For method chaining, create individual r{eferences for each call in the chain
     for i in 0..reference_path.len() {
@@ -82,7 +81,7 @@ fn extract_reference_info(
 
         references.push(KotlinReferenceInfo {
             name: segment.0.clone(),
-            range: match_item.match_info.range, // Note: This gives the same range for all, which isn't perfect but functional
+            range: node_to_range(node),
             reference_type: match segment.1 {
                 KotlinExpressionPartType::Call => KotlinReferenceType::MethodCall,
                 _ => KotlinReferenceType::PropertyReference,
@@ -424,6 +423,8 @@ pub fn collect_call_segments(node: &AstNode, segments: &mut Vec<ExpressionSegmen
         "call_expression" => handle_call_expression(node, segments),
         "navigation_expression" => handle_navigation_expression(node, segments),
         "indexing_expression" => handle_indexing_expression(node, segments),
+        "parenthesized_expression" => handle_parenthesized_expression(node, segments),
+        "infix_expression" => handle_infix_expression(node, segments),
         "simple_identifier" | "interpolated_identifier" => {
             segments.push((
                 node.text().to_string(),
@@ -431,6 +432,44 @@ pub fn collect_call_segments(node: &AstNode, segments: &mut Vec<ExpressionSegmen
             ));
         }
         _ => collect_from_children(node, segments),
+    }
+}
+
+fn handle_infix_expression(node: &AstNode, segments: &mut Vec<ExpressionSegment>) {
+    // An infix expression is always of the form: caller simple_identifier argument
+    // The arguments are captured as their own segments.
+    let caller = node.children().next();
+    let function = node.children().nth(1);
+
+    if caller.is_none() || function.is_none() {
+        return;
+    }
+
+    let caller = caller.unwrap();
+    let function = function.unwrap();
+
+    collect_call_segments(&caller, segments);
+    segments.push((function.text().to_string(), KotlinExpressionPartType::Call));
+}
+
+fn handle_parenthesized_expression(node: &AstNode, segments: &mut Vec<ExpressionSegment>) {
+    let child = node.children().next();
+
+    if child.is_none() {
+        return;
+    }
+
+    let child = child.unwrap();
+    // Only collect segments from the child if it's a resolvable expression without type inference.
+    match child.kind().as_ref() {
+        "call_expression"
+        | "navigation_expression"
+        | "indexing_expression"
+        | "parenthesized_expression"
+        | "simple_identifier" => {
+            collect_call_segments(&child, segments);
+        }
+        _ => (),
     }
 }
 
@@ -489,6 +528,7 @@ fn handle_navigation_expression(node: &AstNode, segments: &mut Vec<ExpressionSeg
                     handle_navigation_suffix(&child, segments);
                 }
             }
+            "parenthesized_expression" => handle_parenthesized_expression(&child, segments),
             _ => collect_from_children(&child, segments),
         }
     }
@@ -577,6 +617,7 @@ fn get_closest_scope(raw_node: &AstNode, node_fqn_map: &KotlinNodeFqnMap) -> Opt
             || node.kind() == "object_declaration"
             || node.kind() == "function_declaration"
             || node.kind() == "property_declaration"
+            || node.kind() == "companion_object_declaration"
         {
             let range = node_to_range(&node);
             let fqn = find_kotlin_fqn_for_node(range, node_fqn_map);
@@ -1308,7 +1349,6 @@ mod tests {
         }
     }
 
-    // TODO: Fix this test
     #[test]
     fn test_references_with_infix_function() {
         let references = resolve_references_for_code(
@@ -1317,55 +1357,35 @@ mod tests {
 
             data class Point(val x: Int, val y: Int) {
                 infix fun distanceTo(other: Point): Double {
-                    val dx = x - other.x
-                    val dy = y - other.y
+                    val dx: Int = x - other.x
+                    val dy: Int = y - other.y
                     return sqrt((dx * dx + dy * dy).toDouble())
                 }
             }
 
             fun main() {
-                val p1 = Point(0, 0)
-                val p2 = Point(3, 4)
+                val p1: Point = Point(0, 0)
+                val p2: Point = Point(3, 4)
                 val distance = p1 distanceTo p2
             }
         "#,
         );
 
-        pretty_print_references(&references);
+        assert_eq!(references.len(), 15);
 
-        assert_eq!(references.len(), 9);
+        let point = find_single_reference_by_name(&references, "Point");
 
-        let point_constructor1 = references
-            .iter()
-            .filter(|r| r.name == "Point").next()
-            .unwrap();
+        assert_eq!(point.reference_type, KotlinReferenceType::MethodCall);
         assert_eq!(
-            point_constructor1.reference_type,
-            KotlinReferenceType::MethodCall
-        );
-        assert_eq!(
-            point_constructor1
-                .target
-                .get_resolved_definition()
-                .definition_type,
+            point.target.get_resolved_definition().definition_type,
             KotlinDefinitionType::DataClass
         );
 
-        let point_constructor2 = references
-            .iter()
-            .filter(|r| r.name == "Point")
-            .nth(1)
-            .unwrap();
+        let sqrt = find_single_reference_by_name(&references, "sqrt");
+        assert_eq!(sqrt.reference_type, KotlinReferenceType::MethodCall);
         assert_eq!(
-            point_constructor2.reference_type,
-            KotlinReferenceType::MethodCall
-        );
-        assert_eq!(
-            point_constructor2
-                .target
-                .get_resolved_definition()
-                .definition_type,
-            KotlinDefinitionType::DataClass
+            sqrt.target.get_resolved_import().import_path,
+            "kotlin.math.sqrt"
         );
 
         let distance_to = find_single_reference_by_name(&references, "distanceTo");
@@ -1386,6 +1406,20 @@ mod tests {
         for y_ref in y_references {
             assert_eq!(y_ref.reference_type, KotlinReferenceType::PropertyReference);
         }
+
+        let p1 = find_single_reference_by_name(&references, "p1");
+        assert_eq!(p1.reference_type, KotlinReferenceType::PropertyReference);
+        assert_eq!(
+            p1.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let p2 = find_single_reference_by_name(&references, "p2");
+        assert_eq!(p2.reference_type, KotlinReferenceType::PropertyReference);
+        assert_eq!(
+            p2.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
     }
 
     #[test]
@@ -1452,9 +1486,12 @@ mod tests {
         references: &'a [KotlinReferenceInfo],
         name: &str,
     ) -> &'a KotlinReferenceInfo {
-        references
-            .iter()
-            .find(|reference| reference.name == name)
-            .unwrap()
+        let found_reference = references.iter().find(|reference| reference.name == name);
+
+        if found_reference.is_none() {
+            panic!("Reference not found: {name}");
+        }
+
+        found_reference.unwrap()
     }
 }
