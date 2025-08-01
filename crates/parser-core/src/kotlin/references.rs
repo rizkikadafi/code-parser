@@ -315,13 +315,6 @@ fn resolve_symbol<'a>(
         return Some(symbol);
     }
 
-    // Check parent scope (lexical)
-    if let Some(parent_scope) = current_scope.parent() {
-        if let Some(symbol) = resolve_symbol(segment, &parent_scope, symbols) {
-            return Some(symbol);
-        }
-    }
-
     // Check inheritance chain and extension types
     if let Scope::Fqn(fqn) = current_scope {
         if let Some(scope_symbol) = symbols.lookup_by_fqn(fqn) {
@@ -376,6 +369,13 @@ fn resolve_symbol<'a>(
                 }
                 _ => {} // Other symbol types don't have inheritance/extension relationships
             }
+        }
+    }
+
+    // Check parent scope after checking the extension types or super types (lexical)
+    if let Some(parent_scope) = current_scope.parent() {
+        if let Some(symbol) = resolve_symbol(segment, &parent_scope, symbols) {
+            return Some(symbol);
         }
     }
 
@@ -761,7 +761,10 @@ mod tests {
     use super::*;
     use crate::{
         LanguageParser,
-        kotlin::types::{KotlinDefinitionInfo, KotlinDefinitionType, KotlinImportedSymbolInfo},
+        kotlin::{
+            fqn::kotlin_fqn_to_string,
+            types::{KotlinDefinitionInfo, KotlinDefinitionType, KotlinImportedSymbolInfo},
+        },
     };
 
     impl KotlinReferenceTarget {
@@ -1581,6 +1584,66 @@ mod tests {
         assert_eq!(
             age.target.get_resolved_definition().definition_type,
             KotlinDefinitionType::Property
+        );
+    }
+
+    #[test]
+    fn test_resolves_extended_class_call_before_going_up_the_scope_chain() {
+        let references = resolve_references_for_code(
+            r#"
+            class Test {
+                fun myFun() = Unit
+            }
+
+            fun myFun() = Unit
+
+            fun Test.foo() {
+                myFun()
+            }
+        "#,
+        );
+
+        pretty_print_references(&references);
+
+        let my_fun = find_single_reference_by_name(&references, "myFun");
+        assert_eq!(my_fun.reference_type, KotlinReferenceType::MethodCall);
+
+        assert_eq!(
+            my_fun.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+
+        assert_eq!(
+            kotlin_fqn_to_string(&my_fun.target.get_resolved_definition().fqn.unwrap()),
+            "Test.myFun"
+        );
+    }
+
+    #[test]
+    fn test_it_resolves_the_super_type_symbols_before_the_parent_scope() {
+        let references = resolve_references_for_code(
+            r#"
+            fun foo() = Unit
+
+            interface Foo {
+                fun foo() = Unit
+            }
+
+            class Bar : Foo {
+                fun bar() = foo()
+            }
+        "#,
+        );
+
+        let foo = find_single_reference_by_name(&references, "foo");
+        assert_eq!(foo.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            foo.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+        assert_eq!(
+            kotlin_fqn_to_string(&foo.target.get_resolved_definition().fqn.unwrap()),
+            "Foo.foo"
         );
     }
 
