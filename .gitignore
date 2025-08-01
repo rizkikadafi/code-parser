@@ -4,3 +4,4 @@ report.xml
 public
 node_modules
 bindings/go/.idea/
+.idea/
