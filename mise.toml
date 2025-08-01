@@ -33,3 +33,7 @@ description = "Fix both formatting and linting issues (dirty)"
 [tasks.nextest]
 run = "cargo nextest run"
 description = "Run all tests, requires nextest"
+
+[tasks.check-versions]
+run = "cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- check-versions"
+description = "Check version consistency across crates"
