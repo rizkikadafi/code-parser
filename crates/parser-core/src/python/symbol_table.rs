@@ -1,0 +1,392 @@
+use std::borrow::Cow::Borrowed;
+use std::collections::HashMap;
+
+use crate::python::types::{
+    AccessExpression, AnnotatedSymbol, Binding, BindingType, MethodType, PythonDefinitionInfo,
+    PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, SymbolTable, SymbolType,
+};
+use crate::utils::{Range, node_to_range};
+use ast_grep_core::tree_sitter::StrDoc;
+use ast_grep_core::{AstGrep, Node};
+use ast_grep_language::SupportLang;
+
+/// Main
+
+pub fn build_symbol_table<'a>(
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
+    definitions: Vec<PythonDefinitionInfo>,
+    imported_symbols: Vec<PythonImportedSymbolInfo>,
+) -> SymbolTable {
+    // TODO: Drop ast-grep. Build DefinitionInfo and ImportedSymbolInfo objects during THIS traversal
+    let defs_table = build_definition_lookup_table(definitions);
+    let imports_table = build_imported_symbol_lookup_table(imported_symbols);
+
+    let root = ast.root();
+    let mut root_table = SymbolTable {
+        symbols: HashMap::new(),
+        parent: None,
+        children: Vec::new(),
+        scope_type: ScopeType::Module,
+    };
+    process_children(&root, &mut root_table, &defs_table, &imports_table);
+
+    root_table
+}
+
+/// Processors
+
+fn process_children<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    for child in node.children() {
+        process_node(&child, symbol_table, defs_table, imports_table);
+    }
+}
+
+fn process_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    match node.kind() {
+        // Isolated scopes
+        Borrowed("class_definition") => {
+            process_class_definition(&node, symbol_table, defs_table, imports_table)
+        }
+        Borrowed("function_definition") => {
+            process_function_definition(&node, symbol_table, defs_table, imports_table)
+        }
+        Borrowed("lambda") => todo!(),
+        Borrowed("list_comprehension") => todo!(),
+        Borrowed("set_comprehension") => todo!(),
+        Borrowed("dictionary_comprehension") => todo!(),
+        Borrowed("generator_expression") => todo!(),
+
+        // Non-isolated scopes
+        Borrowed("if_statement") => todo!(),
+        Borrowed("for_statement") => todo!(),
+        Borrowed("while_statement") => todo!(),
+        Borrowed("try_statement") => todo!(),
+        Borrowed("match_statement") => todo!(),
+
+        // Import statements
+        Borrowed("import_statement") => todo!(),
+        Borrowed("import_from_statement") => todo!(),
+        Borrowed("future_import_statement") => todo!(),
+
+        // Assignments
+        Borrowed("assignment") => todo!(),           // x = y
+        Borrowed("augmented_assignment") => todo!(), // x += y
+        Borrowed("type_alias_statement") => todo!(), // type Point = tuple[float, float]
+        // "named_expression" => todo!(), // x := y
+        // "for_in_clause" => todo!(), // for x in y (inside a comprehension)
+        // "with_item" => todo!(), // with x as y
+        // "except_clause" => todo!(), // except x as y
+        // "except_group_clause" => todo!(), // except* x as y
+        // "case_clause" => todo!(), // case x, case x if y, case x as y, case [x, y], etc.
+
+        // Deletions
+        Borrowed("delete_statement") => todo!(), // del x
+
+        _ => process_children(node, symbol_table, defs_table, imports_table),
+    }
+}
+
+fn process_class_definition<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    // Create symbol table for the class scope
+    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, ScopeType::Class);
+
+    if let Some(name_node) = node.field("name") {
+        let name = name_node.text().to_string();
+        let name_range = node_to_range(&name_node);
+        let definition_info = defs_table.get(&name_range);
+        let definition_binding = Binding::new(
+            if let Some(def_info) = definition_info {
+                Some(PythonTargetResolution::Definition(def_info.clone()))
+            } else {
+                None
+            },
+            name_range,
+            BindingType::Assignment,
+        );
+
+        // Bind the class name to the class definition
+        let key = AccessExpression::new(vec![AnnotatedSymbol::unresolved(
+            name,
+            SymbolType::Identifier,
+        )]);
+        symbol_table.add_binding(key, definition_binding.clone());
+
+        // Bind the receiver symbol ('self') to the class definition
+        let key = AccessExpression::new(vec![AnnotatedSymbol::receiver()]);
+        child_symbol_table.add_binding(key, definition_binding.clone());
+    }
+
+    // Process the class scope
+    // TODO: Some child assignments need to be propagated up to the parent table (e.g. class MyClass: attr = 0 -> MyClass.attr in parent scope)
+    process_children(&node, &mut child_symbol_table, defs_table, imports_table);
+
+    // Add the processed child table to the parent's children
+    symbol_table.add_child(child_symbol_table);
+}
+
+fn process_function_definition<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    // Create symbol table for the function scope
+    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, ScopeType::Function);
+
+    if let Some(name_node) = node.field("name") {
+        let name = name_node.text().to_string();
+        let name_range = node_to_range(&name_node);
+        let definition_info = defs_table.get(&name_range);
+        let definition_binding = Binding::new(
+            if let Some(def_info) = definition_info {
+                Some(PythonTargetResolution::Definition(def_info.clone()))
+            } else {
+                None
+            },
+            name_range,
+            BindingType::Assignment,
+        );
+
+        // Treat functions and methods differently
+        if symbol_table.scope_type == ScopeType::Class {
+            // Add 'self.{method_name}' binding to symbol table
+            let key = AccessExpression::new(vec![
+                AnnotatedSymbol::receiver(),
+                AnnotatedSymbol::unresolved(name.clone(), SymbolType::Attribute),
+            ]);
+            symbol_table.add_binding(key, definition_binding.clone());
+
+            // Add '{ClassName}.{method_name}' binding to the parent symbol table
+            if let Some(class_name) = get_containing_class_name(&node) {
+                if let Some(parent_table) = symbol_table.parent.as_mut() {
+                    let key = AccessExpression::new(vec![
+                        AnnotatedSymbol::unresolved(class_name.clone(), SymbolType::Identifier),
+                        AnnotatedSymbol::unresolved(name.clone(), SymbolType::Attribute),
+                    ]);
+                    parent_table.add_binding(key, definition_binding.clone());
+                }
+            }
+        } else {
+            // Add function definition binding to the symbol table
+            let key = AccessExpression::new(vec![AnnotatedSymbol::unresolved(
+                name.clone(),
+                SymbolType::Identifier,
+            )]);
+            symbol_table.add_binding(key, definition_binding);
+        }
+    }
+
+    // Process the function parameters
+    process_parameters(&node, &mut child_symbol_table, &defs_table, &imports_table);
+
+    // Process the function body
+    if let Some(body_node) = node.field("body") {
+        process_children(
+            &body_node,
+            &mut child_symbol_table,
+            defs_table,
+            imports_table,
+        );
+    }
+
+    // Add the processed child table to the parent's children
+    symbol_table.add_child(child_symbol_table);
+
+    // TODO: We need to mark properties as getters (@property) or setters (@property_name.setter) to help with resolution
+}
+
+fn process_parameters<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    if let Some(parameters_node) = node.field("parameters") {
+        let range = node_to_range(&node);
+
+        for (index, parameter) in node.children().enumerate() {
+            // def foo((x, y)) (deprecated in Python 3)
+            if parameter.kind() == "tuple_pattern" {
+                // TODO: Make a fake parameters node to re-use the logic below
+                // let dummy_node = ...;
+                // process_parameters(&dummy_node, symbol_table, defs_table, imports_table);
+                continue;
+            }
+
+            if let Some(parameter_name) = get_parameter_name(&parameter) {
+                // Handle first parameters in methods differently
+                if index == 0
+                    && let Some(parent_table) = symbol_table.parent.as_mut()
+                {
+                    if parent_table.scope_type == ScopeType::Class {
+                        match get_method_type(node) {
+                            MethodType::Instance | MethodType::Property => {
+                                // Add 'self' binding to the function symbol table
+                                let key = AccessExpression::new(vec![AnnotatedSymbol::unresolved(
+                                    parameter_name.clone(),
+                                    SymbolType::Identifier,
+                                )]);
+                                let value = Binding::new(
+                                    Some(PythonTargetResolution::PartialResolution(
+                                        AccessExpression::new(vec![AnnotatedSymbol::receiver()]),
+                                    )),
+                                    range,
+                                    BindingType::Assignment,
+                                );
+                                symbol_table.add_binding(key, value);
+                            }
+                            MethodType::Class => {
+                                // Add 'cls' binding to the function symbol table
+                                if let Some(class_name) = get_containing_class_name(node) {
+                                    let key = AccessExpression::new(vec![AnnotatedSymbol::unresolved(
+                                        parameter_name.clone(),
+                                        SymbolType::Identifier,
+                                    )]);
+                                    let value = Binding::new(
+                                        Some(PythonTargetResolution::PartialResolution(
+                                            AccessExpression::new(vec![AnnotatedSymbol::unresolved(
+                                                class_name.clone(),
+                                                SymbolType::Identifier,
+                                            )]),
+                                        )),
+                                        range,
+                                        BindingType::Assignment,
+                                    );
+                                    symbol_table.add_binding(key, value);
+                                }
+                            }
+                            _ => {}
+                        }
+
+                        continue;
+                    }
+                }
+
+                // We bind all other parameters to "dead ends" because we cannot
+                // resolve them further without inspecting specific function calls
+                let key = AccessExpression::new(vec![AnnotatedSymbol::unresolved(
+                    parameter_name,
+                    SymbolType::Identifier,
+                )]);
+                let value = Binding::dead_end(range);
+                symbol_table.add_binding(key, value);
+            }
+        }
+
+        // Run the parameters node through the normal processor to deal with default values.
+        // - If, say, a function is called in a default value, that is in the scope of the
+        //   parent symbol table, not the function's table
+        if let Some(parent_table) = symbol_table.parent.as_mut() {
+            process_node(&parameters_node, parent_table, defs_table, imports_table);
+        }
+    }
+}
+
+/// Utilities
+
+fn build_definition_lookup_table(
+    definitions: Vec<PythonDefinitionInfo>,
+) -> HashMap<Range, PythonDefinitionInfo> {
+    definitions
+        .into_iter()
+        .map(|definition| {
+            let range = definition.fqn.as_ref().unwrap().parts.last().unwrap().range;
+            (range, definition)
+        })
+        .collect()
+}
+
+fn build_imported_symbol_lookup_table(
+    imported_symbols: Vec<PythonImportedSymbolInfo>,
+) -> HashMap<Range, PythonImportedSymbolInfo> {
+    imported_symbols
+        .into_iter()
+        .map(|symbol| {
+            let range = symbol.range.clone();
+            (range, symbol)
+        })
+        .collect()
+}
+
+fn get_parameter_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String> {
+    match node.kind() {
+        // def foo(x)
+        Borrowed("identifier") => Some(node.text().to_string()),
+        // def foo(x=10), def foo(*args), def foo(**kwargs)
+        Borrowed("default_parameter")
+        | Borrowed("list_splat_pattern")
+        | Borrowed("dictionary_splat_pattern") => {
+            if let Some(identifier_node) = node.field("identifier") {
+                Some(identifier_node.text().to_string())
+            } else {
+                None
+            }
+        }
+        // def foo(x: int), def foo(x: int = 10), def foo(*args: int), def foo(**kwargs: Any)
+        Borrowed("typed_parameter") | Borrowed("typed_default_parameter") => {
+            if let Some(child) = node.child(0) {
+                get_parameter_name(&child)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> MethodType {
+    // NOTE: Assumes that node is already inside a class
+
+    if let Some(parent_node) = node.parent() {
+        if parent_node.kind() == "decorated_definition" {
+            for child in parent_node.children() {
+                if child.kind() == "decorator" {
+                    // TODO: Confirm that the built-in hasn't been shadowed by a local definition
+                    // - Will require resolution, which we technically don't do until *after* the 
+                    //   symbol table is built
+                    let decorator_name = child.text().trim_start_matches("@").to_string();
+                    match decorator_name.as_str() {
+                        "classmethod" => return MethodType::Class,
+                        "property" => return MethodType::Property,
+                        "staticmethod" => return MethodType::Static,
+                        _ => continue
+                    }
+                }
+            }
+
+            return MethodType::Instance;
+        }
+    }
+
+    MethodType::Instance
+}
+
+fn get_containing_class_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String> {
+    let mut current = Some(node.clone());
+    
+    while let Some(node) = current {
+        if node.kind() == "class_definition" {
+            if let Some(name_node) = node.field("name") {
+                return Some(name_node.text().to_string());
+            }
+        }
+        current = node.parent();
+    }
+
+    None
+}
