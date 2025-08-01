@@ -88,8 +88,6 @@ rust-build:
 # These jobs build the parser-c-bindings crate for multiple platforms and architectures
 # The resulting static libraries (.a files) are committed to the repository during release
 # This allows Go users to `go get` the bindings without requiring Rust installation
-
-# Template for Linux compilation jobs (runs on Linux runners)
 .build-template:
   stage: build
   image: rust:bookworm
