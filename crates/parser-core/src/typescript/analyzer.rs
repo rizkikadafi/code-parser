@@ -23,8 +23,7 @@ impl TypeScriptAnalyzer {
         let ts_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
         let definitions = find_definitions(&ts_node_fqn_map);
         let imports = find_imports(matches, &ts_node_fqn_map);
-        let _references =
-            find_references(&parser_result.ast, &ts_node_fqn_map, &definitions, &imports);
+        let _references = find_references(&parser_result.ast);
 
         Ok(TypeScriptAnalysisResult {
             definitions,

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
+use rust_lapper::{Interval, Lapper};
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
@@ -235,7 +236,7 @@ pub enum TypeScriptSymbolType {
 }
 
 /// Metadata for different types of references
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeScriptReferenceMetadata {
     /// Function or method call with argument information
     Call {
@@ -266,7 +267,7 @@ pub enum TypeScriptReferenceMetadata {
 }
 
 /// An annotated symbol representing part of a TypeScript expression
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeScriptAnnotatedSymbol {
     /// The symbol text (e.g., "method" in "obj.method()")
     pub symbol: String,
@@ -364,7 +365,7 @@ impl TypeScriptAnnotatedSymbol {
 /// - `obj.method()` -> [identifier("obj"), method("method")]
 /// - `this.service.process()` -> [identifier("this"), property("service"), method("process")]
 /// - `new MyClass().getInstance()` -> [constructor("MyClass"), method("getInstance")]
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeScriptExpression {
     /// The chain of symbols that make up this expression
     pub symbols: Vec<TypeScriptAnnotatedSymbol>,
@@ -431,3 +432,62 @@ pub type TypeScriptTargetResolution =
 pub type TypeScriptReferenceTarget = ReferenceTarget<TypeScriptTargetResolution>;
 pub type TypeScriptReferenceInfo =
     ReferenceInfo<TypeScriptTargetResolution, TypeScriptReferenceType, TypeScriptReferenceMetadata>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TypeScriptSymbol {
+    Definition(TypeScriptDefinitionInfo),
+    Import(TypeScriptImportedSymbolInfo),
+    Reference(TypeScriptReferenceInfo),
+}
+
+impl TypeScriptSymbol {
+    pub fn range(&self) -> Range {
+        match self {
+            TypeScriptSymbol::Definition(def) => def.range,
+            TypeScriptSymbol::Import(imp) => imp.range,
+            TypeScriptSymbol::Reference(r) => r.range,
+        }
+    }
+}
+
+pub struct ByteRangeSpatialIndex {
+    lapper: Lapper<u64, TypeScriptSymbol>,
+}
+
+impl ByteRangeSpatialIndex {
+    pub fn new(symbols: Vec<(Range, TypeScriptSymbol)>) -> Self {
+        let intervals: Vec<Interval<u64, TypeScriptSymbol>> = symbols
+            .into_iter()
+            .map(|(range, symbol)| Interval {
+                start: range.byte_offset.0 as u64,
+                stop: range.byte_offset.1 as u64,
+                val: symbol,
+            })
+            .collect();
+
+        Self {
+            lapper: Lapper::new(intervals),
+        }
+    }
+
+    // Find the nearest symbol that contains the given range
+    pub fn find_containing(&self, start: u64, end: u64) -> Option<&TypeScriptSymbol> {
+        self.lapper
+            .find(start, end)
+            .map(|interval| &interval.val)
+            .filter(|symbol| !(symbol.range().byte_offset.0 == start as usize && symbol.range().byte_offset.1 == end as usize))
+            .next()
+    }
+
+    // Find all symbols contained within a given range
+    pub fn find_contained(&self, start: u64, end: u64) -> Vec<&TypeScriptSymbol> {
+        self.lapper
+            .find(start, end)
+            // .filter(|interval| interval.start >= start && interval.stop <= end)
+            .map(|interval| &interval.val)
+            .collect()
+    }
+}
+
+// Your main spatial data structure
+// pub type SpatialIndex = HashMap<String, ByteRangeSpatialIndex>; // path -> spatial index

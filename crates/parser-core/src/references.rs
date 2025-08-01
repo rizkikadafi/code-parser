@@ -2,7 +2,7 @@
 
 use crate::utils::Range;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ReferenceTarget<TargetResolutionType> {
     // Single, unambiguous target
     Resolved(TargetResolutionType),
@@ -12,7 +12,7 @@ pub enum ReferenceTarget<TargetResolutionType> {
     Unresolved(),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TargetResolution<DefinitionInfoType, ImportedSymbolInfoType, PartialResolutionType> {
     // A definition (from the same file)
     Definition(DefinitionInfoType),
@@ -64,7 +64,7 @@ pub enum TargetResolution<DefinitionInfoType, ImportedSymbolInfoType, PartialRes
 /// // ~~Finally, the Python-specific reference~~
 /// type PythonReferenceInfo = ReferenceInfo<PythonTargetResolution, PythonReferenceType>;
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReferenceInfo<TargetResolutionType, ReferenceType, Metadata = ()> {
     // Name of the reference (e.g. "foo.bar" in `foo.bar()`)
     pub name: String,
