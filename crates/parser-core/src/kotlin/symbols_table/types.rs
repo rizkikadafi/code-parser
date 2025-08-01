@@ -49,6 +49,10 @@ impl KotlinSymbolOrigin {
     pub fn is_unknown(&self) -> bool {
         matches!(self, KotlinSymbolOrigin::Unknown)
     }
+
+    pub fn is_import(&self) -> bool {
+        matches!(self, KotlinSymbolOrigin::Import { .. })
+    }
 }
 
 #[derive(Debug, Clone)]

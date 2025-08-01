@@ -73,6 +73,13 @@ fn extract_reference_info(
         let partial_path = &reference_path[0..=i];
         let target = resolve_reference_target(partial_path, closest_scope.clone(), symbols);
 
+        // We don't include references to unresolved symbols for non-call segments.
+        if matches!(target, ReferenceTarget::Unresolved())
+            && segment.1 != KotlinExpressionPartType::Call
+        {
+            continue;
+        }
+
         references.push(KotlinReferenceInfo {
             name: segment.0.clone(),
             range: match_item.match_info.range, // Note: This gives the same range for all, which isn't perfect but functional
@@ -115,15 +122,39 @@ fn resolve_reference_target(
                     }
                 }
 
-                resolved_segments.push(symbol);
+                // If the reference is only to a parameter, just ignore it.
+                if symbol.data.is_parameter()
+                    && reference_path.len() == 1
+                    && resolved_segments.is_empty()
+                {
+                    return ReferenceTarget::Unresolved();
+                }
 
                 // Update scope for next iteration
                 // For properties/variables/functions, use their type's scope instead of their own scope
                 match &symbol.data {
-                    KotlinSymbolData::Property { type_ref, .. }
-                    | KotlinSymbolData::Parameter { type_ref, .. } => {
+                    KotlinSymbolData::Property { type_ref, .. } => {
+                        if let Some(type_symbol) = symbols.get_symbol(*type_ref) {
+                            // An imported symbol is the end of the chain, so we don't want to use it's scope for the next segment.
+                            if type_symbol.origin.is_import() {
+                                resolved_segments.push(symbol);
+                                break;
+                            }
+
+                            if let Some(type_fqn) = &type_symbol.fqn {
+                                current_scope = Scope::Fqn(type_fqn.clone());
+                            }
+                        }
+                    }
+                    KotlinSymbolData::Parameter { type_ref, .. } => {
                         // Look up the type symbol and use its scope
                         if let Some(type_symbol) = symbols.get_symbol(*type_ref) {
+                            // An imported symbol is the end of the chain, so we don't want to use it's scope for the next segment.
+                            if type_symbol.origin.is_import() {
+                                resolved_segments.push(type_symbol);
+                                break;
+                            }
+
                             if let Some(type_fqn) = &type_symbol.fqn {
                                 current_scope = Scope::Fqn(type_fqn.clone());
                             }
@@ -133,6 +164,12 @@ fn resolve_reference_target(
                         // For functions, use the return type's scope for method chaining
                         if let Some(return_type_symbol) = symbols.get_symbol(*return_type) {
                             if let Some(return_type_fqn) = &return_type_symbol.fqn {
+                                // An imported symbol is the end of the chain, so we don't want to use it's scope for the next segment.
+                                if return_type_symbol.origin.is_import() {
+                                    resolved_segments.push(symbol);
+                                    break;
+                                }
+
                                 current_scope = Scope::Fqn(return_type_fqn.clone());
                             }
                         }
@@ -144,6 +181,9 @@ fn resolve_reference_target(
                         }
                     }
                 }
+
+                // Push the symbol to the resolved segments, so we can use it for the next segment
+                resolved_segments.push(symbol);
             }
             _ => {
                 // Ambiguous - multiple symbols found
@@ -710,6 +750,18 @@ mod tests {
             }
         }
 
+        fn get_partial_resolution(&self) -> Option<&KotlinExpression> {
+            match self {
+                KotlinReferenceTarget::Resolved(resolution) => match resolution {
+                    KotlinTargetResolution::PartialResolution(partial_resolution) => {
+                        Some(partial_resolution)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+
         fn is_unresolved(&self) -> bool {
             matches!(self, KotlinReferenceTarget::Unresolved())
         }
@@ -738,60 +790,27 @@ mod tests {
     }
 
     #[test]
-    fn test_imported_class_instantiation() {
+    fn test_call_imported_symbols() {
         let references = resolve_references_for_code(
             r#"
             import kotlin.io.File
-
-            fun main() {
-                val file = File("test.txt")
-            }
-        "#,
-        );
-
-        assert_eq!(references.len(), 1);
-        let file = find_single_reference_by_name(&references, "File");
-        assert_eq!(file.reference_type, KotlinReferenceType::MethodCall);
-        assert_eq!(
-            file.target.get_resolved_import().import_path,
-            "kotlin.io.File"
-        );
-    }
-
-    #[test]
-    fn test_call_imported_function() {
-        let references = resolve_references_for_code(
-            r#"
             import kotlin.io.println
+            import kotlin.io.ROOT_PATH
 
             fun main() {
+                File(ROOT_PATH)
                 println("Hello, world!")
             }
         "#,
         );
 
-        assert_eq!(references.len(), 1);
+        assert_eq!(references.len(), 3);
         let println = find_single_reference_by_name(&references, "println");
         assert_eq!(println.reference_type, KotlinReferenceType::MethodCall);
         assert_eq!(
             println.target.get_resolved_import().import_path,
             "kotlin.io.println"
         );
-    }
-
-    #[test]
-    fn test_call_imported_value() {
-        let references = resolve_references_for_code(
-            r#"
-            import kotlin.io.ROOT_PATH
-
-            fun main() {
-                println(ROOT_PATH)
-            }
-        "#,
-        );
-
-        assert_eq!(references.len(), 2);
 
         let root_path = find_single_reference_by_name(&references, "ROOT_PATH");
         assert_eq!(
@@ -803,9 +822,12 @@ mod tests {
             "kotlin.io.ROOT_PATH"
         );
 
-        let println = find_single_reference_by_name(&references, "println");
-        assert_eq!(println.reference_type, KotlinReferenceType::MethodCall);
-        assert!(println.target.is_unresolved());
+        let file = find_single_reference_by_name(&references, "File");
+        assert_eq!(file.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            file.target.get_resolved_import().import_path,
+            "kotlin.io.File"
+        );
     }
 
     #[test]
@@ -936,6 +958,46 @@ mod tests {
     }
 
     #[test]
+    fn test_reference_to_base_class() {
+        let references = resolve_references_for_code(
+            r#"
+            open class Base(val baseAttribute: String) {
+                fun baseMethod() = "B"
+            }
+
+            class BaseImpl: Base
+
+            fun main(baseImpl: BaseImpl) {
+                baseImpl.baseAttribute
+                baseImpl.baseMethod()
+            }
+        "#,
+        );
+
+        assert_eq!(references.len(), 2); // We don't include references to symbols declared in the same scope
+
+        let base_method = find_single_reference_by_name(&references, "baseMethod");
+        assert_eq!(base_method.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            base_method.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+
+        let base_attribute = find_single_reference_by_name(&references, "baseAttribute");
+        assert_eq!(
+            base_attribute.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(
+            base_attribute
+                .target
+                .get_resolved_definition()
+                .definition_type,
+            KotlinDefinitionType::Property
+        );
+    }
+
+    #[test]
     fn test_chain_of_method_calls() {
         let references = resolve_references_for_code(
             r#"
@@ -961,9 +1023,7 @@ mod tests {
         "#,
         );
 
-        pretty_print_references(&references);
-
-        assert_eq!(references.len(), 7);
+        assert_eq!(references.len(), 6);
 
         let b = find_single_reference_by_name(&references, "B");
         assert_eq!(b.reference_type, KotlinReferenceType::MethodCall);
@@ -982,10 +1042,6 @@ mod tests {
         let println = find_single_reference_by_name(&references, "println");
         assert_eq!(println.reference_type, KotlinReferenceType::MethodCall);
         assert!(println.target.is_unresolved());
-
-        let a = find_single_reference_by_name(&references, "a");
-        assert_eq!(a.reference_type, KotlinReferenceType::PropertyReference);
-        assert!(a.target.is_unresolved());
 
         let do_b = find_single_reference_by_name(&references, "doB");
         assert_eq!(do_b.reference_type, KotlinReferenceType::MethodCall);
@@ -1006,6 +1062,194 @@ mod tests {
         assert_eq!(
             print.target.get_resolved_definition().definition_type,
             KotlinDefinitionType::Function
+        );
+    }
+
+    #[test]
+    fn test_chain_of_property_reference() {
+        let references = resolve_references_for_code(
+            r#"
+            data class AContent(val foo: String, val bar: String)
+            class A(val content: AContent)
+
+            class AFactory {
+                fun createA(): A {
+                    return A("foo")
+                }
+            }
+
+            val factorySingleton: AFactory = AFactory()
+
+            fun main() {
+                factorySingleton.createA().content.foo
+            }
+        "#,
+        );
+
+        assert_eq!(references.len(), 6);
+
+        let factory_singleton = find_single_reference_by_name(&references, "factorySingleton");
+        assert_eq!(
+            factory_singleton.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+
+        let create_a = find_single_reference_by_name(&references, "createA");
+        assert_eq!(create_a.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            create_a.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+
+        let content = find_single_reference_by_name(&references, "content");
+        assert_eq!(
+            content.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(
+            content.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let foo = find_single_reference_by_name(&references, "foo");
+        assert_eq!(foo.reference_type, KotlinReferenceType::PropertyReference);
+        assert_eq!(
+            foo.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let a_factory = find_single_reference_by_name(&references, "AFactory");
+        assert_eq!(a_factory.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            a_factory.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Class
+        );
+
+        let a = find_single_reference_by_name(&references, "A");
+        assert_eq!(a.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            a.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Class
+        );
+    }
+
+    #[test]
+    fn test_partial_resolutions_with_imports() {
+        let references = resolve_references_for_code(
+            r#"
+            import kotlin.io.UI
+            import kotlin.io.Process
+
+            fun main(process: Process) {
+                process.start()
+                UI.println("Process started! ${process.pid}")
+            }
+        "#,
+        );
+
+        assert_eq!(references.len(), 4);
+
+        let ui = find_single_reference_by_name(&references, "UI");
+        assert_eq!(ui.reference_type, KotlinReferenceType::PropertyReference);
+
+        let println = find_single_reference_by_name(&references, "println");
+        assert_eq!(println.reference_type, KotlinReferenceType::MethodCall);
+        let println_partial_resolution = println.target.get_partial_resolution();
+        assert!(println_partial_resolution.is_some());
+        assert_eq!(println_partial_resolution.unwrap().parts.len(), 2);
+        assert_eq!(println_partial_resolution.unwrap().parts[0].name, "UI");
+        assert_eq!(
+            println_partial_resolution.unwrap().parts[0]
+                .target
+                .clone()
+                .unwrap()
+                .get_resolved_import()
+                .import_path,
+            "kotlin.io.UI"
+        );
+        assert_eq!(println_partial_resolution.unwrap().parts[1].name, "println");
+        assert!(
+            println_partial_resolution.unwrap().parts[1]
+                .target
+                .clone()
+                .unwrap()
+                .is_unresolved()
+        );
+
+        let pid = find_single_reference_by_name(&references, "pid");
+        assert_eq!(pid.reference_type, KotlinReferenceType::PropertyReference);
+
+        let start = find_single_reference_by_name(&references, "start");
+        assert_eq!(start.reference_type, KotlinReferenceType::MethodCall);
+    }
+
+    #[test]
+    fn test_complex_partial_resolution() {
+        let references = resolve_references_for_code(
+            r#"
+            import kotlin.Disposable
+
+            class Web(val disposable: Disposable)
+
+            @Inject
+            lateinit var react: Web
+
+            fun main() {
+                react.disposable.dispose()
+            }
+        "#,
+        );
+
+        assert_eq!(references.len(), 3);
+
+        let react = find_single_reference_by_name(&references, "react");
+        assert_eq!(react.reference_type, KotlinReferenceType::PropertyReference);
+
+        let disposable = find_single_reference_by_name(&references, "disposable");
+        assert_eq!(
+            disposable.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(
+            disposable.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let dispose = find_single_reference_by_name(&references, "dispose");
+        assert_eq!(dispose.reference_type, KotlinReferenceType::MethodCall);
+        let dispose_partial_resolution = dispose.target.get_partial_resolution();
+        assert!(dispose_partial_resolution.is_some());
+        assert_eq!(dispose_partial_resolution.unwrap().parts.len(), 3);
+        assert_eq!(dispose_partial_resolution.unwrap().parts[0].name, "react");
+        assert_eq!(
+            dispose_partial_resolution.unwrap().parts[0]
+                .target
+                .clone()
+                .unwrap()
+                .get_resolved_definition()
+                .definition_type,
+            KotlinDefinitionType::Property
+        );
+        assert_eq!(
+            dispose_partial_resolution.unwrap().parts[1].name,
+            "disposable"
+        );
+        assert_eq!(
+            dispose_partial_resolution.unwrap().parts[1]
+                .target
+                .clone()
+                .unwrap()
+                .get_resolved_definition()
+                .definition_type,
+            KotlinDefinitionType::Property
+        );
+        assert_eq!(dispose_partial_resolution.unwrap().parts[2].name, "dispose");
+        assert!(
+            dispose_partial_resolution.unwrap().parts[2]
+                .target
+                .clone()
+                .unwrap()
+                .is_unresolved()
         );
     }
 
