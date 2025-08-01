@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
@@ -5,6 +7,7 @@ use rustc_hash::FxHashMap;
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
 use crate::fqn::{FQNPart, Fqn};
 use crate::imports::{ImportTypeInfo, ImportedSymbolInfo};
+use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
 use crate::utils::Range;
 
 /// Python-specific FQN part
@@ -89,6 +92,218 @@ impl ImportTypeInfo for PythonImportType {
             PythonImportType::AliasedRelativeImport => "AliasedRelativeImport",
             PythonImportType::FutureImport => "FutureImport",
             PythonImportType::AliasedFutureImport => "AliasedFutureImport",
+        }
+    }
+}
+
+// References
+
+/// Types of references (for now, we only care about function calls)
+#[derive(Debug, Clone, PartialEq)]
+pub enum PythonReferenceType {
+    Call, // obj()
+}
+
+/// Type of symbols/constructs in an expression
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SymbolType {
+    Identifier, // obj
+    Attribute,  // obj.attr
+    Method,     // obj.method()
+    Index,      // obj[key]
+    Call,       // obj()
+    Receiver,   // self (refers to instance of a class)
+}
+
+/// Symbol used in an expression
+#[derive(Debug, Clone)]
+pub struct AnnotatedSymbol {
+    /// Identifier
+    pub symbol: String,
+    /// How to interpet the symbol in the expression
+    pub symbol_type: SymbolType,
+    /// Target resolution of the symbol (None if we don't care about resolving it)
+    pub target: Option<ReferenceTarget<PythonTargetResolution>>,
+}
+
+impl AnnotatedSymbol {
+    pub fn new(
+        symbol: String,
+        symbol_type: SymbolType,
+        target: Option<ReferenceTarget<PythonTargetResolution>>,
+    ) -> Self {
+        Self {
+            symbol,
+            symbol_type,
+            target,
+        }
+    }
+
+    pub fn unresolved(symbol: String, symbol_type: SymbolType) -> Self {
+        Self {
+            symbol,
+            symbol_type,
+            target: None,
+        }
+    }
+
+    pub fn receiver() -> Self {
+        Self {
+            symbol: "".to_string(),
+            symbol_type: SymbolType::Receiver,
+            target: None,
+        }
+    }
+}
+
+/// Excluding `target` from hashing since we only care about the symbol and symbol type during lookup
+impl PartialEq for AnnotatedSymbol {
+    fn eq(&self, other: &Self) -> bool {
+        self.symbol == other.symbol && self.symbol_type == other.symbol_type
+    }
+}
+impl Eq for AnnotatedSymbol {}
+impl std::hash::Hash for AnnotatedSymbol {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.symbol.hash(state);
+        self.symbol_type.hash(state);
+    }
+}
+
+/// A partial resolution (chain of connected symbols, i.e. an expression)
+#[derive(Debug, Clone, Eq, Hash, PartialEq)]
+pub struct AccessExpression {
+    pub symbols: Vec<AnnotatedSymbol>,
+}
+
+impl AccessExpression {
+    pub fn new(symbols: Vec<AnnotatedSymbol>) -> Self {
+        Self { symbols: symbols }
+    }
+}
+
+/// A resolved (or partially resolved) reference target
+pub type PythonTargetResolution =
+    TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, AccessExpression>;
+
+/// Python-specific reference info
+pub type PythonReferenceInfo = ReferenceInfo<PythonTargetResolution, PythonReferenceType>;
+
+// Resolution
+
+/// Types of methods in a class
+#[derive(Debug, Clone, PartialEq)]
+pub enum MethodType {
+    Instance, // No decorator
+    Class,    // @classmethod
+    Static,   // @staticmethod
+    Property, // @property
+}
+
+/// Scope-creating constructs
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScopeType {
+    // Isolated (i.e. names defined in the scope aren't accessible by the parent)
+    Module,
+    Function,
+    Class,
+    Lambda,
+    Comprehension,
+    Generator,
+
+    // Non-isolated (i.e. names defined in the scope are accessible by the parent)
+    If,
+    Elif,
+    Else,
+    Try,
+    Except,
+    For,
+    While,
+    MatchCase,
+}
+
+/// A binding either adds or removes an item from the namespace
+#[derive(Debug, Clone, PartialEq)]
+pub enum BindingType {
+    Assignment,
+    Deletion,
+}
+
+/// Keeps track of the namespace in a scope
+#[derive(Debug, Clone)]
+pub struct SymbolTable {
+    pub symbols: HashMap<AccessExpression, Vec<Binding>>,
+    pub parent: Option<Box<SymbolTable>>,
+    pub children: Vec<Box<SymbolTable>>,
+    pub scope_type: ScopeType,
+}
+
+impl SymbolTable {
+    pub fn new(symbols: HashMap<AccessExpression, Vec<Binding>>, parent: Option<Box<SymbolTable>>, children: Vec<Box<SymbolTable>>, scope_type: ScopeType) -> Self {
+        Self {
+            symbols,
+            parent,
+            children,
+            scope_type
+        }
+    }
+
+    pub fn from_parent(parent: &SymbolTable, scope_type: ScopeType) -> Self {
+        Self {
+            symbols: HashMap::new(),
+            parent: Some(Box::new(parent.clone())),
+            children: Vec::new(),
+            scope_type: scope_type
+        }
+    }
+
+    pub fn add_binding(&mut self, key: AccessExpression, value: Binding) {
+        self.symbols.entry(key).or_insert_with(Vec::new).push(value);
+    }
+
+    pub fn add_child(&mut self, child: SymbolTable) {
+        self.children.push(Box::new(child));
+    }
+}
+
+/// Represents a binding of an expression to a target in the namespace
+#[derive(Debug, Clone)]
+pub struct Binding {
+    /// Value that an expression is being bound to
+    pub value: Option<PythonTargetResolution>,
+    /// Location of the binding (i.e. where the binding takes effect)
+    pub location: Range, // TODO: Change to a Position
+    /// Type of binding
+    pub binding_type: BindingType,
+}
+
+impl Binding {
+    pub fn new(
+        value: Option<PythonTargetResolution>,
+        range: Range,
+        binding_type: BindingType,
+    ) -> Self {
+        Self {
+            value: value,
+            location: range,
+            binding_type: binding_type,
+        }
+    }
+
+    /// Not a definition, symbol, or expression (e.g. a literal, like `x = 0`)
+    pub fn dead_end(range: Range) -> Self {
+        Self {
+            value: None,
+            location: range,
+            binding_type: BindingType::Assignment,
+        }
+    }
+
+    pub fn deletion(range: Range) -> Self {
+        Self {
+            value: None,
+            location: range,
+            binding_type: BindingType::Deletion,
         }
     }
 }
