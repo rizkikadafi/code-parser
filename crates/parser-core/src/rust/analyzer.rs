@@ -1,6 +1,7 @@
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::rules::MatchWithNodes;
+use crate::rust::definitions::extract_definitions_from_map;
 use crate::rust::fqn::{build_fqn_and_node_indices, rust_fqn_to_string};
 use crate::rust::types::{RustDefinitionType, RustFqn};
 
@@ -15,11 +16,12 @@ impl RustAnalyzer {
         _matches: &[MatchWithNodes], // Rust FQN computation doesn't use rule matches currently
         parser_result: &ParseResult,
     ) -> crate::Result<RustAnalysisResult> {
-        // Build FQN index using our iterative approach
-        let (_node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parser_result.ast);
+        // Build FQN index using our iterative approach, which also collects definitions
+        let (_node_fqn_map, _node_index_map, definitions_map) =
+            build_fqn_and_node_indices(&parser_result.ast);
 
-        // TODO: Convert node FQN map to definitions - not implemented yet
-        let definitions = Vec::new();
+        // Extract definitions from the map that was populated during FQN traversal
+        let definitions = extract_definitions_from_map(&definitions_map);
 
         let imports = Vec::new();
 
@@ -72,10 +74,33 @@ pub fn main() {
         let matches = run_rules(&parse_result.ast, Some("test.rs"), &rule_manager);
         let result = analyzer.analyze(&matches, &parse_result)?;
 
-        // Currently the analyzer only builds the FQN map but doesn't create definitions yet
+        // Now the analyzer should create definitions from FQN traversal
         assert!(
-            result.definitions.is_empty(),
-            "No definitions should be created yet"
+            !result.definitions.is_empty(),
+            "Definitions should be found during FQN traversal"
+        );
+
+        // Verify we found some expected definitions
+        let definition_names: Vec<&String> = result.definitions.iter().map(|d| &d.name).collect();
+        assert!(
+            definition_names.contains(&&"network".to_string()),
+            "Should find 'network' module"
+        );
+        assert!(
+            definition_names.contains(&&"Connection".to_string()),
+            "Should find 'Connection' struct"
+        );
+        assert!(
+            definition_names.contains(&&"new".to_string()),
+            "Should find 'new' method"
+        );
+        assert!(
+            definition_names.contains(&&"connect".to_string()),
+            "Should find 'connect' method"
+        );
+        assert!(
+            definition_names.contains(&&"main".to_string()),
+            "Should find 'main' function"
         );
         assert!(
             result.imports.is_empty(),
@@ -100,10 +125,220 @@ fn simple_function() {
         let matches = run_rules(&parse_result.ast, Some("simple.rs"), &rule_manager);
         let result = analyzer.analyze(&matches, &parse_result)?;
 
-        // Verify the result structure is correct even with no definitions
-        assert_eq!(result.definitions.len(), 0);
+        // Verify the result structure - should now find definitions
+        assert!(
+            !result.definitions.is_empty(),
+            "Should find at least one definition"
+        );
         assert_eq!(result.imports.len(), 0);
-        assert_eq!(result.rust_definition_fqn_strings().len(), 0);
+
+        // Find the simple_function definition
+        let simple_function_def = result
+            .definitions
+            .iter()
+            .find(|d| d.name == "simple_function")
+            .expect("Should find simple_function definition");
+        assert_eq!(
+            simple_function_def.definition_type,
+            RustDefinitionType::Function
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_rust_analyzer_comprehensive_definitions() -> crate::Result<()> {
+        let analyzer = RustAnalyzer::new();
+        let rust_code = r#"
+mod utils {
+    pub struct Calculator {
+        value: i32,
+    }
+    
+    impl Calculator {
+        pub fn new(value: i32) -> Self {
+            Calculator { value }
+        }
+        
+        pub fn add(&mut self, other: i32) {
+            self.value += other;
+        }
+        
+        pub fn create_default() -> Self {
+            Self::new(0)
+        }
+    }
+    
+    pub trait Calculable {
+        fn calculate(&self) -> i32;
+    }
+    
+    impl Calculable for Calculator {
+        fn calculate(&self) -> i32 {
+            self.value
+        }
+    }
+    
+    pub enum Operation {
+        Add(i32),
+        Subtract(i32),
+    }
+    
+    pub const DEFAULT_VALUE: i32 = 42;
+    
+    pub fn helper_function() -> i32 {
+        DEFAULT_VALUE
+    }
+}
+
+pub fn main() {
+    let calc = utils::Calculator::new(10);
+}
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
+        let parse_result = parser.parse(rust_code, Some("comprehensive.rs"))?;
+        let rule_manager = RuleManager::new(SupportedLanguage::Rust);
+        let matches = run_rules(&parse_result.ast, Some("comprehensive.rs"), &rule_manager);
+        let result = analyzer.analyze(&matches, &parse_result)?;
+
+        // Verify we found comprehensive definitions
+        assert!(
+            !result.definitions.is_empty(),
+            "Should find many definitions"
+        );
+
+        // Check specific definition types and names
+        let definition_names: Vec<&String> = result.definitions.iter().map(|d| &d.name).collect();
+        let definition_types: Vec<RustDefinitionType> = result
+            .definitions
+            .iter()
+            .map(|d| d.definition_type)
+            .collect();
+
+        // Modules
+        assert!(
+            definition_names.contains(&&"utils".to_string()),
+            "Should find 'utils' module"
+        );
+
+        // Structs
+        assert!(
+            definition_names.contains(&&"Calculator".to_string()),
+            "Should find 'Calculator' struct"
+        );
+
+        // Methods and associated functions
+        assert!(
+            definition_names.contains(&&"new".to_string()),
+            "Should find 'new' method"
+        );
+        assert!(
+            definition_names.contains(&&"add".to_string()),
+            "Should find 'add' method"
+        );
+        assert!(
+            definition_names.contains(&&"create_default".to_string()),
+            "Should find 'create_default' associated function"
+        );
+
+        // Traits
+        assert!(
+            definition_names.contains(&&"Calculable".to_string()),
+            "Should find 'Calculable' trait"
+        );
+        assert!(
+            definition_names.contains(&&"calculate".to_string()),
+            "Should find 'calculate' trait method"
+        );
+
+        // Enums and variants
+        assert!(
+            definition_names.contains(&&"Operation".to_string()),
+            "Should find 'Operation' enum"
+        );
+        assert!(
+            definition_names.contains(&&"Add".to_string()),
+            "Should find 'Add' variant"
+        );
+        assert!(
+            definition_names.contains(&&"Subtract".to_string()),
+            "Should find 'Subtract' variant"
+        );
+
+        // Constants and functions
+        assert!(
+            definition_names.contains(&&"DEFAULT_VALUE".to_string()),
+            "Should find 'DEFAULT_VALUE' constant"
+        );
+        assert!(
+            definition_names.contains(&&"helper_function".to_string()),
+            "Should find 'helper_function' function"
+        );
+        assert!(
+            definition_names.contains(&&"main".to_string()),
+            "Should find 'main' function"
+        );
+
+        // Verify we have different definition types
+        assert!(
+            definition_types.contains(&RustDefinitionType::Module),
+            "Should have module definition"
+        );
+        assert!(
+            definition_types.contains(&RustDefinitionType::Struct),
+            "Should have struct definition"
+        );
+        assert!(
+            definition_types.contains(&RustDefinitionType::Method),
+            "Should have method definition"
+        );
+        assert!(
+            definition_types.contains(&RustDefinitionType::AssociatedFunction),
+            "Should have associated function definition"
+        );
+        assert!(
+            definition_types.contains(&RustDefinitionType::Trait),
+            "Should have trait definition"
+        );
+        assert!(
+            definition_types.contains(&RustDefinitionType::Enum),
+            "Should have enum definition"
+        );
+        assert!(
+            definition_types.contains(&RustDefinitionType::Variant),
+            "Should have variant definition"
+        );
+        assert!(
+            definition_types.contains(&RustDefinitionType::Constant),
+            "Should have constant definition"
+        );
+        assert!(
+            definition_types.contains(&RustDefinitionType::Function),
+            "Should have function definition"
+        );
+
+        // Verify FQNs are correctly populated
+        let fqn_strings = result.rust_definition_fqn_strings();
+        assert!(!fqn_strings.is_empty(), "Should have FQN strings");
+        assert!(
+            fqn_strings
+                .iter()
+                .any(|fqn| fqn.contains("utils::Calculator")),
+            "Should have utils::Calculator FQN"
+        );
+        assert!(
+            fqn_strings
+                .iter()
+                .any(|fqn| fqn.contains("utils::Calculator::new")),
+            "Should have utils::Calculator::new FQN"
+        );
+
+        // No imports expected
+        assert!(
+            result.imports.is_empty(),
+            "Rust doesn't have imports like other languages"
+        );
 
         Ok(())
     }
