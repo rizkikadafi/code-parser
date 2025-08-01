@@ -23,12 +23,6 @@ use ast_grep_language::SupportLang;
 type AstNode<'a> = Node<'a, StrDoc<SupportLang>>;
 type ExpressionSegment = (String, KotlinExpressionPartType);
 
-/// Type-safe constants for capture variable names used in Kotlin reference rules
-pub mod meta_vars {
-    pub const FUNCTION_CALL: &str = "FUNCTION_CALL";
-    pub const PROPERTY_REFERENCE: &str = "PROPERTY_REFERENCE";
-}
-
 pub fn find_references(
     matches: &[MatchWithNodes],
     node_fqn_map: &KotlinNodeFqnMap,
@@ -1479,6 +1473,114 @@ mod tests {
                 .get_resolved_definition()
                 .definition_type,
             KotlinDefinitionType::DataClass
+        );
+    }
+
+    #[test]
+    fn test_references_in_when_statement_without_type_inference() {
+        let references = resolve_references_for_code(
+            r#"
+            import kotlin.db.MySQLDatabase
+            import kotlin.db.PostgreSQLDatabase
+
+            data class Config(val database: String)
+
+            class DatabaseFactory {
+                fun createDatabase(config: Config) = when (config.database) {
+                    "MySQL" -> MySQLDatabase()
+                    "PostgreSQL" -> PostgreSQLDatabase()
+                    else -> throw IllegalArgumentException("Invalid database type")
+                }
+            }
+        "#,
+        );
+
+        let database = find_single_reference_by_name(&references, "database");
+        assert_eq!(
+            database.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(
+            database.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let mysql = find_single_reference_by_name(&references, "MySQLDatabase");
+        assert_eq!(mysql.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            mysql.target.get_resolved_import().import_path,
+            "kotlin.db.MySQLDatabase"
+        );
+
+        let postgresql = find_single_reference_by_name(&references, "PostgreSQLDatabase");
+        assert_eq!(postgresql.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            postgresql.target.get_resolved_import().import_path,
+            "kotlin.db.PostgreSQLDatabase"
+        );
+
+        let exception = find_single_reference_by_name(&references, "IllegalArgumentException");
+        assert_eq!(exception.reference_type, KotlinReferenceType::MethodCall);
+        assert!(exception.target.is_unresolved());
+    }
+
+    #[test]
+    fn test_references_in_for_loop_without_type_inference() {
+        let references = resolve_references_for_code(
+            r#"
+            data class User(val name: String, val age: Int)
+
+            val allUsers: List<User> = listOf(User("Alice", 25), User("Bob", 30), User("Charlie", 35))
+
+            fun main() {
+                for (user: User in allUsers) {
+                    println(user.name)
+                }
+
+                var i = 0
+                while (i < allUsers.size) {
+                    val user: User = allUsers[i]
+                    println(user.age)
+                    i++
+                }
+            }
+        "#,
+        );
+
+        pretty_print_references(&references);
+
+        let user_references: Vec<_> = references.iter().filter(|r| r.name == "User").collect();
+        assert_eq!(user_references.len(), 3);
+        for user_ref in user_references {
+            assert_eq!(user_ref.reference_type, KotlinReferenceType::MethodCall);
+            assert_eq!(
+                user_ref.target.get_resolved_definition().definition_type,
+                KotlinDefinitionType::DataClass
+            );
+        }
+
+        let all_users = find_single_reference_by_name(&references, "allUsers");
+        assert_eq!(
+            all_users.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(
+            all_users.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let name = find_single_reference_by_name(&references, "name");
+        assert_eq!(name.reference_type, KotlinReferenceType::PropertyReference);
+        assert_eq!(
+            name.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let age = find_single_reference_by_name(&references, "age");
+        assert_eq!(age.reference_type, KotlinReferenceType::PropertyReference);
+        assert_eq!(
+            age.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
         );
     }
 
