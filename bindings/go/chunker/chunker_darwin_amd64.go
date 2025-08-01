@@ -4,7 +4,7 @@
 package chunker
 
 /*
-#cgo CFLAGS: -I../../../crates/parser-c-bindings/target/include
-#cgo LDFLAGS: -L../../../target/x86_64-apple-darwin/release -lparser_c_bindings
+#cgo CFLAGS: -I../../../crates/parser-c-bindings/target/include -I../../../include
+#cgo LDFLAGS: -L../../../target/x86_64-apple-darwin/release -L../../../lib/darwin_amd64 -lparser_c_bindings
 */
 import "C"
