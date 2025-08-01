@@ -266,6 +266,7 @@ publish-release::manual:
 
 rust-criterion-benchmarks:
   stage: bench
+  needs: []
   script:
     # Note: the xtask cli will detect if the branch is `main` and save the benchmark results to `target/criterion/main`
     # This will allow subsequent benchmark jobs on other branches to compare against the main branch as a baseline.
@@ -277,6 +278,7 @@ rust-criterion-benchmarks:
 
 rust-flamegraph-benchmarks:
   stage: bench
+  needs: []
   before_script:
     - apt-get update && apt-get install -y linux-perf
     - cargo install flamegraph --force
