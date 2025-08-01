@@ -1,5 +1,6 @@
 use crate::fqn::Fqn;
 use crate::ruby::definitions::{RubyDefinitionsMap, create_definition_from_fqn};
+use crate::ruby::imports::{RubyImportedSymbolInfo, detect_import_call};
 use crate::ruby::types::{RubyFqn, RubyFqnPart, RubyFqnPartType, RubyNodeFqnMap, node_types};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
@@ -97,6 +98,7 @@ fn compute_fqns_and_index_iterative<'a>(
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
     node_index_map: &mut NodeIndexMap<'a>,
     definitions_map: &mut RubyDefinitionsMap,
+    discovered_imports: &mut Vec<RubyImportedSymbolInfo>,
 ) {
     let mut current_scope: ScopeStack = smallvec![];
 
@@ -124,7 +126,13 @@ fn compute_fqns_and_index_iterative<'a>(
         index_node(node.clone(), node_index_map);
 
         // Process the node and determine if it creates a new scope
-        let result = process_node(&node, &current_scope, node_fqn_map, definitions_map);
+        let result = process_node(
+            &node,
+            &current_scope,
+            node_fqn_map,
+            definitions_map,
+            discovered_imports,
+        );
 
         // If this node creates a new scope, push an exit marker first
         if result.creates_scope {
@@ -165,6 +173,7 @@ fn process_node<'a>(
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
     definitions_map: &mut RubyDefinitionsMap,
+    discovered_imports: &mut Vec<RubyImportedSymbolInfo>,
 ) -> FQNResult {
     let node_kind = node.kind();
     let kind_str = node_kind.as_ref(); // Cache the string reference
@@ -179,7 +188,13 @@ fn process_node<'a>(
         node_types::ASSIGNMENT => {
             process_assignment_node(node, current_scope, node_fqn_map, definitions_map)
         }
-        node_types::CALL => process_call_node(node, current_scope, node_fqn_map, definitions_map),
+        node_types::CALL => process_call_node(
+            node,
+            current_scope,
+            node_fqn_map,
+            definitions_map,
+            discovered_imports,
+        ),
         node_types::DO_BLOCK | node_types::BLOCK => {
             process_block_node(node, current_scope, node_fqn_map, definitions_map)
         }
@@ -366,7 +381,12 @@ fn process_call_node<'a>(
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
     definitions_map: &mut RubyDefinitionsMap,
+    discovered_imports: &mut Vec<RubyImportedSymbolInfo>,
 ) -> FQNResult {
+    // First, check if this is an import call
+    if let Some(import_info) = detect_import_call(node, current_scope) {
+        discovered_imports.push(import_info);
+    }
     let Some(method_node) = node.field("method") else {
         return FQNResult::no_scope();
     };
@@ -502,14 +522,20 @@ pub fn fqn_from_ruby_string(fqn_str: &str) -> Fqn<String> {
 pub type NodeIndexMap<'a> = FxHashMap<Range, Node<'a, StrDoc<SupportLang>>>;
 
 /// FQN indexing and computation functionality for Ruby
-/// This handles the core logic for building FQN maps from AST traversal
-/// Returns a tuple of (ruby_node_fqn_map, node_index_map, definitions_map) where:
+/// This handles the core logic for building FQN maps from AST traversal, including import detection
+/// Returns a tuple of (ruby_node_fqn_map, node_index_map, definitions_map, discovered_imports) where:
 /// - ruby_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)
 /// - node_index_map: Maps byte ranges to Nodes for efficient lookup  
 /// - definitions_map: Maps byte ranges to definition info for all found definitions
+/// - discovered_imports: Vector of discovered imports during traversal
 pub fn build_fqn_and_node_indices<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> (RubyNodeFqnMap<'a>, NodeIndexMap<'a>, RubyDefinitionsMap) {
+) -> (
+    RubyNodeFqnMap<'a>,
+    NodeIndexMap<'a>,
+    RubyDefinitionsMap,
+    Vec<RubyImportedSymbolInfo>,
+) {
     // Pre-allocate HashMaps with estimated capacity based on AST size
     let estimated_capacity = ast.root().children().count() * 3;
     let mut node_fqn_map =
@@ -518,15 +544,22 @@ pub fn build_fqn_and_node_indices<'a>(
         FxHashMap::with_capacity_and_hasher(estimated_capacity, Default::default());
     let mut definitions_map =
         FxHashMap::with_capacity_and_hasher(estimated_capacity / 4, Default::default()); // Fewer definitions than total nodes
+    let mut discovered_imports = Vec::new();
 
     compute_fqns_and_index_iterative(
         ast.root(),
         &mut node_fqn_map,
         &mut node_index_map,
         &mut definitions_map,
+        &mut discovered_imports,
     );
 
-    (node_fqn_map, node_index_map, definitions_map)
+    (
+        node_fqn_map,
+        node_index_map,
+        definitions_map,
+        discovered_imports,
+    )
 }
 
 /// Utility function to find FQN for a node by looking up its name node in the FQN map
@@ -636,7 +669,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
-        let (ruby_node_fqn_map, _node_index_map, _definitions_map) =
+        let (ruby_node_fqn_map, _node_index_map, _definitions_map, _) =
             build_fqn_and_node_indices(&parse_result.ast);
 
         // Verify we have FQN mappings with metadata
@@ -754,7 +787,7 @@ end
         let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
 
         // Test enhanced version
-        let (ruby_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (ruby_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         // Should find FQN parts
         assert!(
@@ -855,7 +888,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
-        let (ruby_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (ruby_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         // Find all FQN entries and check their ranges
         let mut found_entries = Vec::new();
