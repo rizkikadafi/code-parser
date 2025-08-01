@@ -232,9 +232,8 @@ impl RuleManager {
     ) -> Vec<&'static RuleConfig<SupportLang>> {
         match language {
             SupportedLanguage::Ruby => {
-                // Load Ruby-specific rules (class definitions, method definitions, etc.)
-                let ruby_rules = &*crate::ruby::ruby_ast::RULES_CONFIG;
-                ruby_rules.iter().collect()
+                // Ruby uses FQN-based definitions (like Rust), so no YAML rules needed
+                Vec::new()
             }
             SupportedLanguage::CSharp => {
                 let csharp_rules = &*crate::csharp::csharp_ast::RULES_CONFIG;
@@ -804,7 +803,7 @@ mod tests {
         let manager = RuleManager::new(SupportedLanguage::Ruby);
 
         assert_eq!(manager.language, SupportedLanguage::Ruby);
-        assert_eq!(manager.rules().len(), 1); // definitions only
+        assert_eq!(manager.rules().len(), 0); // Ruby now uses FQN-based definitions, no YAML rules
 
         let ruby_code = "class Test\n  def hello\n    puts 'world'\n  end\nend";
         let ast = SupportedLanguage::Ruby
@@ -812,67 +811,25 @@ mod tests {
             .ast_grep(ruby_code);
         let matches = manager.execute_rules(&ast, Some("test.rb")).unwrap();
 
-        assert!(!matches.is_empty());
-        println!("Found {} matches", matches.len());
-        for m in &matches {
-            println!(
-                "  Rule: {}, Match: {}",
-                m.match_info.rule_id,
-                m.match_info.matched.trim()
-            );
-        }
+        // Ruby now uses FQN-based definitions, so no YAML rule matches are expected
+        assert!(matches.is_empty(), "Ruby should have no rule matches since it uses FQN-based definitions");
+        println!("Found {} matches (expected for FQN-based Ruby)", matches.len());
 
-        // Test rule execution with raw nodes
+        // Test rule execution with raw nodes - should also be empty for Ruby
         let matches_with_nodes = manager.execute_rules(&ast, Some("test.rb")).unwrap();
-        assert!(!matches_with_nodes.is_empty());
+        assert!(matches_with_nodes.is_empty(), "Ruby should have no rule matches since it uses FQN-based definitions");
 
-        for match_with_nodes in &matches_with_nodes {
-            let raw_node = &match_with_nodes.raw_node;
-            println!("Raw node kind: {}", raw_node.kind());
-            println!("Raw node text: {}", raw_node.text());
-
-            // Test access to variables' raw nodes (single captures)
-            for (var_name, env_node) in &match_with_nodes.env_nodes {
-                println!(
-                    "Single capture '{}' raw node kind: {}",
-                    var_name,
-                    env_node.kind()
-                );
-            }
-
-            // Test access to multi-captured variables' raw nodes (sequences)
-            for (var_name, env_nodes) in &match_with_nodes.multi_env_nodes {
-                println!(
-                    "Multi capture '{}' has {} nodes:",
-                    var_name,
-                    env_nodes.len()
-                );
-                for (i, node) in env_nodes.iter().enumerate() {
-                    println!(
-                        "  [{}] kind: {}, text: {}",
-                        i,
-                        node.kind(),
-                        node.text().trim()
-                    );
-                }
-            }
-
-            // Test access to capture type information from match_info
-            for (var_name, env_node) in &match_with_nodes.match_info.meta_var_map {
-                println!(
-                    "Variable '{}' capture type: {:?}",
-                    var_name, env_node.capture_type
-                );
-            }
-        }
+        // No need to iterate since Ruby uses FQN-based definitions and has no rule matches
+        // The following code would have tested rule match details, but is not applicable for Ruby
     }
 
     #[test]
     fn test_ruby_rules_functionality() {
         let manager = RuleManager::new(SupportedLanguage::Ruby);
 
+        // Ruby now uses FQN-based definitions, so no YAML rules are loaded
         let rule_ids: Vec<_> = manager.rules().iter().map(|r| &r.id).collect();
-        assert!(rule_ids.contains(&&"ruby-definitions".to_string()));
+        assert!(rule_ids.is_empty(), "Ruby should have no YAML rules since it uses FQN-based definitions");
     }
 
     #[test]

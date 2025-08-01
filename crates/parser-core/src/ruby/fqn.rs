@@ -1,41 +1,13 @@
-use crate::fqn::{FQNPart, Fqn};
-use crate::ruby::types::{RubyFqnPartType, node_types};
+use crate::fqn::Fqn;
+use crate::ruby::definitions::{RubyDefinitionsMap, create_definition_from_fqn};
+use crate::ruby::types::{RubyFqn, RubyFqnPart, RubyFqnPartType, RubyNodeFqnMap, node_types};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
+use rustc_hash::FxHashMap;
 use smallvec::{SmallVec, smallvec};
-use std::collections::HashMap;
 use std::sync::Arc;
-
-/// Ruby-specific FQN part with metadata
-pub type RubyFqnPart = FQNPart<RubyFqnPartType>;
-
-/// Ruby-specific metadata for FQN parts
-/// Contains information about the AST node that created this FQN part
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct RubyFqn {
-    /// Note: we use a SmallVec here because FQN parts shouldn't be too deep
-    /// SmallVec will automatically spill over to the heap if it exceeds 8 elements
-    /// https://crates.io/crates/smallvec
-    pub parts: Arc<SmallVec<[RubyFqnPart; 8]>>,
-}
-
-impl RubyFqn {
-    pub fn new(parts: SmallVec<[RubyFqnPart; 8]>) -> Self {
-        Self {
-            parts: Arc::new(parts),
-        }
-    }
-
-    pub fn len(&self) -> usize {
-        self.parts.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.parts.is_empty()
-    }
-}
 
 /// Use SmallVec for scope stack since Ruby nesting is typically shallow (usually < 8 levels)
 type ScopeStack = SmallVec<[RubyFqnPart; 8]>;
@@ -58,9 +30,29 @@ fn store_fqn_mapping<'a>(
     name_node: Node<'a, StrDoc<SupportLang>>,
     fqn_parts: SmallVec<[RubyFqnPart; 8]>,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
 ) {
     let name_range = node_to_range(&name_node);
-    node_fqn_map.insert(name_range, (name_node, Arc::new(fqn_parts)));
+    // Create a definition if this FQN part represents a definition
+    if let Some(last_part) = fqn_parts.last() {
+        if last_part.node_type.is_definition() {
+            let fqn = RubyFqn::new(fqn_parts.clone());
+            // Use the full definition range from the FQN part, not just the name range
+            let definition_range = last_part.range;
+            if let Some(definition) = create_definition_from_fqn(
+                &name_node,
+                last_part.node_type,
+                last_part.node_name.clone(),
+                fqn,
+                definition_range,
+            ) {
+                definitions_map.insert(definition_range, definition);
+            }
+        }
+    }
+
+    // Store the FQN mapping after potentially using fqn_parts
+    node_fqn_map.insert(name_range, (name_node.clone(), Arc::new(fqn_parts)));
 }
 
 /// Create an FQN part with the entire definition range
@@ -98,6 +90,7 @@ fn compute_fqns_and_index_iterative<'a>(
     root: Node<'a, StrDoc<SupportLang>>,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
     node_index_map: &mut NodeIndexMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
 ) {
     let mut current_scope: ScopeStack = smallvec![];
 
@@ -125,7 +118,7 @@ fn compute_fqns_and_index_iterative<'a>(
         index_node(&node, node_index_map);
 
         // Process the node and determine if it creates a new scope
-        let result = process_node(&node, &current_scope, node_fqn_map);
+        let result = process_node(&node, &current_scope, node_fqn_map, definitions_map);
 
         // If this node creates a new scope, push an exit marker first
         if result.creates_scope {
@@ -165,6 +158,7 @@ fn process_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
 ) -> FQNResult {
     let node_kind = node.kind();
     let kind_str = node_kind.as_ref(); // Cache the string reference
@@ -174,12 +168,12 @@ fn process_node<'a>(
         | node_types::MODULE
         | node_types::METHOD
         | node_types::SINGLETON_METHOD => {
-            process_class_module_method_node(node, current_scope, node_fqn_map)
+            process_class_module_method_node(node, current_scope, node_fqn_map, definitions_map)
         }
-        node_types::ASSIGNMENT => process_assignment_node(node, current_scope, node_fqn_map),
-        node_types::CALL => process_call_node(node, current_scope, node_fqn_map),
+        node_types::ASSIGNMENT => process_assignment_node(node, current_scope, node_fqn_map, definitions_map),
+        node_types::CALL => process_call_node(node, current_scope, node_fqn_map, definitions_map),
         node_types::DO_BLOCK | node_types::BLOCK => {
-            process_block_node(node, current_scope, node_fqn_map)
+            process_block_node(node, current_scope, node_fqn_map, definitions_map)
         }
         _ => FQNResult::no_scope(),
     }
@@ -189,6 +183,7 @@ fn process_class_module_method_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
 ) -> FQNResult {
     let Some(name_node) = node.field("name") else {
         return FQNResult::no_scope();
@@ -222,7 +217,7 @@ fn process_class_module_method_node<'a>(
     let fqn_part = create_fqn_part(fqn_part_type, name.clone(), node);
 
     fqn_parts.push(fqn_part.clone());
-    store_fqn_mapping(name_node, fqn_parts, node_fqn_map);
+    store_fqn_mapping(name_node, fqn_parts, node_fqn_map, definitions_map);
 
     // classes, modules, methods, and singleton methods create a new scope
     let creates_scope = matches!(
@@ -241,6 +236,7 @@ fn process_assignment_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
 ) -> FQNResult {
     // Cache field lookups
     let Some(left_node) = node.field("left") else {
@@ -255,10 +251,10 @@ fn process_assignment_node<'a>(
 
     match left_kind_str {
         node_types::CONSTANT => {
-            process_constant_assignment(&left_node, &right_node, current_scope, node_fqn_map)
+            process_constant_assignment(&left_node, &right_node, current_scope, node_fqn_map, definitions_map)
         }
         node_types::IDENTIFIER | node_types::INSTANCE_VARIABLE | node_types::CLASS_VARIABLE => {
-            process_variable_assignment(&left_node, &right_node, current_scope, node_fqn_map)
+            process_variable_assignment(&left_node, &right_node, current_scope, node_fqn_map, definitions_map)
         }
         _ => FQNResult::no_scope(),
     }
@@ -269,6 +265,7 @@ fn process_constant_assignment<'a>(
     right_node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
 ) -> FQNResult {
     let name = left_node.text().into_owned();
     let mut fqn_parts = current_scope.clone();
@@ -286,7 +283,7 @@ fn process_constant_assignment<'a>(
     let fqn_part = create_fqn_part(fqn_part_type, name, &assignment_node);
 
     fqn_parts.push(fqn_part);
-    store_fqn_mapping(left_node.clone(), fqn_parts, node_fqn_map);
+    store_fqn_mapping(left_node.clone(), fqn_parts, node_fqn_map, definitions_map);
 
     FQNResult::no_scope()
 }
@@ -296,6 +293,7 @@ fn process_variable_assignment<'a>(
     right_node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
 ) -> FQNResult {
     // note: we only handle lambda and proc assignments for now
     if !is_lambda_assignment(right_node) && !is_proc_assignment(right_node) {
@@ -315,7 +313,7 @@ fn process_variable_assignment<'a>(
     let fqn_part = create_fqn_part(fqn_part_type, name, &assignment_node);
 
     fqn_parts.push(fqn_part);
-    store_fqn_mapping(left_node.clone(), fqn_parts, node_fqn_map);
+    store_fqn_mapping(left_node.clone(), fqn_parts, node_fqn_map, definitions_map);
 
     FQNResult::no_scope()
 }
@@ -324,6 +322,7 @@ fn process_call_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
 ) -> FQNResult {
     let Some(method_node) = node.field("method") else {
         return FQNResult::no_scope();
@@ -342,16 +341,39 @@ fn process_call_node<'a>(
         return FQNResult::no_scope();
     }
 
-    // Check if this Proc.new is part of an assignment (skip if it is)
-    let is_part_of_assignment = node
-        .parent()
-        .map(|parent| {
-            parent.kind().as_ref() == node_types::ASSIGNMENT
-                && parent.field("right").map(|right| right.node_id()) == Some(node.node_id())
-        })
-        .unwrap_or(false);
+    // Check if this Proc.new is part of an assignment OR inside a data structure (hash, array, etc.)
+    // We should only create definitions for truly standalone Proc.new calls
+    let mut current_node = Some(node.clone());
+    let mut is_inside_data_structure = false;
+    
+    while let Some(parent) = current_node.and_then(|n| n.parent()) {
+        let parent_kind_node = parent.kind();
+        let parent_kind = parent_kind_node.as_ref();
+        match parent_kind {
+            // If it's part of an assignment, it will already be handled by assignment processing
+            node_types::ASSIGNMENT if parent.field("right").map(|right| right.node_id()) == Some(node.node_id()) => {
+                return FQNResult::no_scope();
+            }
+            // If it's inside a hash, array, or other data structure, don't create a definition
+            node_types::HASH 
+            | node_types::ARRAY 
+            | node_types::PAIR  // hash key-value pairs
+            | node_types::ARGUMENT_LIST => {
+                is_inside_data_structure = true;
+                break;
+            }
+            // Stop traversing up at these boundaries
+            node_types::CLASS 
+            | node_types::MODULE 
+            | node_types::METHOD 
+            | node_types::SINGLETON_METHOD => break,
+            _ => {}
+        }
+        current_node = Some(parent);
+    }
 
-    if is_part_of_assignment {
+    // Only create definitions for Proc.new calls that are not inside data structures
+    if is_inside_data_structure {
         return FQNResult::no_scope();
     }
 
@@ -360,7 +382,7 @@ fn process_call_node<'a>(
     let fqn_part = create_fqn_part(RubyFqnPartType::Proc, "Proc.new".to_string(), node);
 
     fqn_parts.push(fqn_part);
-    store_fqn_mapping(method_node, fqn_parts, node_fqn_map);
+    store_fqn_mapping(method_node, fqn_parts, node_fqn_map, definitions_map);
 
     FQNResult::no_scope()
 }
@@ -369,6 +391,7 @@ fn process_block_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
 ) -> FQNResult {
     // Only handle blocks with parameters that aren't lambda blocks
     if node.field("parameters").is_none() || is_lambda_block(node) {
@@ -379,7 +402,7 @@ fn process_block_node<'a>(
     let fqn_part = create_fqn_part(RubyFqnPartType::Block, "block".to_string(), node);
 
     fqn_parts.push(fqn_part);
-    store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map);
+    store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map, definitions_map);
 
     FQNResult::no_scope()
 }
@@ -439,14 +462,7 @@ pub fn fqn_from_ruby_string(fqn_str: &str) -> Fqn<String> {
     Fqn::new(parts)
 }
 
-pub type NodeIndexMap<'a> = HashMap<Range, Node<'a, StrDoc<SupportLang>>>;
-pub type RubyNodeFqnMap<'a> = HashMap<
-    Range,
-    (
-        Node<'a, StrDoc<SupportLang>>,
-        Arc<SmallVec<[RubyFqnPart; 8]>>,
-    ),
->;
+pub type NodeIndexMap<'a> = FxHashMap<Range, Node<'a, StrDoc<SupportLang>>>;
 
 /// FQN indexing and computation functionality for Ruby
 /// This handles the core logic for building FQN maps from AST traversal
@@ -455,15 +471,19 @@ pub type RubyNodeFqnMap<'a> = HashMap<
 /// - node_index_map: Maps byte ranges to Nodes for efficient lookup
 pub fn build_fqn_and_node_indices<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> (RubyNodeFqnMap<'a>, NodeIndexMap<'a>) {
-    // Pre-allocate HashMaps with estimated capacity based on AST size
-    let estimated_capacity = ast.root().children().count() * 3;
-    let mut node_fqn_map = HashMap::with_capacity(estimated_capacity);
-    let mut node_index_map = HashMap::with_capacity(estimated_capacity);
+) -> (RubyNodeFqnMap<'a>, NodeIndexMap<'a>, RubyDefinitionsMap) {
+    let mut node_fqn_map = FxHashMap::with_capacity_and_hasher(512, Default::default());
+    let mut node_index_map = FxHashMap::with_capacity_and_hasher(512, Default::default());
+    let mut definitions_map = RubyDefinitionsMap::default();
 
-    compute_fqns_and_index_iterative(ast.root(), &mut node_fqn_map, &mut node_index_map);
+    compute_fqns_and_index_iterative(
+        ast.root(),
+        &mut node_fqn_map,
+        &mut node_index_map,
+        &mut definitions_map,
+    );
 
-    (node_fqn_map, node_index_map)
+    (node_fqn_map, node_index_map, definitions_map)
 }
 
 /// Utility function to find FQN for a node by looking up its name node in the FQN map
@@ -573,7 +593,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
-        let (ruby_node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (ruby_node_fqn_map, _node_index_map, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         // Verify we have FQN mappings with metadata
         assert!(!ruby_node_fqn_map.is_empty(), "Should have FQN mappings");
@@ -690,7 +710,7 @@ end
         let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
 
         // Test enhanced version
-        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (ruby_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         // Should find FQN parts
         assert!(
@@ -791,7 +811,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
-        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (ruby_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         // Find all FQN entries and check their ranges
         let mut found_entries = Vec::new();

@@ -1,9 +1,9 @@
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::ruby::definitions::find_definitions;
-use crate::ruby::fqn::{RubyFqn, build_fqn_and_node_indices, ruby_fqn_to_string};
+use crate::ruby::definitions::extract_definitions_from_map;
+use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
+use crate::ruby::types::RubyFqn;
 use crate::ruby::types::RubyDefinitionType;
-use crate::rules::MatchWithNodes;
 
 /// Type alias for Ruby-specific analyzer
 pub type RubyAnalyzer = Analyzer<RubyFqn, RubyDefinitionType>;
@@ -13,18 +13,15 @@ pub type RubyAnalysisResult = AnalysisResult<RubyFqn, RubyDefinitionType>;
 
 impl RubyAnalyzer {
     /// Analyze Ruby code and extract definitions with FQN computation
-    pub fn analyze(
-        &self,
-        matches: &[MatchWithNodes],
-        parser_result: &ParseResult,
-    ) -> crate::Result<RubyAnalysisResult> {
-        let (ruby_node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parser_result.ast);
-        let definitions = find_definitions(matches, &ruby_node_fqn_map);
+    pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<RubyAnalysisResult> {
+        let (_, _, definitions_map) = build_fqn_and_node_indices(&parser_result.ast);
+        let definitions = extract_definitions_from_map(&definitions_map);
         let imports = Vec::new(); // Implement find_imports
 
         Ok(RubyAnalysisResult::new(definitions, imports))
     }
 }
+
 
 impl RubyAnalysisResult {
     /// Get FQN strings for all definitions that have them
@@ -39,7 +36,6 @@ mod tests {
     use crate::definitions::DefinitionLookup;
     use crate::parser::SupportedLanguage;
     use crate::ruby::types::RubyDefinitionType;
-    use crate::rules::{RuleManager, run_rules};
     use crate::{LanguageParser, parser::GenericParser};
 
     #[test]
@@ -79,9 +75,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(ruby_code, Some("calculator.rb"))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some("calculator.rb"), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
@@ -183,9 +177,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(ruby_code, Some("user.rb"))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some("user.rb"), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Verify we found various types of definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
@@ -229,9 +221,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(ruby_code, Some("test.rb"))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Test definitions_by_name
         let method1_defs = result.definitions_by_name("method1");
@@ -275,9 +265,7 @@ end
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse("class Test; end", Some("test.rb")).unwrap();
 
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result);
+        let result = analyzer.analyze(&parse_result);
         assert!(result.is_ok(), "Should work with Ruby language");
     }
 
@@ -290,9 +278,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Verify we found definitions
         assert!(
@@ -381,9 +367,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Verify we found definitions
         assert!(
@@ -451,9 +435,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Verify we found definitions
         assert!(
@@ -506,9 +488,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Verify we found definitions
         assert!(
@@ -577,9 +557,7 @@ end
 
             let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
             let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
-            let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-            let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-            let result = analyzer.analyze(&matches, &parse_result)?;
+            let result = analyzer.analyze(&parse_result)?;
 
             assert!(
                 !result.definitions.is_empty(),
@@ -680,9 +658,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Test definitions_of_type filtering
         let all_modules = result.definitions_of_type(&RubyDefinitionType::Module);
@@ -749,9 +725,7 @@ end
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(&ruby_code, Some(fixture_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Verify we found definitions
         assert!(
