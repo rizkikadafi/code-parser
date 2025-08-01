@@ -1253,6 +1253,201 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_references_in_math_comparison_range_expressions() {
+        let references = resolve_references_for_code(
+            r#"
+            data class Calculator(val x: Int, val y: Int) {
+                fun add() = x + y
+                fun multiply() = x * y
+                fun isPositive() = x > 0 && y > 0
+            }
+
+            fun processRange(calc: Calculator, range: IntRange) {
+                val sum = calc.add() + calc.multiply()
+                val isValid = calc.x in range && calc.y >= 0
+                val comparison = calc.x > calc.y || calc.isPositive()
+            }
+        "#,
+        );
+
+        assert_eq!(references.len(), 13);
+
+        let add = find_single_reference_by_name(&references, "add");
+        assert_eq!(add.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            add.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+
+        let multiply = find_single_reference_by_name(&references, "multiply");
+        assert_eq!(multiply.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            multiply.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+
+        let is_positive = find_single_reference_by_name(&references, "isPositive");
+        assert_eq!(is_positive.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            is_positive.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+
+        // We should have multiple x and y references
+        let x_references: Vec<_> = references.iter().filter(|r| r.name == "x").collect();
+        assert_eq!(x_references.len(), 5);
+        for x_ref in x_references {
+            assert_eq!(x_ref.reference_type, KotlinReferenceType::PropertyReference);
+        }
+
+        let y_references: Vec<_> = references.iter().filter(|r| r.name == "y").collect();
+        assert_eq!(y_references.len(), 5);
+        for y_ref in y_references {
+            assert_eq!(y_ref.reference_type, KotlinReferenceType::PropertyReference);
+        }
+    }
+
+    // TODO: Fix this test
+    #[test]
+    fn test_references_with_infix_function() {
+        let references = resolve_references_for_code(
+            r#"
+            import kotlin.math.sqrt
+
+            data class Point(val x: Int, val y: Int) {
+                infix fun distanceTo(other: Point): Double {
+                    val dx = x - other.x
+                    val dy = y - other.y
+                    return sqrt((dx * dx + dy * dy).toDouble())
+                }
+            }
+
+            fun main() {
+                val p1 = Point(0, 0)
+                val p2 = Point(3, 4)
+                val distance = p1 distanceTo p2
+            }
+        "#,
+        );
+
+        pretty_print_references(&references);
+
+        assert_eq!(references.len(), 9);
+
+        let point_constructor1 = references
+            .iter()
+            .filter(|r| r.name == "Point").next()
+            .unwrap();
+        assert_eq!(
+            point_constructor1.reference_type,
+            KotlinReferenceType::MethodCall
+        );
+        assert_eq!(
+            point_constructor1
+                .target
+                .get_resolved_definition()
+                .definition_type,
+            KotlinDefinitionType::DataClass
+        );
+
+        let point_constructor2 = references
+            .iter()
+            .filter(|r| r.name == "Point")
+            .nth(1)
+            .unwrap();
+        assert_eq!(
+            point_constructor2.reference_type,
+            KotlinReferenceType::MethodCall
+        );
+        assert_eq!(
+            point_constructor2
+                .target
+                .get_resolved_definition()
+                .definition_type,
+            KotlinDefinitionType::DataClass
+        );
+
+        let distance_to = find_single_reference_by_name(&references, "distanceTo");
+        assert_eq!(distance_to.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            distance_to.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Function
+        );
+
+        let x_references: Vec<_> = references.iter().filter(|r| r.name == "x").collect();
+        assert_eq!(x_references.len(), 2);
+        for x_ref in x_references {
+            assert_eq!(x_ref.reference_type, KotlinReferenceType::PropertyReference);
+        }
+
+        let y_references: Vec<_> = references.iter().filter(|r| r.name == "y").collect();
+        assert_eq!(y_references.len(), 2);
+        for y_ref in y_references {
+            assert_eq!(y_ref.reference_type, KotlinReferenceType::PropertyReference);
+        }
+    }
+
+    #[test]
+    fn test_references_with_elvis_operator() {
+        let references = resolve_references_for_code(
+            r#"
+            data class User(val name: String?, val email: String?) {
+                fun getDisplayName() = name ?: "Anonymous"
+                fun getContactInfo() = email ?: "No email"
+            }
+
+            fun processUser(user: User?) {
+                val displayName = user?.name ?: "Unknown"
+                val contact = user?.getContactInfo() ?: "No contact"
+                val safeUser = user ?: User("Default", null)
+            }
+        "#,
+        );
+
+        assert_eq!(references.len(), 5);
+
+        let name = find_single_reference_by_name(&references, "name");
+        assert_eq!(name.reference_type, KotlinReferenceType::PropertyReference);
+        assert_eq!(
+            name.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let email = find_single_reference_by_name(&references, "email");
+        assert_eq!(email.reference_type, KotlinReferenceType::PropertyReference);
+        assert_eq!(
+            email.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let get_contact_info = find_single_reference_by_name(&references, "getContactInfo");
+        assert_eq!(
+            get_contact_info.reference_type,
+            KotlinReferenceType::MethodCall
+        );
+        assert_eq!(
+            get_contact_info
+                .target
+                .get_resolved_definition()
+                .definition_type,
+            KotlinDefinitionType::Function
+        );
+
+        let user_constructor = find_single_reference_by_name(&references, "User");
+        assert_eq!(
+            user_constructor.reference_type,
+            KotlinReferenceType::MethodCall
+        );
+        assert_eq!(
+            user_constructor
+                .target
+                .get_resolved_definition()
+                .definition_type,
+            KotlinDefinitionType::DataClass
+        );
+    }
+
     fn find_single_reference_by_name<'a>(
         references: &'a [KotlinReferenceInfo],
         name: &str,
