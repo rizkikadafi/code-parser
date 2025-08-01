@@ -184,7 +184,7 @@ const NamedClassExpression = class NamedClass {
 //     B: class extends A { method() {} }
 // };
 
-// NOTE: NOT COVERED
+// NOTE: NOW COVERED
 const ClassFactory = (base) => class extends base {
     factory() { return true; }
 };
