@@ -34,6 +34,7 @@ tokio = { version = "1.45.1", features = ["rt-multi-thread", "macros"] }
 zip = "4.3.0"
 cbindgen = "0.29.0"
 rust-lapper = "=1.2.0"
+memoize = "=0.5.1"
 
 
 [profile.release]

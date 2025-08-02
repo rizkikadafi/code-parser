@@ -9,6 +9,7 @@ use smallvec::SmallVec;
 
 use crate::definitions::DefinitionInfo;
 use crate::fqn::FQNPart;
+use crate::imports::ImportIdentifier;
 use crate::imports::ImportTypeInfo;
 use crate::imports::ImportedSymbolInfo;
 use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
@@ -233,6 +234,12 @@ pub enum TypeScriptSymbolType {
     Namespace,
     /// Argument: `func(arg)`
     Argument,
+    /// Definition: `class MyClass`
+    Definition,
+    /// Import: `import { MyClass } from 'my-module'`
+    Import,
+    /// Reference: `MyClass`
+    Reference,
 }
 
 /// Metadata for different types of references
@@ -441,6 +448,31 @@ pub enum TypeScriptSymbol {
 }
 
 impl TypeScriptSymbol {
+    pub fn name(&self) -> Option<String> {
+        match self {
+            TypeScriptSymbol::Definition(def) => Some(def.name.clone()),
+            TypeScriptSymbol::Import(imp) => {
+                if let Some(ImportIdentifier { name, alias }) = &imp.identifier {
+                    match alias {
+                        Some(alias) => Some(format!("{} as {}", name, alias)),
+                        None => Some(name.clone()),
+                    }
+                } else {
+                    None
+                }
+            }
+            TypeScriptSymbol::Reference(r) => Some(r.name.clone()),
+        }
+    }
+
+    pub fn symbol_type(&self) -> TypeScriptSymbolType {
+        match self {
+            TypeScriptSymbol::Definition(_) => TypeScriptSymbolType::Definition,
+            TypeScriptSymbol::Import(_) => TypeScriptSymbolType::Import,
+            TypeScriptSymbol::Reference(_) => TypeScriptSymbolType::Reference,
+        }
+    }
+
     pub fn range(&self) -> Range {
         match self {
             TypeScriptSymbol::Definition(def) => def.range,
@@ -475,7 +507,10 @@ impl ByteRangeSpatialIndex {
         self.lapper
             .find(start, end)
             .map(|interval| &interval.val)
-            .filter(|symbol| !(symbol.range().byte_offset.0 == start as usize && symbol.range().byte_offset.1 == end as usize))
+            .filter(|symbol| {
+                !(symbol.range().byte_offset.0 == start as usize
+                    && symbol.range().byte_offset.1 == end as usize)
+            })
             .next()
     }
 

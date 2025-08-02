@@ -10,6 +10,7 @@ use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
+use std::collections::HashMap;
 
 pub fn find_references<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptReferenceInfo> {
     let mut references = vec![];
@@ -17,7 +18,7 @@ pub fn find_references<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScr
 
     while let Some(node) = stack.pop() {
         let node_kind = node.kind();
-        
+
         // Process current node
         match node_kind.as_ref() {
             "call_expression" => {
@@ -124,7 +125,7 @@ fn extract_property_access(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
 fn extract_member_expression_name(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
     let mut parts = vec![];
     let mut current = Some(node.clone());
-    
+
     while let Some(node) = current {
         match node.kind().as_ref() {
             "member_expression" => {
@@ -132,7 +133,9 @@ fn extract_member_expression_name(node: &Node<StrDoc<SupportLang>>) -> Option<St
                 if children.len() >= 2 {
                     // Get property (last part)
                     if let Some(property) = children.pop() {
-                        if property.kind() == "property_identifier" || property.kind() == "identifier" {
+                        if property.kind() == "property_identifier"
+                            || property.kind() == "identifier"
+                        {
                             parts.insert(0, property.text().to_string());
                         }
                     }
@@ -149,7 +152,7 @@ fn extract_member_expression_name(node: &Node<StrDoc<SupportLang>>) -> Option<St
             _ => break,
         }
     }
-    
+
     if parts.is_empty() {
         None
     } else {
@@ -179,7 +182,10 @@ fn is_identifier_in_import_expression(node: &Node<StrDoc<SupportLang>>) -> bool 
 fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
     // Get the function being called (first child)
     if let Some(function_node) = node.children().next() {
-        println!("is_require_or_import_call::Function node: {:?}", function_node.text());
+        println!(
+            "is_require_or_import_call::Function node: {:?}",
+            function_node.text()
+        );
         match function_node.text().as_ref() {
             "require" | "import" => true,
             _ => false,
@@ -194,10 +200,16 @@ fn is_reference_context(node: &Node<StrDoc<SupportLang>>) -> bool {
     if let Some(parent) = node.parent() {
         match parent.kind().as_ref() {
             // Skip identifiers that are part of declarations
-            "function_declaration" | "variable_declarator" | "parameter" 
-            | "class_declaration" | "interface_declaration" | "type_alias_declaration"
-            | "enum_declaration" | "import_specifier" | "property_identifier" => false,
-            
+            "function_declaration"
+            | "variable_declarator"
+            | "parameter"
+            | "class_declaration"
+            | "interface_declaration"
+            | "type_alias_declaration"
+            | "enum_declaration"
+            | "import_specifier"
+            | "property_identifier" => false,
+
             // Skip identifiers that are property names in object literals
             "pair" => {
                 // Check if this identifier is the key in a key-value pair
@@ -207,11 +219,15 @@ fn is_reference_context(node: &Node<StrDoc<SupportLang>>) -> bool {
                     false
                 }
             }
-            
+
             // These are likely references
-            "call_expression" | "member_expression" | "assignment_expression" 
-            | "binary_expression" | "return_statement" | "expression_statement" => true,
-            
+            "call_expression"
+            | "member_expression"
+            | "assignment_expression"
+            | "binary_expression"
+            | "return_statement"
+            | "expression_statement" => true,
+
             _ => true,
         }
     } else {
@@ -237,36 +253,100 @@ pub fn resolve_references<'a>(
         symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
     }
 
-    let references = find_references(ast);
-
-    for r  in &references {
+    let mut unresolved_references = find_references(ast);
+    for r in &unresolved_references {
         println!("Reference: {:?}", r);
         symbols.push((r.range, TypeScriptSymbol::Reference(r.clone())));
     }
 
+    let symbol_table = build_symbol_table(&symbols);
     let spatial_index = ByteRangeSpatialIndex::new(symbols);
-
     let mut resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
     let mut partially_resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
-    let mut unresolved_references: Vec<TypeScriptReferenceInfo> = vec![];
 
-    // After building the spatial index, now we have an implicit scope tree
-    for r in &references {
-        let (start, end) = (r.range.byte_offset.0 as u64, r.range.byte_offset.1 as u64);
-        if let Some(target) = spatial_index.find_containing(start, end) {
-            println!("Reference in local scope: {:?}", target);
-            // get entirely of local scope
-            let local_scope = spatial_index.find_contained(start, end);
-            for s in local_scope {
-                println!("Local scope symbol: {:?}", s);
+    // Basic resolution phase
+    while let Some(r) = unresolved_references.pop() {
+        if let Some(target) = basic_resolve(&symbol_table, &r) {
+            match &target {
+                TypeScriptSymbol::Definition(def) => {
+                    println!(
+                        "Resolved definition: FQN({:?})[{}, {}] for reference: NAME({:?})[{}, {}]",
+                        typescript_fqn_to_string(def.fqn.as_ref().unwrap()),
+                        def.range.start.line,
+                        def.range.end.line,
+                        r.name,
+                        r.range.start.line,
+                        r.range.end.line,
+                    );
+                    // resolved_references.push(TypeScriptReferenceInfo::new(r.name.clone(), r.range, TypeScriptReferenceTarget::Resolved(def), r.reference_type, r.metadata));
+                }
+                TypeScriptSymbol::Import(imp) => {
+                    println!(
+                        "Resolved import: NAME/ALIAS({:?})[{}, {}] for reference: NAME({:?})[{}, {}]",
+                        &target.name().unwrap_or_default(),
+                        imp.range.start.line,
+                        imp.range.end.line,
+                        r.name,
+                        r.range.start.line,
+                        r.range.end.line,
+                    );
+                    // resolved_references.push(TypeScriptReferenceInfo::new(r.name.clone(), r.range, TypeScriptReferenceTarget::Resolved(imp), r.reference_type, r.metadata));
+                }
+                _ => {}
             }
-        } else {
-            println!("Reference in GLOBAL scope: {:?}", r.name);
         }
-        println!("--------------------------------");
     }
 
+    // // After building the spatial index, now we have an implicit scope tree
+    // for r in &references {
+    //     let (start, end) = (r.range.byte_offset.0 as u64, r.range.byte_offset.1 as u64);
+    //     if let Some(target) = spatial_index.find_containing(start, end) {
+    //         println!("Reference in local scope: {:?}", target);
+    //         // get entirely of local scope
+    //         let local_scope = spatial_index.find_contained(start, end);
+    //         for s in local_scope {
+    //             println!("Local scope symbol: {:?}", s);
+    //         }
+    //     } else {
+    //         println!("Reference in GLOBAL scope: {:?}", r.name);
+    //     }
+    //     println!("--------------------------------");
+    // }
+
     Vec::new()
+}
+
+fn build_symbol_table(
+    symbols: &Vec<(Range, TypeScriptSymbol)>,
+) -> HashMap<String, Vec<TypeScriptSymbol>> {
+    let mut symbol_table: HashMap<String, Vec<TypeScriptSymbol>> = HashMap::new();
+    for (_range, symbol) in symbols {
+        if symbol.symbol_type() == TypeScriptSymbolType::Reference {
+            continue;
+        }
+        if let Some(name) = symbol.name() {
+            symbol_table
+                .entry(name)
+                .or_insert(vec![])
+                .push(symbol.clone());
+        }
+    }
+    symbol_table
+}
+
+fn basic_resolve(
+    symbol_table: &HashMap<String, Vec<TypeScriptSymbol>>,
+    reference: &TypeScriptReferenceInfo,
+) -> Option<TypeScriptSymbol> {
+    let name = &reference.name;
+    if let Some(symbols) = symbol_table.get(name) {
+        if symbols.len() == 1 {
+            // println!("Found exact match for name: {:?}", name);
+            return Some(symbols[0].clone());
+        }
+        // println!("Multiple symbols found for name: {:?}, symbols: {:?}", name, symbols);
+    }
+    None
 }
 
 #[cfg(test)]
@@ -309,11 +389,7 @@ mod tests {
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
         let imported_symbols = find_imports(&matches, &node_fqn_map);
         let definitions = find_definitions(&node_fqn_map);
-        let _references = resolve_references(
-            &parse_result.ast,
-            &definitions,
-            &imported_symbols,
-        );
+        let _references = resolve_references(&parse_result.ast, &definitions, &imported_symbols);
     }
 
     #[test]
@@ -345,11 +421,7 @@ mod tests {
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
         let imported_symbols = find_imports(&matches, &node_fqn_map);
         let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(
-            &parse_result.ast,
-            &definitions,
-            &imported_symbols,
-        );
+        let references = resolve_references(&parse_result.ast, &definitions, &imported_symbols);
     }
 
     #[test]
@@ -380,7 +452,7 @@ mod tests {
             // someFunction();
             // obj.method();
         "#;
-        
+
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         let _references = find_references(&parse_result.ast);
