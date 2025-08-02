@@ -1,10 +1,10 @@
+use crate::utils::{Range, node_to_range};
 use crate::typescript::fqn::typescript_fqn_to_string;
 use crate::typescript::types::{
-    ByteRangeSpatialIndex, TypeScriptDefinitionInfo,
-    TypeScriptImportedSymbolInfo, TypeScriptReferenceInfo,
-    TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbol, TypeScriptSymbolType,
+    ByteRangeSpatialIndex, TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo,
+    TypeScriptReferenceInfo, TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbol,
+    TypeScriptSymbolType, TypeScriptTargetResolution,
 };
-use crate::utils::{Range, node_to_range};
 
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -115,10 +115,10 @@ fn extract_constructor_name(node: &Node<StrDoc<SupportLang>>) -> Option<String> 
     None
 }
 
-/// Extract property name from member expression (obj.property)
-fn extract_property_access(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
-    extract_member_expression_name(node)
-}
+// /// Extract property name from member expression (obj.property)
+// fn extract_property_access(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
+//     extract_member_expression_name(node)
+// }
 
 /// Extract the full name from member expression (e.g., "obj.method" or "namespace.Class")
 fn extract_member_expression_name(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
@@ -159,23 +159,23 @@ fn extract_member_expression_name(node: &Node<StrDoc<SupportLang>>) -> Option<St
     }
 }
 
-/// Check if an identifier is part of a require/import call expression
-fn is_identifier_in_import_expression(node: &Node<StrDoc<SupportLang>>) -> bool {
-    let name = node.text();
-    println!("is_identifier_in_import_expression::Name: {name:?}");
-    if matches!(name.as_ref(), "require" | "import") {
-        // Check if this identifier is the function being called
-        if let Some(parent) = node.parent() {
-            if parent.kind() == "call_expression" {
-                // Check if this identifier is the first child (the function)
-                if let Some(first_child) = parent.children().next() {
-                    return first_child.range() == node.range();
-                }
-            }
-        }
-    }
-    false
-}
+// /// Check if an identifier is part of a require/import call expression
+// fn is_identifier_in_import_expression(node: &Node<StrDoc<SupportLang>>) -> bool {
+//     let name = node.text();
+//     println!("is_identifier_in_import_expression::Name: {name:?}");
+//     if matches!(name.as_ref(), "require" | "import") {
+//         // Check if this identifier is the function being called
+//         if let Some(parent) = node.parent() {
+//             if parent.kind() == "call_expression" {
+//                 // Check if this identifier is the first child (the function)
+//                 if let Some(first_child) = parent.children().next() {
+//                     return first_child.range() == node.range();
+//                 }
+//             }
+//         }
+//     }
+//     false
+// }
 
 /// Check if a call expression is a require/import call that should be skipped
 fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
@@ -191,45 +191,45 @@ fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
     }
 }
 
-/// Check if an identifier is in a reference context (not a declaration)
-fn is_reference_context(node: &Node<StrDoc<SupportLang>>) -> bool {
-    if let Some(parent) = node.parent() {
-        match parent.kind().as_ref() {
-            // Skip identifiers that are part of declarations
-            "function_declaration"
-            | "variable_declarator"
-            | "parameter"
-            | "class_declaration"
-            | "interface_declaration"
-            | "type_alias_declaration"
-            | "enum_declaration"
-            | "import_specifier"
-            | "property_identifier" => false,
+// /// Check if an identifier is in a reference context (not a declaration)
+// fn is_reference_context(node: &Node<StrDoc<SupportLang>>) -> bool {
+//     if let Some(parent) = node.parent() {
+//         match parent.kind().as_ref() {
+//             // Skip identifiers that are part of declarations
+//             "function_declaration"
+//             | "variable_declarator"
+//             | "parameter"
+//             | "class_declaration"
+//             | "interface_declaration"
+//             | "type_alias_declaration"
+//             | "enum_declaration"
+//             | "import_specifier"
+//             | "property_identifier" => false,
 
-            // Skip identifiers that are property names in object literals
-            "pair" => {
-                // Check if this identifier is the key in a key-value pair
-                if let Some(first_child) = parent.children().next() {
-                    first_child.range() == node.range()
-                } else {
-                    false
-                }
-            }
+//             // Skip identifiers that are property names in object literals
+//             "pair" => {
+//                 // Check if this identifier is the key in a key-value pair
+//                 if let Some(first_child) = parent.children().next() {
+//                     first_child.range() == node.range()
+//                 } else {
+//                     false
+//                 }
+//             }
 
-            // These are likely references
-            "call_expression"
-            | "member_expression"
-            | "assignment_expression"
-            | "binary_expression"
-            | "return_statement"
-            | "expression_statement" => true,
+//             // These are likely references
+//             "call_expression"
+//             | "member_expression"
+//             | "assignment_expression"
+//             | "binary_expression"
+//             | "return_statement"
+//             | "expression_statement" => true,
 
-            _ => true,
-        }
-    } else {
-        false
-    }
-}
+//             _ => true,
+//         }
+//     } else {
+//         false
+//     }
+// }
 
 /// Main entry point for resolving function call references in a TypeScript/JavaScript file
 pub fn resolve_references<'a>(
@@ -249,19 +249,20 @@ pub fn resolve_references<'a>(
         symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
     }
 
-    let mut unresolved_references = find_references(ast);
-    for r in &unresolved_references {
+    let mut all_references = find_references(ast);
+    for r in &all_references {
         println!("Reference: {r:?}");
         symbols.push((r.range, TypeScriptSymbol::Reference(r.clone())));
     }
 
     let symbol_table = build_symbol_table(&symbols);
-    let spatial_index = ByteRangeSpatialIndex::new(symbols);
-    let resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
-    let partially_resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
+    let _spatial_index = ByteRangeSpatialIndex::new(symbols);
+    let mut unresolved_references = vec![];
+    let mut resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
+    let mut partially_resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
 
     // Basic resolution phase
-    while let Some(r) = unresolved_references.pop() {
+    while let Some(r) = all_references.pop() {
         if let Some(target) = basic_resolve(&symbol_table, &r) {
             match &target {
                 TypeScriptSymbol::Definition(def) => {
@@ -274,7 +275,15 @@ pub fn resolve_references<'a>(
                         r.range.start.line,
                         r.range.end.line,
                     );
-                    // resolved_references.push(TypeScriptReferenceInfo::new(r.name.clone(), r.range, TypeScriptReferenceTarget::Resolved(def), r.reference_type, r.metadata));
+                    resolved_references.push(TypeScriptReferenceInfo::new(
+                        r.name.clone(),
+                        r.range,
+                        TypeScriptReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(
+                            def.clone(),
+                        )),
+                        r.reference_type,
+                        r.metadata,
+                    ));
                 }
                 TypeScriptSymbol::Import(imp) => {
                     println!(
@@ -286,12 +295,25 @@ pub fn resolve_references<'a>(
                         r.range.start.line,
                         r.range.end.line,
                     );
-                    // resolved_references.push(TypeScriptReferenceInfo::new(r.name.clone(), r.range, TypeScriptReferenceTarget::Resolved(imp), r.reference_type, r.metadata));
+                    resolved_references.push(TypeScriptReferenceInfo::new(
+                        r.name.clone(),
+                        r.range,
+                        TypeScriptReferenceTarget::Resolved(TypeScriptTargetResolution::ImportedSymbol(
+                            imp.clone(),
+                        )),
+                        r.reference_type,
+                        r.metadata,
+                    ));
                 }
                 _ => {}
             }
+        } else {
+            println!("Unresolved reference: NAME({:?})[{}, {}]", r.name, r.range.start.line, r.range.end.line);
+            unresolved_references.push(r.clone());
         }
     }
+
+    // For all partially resolved or ambiguous references, we need to resolve them
 
     // // After building the spatial index, now we have an implicit scope tree
     // for r in &references {
@@ -309,7 +331,7 @@ pub fn resolve_references<'a>(
     //     println!("--------------------------------");
     // }
 
-    Vec::new()
+    [resolved_references, partially_resolved_references, unresolved_references].concat()
 }
 
 fn build_symbol_table(
@@ -321,10 +343,7 @@ fn build_symbol_table(
             continue;
         }
         if let Some(name) = symbol.name() {
-            symbol_table
-                .entry(name)
-                .or_default()
-                .push(symbol.clone());
+            symbol_table.entry(name).or_default().push(symbol.clone());
         }
     }
     symbol_table
