@@ -454,7 +454,7 @@ impl TypeScriptSymbol {
             TypeScriptSymbol::Import(imp) => {
                 if let Some(ImportIdentifier { name, alias }) = &imp.identifier {
                     match alias {
-                        Some(alias) => Some(format!("{} as {}", name, alias)),
+                        Some(alias) => Some(alias.clone()),
                         None => Some(name.clone()),
                     }
                 } else {
@@ -507,11 +507,10 @@ impl ByteRangeSpatialIndex {
         self.lapper
             .find(start, end)
             .map(|interval| &interval.val)
-            .filter(|symbol| {
+            .find(|symbol| {
                 !(symbol.range().byte_offset.0 == start as usize
                     && symbol.range().byte_offset.1 == end as usize)
             })
-            .next()
     }
 
     // Find all symbols contained within a given range

@@ -1,9 +1,8 @@
 use crate::typescript::fqn::typescript_fqn_to_string;
 use crate::typescript::types::{
-    ByteRangeSpatialIndex, TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn,
-    TypeScriptImportedSymbolInfo, TypeScriptNodeFqnMap, TypeScriptReferenceInfo,
+    ByteRangeSpatialIndex, TypeScriptDefinitionInfo,
+    TypeScriptImportedSymbolInfo, TypeScriptReferenceInfo,
     TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbol, TypeScriptSymbolType,
-    TypeScriptTargetResolution,
 };
 use crate::utils::{Range, node_to_range};
 
@@ -12,7 +11,7 @@ use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 
-pub fn find_references<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptReferenceInfo> {
+pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptReferenceInfo> {
     let mut references = vec![];
     let mut stack = vec![ast.root()];
 
@@ -163,7 +162,7 @@ fn extract_member_expression_name(node: &Node<StrDoc<SupportLang>>) -> Option<St
 /// Check if an identifier is part of a require/import call expression
 fn is_identifier_in_import_expression(node: &Node<StrDoc<SupportLang>>) -> bool {
     let name = node.text();
-    println!("is_identifier_in_import_expression::Name: {:?}", name);
+    println!("is_identifier_in_import_expression::Name: {name:?}");
     if matches!(name.as_ref(), "require" | "import") {
         // Check if this identifier is the function being called
         if let Some(parent) = node.parent() {
@@ -186,10 +185,7 @@ fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
             "is_require_or_import_call::Function node: {:?}",
             function_node.text()
         );
-        match function_node.text().as_ref() {
-            "require" | "import" => true,
-            _ => false,
-        }
+        matches!(function_node.text().as_ref(), "require" | "import")
     } else {
         false
     }
@@ -244,25 +240,25 @@ pub fn resolve_references<'a>(
     let mut symbols = vec![];
 
     for d in definitions {
-        println!("Definition: {:?}", d);
+        println!("Definition: {d:?}");
         symbols.push((d.range, TypeScriptSymbol::Definition(d.clone())));
     }
 
     for i in imports {
-        println!("Import: {:?}", i);
+        println!("Import: {i:?}");
         symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
     }
 
     let mut unresolved_references = find_references(ast);
     for r in &unresolved_references {
-        println!("Reference: {:?}", r);
+        println!("Reference: {r:?}");
         symbols.push((r.range, TypeScriptSymbol::Reference(r.clone())));
     }
 
     let symbol_table = build_symbol_table(&symbols);
     let spatial_index = ByteRangeSpatialIndex::new(symbols);
-    let mut resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
-    let mut partially_resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
+    let resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
+    let partially_resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
 
     // Basic resolution phase
     while let Some(r) = unresolved_references.pop() {
@@ -327,7 +323,7 @@ fn build_symbol_table(
         if let Some(name) = symbol.name() {
             symbol_table
                 .entry(name)
-                .or_insert(vec![])
+                .or_default()
                 .push(symbol.clone());
         }
     }
