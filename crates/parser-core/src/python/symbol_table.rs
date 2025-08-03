@@ -26,6 +26,7 @@ pub fn build_symbol_table<'a>(
         symbols: HashMap::new(),
         parent: None,
         children: Vec::new(),
+        location: node_to_range(&root),
         scope_type: ScopeType::Module,
     };
     process_children(&root, &mut root_table, &defs_table, &imports_table);
@@ -61,14 +62,11 @@ fn process_node<'a>(
             process_function_definition(&node, symbol_table, defs_table, imports_table)
         }
         Borrowed("lambda") => todo!(),
-        Borrowed("list_comprehension") => todo!(),
-        Borrowed("set_comprehension") => todo!(),
-        Borrowed("dictionary_comprehension") => todo!(),
-        Borrowed("generator_expression") => todo!(),
+        Borrowed("list_comprehension") | Borrowed("set_comprehension") | Borrowed("dictionary_comprehension") | Borrowed("generator_expression") => process_comprehension(&node, symbol_table, defs_table, imports_table),
 
         // Non-isolated scopes
         Borrowed("if_statement") => todo!(),
-        Borrowed("for_statement") => todo!(),
+        Borrowed("for_statement") => process_for_loop(&node, symbol_table, defs_table, imports_table),
         Borrowed("while_statement") => todo!(),
         Borrowed("try_statement") => todo!(),
         Borrowed("match_statement") => todo!(),
@@ -90,7 +88,7 @@ fn process_node<'a>(
         // "case_clause" => todo!(), // case x, case x if y, case x as y, case [x, y], etc.
 
         // Deletions
-        Borrowed("delete_statement") => todo!(), // del x
+        // Borrowed("delete_statement") => process_deletion(&node, symbol_table, defs_table, imports_table), // del x
 
         _ => process_children(node, symbol_table, defs_table, imports_table),
     }
@@ -103,7 +101,7 @@ fn process_class_definition<'a>(
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     // Create symbol table for the class scope
-    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, ScopeType::Class);
+    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Class);
 
     if let Some(name_node) = node.field("name") {
         let name = name_node.text().to_string();
@@ -146,7 +144,7 @@ fn process_function_definition<'a>(
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     // Create symbol table for the function scope
-    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, ScopeType::Function);
+    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Function);
 
     if let Some(name_node) = node.field("name") {
         let name = name_node.text().to_string();
@@ -297,6 +295,97 @@ fn process_parameters<'a>(
     }
 }
 
+fn process_comprehension<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) { 
+    // TODO: Implement
+    // NOTE: Walrus operators can leak out of the comprehension scope
+}
+
+fn process_for_loop<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
+) {
+    // NOTE: For loops are NON-ISOLATING scopes, meaning names defined in the scope can be
+    // accessed by the parent scope. The reason we treat it like a scope and give it a symbol 
+    // table is because bindings made in loops are *conditional.* If an iterator is empty,
+    // the bindings will not execute. Therefore there is runtime ambiguity.
+
+    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For);
+
+    if let Some(left_node) = node.field("left") {
+        let mut targets = Vec::new();
+        process_for_loop_target(&left_node, &mut targets);
+        process_node(&left_node, symbol_table, defs_table, imports_table);
+
+        if let Some(right_node) = node.field("right") {
+            process_node(&right_node, symbol_table, defs_table, imports_table);
+
+            if let Some(mut value) = parse_expression(&right_node) {
+                // `for x in items` is equivalent to `x = items.__iter__().__next__()`
+                value.symbols.extend([
+                    AnnotatedSymbol::unresolved("__iter__".to_string(), SymbolType::Attribute),
+                    AnnotatedSymbol::unresolved("()".to_string(), SymbolType::Call),
+                    AnnotatedSymbol::unresolved("__next__".to_string(), SymbolType::Attribute),
+                    AnnotatedSymbol::unresolved("()".to_string(), SymbolType::Call),
+                ]);
+
+                for target in targets {
+                    let binding = Binding::new(
+                        Some(PythonTargetResolution::PartialResolution(value.clone())),
+                        // Binding takes effect once the for block starts, not before
+                        node_to_range(&right_node),
+                        BindingType::Assignment
+                    );
+                    child_symbol_table.add_binding(target, binding);
+                }
+            }
+        }
+    }
+
+    if let Some(body_node) = node.field("body") {
+        process_node(&body_node, &mut child_symbol_table, defs_table, imports_table);
+    }
+}
+
+fn process_for_loop_target<'a>(node: &Node<'a, StrDoc<SupportLang>>, targets: &mut Vec<AccessExpression>) {
+    // TODO: We should treat tuples and unpacks (*) as indexes of the right node in the for loop
+    match node.kind() {
+        Borrowed("identifier") => targets.push(AccessExpression::new(vec![AnnotatedSymbol::unresolved(node.text().to_string(), SymbolType::Identifier)])),
+        Borrowed("pattern_list") | Borrowed("list_splat_pattern") | Borrowed("tuple_pattern") => {
+            for child in node.children() {
+                process_for_loop_target(&child, targets);
+            }
+        }
+        _ => {}
+    }
+}
+
+// fn process_deletion<'a>(
+//     node: &Node<'a, StrDoc<SupportLang>>,
+//     symbol_table: &mut SymbolTable,
+//     defs_table: &HashMap<Range, PythonDefinitionInfo>,
+//     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+// ) {
+//     if node.children().len() == 1 {
+//         node.child(0).map(|child| {
+//             if child.kind() != "call" {
+//                 if let Some(expression) = parse_expression(&child) {
+//                     let binding = Binding::deletion(node_to_range(&child));
+//                     symbol_table.add_binding(expression, binding);
+//                 }
+//             }
+//         });
+//     }
+
+//     // TODO: Process nodes normally
+// }
+
 /// Utilities
 
 fn build_definition_lookup_table(
@@ -388,5 +477,9 @@ fn get_containing_class_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option
         current = node.parent();
     }
 
+    None
+}
+
+fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<AccessExpression> {
     None
 }

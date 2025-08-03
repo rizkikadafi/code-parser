@@ -115,6 +115,9 @@ pub enum SymbolType {
     Receiver,   // self (refers to instance of a class)
 }
 
+// TODO: Refactor so that a symbol is always just a string, and there is instead
+// also a Connector type (attribute, index, call)
+
 /// Symbol used in an expression
 #[derive(Debug, Clone)]
 pub struct AnnotatedSymbol {
@@ -208,6 +211,8 @@ pub enum ScopeType {
     Function,
     Class,
     Lambda,
+
+    // Partially isolated (i.e. some names leak into the parent scope, some don't)
     Comprehension,
     Generator,
 
@@ -219,7 +224,7 @@ pub enum ScopeType {
     Except,
     For,
     While,
-    MatchCase,
+    MatchCase, // TODO: Look into this
 }
 
 /// A binding either adds or removes an item from the namespace
@@ -235,25 +240,28 @@ pub struct SymbolTable {
     pub symbols: HashMap<AccessExpression, Vec<Binding>>,
     pub parent: Option<Box<SymbolTable>>,
     pub children: Vec<Box<SymbolTable>>,
+    pub location: Range,
     pub scope_type: ScopeType,
 }
 
 impl SymbolTable {
-    pub fn new(symbols: HashMap<AccessExpression, Vec<Binding>>, parent: Option<Box<SymbolTable>>, children: Vec<Box<SymbolTable>>, scope_type: ScopeType) -> Self {
+    pub fn new(symbols: HashMap<AccessExpression, Vec<Binding>>, parent: Option<Box<SymbolTable>>, children: Vec<Box<SymbolTable>>, location: Range, scope_type: ScopeType) -> Self {
         Self {
             symbols,
             parent,
             children,
+            location,
             scope_type
         }
     }
 
-    pub fn from_parent(parent: &SymbolTable, scope_type: ScopeType) -> Self {
+    pub fn from_parent(parent: &SymbolTable, location: Range, scope_type: ScopeType) -> Self {
         Self {
             symbols: HashMap::new(),
             parent: Some(Box::new(parent.clone())),
             children: Vec::new(),
-            scope_type: scope_type
+            location,
+            scope_type
         }
     }
 
