@@ -45,7 +45,7 @@ If the split does not occur at a new line, the simple chunker
 
 	err = chunker.ChunkFiles()
 	require.NoError(t, err)
-	
+
 	result := slices.Collect(chunker.Chunks())
 
 	require.Len(t, result, 3)
@@ -69,6 +69,11 @@ If the split does not occur at a new line, the simple chunker
 	)
 	require.Equal(t, chunk3.EndByte-chunk3.StartByte, chunk3.Length)
 	require.Equal(t, len(chunk3.Content), chunk3.Length)
+
+	// Test line numbers
+	require.Equal(t, 1, chunk1.StartLine)  // First chunk starts at line 1
+	require.Equal(t, 6, chunk2.StartLine)  // Second chunk starts at line 6
+	require.Equal(t, 10, chunk3.StartLine) // Third chunk starts at line 10
 
 	chunker.Clear()
 
