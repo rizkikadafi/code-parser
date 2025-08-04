@@ -141,12 +141,31 @@ pub mod node_types {
     pub const CLASS_VARIABLE: &str = "class_variable";
     pub const SELF: &str = "self";
     pub const RECEIVER: &str = "receiver";
+    pub const STRING: &str = "string";
+    pub const SIMPLE_SYMBOL: &str = "simple_symbol";
+    pub const ARGUMENTS: &str = "arguments";
+    pub const ARGUMENT_LIST: &str = "argument_list";
     pub const HASH: &str = "hash";
     pub const ARRAY: &str = "array";
-    pub const ARGUMENT_LIST: &str = "argument_list";
     pub const PAIR: &str = "pair";
     pub const BODY_STATEMENT: &str = "body_statement";
     pub const PROGRAM: &str = "program";
+}
+
+/// Ruby method name constants for import detection
+pub mod method_names {
+    pub const REQUIRE: &str = "require";
+    pub const REQUIRE_RELATIVE: &str = "require_relative";
+    pub const LOAD: &str = "load";
+    pub const AUTOLOAD: &str = "autoload";
+    pub const NEW: &str = "new";
+    pub const LAMBDA: &str = "lambda";
+}
+
+/// Ruby constant name strings for import detection
+pub mod constant_names {
+    pub const KERNEL: &str = "Kernel";
+    pub const PROC: &str = "Proc";
 }
 
 // Define the core definition types with their string representations and documentation
@@ -213,3 +232,27 @@ pub type RubyNodeFqnMap<'a> = FxHashMap<
         Arc<SmallVec<[RubyFqnPart; 8]>>,
     ),
 >;
+
+/// Ruby import types representing different ways to load code
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum RubyImportType {
+    /// `require 'gem'` - Load from $LOAD_PATH, cached
+    Require,
+    /// `require_relative '../path'` - Load relative to current file, cached
+    RequireRelative,
+    /// `load 'file.rb'` - Load every time, not cached
+    Load,
+    /// `autoload :Constant, 'path'` - Lazy load on first access
+    Autoload,
+}
+
+impl crate::imports::ImportTypeInfo for RubyImportType {
+    fn as_str(&self) -> &str {
+        match self {
+            RubyImportType::Require => "Require",
+            RubyImportType::RequireRelative => "RequireRelative",
+            RubyImportType::Load => "Load",
+            RubyImportType::Autoload => "Autoload",
+        }
+    }
+}
