@@ -1,8 +1,8 @@
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::ruby::definitions::find_definitions;
-use crate::ruby::fqn::{RubyFqn, build_fqn_and_node_indices, ruby_fqn_to_string};
-use crate::ruby::types::RubyDefinitionType;
+use crate::ruby::definitions::extract_definitions_from_map;
+use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
+use crate::ruby::types::{RubyDefinitionType, RubyFqn};
 use crate::rules::MatchWithNodes;
 
 /// Type alias for Ruby-specific analyzer
@@ -15,12 +15,16 @@ impl RubyAnalyzer {
     /// Analyze Ruby code and extract definitions with FQN computation
     pub fn analyze(
         &self,
-        matches: &[MatchWithNodes],
+        _matches: &[MatchWithNodes],
         parser_result: &ParseResult,
     ) -> crate::Result<RubyAnalysisResult> {
-        let (ruby_node_fqn_map, _node_index_map) = build_fqn_and_node_indices(&parser_result.ast);
-        let definitions = find_definitions(matches, &ruby_node_fqn_map);
-        let imports = Vec::new(); // Implement find_imports
+        // Build FQN index using our iterative approach, which also collects definitions
+        let (_ruby_node_fqn_map, _node_index_map, definitions_map) =
+            build_fqn_and_node_indices(&parser_result.ast);
+
+        // Extract definitions from the map that was populated during FQN traversal
+        let definitions = extract_definitions_from_map(&definitions_map);
+        let imports = Vec::new(); // TODO: Implement find_imports
 
         Ok(RubyAnalysisResult::new(definitions, imports))
     }
