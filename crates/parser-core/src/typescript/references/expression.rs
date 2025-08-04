@@ -59,9 +59,7 @@ impl ExpressionSymbolInfo {
 pub struct Expression {
     pub range: Range,
     pub string: String,
-    pub modifiers: ExpressionModifiers,
     pub symbols: Vec<ExpressionSymbolInfo>,
-    pub args: ExpressionArgs,
 }
 
 impl Expression {
@@ -69,9 +67,7 @@ impl Expression {
         Self {
             range: Range::empty(),
             string: String::new(),
-            modifiers: ExpressionModifiers::default(),
             symbols: vec![],
-            args: ExpressionArgs::default(),
         }
     }
 
@@ -79,93 +75,82 @@ impl Expression {
         self.range.byte_offset.0 != 0 && self.range.byte_offset.1 != 0
     }
 
-    pub fn resolve_modifiers(&mut self, node: &Node<StrDoc<SupportLang>>) {
-        // Check parent for await
-        if let Some(parent) = node.parent() {
-            if parent.kind() == "await_expression" {
-                self.modifiers.is_await = true;
-            }
-        }
+    // pub fn resolve_modifiers(&mut self, node: &Node<StrDoc<SupportLang>>) {
+    //     // Check parent for await
+    //     if let Some(parent) = node.parent() {
+    //         if parent.kind() == "await_expression" {
+    //             self.modifiers.is_await = true;
+    //         }
+    //     }
 
-        // Traverse down to find "this"
-        let mut stack = vec![node.clone()];
-        while let Some(current) = stack.pop() {
-            if current.kind() == "this" {
-                self.modifiers.is_this = true;
-                break;
-            }
+    //     // Traverse down to find "this"
+    //     let mut stack = vec![node.clone()];
+    //     while let Some(current) = stack.pop() {
+    //         if current.kind() == "this" {
+    //             self.modifiers.is_this = true;
+    //             break;
+    //         }
 
-            for child in current.children() {
-                stack.push(child);
-            }
-        }
+    //         for child in current.children() {
+    //             stack.push(child);
+    //         }
+    //     }
 
-        // Traverse down to find "super"
-        let mut stack = vec![node.clone()];
-        while let Some(current) = stack.pop() {
-            if current.kind() == "super" {
-                self.modifiers.is_super = true;
-                break;
-            }
+    //     // Traverse down to find "super"
+    //     let mut stack = vec![node.clone()];
+    //     while let Some(current) = stack.pop() {
+    //         if current.kind() == "super" {
+    //             self.modifiers.is_super = true;
+    //             break;
+    //         }
 
-            for child in current.children() {
-                stack.push(child);
-            }
-        }
-    }
+    //         for child in current.children() {
+    //             stack.push(child);
+    //         }
+    //     }
+    // }
 
     pub fn resolve_symbols(&mut self, node: &Node<StrDoc<SupportLang>>) {
-        let mut stack = vec![node.clone()];
-        while let Some(current) = stack.pop() {        
-            let children: Vec<_> = current.children().collect();
-            for child in children.into_iter().rev() {
-                // println!("Child: {:?}", child.text());
-                stack.push(child);  
+        let mut results = vec![];
+        let func_node = node.field("function");
+        if let Some(func_node) = func_node {
+            let mut children: Vec<_> = func_node.children().collect();
+            if children.len() == 0 {
+                children.push(func_node);
             }
-
-            match current.kind().as_ref() {
-                "property_identifier" => {
-                    // Skip property identifiers that are part of member expressions we're capturing,
-                    // but keep method names (property_identifiers that are part of the function being called)
-                    if let Some(parent) = current.parent() {
-                        if parent.kind() == "member_expression" {
-                            // If the parent member_expression is the function being called, keep this property_identifier (method name)
-                            if let Some(grandparent) = parent.parent() {
-                                if grandparent.kind() == "call_expression" {
-                                    // This is the method name, keep it
-                                } else {
-                                    // This is part of a member expression we're capturing, skip it
-                                    continue;
-                                }
-                            } else {
-                                continue;
-                            }
-                        }
-                    }
-                    self.symbols.push(ExpressionSymbolInfo {
-                        range: node_to_range(&current),
-                        name: current.text().to_string(),
-                        symbol_type: TypeScriptSymbolType::Property,
-                        metadata: None,
-                    })
-                }
-                "member_expression" => {
-                    // Skip adding the top-level member expression that represents the function being called
-                    // but still traverse its children
-                    if current.parent().unwrap().kind() == "call_expression" {
-                        // Don't add to symbols, but still traverse children (already done above)
+            let children_len = children.len();
+            let last_child_idx = if children_len > 0 { children_len - 1 } else { 0 };
+            for (index, child) in children.into_iter().enumerate() {
+                if index == last_child_idx {
+                    let symbol_type = if results.len() == 0 {
+                        TypeScriptSymbolType::Call
                     } else {
-                        self.symbols.push(ExpressionSymbolInfo {
-                            range: node_to_range(&current),
-                            name: current.text().to_string(),
+                        TypeScriptSymbolType::MethodCall
+                    };
+                    results.push(
+                        ExpressionSymbolInfo {
+                            range: node_to_range(&child),
+                            name: child.text().to_string(),
+                            symbol_type: symbol_type,
+                            metadata: None,
+                        }
+                    );
+                } else {
+                    if child.kind() != "member_expression" {
+                        continue;
+                    }
+                    results.push(
+                        ExpressionSymbolInfo {
+                            range: node_to_range(&child),
+                            name: child.text().to_string(),
                             symbol_type: TypeScriptSymbolType::MethodCallSource,
                             metadata: None,
-                        });
-                    }
+                        }
+                    );
                 }
-                _ => {}
             }
         }
+        self.symbols = results;
     }
 
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
@@ -175,12 +160,11 @@ impl Expression {
                     let mut expression = Self::default();
                     expression.range = node_to_range(node);
                     expression.string = node.text().to_string();
-                    expression.modifiers = ExpressionModifiers::default();
+                    // expression.modifiers = ExpressionModifiers::default();
                     expression.symbols = vec![];
-                    expression.args = ExpressionArgs::default();
-                    expression.resolve_modifiers(node);
+                    // expression.args = ExpressionArgs::default();
+                    // expression.resolve_modifiers(node);
                     expression.resolve_symbols(node);
-                    println!("Captured expression range: {:?}", expression.range);
                     expression
                 } else {
                     Self::default()
@@ -314,13 +298,15 @@ mod tests {
     #[test]
     fn test_expression_modifiers() {
         let code = r#"
-        await this.emailService.sendEmail(to, sanitizedSubject, sanitizedBody);
-        // await super.postProcess(notification);
+        //await this.emailService.sendEmail(to, sanitizedSubject, sanitizedBody);
+        // let hi = await this.processor.loc.sendEmail(to, sanitizedSubject, sanitizedBody);
+        await super.superclass.postProcess(notification);
+        // foo();
         "#;
         let expressions = get_expressions(code);
         for expression in expressions {
             for symbol in expression.symbols {
-                println!("Symbol: {:?}", symbol.name);
+                println!("Symbol type: {:?}, name: {:?}", symbol.symbol_type, symbol.name);
             }
         }
     }

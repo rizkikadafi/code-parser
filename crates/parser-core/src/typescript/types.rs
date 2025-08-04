@@ -248,10 +248,9 @@ pub enum TypeScriptSymbolType {
 pub enum TypeScriptReferenceMetadata {
     /// Function or method call with argument information
     Call {
-        /// Number of arguments passed
-        arg_count: usize,
         /// Whether this is an async call (await expression)
         is_async: bool,
+        /// Arguments passed to the call
         args: Vec<TypeScriptAnnotatedSymbol>,
     },
     /// Property access metadata
@@ -263,8 +262,7 @@ pub enum TypeScriptReferenceMetadata {
     },
     /// Constructor call metadata
     Constructor {
-        /// Number of arguments passed to constructor
-        arg_count: usize,
+        /// Arguments passed to the constructor
         args: Vec<TypeScriptAnnotatedSymbol>,
     },
     /// Type reference metadata
@@ -335,7 +333,6 @@ impl TypeScriptAnnotatedSymbol {
             TypeScriptSymbolType::MethodCall,
             None,
             Some(TypeScriptReferenceMetadata::Call {
-                arg_count,
                 is_async,
                 args: vec![],
             }),
@@ -343,14 +340,13 @@ impl TypeScriptAnnotatedSymbol {
     }
 
     /// Create a function call symbol
-    pub fn function_call(symbol: String, range: Range, arg_count: usize, is_async: bool) -> Self {
+    pub fn function_call(symbol: String, range: Range, is_async: bool) -> Self {
         Self::new(
             symbol,
             range,
             TypeScriptSymbolType::Call,
             None,
             Some(TypeScriptReferenceMetadata::Call {
-                arg_count,
                 is_async,
                 args: vec![],
             }),
@@ -358,14 +354,13 @@ impl TypeScriptAnnotatedSymbol {
     }
 
     /// Create a constructor call symbol
-    pub fn constructor_call(symbol: String, range: Range, arg_count: usize) -> Self {
+    pub fn constructor_call(symbol: String, range: Range) -> Self {
         Self::new(
             symbol,
             range,
             TypeScriptSymbolType::ConstructorCall,
             None,
             Some(TypeScriptReferenceMetadata::Constructor {
-                arg_count,
                 args: vec![],
             }),
         )
