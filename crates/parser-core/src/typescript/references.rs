@@ -11,12 +11,147 @@ use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 
+pub struct ExpressionSymbolInfo {
+    range: Range,
+    name: String
+}
+
+pub struct ExpressionModifiers {
+    is_await: bool,
+    is_super: bool,
+    is_this: bool,
+}
+
+impl ExpressionModifiers {
+    pub fn default() -> Self {
+        Self { is_await: false, is_super: false, is_this: false }
+    }
+}
+
+pub struct ExpressionArgs {
+    symbols: Vec<ExpressionSymbolInfo>,
+}
+
+impl ExpressionArgs {
+    pub fn default() -> Self {
+        Self { symbols: vec![] }
+    }
+}
+
+impl ExpressionSymbolInfo {
+    pub fn default() -> Self {
+        Self { 
+            range: Range::empty(), 
+            name: String::new(),
+        }
+    }    
+
+    pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
+        let mut info = Self::default();
+        // if let Some(parent) = node.parent() {
+        //     if parent.kind() == "member_expression" && parent.children().next().unwrap().kind() == "this" {
+        //         info.class_method = true;
+        //     }
+        // }
+        info.range = node_to_range(node);
+        info.name = node.text().to_string();
+        info
+    }
+}
+
+pub struct Expression {
+    range: Range,
+    str: String,
+    modifiers: ExpressionModifiers,
+    symbols: Vec<ExpressionSymbolInfo>,
+    args: ExpressionArgs,
+}
+
+impl Expression {
+
+    pub fn default() -> Self {
+        Self {
+            range: Range::empty(),
+            str: String::new(),
+            modifiers: ExpressionModifiers::default(),
+            symbols: vec![],
+            args: ExpressionArgs::default(),
+        }
+    }
+
+    pub fn invalid(&self) -> bool {
+        Range::empty() == self.range
+    }
+
+    pub fn resolve_modifiers(&mut self, node: &Node<StrDoc<SupportLang>>) {
+        // Check parent for await
+        if let Some(parent) = node.parent() {
+            if parent.kind() == "await_expression" {
+                self.modifiers.is_await = true;
+            }
+        }
+        
+        // Traverse down to find "this"
+        let mut stack = vec![node.clone()];
+        while let Some(current) = stack.pop() {
+            if current.kind() == "this" {
+                self.modifiers.is_this = true;
+                break;
+            }
+            
+            for child in current.children() {
+                stack.push(child);
+            }
+        }
+
+        // Traverse down to find "super"
+        let mut stack = vec![node.clone()];
+        while let Some(current) = stack.pop() {
+            if current.kind() == "super" {
+                self.modifiers.is_super = true;
+                break;
+            }
+
+            for child in current.children() {
+                stack.push(child);
+            }
+        }
+    }
+
+    pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
+        match node.kind().as_ref() {
+            "call_expression" => {
+                if !is_require_or_import_call(&node) {
+                    let mut expression = Self::default();
+                    expression.range = node_to_range(node);
+                    expression.str = node.text().to_string();
+                    expression.modifiers = ExpressionModifiers::default();
+                    expression.symbols = vec![];
+                    expression.args = ExpressionArgs::default();
+                    expression.resolve_modifiers(node);
+                    println!("Captured expression range: {:?}", expression.range);
+                    expression
+                } else {
+                    Self::default()
+                }
+            }
+            _ => Self::default(),
+        }
+    }
+}
+
 pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptReferenceInfo> {
     let mut references = vec![];
     let mut stack = vec![ast.root()];
 
     while let Some(node) = stack.pop() {
         let node_kind = node.kind();
+
+        let expression = Expression::from_node(&node);
+        // if expression.invalid() {
+        //     continue;
+        // }
+        // println!("Captured expression: {:?}", expression.str);
 
         // Process current node
         match node_kind.as_ref() {
@@ -47,32 +182,6 @@ pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptRefe
                     ));
                 }
             }
-            // "member_expression" => {
-            //     if let Some(property_name) = extract_property_access(&node) {
-            //         let range = node_to_range(&node);
-            //         references.push(TypeScriptReferenceInfo::new(
-            //             property_name,
-            //             range,
-            //             TypeScriptReferenceTarget::Unresolved(),
-            //             TypeScriptReferenceType::PropertyAccess,
-            //             None,
-            //         ));
-            //     }
-            // }
-            // "identifier" => {
-            //     // Only process identifiers that are not part of declarations or require/import calls
-            //     if is_reference_context(&node) && !is_identifier_in_import_expression(&node) {
-            //         let name = node.text().to_string();
-            //         let range = node_to_range(&node);
-            //         references.push(TypeScriptReferenceInfo::new(
-            //             name,
-            //             range,
-            //             TypeScriptReferenceTarget::Unresolved(),
-            //             TypeScriptReferenceType::VariableReference,
-            //             None,
-            //         ));
-            //     }
-            // }
             _ => {}
         }
 
@@ -231,12 +340,20 @@ fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
 //     }
 // }
 
+pub struct References {
+    unresolved: Vec<TypeScriptReferenceInfo>,
+    partially_resolved: Vec<TypeScriptReferenceInfo>,
+    resolved: Vec<TypeScriptReferenceInfo>,
+}
+
+const LOG_RESOLUTION: bool = false;
+
 /// Main entry point for resolving function call references in a TypeScript/JavaScript file
 pub fn resolve_references<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
     definitions: &'a [TypeScriptDefinitionInfo],
     imports: &'a [TypeScriptImportedSymbolInfo],
-) -> Vec<TypeScriptReferenceInfo> {
+) -> References {
     let mut symbols = vec![];
 
     for d in definitions {
@@ -266,15 +383,17 @@ pub fn resolve_references<'a>(
         if let Some(target) = basic_resolve(&symbol_table, &r) {
             match &target {
                 TypeScriptSymbol::Definition(def) => {
-                    println!(
-                        "Resolved definition: FQN({:?})[{}, {}] for reference: NAME({:?})[{}, {}]",
-                        typescript_fqn_to_string(def.fqn.as_ref().unwrap()),
-                        def.range.start.line,
-                        def.range.end.line,
-                        r.name,
-                        r.range.start.line,
-                        r.range.end.line,
-                    );
+                    if LOG_RESOLUTION {
+                        println!(
+                            "Resolved definition: FQN({:?})[{}, {}] for reference: NAME({:?})[{}, {}]",
+                            typescript_fqn_to_string(def.fqn.as_ref().unwrap()),
+                            def.range.start.line,
+                            def.range.end.line,
+                            r.name,
+                            r.range.start.line,
+                            r.range.end.line,
+                        );
+                    }
                     resolved_references.push(TypeScriptReferenceInfo::new(
                         r.name.clone(),
                         r.range,
@@ -286,15 +405,17 @@ pub fn resolve_references<'a>(
                     ));
                 }
                 TypeScriptSymbol::Import(imp) => {
-                    println!(
-                        "Resolved import: NAME/ALIAS({:?})[{}, {}] for reference: NAME({:?})[{}, {}]",
-                        &target.name().unwrap_or_default(),
-                        imp.range.start.line,
-                        imp.range.end.line,
-                        r.name,
-                        r.range.start.line,
-                        r.range.end.line,
-                    );
+                    if LOG_RESOLUTION {
+                        println!(
+                            "Resolved import: NAME/ALIAS({:?})[{}, {}] for reference: NAME({:?})[{}, {}]",
+                            &target.name().unwrap_or_default(),
+                            imp.range.start.line,
+                            imp.range.end.line,
+                            r.name,
+                            r.range.start.line,
+                            r.range.end.line,
+                        );
+                    }
                     resolved_references.push(TypeScriptReferenceInfo::new(
                         r.name.clone(),
                         r.range,
@@ -308,7 +429,9 @@ pub fn resolve_references<'a>(
                 _ => {}
             }
         } else {
-            println!("Unresolved reference: NAME({:?})[{}, {}]", r.name, r.range.start.line, r.range.end.line);
+            if LOG_RESOLUTION {
+                println!("Unresolved reference: NAME({:?})[{}, {}]", r.name, r.range.start.line, r.range.end.line);
+            }
             unresolved_references.push(r.clone());
         }
     }
@@ -331,7 +454,11 @@ pub fn resolve_references<'a>(
     //     println!("--------------------------------");
     // }
 
-    [resolved_references, partially_resolved_references, unresolved_references].concat()
+    References {
+        unresolved: unresolved_references,
+        partially_resolved: partially_resolved_references,
+        resolved: resolved_references,
+    }
 }
 
 fn build_symbol_table(
@@ -373,6 +500,19 @@ mod tests {
     use crate::typescript::fqn::build_fqn_and_node_indices;
     use crate::typescript::imports::find_imports;
 
+    fn print_references(references: &References) {
+        println!("--------------------------------");
+        for r in &references.unresolved {
+            println!("Unresolved reference: NAME({:?})[{}, {}]", r.name, r.range.start.line, r.range.end.line);
+        }
+        for r in &references.partially_resolved {
+            println!("Partially resolved reference: NAME({:?})[{}, {}]", r.name, r.range.start.line, r.range.end.line);
+        }
+        for r in &references.resolved {
+            println!("Resolved reference: NAME({:?})[{}, {}]", r.name, r.range.start.line, r.range.end.line);
+        }
+    }
+
     #[test]
     fn test_basic_global_function_resolution() {
         let code = r#"
@@ -404,7 +544,8 @@ mod tests {
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
         let imported_symbols = find_imports(&matches, &node_fqn_map);
         let definitions = find_definitions(&node_fqn_map);
-        let _references = resolve_references(&parse_result.ast, &definitions, &imported_symbols);
+        let references = resolve_references(&parse_result.ast, &definitions, &imported_symbols);
+        print_references(&references);
     }
 
     #[test]
@@ -437,6 +578,26 @@ mod tests {
         let imported_symbols = find_imports(&matches, &node_fqn_map);
         let definitions = find_definitions(&node_fqn_map);
         let references = resolve_references(&parse_result.ast, &definitions, &imported_symbols);
+        print_references(&references);
+    }
+
+    #[test]
+    fn test_expression_modifiers() {
+        let code = r#"
+        await this.emailService.sendEmail(to, sanitizedSubject, sanitizedBody);
+        await super.postProcess(notification);
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
+        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
+
+        let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
+        let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
+        let imported_symbols = find_imports(&matches, &node_fqn_map);
+        let definitions = find_definitions(&node_fqn_map);
+        let references = resolve_references(&parse_result.ast, &definitions, &imported_symbols);
+        print_references(&references);
     }
 
     #[test]
@@ -451,7 +612,8 @@ mod tests {
 
         let definitions = find_definitions(&node_fqn_map);
         let imports = find_imports(&matches, &node_fqn_map);
-        let _references = resolve_references(&parse_result.ast, &definitions, &imports);
+        let references = resolve_references(&parse_result.ast, &definitions, &imports);
+        print_references(&references);
     }
 
     #[test]
