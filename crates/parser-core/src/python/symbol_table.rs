@@ -65,7 +65,7 @@ fn process_node<'a>(
         Borrowed("list_comprehension") | Borrowed("set_comprehension") | Borrowed("dictionary_comprehension") | Borrowed("generator_expression") => process_comprehension(&node, symbol_table, defs_table, imports_table),
 
         // Non-isolated scopes
-        Borrowed("if_statement") => todo!(),
+        Borrowed("if_statement") => process_if_statement(&node, symbol_table, defs_table, imports_table),
         Borrowed("for_statement") => process_for_loop(&node, symbol_table, defs_table, imports_table),
         Borrowed("while_statement") => todo!(),
         Borrowed("try_statement") => todo!(),
@@ -88,7 +88,7 @@ fn process_node<'a>(
         // "case_clause" => todo!(), // case x, case x if y, case x as y, case [x, y], etc.
 
         // Deletions
-        // Borrowed("delete_statement") => process_deletion(&node, symbol_table, defs_table, imports_table), // del x
+        Borrowed("delete_statement") => process_deletion(&node, symbol_table, defs_table, imports_table), // del x
 
         _ => process_children(node, symbol_table, defs_table, imports_table),
     }
@@ -299,6 +299,17 @@ fn process_comprehension<'a>(
     // NOTE: Walrus operators can leak out of the comprehension scope
 }
 
+fn process_if_statement<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
+) {
+    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
+
+    // TODO: Implement
+}
+
 fn process_for_loop<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
@@ -314,22 +325,21 @@ fn process_for_loop<'a>(
     let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For);
 
     if let Some(left_node) = node.field("left") {
-        let mut targets = Vec::new();
-        process_for_loop_target(&left_node, &mut targets);
+        let targets = process_for_loop_target(&left_node);
         process_node(&left_node, symbol_table, defs_table, imports_table);
 
         if let Some(right_node) = node.field("right") {
-            process_node(&right_node, symbol_table, defs_table, imports_table);
             for target in targets {
                 // Binding takes effect once the for block starts, not before
                 let location = node_to_range(&right_node);
                 let binding = Binding::dead_end(location);
                 child_symbol_table.add_binding(target, binding);
-
+                
                 // We are marking the loop targets as dead ends for simplicity. In reality,
                 // `for target in stuff` -> `target = stuff.__iter__().__next__()`, but we are
                 // ignoring magic methods for now
             }
+            process_node(&right_node, symbol_table, defs_table, imports_table);
         }
     }
 
@@ -338,40 +348,65 @@ fn process_for_loop<'a>(
     }
 }
 
-fn process_for_loop_target<'a>(node: &Node<'a, StrDoc<SupportLang>>, targets: &mut Vec<SymbolChain>) {
-    // TODO: We should treat tuples and unpacks (*) as indexes of the right node in the for loop
-    match node.kind() {
-        Borrowed("identifier") => targets.push(SymbolChain::new(vec![
-            SymbolChainElement::Symbol(Symbol::unresolved(node.text().to_string()))
-        ])),
-        Borrowed("pattern_list") | Borrowed("list_splat_pattern") | Borrowed("tuple_pattern") => {
-            for child in node.children() {
-                process_for_loop_target(&child, targets);
+fn process_for_loop_target<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<SymbolChain> {
+    let mut symbol_chains = Vec::new();
+
+    fn process_recursive<'a>(
+        node: &Node<'a, StrDoc<SupportLang>>,
+        symbol_chains: &mut Vec<SymbolChain>
+    ) {
+        match node.kind() {
+            Borrowed("identifier") => symbol_chains.push(SymbolChain::new(vec![
+                    SymbolChainElement::Symbol(Symbol::unresolved(node.text().to_string()))
+                ])),
+            Borrowed("pattern_list") | Borrowed("list_pattern") | Borrowed("list_splat_pattern") | Borrowed("tuple_pattern") => {
+                for child in node.children() {
+                    process_recursive(&child, symbol_chains);
+                }
             }
+            _ => {}
         }
-        _ => {}
     }
+
+    process_recursive(node, &mut symbol_chains);
+    symbol_chains
 }
 
-// fn process_deletion<'a>(
-//     node: &Node<'a, StrDoc<SupportLang>>,
-//     symbol_table: &mut SymbolTable,
-//     defs_table: &HashMap<Range, PythonDefinitionInfo>,
-//     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-// ) {
-//     if node.children().len() == 1 {
-//         node.child(0).map(|child| {
-//             if child.kind() != "call" {
-//                 if let Some(expression) = parse_expression(&child) {
-//                     let binding = Binding::deletion(node_to_range(&child));
-//                     symbol_table.add_binding(expression, binding);
-//                 }
-//             }
-//         });
-//     }
+fn process_deletion<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    // Unrolls deletion targets into symbol chains
+    fn process_recursive<'a>(
+        node: &Node<'a, StrDoc<SupportLang>>,
+        targets: &mut Vec<SymbolChain>
+    ) {
+        match node.kind() {
+            Borrowed("tuple") | Borrowed("list") | Borrowed("expression_list") => {
+                for child in node.children() {
+                    process_recursive(&child, targets);
+                }
+            }
+            _ => if let Some(target) = parse_symbol_chain(&node) {
+                targets.push(target);
+            }
+        }
+    }
 
-//     // TODO: Process nodes normally
-// }
+    if let Some(child) = node.child(0) {
+        let mut targets = Vec::new();
+        process_recursive(&child, &mut targets);
+        
+        for target in targets {
+            let binding = Binding::deletion(node_to_range(&node));
+            symbol_table.add_binding(target, binding);
+        }
+    }
+
+    process_children(node, symbol_table, defs_table, imports_table);
+}
 
 /// Utilities
 
@@ -467,32 +502,62 @@ fn get_containing_class_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option
     None
 }
 
-fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>, symbol_chain: &mut Vec<SymbolChainElement>) {
-    match node.kind() {
-        Borrowed("identifier") => {
-            symbol_chain.push(SymbolChainElement::Symbol(Symbol::unresolved(node.text().to_string())));
-        }
-        Borrowed("attribute") => {
-            if let Some(object) = node.field("object") {
-                parse_expression(&object, symbol_chain);
-                if let Some(attribute) = node.field("attribute") {
-                    symbol_chain.push(SymbolChainElement::Connector(Connector::Attribute));
-                    parse_expression(&attribute, symbol_chain);
+fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<SymbolChain> {
+    let mut symbol_chain = Vec::new();
+    
+    fn parse_recursive<'a>(
+        node: &Node<'a, StrDoc<SupportLang>>, 
+        symbol_chain: &mut Vec<SymbolChainElement>
+    ) -> Result<(), ()> {
+        // We are ignoring nodes that can be represented as function calls. For example, binary
+        // operations like x + y are really magic method calls, i.e. x.__add__(y). We will handle
+        // this in the future.
+
+        match node.kind() {
+            Borrowed("identifier") => {
+                symbol_chain.push(SymbolChainElement::Symbol(Symbol::unresolved(node.text().to_string())));
+                Ok(())
+            }
+            Borrowed("attribute") => {
+                if let Some(object) = node.field("object") {
+                    parse_recursive(&object, symbol_chain)?;
+                    if let Some(attribute) = node.field("attribute") {
+                        symbol_chain.push(SymbolChainElement::Connector(Connector::Attribute));
+                        parse_recursive(&attribute, symbol_chain)?;
+                    }
                 }
+                Ok(())
             }
-        }
-        Borrowed("call") => {
-            if let Some(function) = node.field("function") {
-                parse_expression(&function, symbol_chain);
-                symbol_chain.push(SymbolChainElement::Connector(Connector::Call));
+            Borrowed("call") => {
+                if let Some(function) = node.field("function") {
+                    parse_recursive(&function, symbol_chain)?;
+                    symbol_chain.push(SymbolChainElement::Connector(Connector::Call));
+                }
+                Ok(())
             }
-        }
-        Borrowed("subscript") => {
-            if let Some(value) = node.field("value") {
-                parse_expression(&value, symbol_chain);
-                symbol_chain.push(SymbolChainElement::Connector(Connector::Index));
+            Borrowed("subscript") => {
+                if let Some(value) = node.field("value") {
+                    parse_recursive(&value, symbol_chain)?;
+                    symbol_chain.push(SymbolChainElement::Connector(Connector::Index));
+                }
+                Ok(())
             }
+            Borrowed("parenthesized_expression") => {
+                for (index, child) in node.children().enumerate() {
+                    if index >= 1 {
+                        return Err(())
+                    }
+
+                    parse_recursive(&child, symbol_chain);
+                }
+                Ok(())
+            }
+            _ => Err(())
         }
-        _ => {}
+    }
+    
+    match parse_recursive(node, &mut symbol_chain) {
+        Ok(()) => Some(SymbolChain::new(symbol_chain)),
+        Err(()) => None
     }
 }
