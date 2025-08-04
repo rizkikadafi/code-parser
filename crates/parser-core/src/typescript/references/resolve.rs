@@ -1,14 +1,16 @@
-use crate::utils::{Range, node_to_range};
 use crate::typescript::fqn::typescript_fqn_to_string;
-use crate::typescript::types::{
-    TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo,
-    TypeScriptReferenceInfo, TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbol,
-    TypeScriptSymbolType, TypeScriptTargetResolution,
+use crate::typescript::references::expression::{
+    Expression, extract_constructor_name, extract_function_name, is_require_or_import_call,
 };
-use crate::typescript::references::expression::{Expression, extract_function_name, extract_constructor_name, is_require_or_import_call};
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
+use crate::typescript::types::{
+    TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptReferenceInfo,
+    TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbol, TypeScriptSymbolType,
+    TypeScriptTargetResolution,
+};
+use crate::utils::{Range, node_to_range};
+use ast_grep_core::AstGrep;
 use ast_grep_core::tree_sitter::StrDoc;
-use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 
@@ -68,9 +70,9 @@ pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptRefe
 }
 
 pub struct References {
-    unresolved: Vec<TypeScriptReferenceInfo>,
-    partially_resolved: Vec<TypeScriptReferenceInfo>,
-    resolved: Vec<TypeScriptReferenceInfo>,
+    pub unresolved: Vec<TypeScriptReferenceInfo>,
+    pub partially_resolved: Vec<TypeScriptReferenceInfo>,
+    pub resolved: Vec<TypeScriptReferenceInfo>,
 }
 
 const LOG_RESOLUTION: bool = false;
@@ -124,9 +126,9 @@ pub fn resolve_references<'a>(
                     resolved_references.push(TypeScriptReferenceInfo::new(
                         r.name.clone(),
                         r.range,
-                        TypeScriptReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(
-                            def.clone(),
-                        )),
+                        TypeScriptReferenceTarget::Resolved(
+                            TypeScriptTargetResolution::Definition(def.clone()),
+                        ),
                         r.reference_type,
                         r.metadata,
                     ));
@@ -146,9 +148,9 @@ pub fn resolve_references<'a>(
                     resolved_references.push(TypeScriptReferenceInfo::new(
                         r.name.clone(),
                         r.range,
-                        TypeScriptReferenceTarget::Resolved(TypeScriptTargetResolution::ImportedSymbol(
-                            imp.clone(),
-                        )),
+                        TypeScriptReferenceTarget::Resolved(
+                            TypeScriptTargetResolution::ImportedSymbol(imp.clone()),
+                        ),
                         r.reference_type,
                         r.metadata,
                     ));
@@ -157,7 +159,10 @@ pub fn resolve_references<'a>(
             }
         } else {
             if LOG_RESOLUTION {
-                println!("Unresolved reference: NAME({:?})[{}, {}]", r.name, r.range.start.line, r.range.end.line);
+                println!(
+                    "Unresolved reference: NAME({:?})[{}, {}]",
+                    r.name, r.range.start.line, r.range.end.line
+                );
             }
             unresolved_references.push(r.clone());
         }
@@ -230,13 +235,22 @@ mod tests {
     fn print_references(references: &References) {
         println!("--------------------------------");
         for r in &references.unresolved {
-            println!("Unresolved reference: NAME({:?})[{}, {}]", r.name, r.range.start.line, r.range.end.line);
+            println!(
+                "Unresolved reference: NAME({:?})[{}, {}]",
+                r.name, r.range.start.line, r.range.end.line
+            );
         }
         for r in &references.partially_resolved {
-            println!("Partially resolved reference: NAME({:?})[{}, {}]", r.name, r.range.start.line, r.range.end.line);
+            println!(
+                "Partially resolved reference: NAME({:?})[{}, {}]",
+                r.name, r.range.start.line, r.range.end.line
+            );
         }
         for r in &references.resolved {
-            println!("Resolved reference: NAME({:?})[{}, {}]", r.name, r.range.start.line, r.range.end.line);
+            println!(
+                "Resolved reference: NAME({:?})[{}, {}]",
+                r.name, r.range.start.line, r.range.end.line
+            );
         }
     }
 

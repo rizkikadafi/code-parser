@@ -1,5 +1,5 @@
-use crate::utils::Range;
 use crate::typescript::types::TypeScriptSymbol;
+use crate::utils::Range;
 use rust_lapper::{Interval, Lapper};
 
 pub struct ByteRangeSpatialIndex {

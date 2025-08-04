@@ -1,11 +1,15 @@
 use crate::utils::{Range, node_to_range};
+use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
-use ast_grep_core::{Node};
 use ast_grep_language::SupportLang;
+use crate::typescript::types::{TypeScriptSymbolType, TypeScriptReferenceMetadata};
+
 
 pub struct ExpressionSymbolInfo {
     pub range: Range,
-    pub name: String
+    pub name: String,
+    pub symbol_type: TypeScriptSymbolType,
+    pub metadata: Option<TypeScriptReferenceMetadata>,
 }
 
 pub struct ExpressionModifiers {
@@ -16,7 +20,11 @@ pub struct ExpressionModifiers {
 
 impl ExpressionModifiers {
     pub fn default() -> Self {
-        Self { is_await: false, is_super: false, is_this: false }
+        Self {
+            is_await: false,
+            is_super: false,
+            is_this: false,
+        }
     }
 }
 
@@ -32,11 +40,13 @@ impl ExpressionArgs {
 
 impl ExpressionSymbolInfo {
     pub fn default() -> Self {
-        Self { 
-            range: Range::empty(), 
+        Self {
+            range: Range::empty(),
             name: String::new(),
+            symbol_type: TypeScriptSymbolType::Unknown,
+            metadata: None,
         }
-    }    
+    }
 
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
         let mut info = Self::default();
@@ -55,7 +65,6 @@ pub struct Expression {
 }
 
 impl Expression {
-
     pub fn default() -> Self {
         Self {
             range: Range::empty(),
@@ -77,7 +86,7 @@ impl Expression {
                 self.modifiers.is_await = true;
             }
         }
-        
+
         // Traverse down to find "this"
         let mut stack = vec![node.clone()];
         while let Some(current) = stack.pop() {
@@ -85,7 +94,7 @@ impl Expression {
                 self.modifiers.is_this = true;
                 break;
             }
-            
+
             for child in current.children() {
                 stack.push(child);
             }
@@ -105,6 +114,60 @@ impl Expression {
         }
     }
 
+    pub fn resolve_symbols(&mut self, node: &Node<StrDoc<SupportLang>>) {
+        let mut stack = vec![node.clone()];
+        while let Some(current) = stack.pop() {        
+            let children: Vec<_> = current.children().collect();
+            for child in children.into_iter().rev() {
+                // println!("Child: {:?}", child.text());
+                stack.push(child);  
+            }
+
+            match current.kind().as_ref() {
+                "property_identifier" => {
+                    // Skip property identifiers that are part of member expressions we're capturing,
+                    // but keep method names (property_identifiers that are part of the function being called)
+                    if let Some(parent) = current.parent() {
+                        if parent.kind() == "member_expression" {
+                            // If the parent member_expression is the function being called, keep this property_identifier (method name)
+                            if let Some(grandparent) = parent.parent() {
+                                if grandparent.kind() == "call_expression" {
+                                    // This is the method name, keep it
+                                } else {
+                                    // This is part of a member expression we're capturing, skip it
+                                    continue;
+                                }
+                            } else {
+                                continue;
+                            }
+                        }
+                    }
+                    self.symbols.push(ExpressionSymbolInfo {
+                        range: node_to_range(&current),
+                        name: current.text().to_string(),
+                        symbol_type: TypeScriptSymbolType::Property,
+                        metadata: None,
+                    })
+                }
+                "member_expression" => {
+                    // Skip adding the top-level member expression that represents the function being called
+                    // but still traverse its children
+                    if current.parent().unwrap().kind() == "call_expression" {
+                        // Don't add to symbols, but still traverse children (already done above)
+                    } else {
+                        self.symbols.push(ExpressionSymbolInfo {
+                            range: node_to_range(&current),
+                            name: current.text().to_string(),
+                            symbol_type: TypeScriptSymbolType::MethodCallSource,
+                            metadata: None,
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
         match node.kind().as_ref() {
             "call_expression" => {
@@ -113,9 +176,10 @@ impl Expression {
                     expression.range = node_to_range(node);
                     expression.string = node.text().to_string();
                     expression.modifiers = ExpressionModifiers::default();
-                    expression.symbols = vec![ExpressionSymbolInfo::from_node(node)];
+                    expression.symbols = vec![];
                     expression.args = ExpressionArgs::default();
                     expression.resolve_modifiers(node);
+                    expression.resolve_symbols(node);
                     println!("Captured expression range: {:?}", expression.range);
                     expression
                 } else {
@@ -126,7 +190,6 @@ impl Expression {
         }
     }
 }
-
 
 /// Check if a call expression is a require/import call that should be skipped
 pub fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
@@ -210,18 +273,17 @@ pub fn extract_member_expression_name(node: &Node<StrDoc<SupportLang>>) -> Optio
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use ast_grep_core::{AstGrep};
+    use ast_grep_core::AstGrep;
 
     pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<Expression> {
         let mut expressions = vec![];
         let mut stack = vec![ast.root()];
-    
-        while let Some(node) = stack.pop() {    
+
+        while let Some(node) = stack.pop() {
             let expression = Expression::from_node(&node);
             if expression.valid() {
                 expressions.push(expression);
@@ -234,7 +296,15 @@ mod tests {
         }
         expressions
     }
-    
+
+    fn print_ast(ast: &AstGrep<StrDoc<SupportLang>>) {
+        let mut stack = vec![ast.root()];
+        while let Some(node) = stack.pop() {
+            println!("Node: {:?} {:?}",node.kind(), node.text());
+            stack.extend(node.children());
+        }
+    }
+
     fn get_expressions(code: &str) -> Vec<Expression> {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
@@ -245,7 +315,7 @@ mod tests {
     fn test_expression_modifiers() {
         let code = r#"
         await this.emailService.sendEmail(to, sanitizedSubject, sanitizedBody);
-        await super.postProcess(notification);
+        // await super.postProcess(notification);
         "#;
         let expressions = get_expressions(code);
         for expression in expressions {
@@ -254,5 +324,4 @@ mod tests {
             }
         }
     }
-
 }

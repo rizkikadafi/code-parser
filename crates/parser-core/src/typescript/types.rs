@@ -217,8 +217,8 @@ pub enum TypeScriptSymbolType {
     Identifier,
     /// Property access: `obj.property`
     Property,
-    /// Method call object: `obj`
-    MethodCallObject,
+    /// Method call source: `obj for obj.method(args)`
+    MethodCallSource,
     /// Method call: `obj.method(arg)`
     MethodCall,
     /// Array/object index: `obj[key]`
@@ -226,7 +226,7 @@ pub enum TypeScriptSymbolType {
     /// Function call: `func()`
     Call,
     /// Constructor call: `new Class()`
-    Constructor,
+    ConstructorCall,
     /// Type reference: `MyType`
     Type,
     /// Namespace reference: `Namespace.member`
@@ -239,6 +239,8 @@ pub enum TypeScriptSymbolType {
     Import,
     /// Reference: `MyClass`
     Reference,
+    /// Unknown: `Unknown`
+    Unknown,
 }
 
 /// Metadata for different types of references
@@ -360,7 +362,7 @@ impl TypeScriptAnnotatedSymbol {
         Self::new(
             symbol,
             range,
-            TypeScriptSymbolType::Constructor,
+            TypeScriptSymbolType::ConstructorCall,
             None,
             Some(TypeScriptReferenceMetadata::Constructor {
                 arg_count,
