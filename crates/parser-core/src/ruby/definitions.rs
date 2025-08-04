@@ -60,7 +60,7 @@ mod definition_tests {
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
 
-        let (_ruby_node_fqn_map, _, definitions_map) =
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
             build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
@@ -756,7 +756,7 @@ end
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
 
-        let (_ruby_node_fqn_map, _, definitions_map) =
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
             build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
@@ -817,7 +817,7 @@ proc_variable = Proc.new { |data| data.process }
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
 
-        let (_ruby_node_fqn_map, _, definitions_map) =
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
             build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
@@ -926,7 +926,7 @@ end
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
 
-        let (_ruby_node_fqn_map, _, definitions_map) =
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
             build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
@@ -978,7 +978,7 @@ def single_method; end
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
 
-        let (_ruby_node_fqn_map, _, definitions_map) =
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
             build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
@@ -1036,7 +1036,7 @@ end
         let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
         let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-        let (_ruby_node_fqn_map, _, definitions_map) =
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
             build_fqn_and_node_indices(&parse_result.ast);
 
         let definitions = extract_definitions_from_map(&definitions_map);
