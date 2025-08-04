@@ -133,15 +133,22 @@ macro_rules! define_ruby_fqn_part_types {
 /// `gitlab-code-parser/crates/parser-core/src/ruby/rules/definitions.yaml`
 pub mod definition_meta_vars {
     pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
+    pub const CLASS_DEF_NODE: &str = "CLASS_DEF_NODE";
     pub const MODULE_DEF_NAME: &str = "MODULE_DEF_NAME";
+    pub const MODULE_DEF_NODE: &str = "MODULE_DEF_NODE";
     pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
+    pub const METHOD_DEF_NODE: &str = "METHOD_DEF_NODE";
     pub const SINGLETON_METHOD_DEF_NAME: &str = "SINGLETON_METHOD_DEF_NAME";
+    pub const SINGLETON_METHOD_DEF_NODE: &str = "SINGLETON_METHOD_DEF_NODE";
     pub const LAMBDA_DEF: &str = "LAMBDA_DEF";
+    pub const LAMBDA_DEF_NODE: &str = "LAMBDA_DEF_NODE";
     pub const LAMBDA_CONSTANT_NAME: &str = "LAMBDA_CONSTANT_NAME";
     pub const LAMBDA_VARIABLE_NAME: &str = "LAMBDA_VARIABLE_NAME";
     pub const LAMBDA_INSTANCE_VAR: &str = "LAMBDA_INSTANCE_VAR";
     pub const LAMBDA_CLASS_VAR: &str = "LAMBDA_CLASS_VAR";
     pub const PROC_DEF: &str = "PROC_DEF";
+    pub const PROC_DEF_NODE: &str = "PROC_DEF_NODE";
+    pub const PROC_STANDALONE_NODE: &str = "PROC_STANDALONE_NODE";
     pub const PROC_ASSIGNMENT: &str = "PROC_ASSIGNMENT";
     pub const PROC_CONSTANT_NAME: &str = "PROC_CONSTANT_NAME";
     pub const PROC_VARIABLE_NAME: &str = "PROC_VARIABLE_NAME";

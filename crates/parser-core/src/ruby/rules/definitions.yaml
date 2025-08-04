@@ -5,19 +5,21 @@ language: ruby
 
 rule:
   any:
-    # Class definition: capture class name
+    # Class definition: capture class name and full definition
     - kind: class
       has:
         field: name
         kind: constant
         pattern: $CLASS_DEF_NAME
+      pattern: $CLASS_DEF_NODE
 
-    # Module definition: capture module name
+    # Module definition: capture module name and full definition
     - kind: module
       has:
         field: name
         kind: constant
         pattern: $MODULE_DEF_NAME
+      pattern: $MODULE_DEF_NODE
 
     # Method definition (handles standard and potentially nested ones)
     - kind: method
@@ -25,6 +27,7 @@ rule:
         field: name
         kind: identifier
         pattern: $METHOD_DEF_NAME
+      pattern: $METHOD_DEF_NODE
 
     # Singleton Method definition (handles standard and potentially nested ones)
     - kind: singleton_method
@@ -32,6 +35,7 @@ rule:
         field: name
         kind: identifier
         pattern: $SINGLETON_METHOD_DEF_NAME
+      pattern: $SINGLETON_METHOD_DEF_NODE
 
     # Lambda definitions: capture lambda expressions assigned to constants/variables
     - all:
@@ -61,6 +65,7 @@ rule:
                     - kind: do_block
                     - kind: block
         - pattern: $LAMBDA_DEF
+      pattern: $LAMBDA_DEF_NODE
 
     # Lambda literals: capture lambda literals (-> syntax) assigned to constants/variables
     - all:
@@ -80,6 +85,7 @@ rule:
             field: right
             kind: lambda
         - pattern: $LAMBDA_DEF
+      pattern: $LAMBDA_DEF_NODE
 
     # Proc.new assignments: capture Proc.new expressions assigned to constants/variables
     - all:
@@ -108,6 +114,7 @@ rule:
                   kind: identifier
                   pattern: "new"
         - pattern: $PROC_ASSIGNMENT
+      pattern: $PROC_DEF_NODE
 
     # Proc method assignments: capture proc {} method calls assigned to constants/variables
     - all:
@@ -132,6 +139,7 @@ rule:
                   kind: identifier
                   pattern: "proc"
         - pattern: $PROC_ASSIGNMENT
+      pattern: $PROC_DEF_NODE
 
     # Standalone Proc.new definitions: only capture when they are direct statements, not part of expressions
     - all:
@@ -152,3 +160,4 @@ rule:
         - not:
             inside:
               kind: assignment
+      pattern: $PROC_STANDALONE_NODE
