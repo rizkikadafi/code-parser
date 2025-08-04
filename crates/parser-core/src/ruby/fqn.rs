@@ -55,12 +55,13 @@ fn index_node<'a>(node: &Node<'a, StrDoc<SupportLang>>, node_index_map: &mut Nod
 
 /// Store an FQN mapping for a node
 fn store_fqn_mapping<'a>(
+    definition_node: Node<'a, StrDoc<SupportLang>>,
     name_node: Node<'a, StrDoc<SupportLang>>,
     fqn_parts: SmallVec<[RubyFqnPart; 8]>,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
 ) {
-    let name_range = node_to_range(&name_node);
-    node_fqn_map.insert(name_range, (name_node, Arc::new(fqn_parts)));
+    let node_range = node_to_range(&definition_node);
+    node_fqn_map.insert(node_range, (name_node, Arc::new(fqn_parts)));
 }
 
 /// Create an FQN part with the entire definition range
@@ -222,7 +223,7 @@ fn process_class_module_method_node<'a>(
     let fqn_part = create_fqn_part(fqn_part_type, name.clone(), node);
 
     fqn_parts.push(fqn_part.clone());
-    store_fqn_mapping(name_node, fqn_parts, node_fqn_map);
+    store_fqn_mapping(node.clone(), name_node, fqn_parts, node_fqn_map);
 
     // classes, modules, methods, and singleton methods create a new scope
     let creates_scope = matches!(
@@ -286,7 +287,7 @@ fn process_constant_assignment<'a>(
     let fqn_part = create_fqn_part(fqn_part_type, name, &assignment_node);
 
     fqn_parts.push(fqn_part);
-    store_fqn_mapping(left_node.clone(), fqn_parts, node_fqn_map);
+    store_fqn_mapping(assignment_node, left_node.clone(), fqn_parts, node_fqn_map);
 
     FQNResult::no_scope()
 }
@@ -315,7 +316,7 @@ fn process_variable_assignment<'a>(
     let fqn_part = create_fqn_part(fqn_part_type, name, &assignment_node);
 
     fqn_parts.push(fqn_part);
-    store_fqn_mapping(left_node.clone(), fqn_parts, node_fqn_map);
+    store_fqn_mapping(assignment_node, left_node.clone(), fqn_parts, node_fqn_map);
 
     FQNResult::no_scope()
 }
@@ -360,7 +361,7 @@ fn process_call_node<'a>(
     let fqn_part = create_fqn_part(RubyFqnPartType::Proc, "Proc.new".to_string(), node);
 
     fqn_parts.push(fqn_part);
-    store_fqn_mapping(method_node, fqn_parts, node_fqn_map);
+    store_fqn_mapping(node.clone(), method_node, fqn_parts, node_fqn_map);
 
     FQNResult::no_scope()
 }
@@ -379,7 +380,7 @@ fn process_block_node<'a>(
     let fqn_part = create_fqn_part(RubyFqnPartType::Block, "block".to_string(), node);
 
     fqn_parts.push(fqn_part);
-    store_fqn_mapping(node.clone(), fqn_parts, node_fqn_map);
+    store_fqn_mapping(node.clone(), node.clone(), fqn_parts, node_fqn_map);
 
     FQNResult::no_scope()
 }
