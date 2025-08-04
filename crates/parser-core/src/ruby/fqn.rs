@@ -40,6 +40,16 @@ impl RubyFqn {
 /// Use SmallVec for scope stack since Ruby nesting is typically shallow (usually < 8 levels)
 type ScopeStack = SmallVec<[RubyFqnPart; 8]>;
 
+/// Efficiently create a mutable copy of the scope stack
+/// Avoids allocation if the scope is empty
+fn create_fqn_parts_from_scope(current_scope: &ScopeStack) -> ScopeStack {
+    if current_scope.is_empty() {
+        smallvec![]
+    } else {
+        current_scope.clone()
+    }
+}
+
 /// Stack entry for iterative traversal
 struct StackEntry<'a> {
     node: Node<'a, StrDoc<SupportLang>>,
@@ -48,9 +58,9 @@ struct StackEntry<'a> {
 }
 
 /// Index a node by its range for efficient lookup
-fn index_node<'a>(node: &Node<'a, StrDoc<SupportLang>>, node_index_map: &mut NodeIndexMap<'a>) {
-    let node_range = node_to_range(node);
-    node_index_map.insert(node_range, node.clone());
+fn index_node<'a>(node: Node<'a, StrDoc<SupportLang>>, node_index_map: &mut NodeIndexMap<'a>) {
+    let node_range = node_to_range(&node);
+    node_index_map.insert(node_range, node);
 }
 
 /// Store an FQN mapping for a node
@@ -123,7 +133,7 @@ fn compute_fqns_and_index_iterative<'a>(
         }
 
         // Index all nodes by range for efficient lookup
-        index_node(&node, node_index_map);
+        index_node(node.clone(), node_index_map);
 
         // Process the node and determine if it creates a new scope
         let result = process_node(&node, &current_scope, node_fqn_map);
@@ -197,7 +207,7 @@ fn process_class_module_method_node<'a>(
 
     let node_kind = node.kind();
     let name = name_node.text().into_owned();
-    let mut fqn_parts = current_scope.clone();
+    let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
 
     let fqn_part_type = match node_kind.as_ref() {
         node_types::CLASS => RubyFqnPartType::Class,
@@ -222,9 +232,6 @@ fn process_class_module_method_node<'a>(
 
     let fqn_part = create_fqn_part(fqn_part_type, name.clone(), node);
 
-    fqn_parts.push(fqn_part.clone());
-    store_fqn_mapping(node.clone(), name_node, fqn_parts, node_fqn_map);
-
     // classes, modules, methods, and singleton methods create a new scope
     let creates_scope = matches!(
         node_kind.as_ref(),
@@ -232,8 +239,12 @@ fn process_class_module_method_node<'a>(
     );
 
     if creates_scope {
+        fqn_parts.push(fqn_part.clone());
+        store_fqn_mapping(node.clone(), name_node, fqn_parts, node_fqn_map);
         FQNResult::with_scope(fqn_part)
     } else {
+        fqn_parts.push(fqn_part);
+        store_fqn_mapping(node.clone(), name_node, fqn_parts, node_fqn_map);
         FQNResult::no_scope()
     }
 }
@@ -272,7 +283,7 @@ fn process_constant_assignment<'a>(
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
 ) -> FQNResult {
     let name = left_node.text().into_owned();
-    let mut fqn_parts = current_scope.clone();
+    let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
 
     // Determine the type based on the right-hand side
     let fqn_part_type = if is_lambda_assignment(right_node) {
@@ -304,7 +315,7 @@ fn process_variable_assignment<'a>(
     }
 
     let name = left_node.text().into_owned();
-    let mut fqn_parts = current_scope.clone();
+    let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
 
     let fqn_part_type = if is_lambda_assignment(right_node) {
         RubyFqnPartType::Lambda
@@ -357,7 +368,7 @@ fn process_call_node<'a>(
     }
 
     // Create standalone Proc.new FQN part using the entire call node
-    let mut fqn_parts = current_scope.clone();
+    let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
     let fqn_part = create_fqn_part(RubyFqnPartType::Proc, "Proc.new".to_string(), node);
 
     fqn_parts.push(fqn_part);
@@ -376,11 +387,12 @@ fn process_block_node<'a>(
         return FQNResult::no_scope();
     }
 
-    let mut fqn_parts = current_scope.clone();
+    let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
     let fqn_part = create_fqn_part(RubyFqnPartType::Block, "block".to_string(), node);
 
     fqn_parts.push(fqn_part);
-    store_fqn_mapping(node.clone(), node.clone(), fqn_parts, node_fqn_map);
+    let node_clone = node.clone();
+    store_fqn_mapping(node_clone, node.clone(), fqn_parts, node_fqn_map);
 
     FQNResult::no_scope()
 }
