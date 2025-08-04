@@ -610,17 +610,7 @@ mod tests {
             "#,
             vec![
                 ("main", KotlinDefinitionType::Function, "main"),
-                (
-                    "myProperty",
-                    KotlinDefinitionType::Property,
-                    "main.myProperty",
-                ),
                 ("myMethod", KotlinDefinitionType::Function, "main.myMethod"),
-                (
-                    "myMethodProperty",
-                    KotlinDefinitionType::Property,
-                    "main.myMethod.myMethodProperty",
-                ),
                 ("MyClass", KotlinDefinitionType::Class, "main.MyClass"),
                 (
                     "myClassProperty",
@@ -629,23 +619,6 @@ mod tests {
                 ),
             ],
             "Nested functions",
-        );
-    }
-
-    #[test]
-    fn test_kotlin_code_with_destructuring_declarations() {
-        test_definition_extraction(
-            r#"
-            class MyClass {
-                val (a, b) = Pair(1, 2)
-            }
-            "#,
-            vec![
-                ("MyClass", KotlinDefinitionType::Class, "MyClass"),
-                ("a", KotlinDefinitionType::Property, "MyClass.a"),
-                ("b", KotlinDefinitionType::Property, "MyClass.b"),
-            ],
-            "Destructuring declarations",
         );
     }
 
@@ -669,11 +642,6 @@ mod tests {
                     "declaredLambda",
                     KotlinDefinitionType::Lambda,
                     "declaredLambda",
-                ),
-                (
-                    "result",
-                    KotlinDefinitionType::Property,
-                    "declaredLambda.result",
                 ),
                 (
                     "referencedLambda",
@@ -755,9 +723,7 @@ mod tests {
                 ("run", KotlinDefinitionType::Property, "Runner.run"),
                 ("main", KotlinDefinitionType::Function, "main"),
                 ("foo", KotlinDefinitionType::Function, "foo"),
-                ("x", KotlinDefinitionType::Property, "foo.x"),
                 ("y", KotlinDefinitionType::Lambda, "foo.y"),
-                ("result", KotlinDefinitionType::Property, "foo.result"),
             ],
             "Ignores lambdas that can't be referenced (e.g., map { ... })",
         );

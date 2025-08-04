@@ -83,30 +83,31 @@ fn extract_symbols(
 
     let fqn = fqn.as_ref().unwrap();
     match match_item.raw_node.kind().to_string().as_str() {
-        "class_declaration" => extract_class_declaration(database, match_item, fqn),
-        "function_declaration" => extract_function_declaration(database, match_item, fqn),
-        "property_declaration" => extract_property_declaration(database, match_item, fqn),
-        "class_parameter" => extract_class_parameter(database, match_item, fqn),
-        "variable_declaration" => extract_variable_declaration(database, match_item, fqn),
-        "object_declaration" => extract_object_declaration(database, match_item, fqn),
-        "companion_object" => extract_companion_object_declaration(database, match_item, fqn),
+        "class_declaration" => extract_class_declaration(database, &match_item.raw_node, fqn),
+        "function_declaration" => extract_function_declaration(database, &match_item.raw_node, fqn),
+        "property_declaration" => extract_property_declaration(database, &match_item.raw_node, fqn),
+        "class_parameter" => extract_class_parameter(database, &match_item.raw_node, fqn),
+        "object_declaration" => extract_object_declaration(database, &match_item.raw_node, fqn),
+        "companion_object" => {
+            extract_companion_object_declaration(database, &match_item.raw_node, fqn)
+        }
         _ => (),
     }
 }
 
 fn extract_class_declaration(
     database: &mut KotlinSymbolTable,
-    match_item: &MatchWithNodes,
+    node: &Node<StrDoc<SupportLang>>,
     fqn: &KotlinFqn,
 ) {
-    let class_name = match get_node_by_kind(&match_item.raw_node, "type_identifier") {
+    let class_name = match get_node_by_kind(node, "type_identifier") {
         Some(node) => node.text(),
         None => return,
     };
 
     let mut resolved_super_types = Vec::new();
 
-    for super_type in get_nodes_by_kind(&match_item.raw_node, "delegation_specifier") {
+    for super_type in get_nodes_by_kind(node, "delegation_specifier") {
         // Extract interface super types
         for user_type in get_nodes_by_kind(&super_type, "user_type") {
             let type_identifier = match get_node_by_kind(&user_type, "type_identifier") {
@@ -146,10 +147,10 @@ fn extract_class_declaration(
 
 fn extract_function_declaration(
     database: &mut KotlinSymbolTable,
-    match_item: &MatchWithNodes,
+    node: &Node<StrDoc<SupportLang>>,
     fqn: &KotlinFqn,
 ) {
-    let raw_node = &match_item.raw_node;
+    let raw_node = &node;
 
     let function_name = match get_node_by_kind(raw_node, "simple_identifier") {
         Some(node) => node.text().to_string(),
@@ -157,7 +158,7 @@ fn extract_function_declaration(
     };
 
     // Extract function types
-    let (extension_type, return_type) = extract_function_extension_and_return_types(match_item);
+    let (extension_type, return_type) = extract_function_extension_and_return_types(raw_node);
 
     // Resolved extension type
     let extension_type = match extension_type {
@@ -211,18 +212,129 @@ fn extract_function_declaration(
         let scope = Scope::from(Some(fqn.clone()));
         database.add_symbol(&scope, parameter_symbol);
     }
+
+    // Extract local properties
+    if let Some(function_body) = get_node_by_kind(raw_node, "function_body") {
+        if let Some(statements) = get_node_by_kind(&function_body, "statements") {
+            extract_statements(database, &statements, fqn);
+        }
+    }
+}
+
+fn extract_statements(
+    database: &mut KotlinSymbolTable,
+    node: &Node<StrDoc<SupportLang>>,
+    fqn: &KotlinFqn,
+) {
+    for statement in node.children() {
+        match statement.kind().as_ref() {
+            "property_declaration" => extract_property_declaration(database, &statement, fqn),
+            "variable_declaration" => extract_variable_declaration(database, &statement, fqn),
+            "when_expression" => extract_when_expression(database, &statement, fqn),
+            "for_statement" => extract_for_statement(database, &statement, fqn),
+            "while_statement" => extract_while_statement(database, &statement, fqn),
+            "do_while_statement" => extract_do_while_statement(database, &statement, fqn),
+            "try_expression" => extract_try_expression(database, &statement, fqn),
+            _ => (),
+        }
+    }
+}
+
+fn extract_when_expression(
+    database: &mut KotlinSymbolTable,
+    node: &Node<StrDoc<SupportLang>>,
+    fqn: &KotlinFqn,
+) {
+    let when_subject = match get_node_by_kind(node, "when_subject") {
+        Some(when_subject) => when_subject,
+        None => return,
+    };
+
+    // Check variable declaration
+    if let Some(var_decl) = get_node_by_kind(&when_subject, "variable_declaration") {
+        extract_variable_declaration(database, &var_decl, fqn);
+    }
+
+    for when_branch in get_nodes_by_kind(node, "when_entry") {
+        if let Some(when_branch_type) = get_node_by_kind(&when_branch, "control_structure_body") {
+            if let Some(statements) = get_node_by_kind(&when_branch_type, "statements") {
+                extract_statements(database, &statements, fqn);
+            }
+        }
+    }
+}
+
+fn extract_for_statement(
+    database: &mut KotlinSymbolTable,
+    node: &Node<StrDoc<SupportLang>>,
+    fqn: &KotlinFqn,
+) {
+    match get_node_by_kind(node, "variable_declaration") {
+        Some(variable_node) => extract_variable_declaration(database, &variable_node, fqn),
+        None => return,
+    };
+
+    if let Some(for_body) = get_node_by_kind(node, "control_structure_body") {
+        if let Some(for_body) = get_node_by_kind(&for_body, "statements") {
+            extract_statements(database, &for_body, fqn);
+        }
+    }
+}
+
+fn extract_while_statement(
+    database: &mut KotlinSymbolTable,
+    node: &Node<StrDoc<SupportLang>>,
+    fqn: &KotlinFqn,
+) {
+    if let Some(while_body) = get_node_by_kind(node, "control_structure_body") {
+        if let Some(while_body) = get_node_by_kind(&while_body, "statements") {
+            extract_statements(database, &while_body, fqn);
+        }
+    }
+}
+
+fn extract_do_while_statement(
+    database: &mut KotlinSymbolTable,
+    node: &Node<StrDoc<SupportLang>>,
+    fqn: &KotlinFqn,
+) {
+    if let Some(do_body) = get_node_by_kind(node, "control_structure_body") {
+        if let Some(do_body) = get_node_by_kind(&do_body, "statements") {
+            extract_statements(database, &do_body, fqn);
+        }
+    }
+}
+
+fn extract_try_expression(
+    database: &mut KotlinSymbolTable,
+    node: &Node<StrDoc<SupportLang>>,
+    fqn: &KotlinFqn,
+) {
+    if let Some(try_body) = get_node_by_kind(node, "statements") {
+        extract_statements(database, &try_body, fqn);
+    }
+
+    for catch_block in get_nodes_by_kind(node, "catch_block") {
+        if let Some(catch_body) = get_node_by_kind(&catch_block, "statements") {
+            extract_statements(database, &catch_body, fqn);
+        }
+    }
+
+    if let Some(finally_block) = get_node_by_kind(node, "finally_block") {
+        if let Some(finally_body) = get_node_by_kind(&finally_block, "statements") {
+            extract_statements(database, &finally_body, fqn);
+        }
+    }
 }
 
 fn extract_function_extension_and_return_types(
-    match_item: &MatchWithNodes,
+    node: &Node<StrDoc<SupportLang>>,
 ) -> (Option<String>, Option<String>) {
-    let raw_node = &match_item.raw_node;
-
     let mut extension_type: Option<String> = None;
     let mut return_type: Option<String> = None;
     let mut passed_parameters = false;
 
-    for child in raw_node.children() {
+    for child in node.children() {
         if child.kind().as_ref() == "function_value_parameters" {
             passed_parameters = true;
             continue;
@@ -244,11 +356,10 @@ fn extract_function_extension_and_return_types(
 
 fn extract_property_declaration(
     database: &mut KotlinSymbolTable,
-    match_item: &MatchWithNodes,
+    node: &Node<StrDoc<SupportLang>>,
     fqn: &KotlinFqn,
 ) {
-    let variable_declaration = match get_node_by_kind(&match_item.raw_node, "variable_declaration")
-    {
+    let variable_declaration = match get_node_by_kind(node, "variable_declaration") {
         Some(node) => node,
         None => return,
     };
@@ -258,7 +369,7 @@ fn extract_property_declaration(
         None => return,
     };
 
-    let extension_type = extract_type_from_child(&match_item.raw_node);
+    let extension_type = extract_type_from_child(node);
     let property_type = extract_type_from_child(&variable_declaration);
 
     let extension_type = match extension_type {
@@ -284,15 +395,19 @@ fn extract_property_declaration(
         }
 
         property_symbol.add_type_ref(property_type);
+    } else {
+        let property_symbol =
+            KotlinSymbol::local_property(property_name, property_type, extension_type);
+        database.add_symbol(&Scope::from(fqn), property_symbol);
     }
 }
 
 fn extract_variable_declaration(
     database: &mut KotlinSymbolTable,
-    match_item: &MatchWithNodes,
+    node: &Node<StrDoc<SupportLang>>,
     fqn: &KotlinFqn,
 ) {
-    let raw_node = &match_item.raw_node;
+    let raw_node = &node;
 
     let property_name = match get_node_by_kind(raw_node, "simple_identifier") {
         Some(node) => node.text().to_string(),
@@ -311,20 +426,23 @@ fn extract_variable_declaration(
     let property_symbol = database.lookup_mut(&property_name, &Scope::from(fqn));
     if let Some(property_symbol) = property_symbol {
         property_symbol.add_return_type(return_type);
+    } else {
+        let property_symbol = KotlinSymbol::local_property(property_name, return_type, None);
+        database.add_symbol(&Scope::from(fqn), property_symbol);
     }
 }
 
 fn extract_class_parameter(
     database: &mut KotlinSymbolTable,
-    match_item: &MatchWithNodes,
+    node: &Node<StrDoc<SupportLang>>,
     fqn: &KotlinFqn,
 ) {
-    let parameter_name = match get_node_by_kind(&match_item.raw_node, "simple_identifier") {
+    let parameter_name = match get_node_by_kind(node, "simple_identifier") {
         Some(node) => node.text().to_string(),
         None => return,
     };
 
-    let parameter_type = extract_type_from_child(&match_item.raw_node);
+    let parameter_type = extract_type_from_child(node);
 
     let parameter_type = match parameter_type {
         Some(type_name) => database
@@ -342,17 +460,17 @@ fn extract_class_parameter(
 
 fn extract_object_declaration(
     database: &mut KotlinSymbolTable,
-    match_item: &MatchWithNodes,
+    node: &Node<StrDoc<SupportLang>>,
     fqn: &KotlinFqn,
 ) {
-    let class_name = match get_node_by_kind(&match_item.raw_node, "type_identifier") {
+    let class_name = match get_node_by_kind(node, "type_identifier") {
         Some(node) => node.text(),
         None => return,
     };
 
     let mut resolved_super_types = Vec::new();
 
-    for super_type in get_nodes_by_kind(&match_item.raw_node, "delegation_specifier") {
+    for super_type in get_nodes_by_kind(node, "delegation_specifier") {
         // Extract interface super types
         for user_type in get_nodes_by_kind(&super_type, "user_type") {
             let type_identifier = match get_node_by_kind(&user_type, "type_identifier") {
@@ -392,7 +510,7 @@ fn extract_object_declaration(
 
 fn extract_companion_object_declaration(
     database: &mut KotlinSymbolTable,
-    match_item: &MatchWithNodes,
+    node: &Node<StrDoc<SupportLang>>,
     fqn: &KotlinFqn,
 ) {
     // Companion objects have a fixed name "Companion"
@@ -400,7 +518,7 @@ fn extract_companion_object_declaration(
 
     let mut resolved_super_types = Vec::new();
 
-    for super_type in get_nodes_by_kind(&match_item.raw_node, "delegation_specifier") {
+    for super_type in get_nodes_by_kind(node, "delegation_specifier") {
         // Extract interface super types
         for user_type in get_nodes_by_kind(&super_type, "user_type") {
             let type_identifier = match get_node_by_kind(&user_type, "type_identifier") {
@@ -491,7 +609,9 @@ fn get_node_by_kind<'a>(
 mod tests {
     use crate::kotlin::symbols::build_symbol_table;
     use crate::kotlin::symbols_table::scope::Scope;
-    use crate::kotlin::symbols_table::types::{KotlinSymbolData, KotlinSymbolOrigin};
+    use crate::kotlin::symbols_table::types::{
+        KotlinSymbolData, KotlinSymbolOrigin, UNKNOWN_SYMBOL,
+    };
     use crate::{
         LanguageParser, SupportedLanguage,
         kotlin::{
@@ -965,5 +1085,240 @@ mod tests {
         };
 
         assert_eq!(return_type, &status_symbol.id);
+    }
+
+    #[test]
+    fn test_local_properties_are_added_to_symbols_table() {
+        let kotlin_code = r#"
+        data class User(val id: String)
+
+        fun exampleWithLocalProperties() {
+            val explicitUser: User = User(id = "123")
+            val nonExplicitUser = User(id = "456")
+        }
+        "#;
+
+        let (db, definitions) = setup_symbol_table(kotlin_code);
+
+        let example_with_local_properties_def = definitions
+            .iter()
+            .find(|d| d.name == "exampleWithLocalProperties")
+            .unwrap();
+
+        let explicit_user_symbol = db.lookup(
+            "explicitUser",
+            &Scope::from(example_with_local_properties_def.fqn.as_ref().unwrap()),
+        );
+        assert!(explicit_user_symbol.is_some());
+
+        let explicit_user_type_ref = match &explicit_user_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for explicitUser symbol"),
+        };
+        let explicit_user_class_symbol = db.get_symbol(*explicit_user_type_ref).unwrap();
+        assert_eq!(explicit_user_class_symbol.name, "User");
+
+        let non_explicit_user_symbol = db.lookup(
+            "nonExplicitUser",
+            &Scope::from(example_with_local_properties_def.fqn.as_ref().unwrap()),
+        );
+        assert!(non_explicit_user_symbol.is_some());
+
+        let non_explicit_user_type_ref = match &non_explicit_user_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for nonExplicitUser symbol"),
+        };
+        let non_explicit_user_class_symbol = db.get_symbol(*non_explicit_user_type_ref).unwrap();
+        assert_eq!(non_explicit_user_class_symbol.id, UNKNOWN_SYMBOL.id);
+    }
+
+    #[test]
+    fn test_properties_declared_in_loops_are_added_to_symbols_table() {
+        let kotlin_code = r#"
+        data class User(val id: String)
+
+        val allUsers = listOf()
+
+        fun loopExample() {
+            for (forUser: User in allUsers) {
+                println(forUser.id)
+            }
+
+            var i: Int = 0
+            while(i < allUsers.size) {
+                val whileUser: User = allUsers[i]
+                println(whileUser.id)
+                i++
+            }
+
+            i = 0
+            do {
+                val doWhileUser: User = allUsers[i]
+                println(doWhileUser.id)
+                i++
+            } while(i < allUsers.size)
+        }
+        "#;
+
+        let (db, definitions) = setup_symbol_table(kotlin_code);
+
+        let loop_example_def = definitions
+            .iter()
+            .find(|d| d.name == "loopExample")
+            .unwrap();
+
+        let for_user_symbol = db.lookup(
+            "forUser",
+            &Scope::from(loop_example_def.fqn.as_ref().unwrap()),
+        );
+        assert!(for_user_symbol.is_some());
+
+        let for_user_type_ref = match &for_user_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for forUser symbol"),
+        };
+        let for_user_class_symbol = db.get_symbol(*for_user_type_ref).unwrap();
+        assert_eq!(for_user_class_symbol.name, "User");
+
+        let while_user_symbol = db.lookup(
+            "whileUser",
+            &Scope::from(loop_example_def.fqn.as_ref().unwrap()),
+        );
+        assert!(while_user_symbol.is_some());
+
+        let while_user_type_ref = match &while_user_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for whileUser symbol"),
+        };
+        let while_user_class_symbol = db.get_symbol(*while_user_type_ref).unwrap();
+        assert_eq!(while_user_class_symbol.name, "User");
+
+        let do_while_user_symbol = db.lookup(
+            "doWhileUser",
+            &Scope::from(loop_example_def.fqn.as_ref().unwrap()),
+        );
+        assert!(do_while_user_symbol.is_some());
+
+        let do_while_user_type_ref = match &do_while_user_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for doWhileUser symbol"),
+        };
+
+        let do_while_user_class_symbol = db.get_symbol(*do_while_user_type_ref).unwrap();
+        assert_eq!(do_while_user_class_symbol.name, "User");
+    }
+
+    #[test]
+    fn test_properties_declared_in_when_expression_are_added_to_symbols_table() {
+        let kotlin_code = r#"
+        data class User(val id: String)
+
+        fun whenExample() {
+            when (val whenUser: User = User(id = "123")) {
+                User("123") -> println("found")
+                else -> {
+                    val message: String = "Found user $whenUser"
+                    println(message)
+                }
+            }
+        }
+        "#;
+
+        let (db, definitions) = setup_symbol_table(kotlin_code);
+
+        let when_example_def = definitions
+            .iter()
+            .find(|d| d.name == "whenExample")
+            .unwrap();
+
+        let when_user_symbol = db.lookup(
+            "whenUser",
+            &Scope::from(when_example_def.fqn.as_ref().unwrap()),
+        );
+        assert!(when_user_symbol.is_some());
+
+        let when_user_type_ref = match &when_user_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for whenUser symbol"),
+        };
+        let when_user_class_symbol = db.get_symbol(*when_user_type_ref).unwrap();
+        assert_eq!(when_user_class_symbol.name, "User");
+
+        let message_symbol = db.lookup(
+            "message",
+            &Scope::from(when_example_def.fqn.as_ref().unwrap()),
+        );
+        assert!(message_symbol.is_some());
+
+        let message_type_ref = match &message_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for message symbol"),
+        };
+
+        let message_class_symbol = db.get_symbol(*message_type_ref).unwrap();
+        assert_eq!(message_class_symbol.name, "String");
+    }
+
+    #[test]
+    fn test_properties_declared_in_try_expression_are_added_to_symbols_table() {
+        let kotlin_code = r#"
+        data class User(val id: String)
+
+        fun tryExample() {
+            try {
+                val tryUser: User = User(id = "123")
+                println(tryUser.id)
+            } catch (e: Exception) {
+                val catchMessage: String = "Found user $e"
+                println(catchMessage)
+            } finally {
+                val finallyMessage: String = "finally"
+                println(finallyMessage)
+            }
+        }
+        "#;
+
+        let (db, definitions) = setup_symbol_table(kotlin_code);
+
+        let try_example_def = definitions.iter().find(|d| d.name == "tryExample").unwrap();
+
+        let try_user_symbol = db.lookup(
+            "tryUser",
+            &Scope::from(try_example_def.fqn.as_ref().unwrap()),
+        );
+        assert!(try_user_symbol.is_some());
+
+        let try_user_type_ref = match &try_user_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for tryUser symbol"),
+        };
+        let try_user_class_symbol = db.get_symbol(*try_user_type_ref).unwrap();
+        assert_eq!(try_user_class_symbol.name, "User");
+
+        let catch_message_symbol = db.lookup(
+            "catchMessage",
+            &Scope::from(try_example_def.fqn.as_ref().unwrap()),
+        );
+        assert!(catch_message_symbol.is_some());
+
+        let catch_message_type_ref = match &catch_message_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for catchMessage symbol"),
+        };
+        let catch_message_class_symbol = db.get_symbol(*catch_message_type_ref).unwrap();
+        assert_eq!(catch_message_class_symbol.name, "String");
+
+        let finally_message_symbol = db.lookup(
+            "finallyMessage",
+            &Scope::from(try_example_def.fqn.as_ref().unwrap()),
+        );
+        assert!(finally_message_symbol.is_some());
+
+        let finally_message_type_ref = match &finally_message_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for finallyMessage symbol"),
+        };
+        let finally_message_class_symbol = db.get_symbol(*finally_message_type_ref).unwrap();
+        assert_eq!(finally_message_class_symbol.name, "String");
     }
 }

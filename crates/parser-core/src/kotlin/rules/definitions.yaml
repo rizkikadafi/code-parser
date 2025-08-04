@@ -104,15 +104,9 @@ rule:
             has: 
               kind: simple_identifier
               pattern: $PROPERTY_DEF_NAME
-          pattern: $PROPERTY_DEF
-
-    - all:
-        - kind: variable_declaration
-          has:
-            kind: simple_identifier
-            pattern: $PROPERTY_DEF_NAME
-          inside: 
-            kind: multi_variable_declaration
+          not:
+            inside:
+              kind: statements
           pattern: $PROPERTY_DEF
 
     - all:

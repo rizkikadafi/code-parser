@@ -81,6 +81,10 @@ impl KotlinSymbolData {
     pub fn is_parameter(&self) -> bool {
         matches!(self, KotlinSymbolData::Parameter { .. })
     }
+
+    pub fn is_property(&self) -> bool {
+        matches!(self, KotlinSymbolData::Property { .. })
+    }
 }
 
 impl KotlinSymbol {
@@ -132,6 +136,22 @@ impl KotlinSymbol {
             None,
             KotlinSymbolOrigin::Unknown,
             KotlinSymbolData::Parameter { type_ref },
+        )
+    }
+
+    pub fn local_property(
+        name: String,
+        type_ref: KotlinSymbolId,
+        extension_of: Option<KotlinSymbolId>,
+    ) -> Self {
+        Self::new(
+            name,
+            None,
+            KotlinSymbolOrigin::Unknown,
+            KotlinSymbolData::Property {
+                type_ref,
+                extension_of,
+            },
         )
     }
 

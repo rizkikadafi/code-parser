@@ -58,7 +58,7 @@ fn extract_reference_info(
     }
 
     let mut references = Vec::new();
-    let closest_scope = get_closest_scope(node, node_fqn_map);
+    let closest_scope = get_closest_scope(node, node_fqn_map, symbols);
 
     // For method chaining, create individual r{eferences for each call in the chain
     for i in 0..reference_path.len() {
@@ -110,7 +110,7 @@ fn resolve_reference_target(
 
                 if symbol.origin.is_unknown() {
                     // Allow parameters with unknown origins to continue, as they have valid type information
-                    if !symbol.data.is_parameter() {
+                    if !symbol.data.is_parameter() && !symbol.data.is_property() {
                         return ReferenceTarget::Unresolved();
                     }
                 }
@@ -612,7 +612,11 @@ fn collect_from_children(node: &AstNode, segments: &mut Vec<ExpressionSegment>) 
 }
 
 // Helper function to get the closest scope to a node
-fn get_closest_scope(raw_node: &AstNode, node_fqn_map: &KotlinNodeFqnMap) -> Option<KotlinFqn> {
+fn get_closest_scope(
+    raw_node: &AstNode,
+    node_fqn_map: &KotlinNodeFqnMap,
+    symbols: &KotlinSymbolTable,
+) -> Option<KotlinFqn> {
     let mut current_node = Some(raw_node.clone());
 
     while let Some(node) = current_node {
@@ -1400,7 +1404,7 @@ mod tests {
         "#,
         );
 
-        assert_eq!(references.len(), 15);
+        assert_eq!(references.len(), 9);
 
         let point = find_single_reference_by_name(&references, "Point");
 
@@ -1435,20 +1439,6 @@ mod tests {
         for y_ref in y_references {
             assert_eq!(y_ref.reference_type, KotlinReferenceType::PropertyReference);
         }
-
-        let p1 = find_single_reference_by_name(&references, "p1");
-        assert_eq!(p1.reference_type, KotlinReferenceType::PropertyReference);
-        assert_eq!(
-            p1.target.get_resolved_definition().definition_type,
-            KotlinDefinitionType::Property
-        );
-
-        let p2 = find_single_reference_by_name(&references, "p2");
-        assert_eq!(p2.reference_type, KotlinReferenceType::PropertyReference);
-        assert_eq!(
-            p2.target.get_resolved_definition().definition_type,
-            KotlinDefinitionType::Property
-        );
     }
 
     #[test]
@@ -1563,24 +1553,33 @@ mod tests {
     fn test_references_in_for_loop_without_type_inference() {
         let references = resolve_references_for_code(
             r#"
-            data class User(val name: String, val age: Int)
+            data class User(val name: String, val age: Int, val id: String)
 
             val allUsers: List<User> = listOf(User("Alice", 25), User("Bob", 30), User("Charlie", 35))
 
             fun main() {
-                for (user: User in allUsers) {
-                    println(user.name)
+                for (forUser: User in allUsers) {
+                    println(forUser.name)
                 }
 
                 var i = 0
                 while (i < allUsers.size) {
-                    val user: User = allUsers[i]
-                    println(user.age)
+                    val whileUser: User = allUsers[i]
+                    println(whileUser.age)
                     i++
                 }
+
+                i = 0
+                do {
+                    val doWhileUser: User = allUsers[i]
+                    println(doWhileUser.id)
+                    i++
+                } while(i < allUsers.size)
             }
         "#,
         );
+
+        pretty_print_references(&references);
 
         let user_references: Vec<_> = references.iter().filter(|r| r.name == "User").collect();
         assert_eq!(user_references.len(), 3);
@@ -1613,6 +1612,13 @@ mod tests {
         assert_eq!(age.reference_type, KotlinReferenceType::PropertyReference);
         assert_eq!(
             age.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let id = find_single_reference_by_name(&references, "id");
+        assert_eq!(id.reference_type, KotlinReferenceType::PropertyReference);
+        assert_eq!(
+            id.target.get_resolved_definition().definition_type,
             KotlinDefinitionType::Property
         );
     }
