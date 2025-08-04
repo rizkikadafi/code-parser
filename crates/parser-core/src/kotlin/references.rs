@@ -58,7 +58,7 @@ fn extract_reference_info(
     }
 
     let mut references = Vec::new();
-    let closest_scope = get_closest_scope(node, node_fqn_map, symbols);
+    let closest_scope = get_closest_scope(node, node_fqn_map);
 
     // For method chaining, create individual r{eferences for each call in the chain
     for i in 0..reference_path.len() {
@@ -612,21 +612,38 @@ fn collect_from_children(node: &AstNode, segments: &mut Vec<ExpressionSegment>) 
 }
 
 // Helper function to get the closest scope to a node
-fn get_closest_scope(
-    raw_node: &AstNode,
-    node_fqn_map: &KotlinNodeFqnMap,
-    symbols: &KotlinSymbolTable,
-) -> Option<KotlinFqn> {
+fn get_closest_scope(raw_node: &AstNode, node_fqn_map: &KotlinNodeFqnMap) -> Option<KotlinFqn> {
     let mut current_node = Some(raw_node.clone());
 
     while let Some(node) = current_node {
-        if node.kind() == "class_declaration"
-            || node.kind() == "object_declaration"
-            || node.kind() == "function_declaration"
-            || node.kind() == "property_declaration"
-            || node.kind() == "companion_object_declaration"
+        let mut scope_node = node;
+
+        // Getters and setters are special cases, we need to find the property declaration they belong to.
+        if scope_node.kind() == "getter" {
+            if let Some(next_node) = scope_node.prev() {
+                if next_node.kind() == "property_declaration" {
+                    scope_node = next_node;
+                }
+            }
+        }
+
+        if scope_node.kind() == "setter" {
+            if let Some(next_node) = scope_node.prev() {
+                if next_node.kind() == "property_declaration" {
+                    scope_node = next_node;
+                } else if next_node.kind() == "getter" {
+                    scope_node = scope_node.prev().unwrap();
+                }
+            }
+        }
+
+        if scope_node.kind() == "class_declaration"
+            || scope_node.kind() == "object_declaration"
+            || scope_node.kind() == "function_declaration"
+            || scope_node.kind() == "property_declaration"
+            || scope_node.kind() == "companion_object_declaration"
         {
-            let range = node_to_range(&node);
+            let range = node_to_range(&scope_node);
             let fqn = find_kotlin_fqn_for_node(range, node_fqn_map);
 
             if fqn.is_some() {
@@ -634,7 +651,7 @@ fn get_closest_scope(
             }
         }
 
-        current_node = node.parent();
+        current_node = scope_node.parent();
     }
 
     None
@@ -1745,6 +1762,37 @@ mod tests {
         assert_eq!(
             ambiguous_resolutions[1].get_resolved_definition().name,
             "info"
+        );
+    }
+
+    #[test]
+    fn test_it_handles_references_in_getter_and_setter() {
+        let kotlin_code = r#"
+        data class Config(val createdAt: String) {
+            var databaseType: String
+                get() = databaseType
+                set(value) {
+                    databaseType = value
+                }
+            }
+        }
+
+        val Config.information: String
+            get() = "Config created at $createdAt. Database type: $databaseType"
+        "#;
+
+        let references = resolve_references_for_code(kotlin_code);
+
+        let database_type = find_single_reference_by_name(&references, "databaseType");
+        assert_eq!(
+            database_type.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+
+        let created_at = find_single_reference_by_name(&references, "createdAt");
+        assert_eq!(
+            created_at.reference_type,
+            KotlinReferenceType::PropertyReference
         );
     }
 
