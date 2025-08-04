@@ -79,7 +79,7 @@ impl Expression {
         }
     }
 
-    pub fn invalid(&self) -> bool {
+    pub fn valid(&self) -> bool {
         Range::empty() == self.range
     }
 
@@ -148,10 +148,10 @@ pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptRefe
         let node_kind = node.kind();
 
         let expression = Expression::from_node(&node);
-        // if expression.invalid() {
-        //     continue;
-        // }
-        // println!("Captured expression: {:?}", expression.str);
+        if !expression.valid() {
+            println!("Skipping invalid expression");
+        }
+        println!("Captured expression: {:?}", expression.str);
 
         // Process current node
         match node_kind.as_ref() {
@@ -357,18 +357,18 @@ pub fn resolve_references<'a>(
     let mut symbols = vec![];
 
     for d in definitions {
-        println!("Definition: {d:?}");
+        // println!("Definition: {d:?}");
         symbols.push((d.range, TypeScriptSymbol::Definition(d.clone())));
     }
 
     for i in imports {
-        println!("Import: {i:?}");
+        // println!("Import: {i:?}");
         symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
     }
 
     let mut all_references = find_references(ast);
     for r in &all_references {
-        println!("Reference: {r:?}");
+        // println!("Reference: {r:?}");
         symbols.push((r.range, TypeScriptSymbol::Reference(r.clone())));
     }
 
