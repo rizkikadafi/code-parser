@@ -4,7 +4,7 @@ use crate::rules::MatchWithNodes;
 use crate::typescript::definitions::find_definitions;
 use crate::typescript::fqn::build_fqn_and_node_indices;
 use crate::typescript::imports::find_imports;
-use crate::typescript::references::find_references;
+use crate::typescript::references::resolve::find_references;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
 
 /// Type aliases for Typescript-specific analyzer and analysis result

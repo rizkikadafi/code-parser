@@ -1,144 +1,16 @@
 use crate::utils::{Range, node_to_range};
 use crate::typescript::fqn::typescript_fqn_to_string;
 use crate::typescript::types::{
-    ByteRangeSpatialIndex, TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo,
+    TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo,
     TypeScriptReferenceInfo, TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbol,
     TypeScriptSymbolType, TypeScriptTargetResolution,
 };
-
+use crate::typescript::references::expression::{Expression, extract_function_name, extract_constructor_name, is_require_or_import_call};
+use crate::typescript::references::lookup::ByteRangeSpatialIndex;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
-
-pub struct ExpressionSymbolInfo {
-    range: Range,
-    name: String
-}
-
-pub struct ExpressionModifiers {
-    is_await: bool,
-    is_super: bool,
-    is_this: bool,
-}
-
-impl ExpressionModifiers {
-    pub fn default() -> Self {
-        Self { is_await: false, is_super: false, is_this: false }
-    }
-}
-
-pub struct ExpressionArgs {
-    symbols: Vec<ExpressionSymbolInfo>,
-}
-
-impl ExpressionArgs {
-    pub fn default() -> Self {
-        Self { symbols: vec![] }
-    }
-}
-
-impl ExpressionSymbolInfo {
-    pub fn default() -> Self {
-        Self { 
-            range: Range::empty(), 
-            name: String::new(),
-        }
-    }    
-
-    pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
-        let mut info = Self::default();
-        // if let Some(parent) = node.parent() {
-        //     if parent.kind() == "member_expression" && parent.children().next().unwrap().kind() == "this" {
-        //         info.class_method = true;
-        //     }
-        // }
-        info.range = node_to_range(node);
-        info.name = node.text().to_string();
-        info
-    }
-}
-
-pub struct Expression {
-    range: Range,
-    str: String,
-    modifiers: ExpressionModifiers,
-    symbols: Vec<ExpressionSymbolInfo>,
-    args: ExpressionArgs,
-}
-
-impl Expression {
-
-    pub fn default() -> Self {
-        Self {
-            range: Range::empty(),
-            str: String::new(),
-            modifiers: ExpressionModifiers::default(),
-            symbols: vec![],
-            args: ExpressionArgs::default(),
-        }
-    }
-
-    pub fn valid(&self) -> bool {
-        Range::empty() == self.range
-    }
-
-    pub fn resolve_modifiers(&mut self, node: &Node<StrDoc<SupportLang>>) {
-        // Check parent for await
-        if let Some(parent) = node.parent() {
-            if parent.kind() == "await_expression" {
-                self.modifiers.is_await = true;
-            }
-        }
-        
-        // Traverse down to find "this"
-        let mut stack = vec![node.clone()];
-        while let Some(current) = stack.pop() {
-            if current.kind() == "this" {
-                self.modifiers.is_this = true;
-                break;
-            }
-            
-            for child in current.children() {
-                stack.push(child);
-            }
-        }
-
-        // Traverse down to find "super"
-        let mut stack = vec![node.clone()];
-        while let Some(current) = stack.pop() {
-            if current.kind() == "super" {
-                self.modifiers.is_super = true;
-                break;
-            }
-
-            for child in current.children() {
-                stack.push(child);
-            }
-        }
-    }
-
-    pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
-        match node.kind().as_ref() {
-            "call_expression" => {
-                if !is_require_or_import_call(&node) {
-                    let mut expression = Self::default();
-                    expression.range = node_to_range(node);
-                    expression.str = node.text().to_string();
-                    expression.modifiers = ExpressionModifiers::default();
-                    expression.symbols = vec![];
-                    expression.args = ExpressionArgs::default();
-                    expression.resolve_modifiers(node);
-                    println!("Captured expression range: {:?}", expression.range);
-                    expression
-                } else {
-                    Self::default()
-                }
-            }
-            _ => Self::default(),
-        }
-    }
-}
 
 pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptReferenceInfo> {
     let mut references = vec![];
@@ -151,7 +23,7 @@ pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptRefe
         if !expression.valid() {
             println!("Skipping invalid expression");
         }
-        println!("Captured expression: {:?}", expression.str);
+        println!("Captured expression: {:?}", expression.string);
 
         // Process current node
         match node_kind.as_ref() {
@@ -194,151 +66,6 @@ pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptRefe
 
     references
 }
-
-/// Extract function name from call expression
-fn extract_function_name(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
-    // Get the function being called (first child)
-    if let Some(function_node) = node.children().next() {
-        match function_node.kind().as_ref() {
-            "identifier" => Some(function_node.text().to_string()),
-            "member_expression" => extract_member_expression_name(&function_node),
-            _ => Some(function_node.text().to_string()),
-        }
-    } else {
-        None
-    }
-}
-
-/// Extract constructor name from new expression
-fn extract_constructor_name(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
-    // Skip the 'new' keyword and get the constructor
-    for child in node.children() {
-        if child.kind() != "new" {
-            match child.kind().as_ref() {
-                "identifier" => return Some(child.text().to_string()),
-                "member_expression" => return extract_member_expression_name(&child),
-                _ => return Some(child.text().to_string()),
-            }
-        }
-    }
-    None
-}
-
-// /// Extract property name from member expression (obj.property)
-// fn extract_property_access(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
-//     extract_member_expression_name(node)
-// }
-
-/// Extract the full name from member expression (e.g., "obj.method" or "namespace.Class")
-fn extract_member_expression_name(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
-    let mut parts = vec![];
-    let mut current = Some(node.clone());
-
-    while let Some(node) = current {
-        match node.kind().as_ref() {
-            "member_expression" => {
-                let mut children: Vec<_> = node.children().collect();
-                if children.len() >= 2 {
-                    // Get property (last part)
-                    if let Some(property) = children.pop() {
-                        if property.kind() == "property_identifier"
-                            || property.kind() == "identifier"
-                        {
-                            parts.insert(0, property.text().to_string());
-                        }
-                    }
-                    // Continue with object (first part)
-                    current = children.into_iter().next();
-                } else {
-                    break;
-                }
-            }
-            "identifier" => {
-                parts.insert(0, node.text().to_string());
-                break;
-            }
-            _ => break,
-        }
-    }
-
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join("."))
-    }
-}
-
-// /// Check if an identifier is part of a require/import call expression
-// fn is_identifier_in_import_expression(node: &Node<StrDoc<SupportLang>>) -> bool {
-//     let name = node.text();
-//     println!("is_identifier_in_import_expression::Name: {name:?}");
-//     if matches!(name.as_ref(), "require" | "import") {
-//         // Check if this identifier is the function being called
-//         if let Some(parent) = node.parent() {
-//             if parent.kind() == "call_expression" {
-//                 // Check if this identifier is the first child (the function)
-//                 if let Some(first_child) = parent.children().next() {
-//                     return first_child.range() == node.range();
-//                 }
-//             }
-//         }
-//     }
-//     false
-// }
-
-/// Check if a call expression is a require/import call that should be skipped
-fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
-    // Get the function being called (first child)
-    if let Some(function_node) = node.children().next() {
-        println!(
-            "is_require_or_import_call::Function node: {:?}",
-            function_node.text()
-        );
-        matches!(function_node.text().as_ref(), "require" | "import")
-    } else {
-        false
-    }
-}
-
-// /// Check if an identifier is in a reference context (not a declaration)
-// fn is_reference_context(node: &Node<StrDoc<SupportLang>>) -> bool {
-//     if let Some(parent) = node.parent() {
-//         match parent.kind().as_ref() {
-//             // Skip identifiers that are part of declarations
-//             "function_declaration"
-//             | "variable_declarator"
-//             | "parameter"
-//             | "class_declaration"
-//             | "interface_declaration"
-//             | "type_alias_declaration"
-//             | "enum_declaration"
-//             | "import_specifier"
-//             | "property_identifier" => false,
-
-//             // Skip identifiers that are property names in object literals
-//             "pair" => {
-//                 // Check if this identifier is the key in a key-value pair
-//                 if let Some(first_child) = parent.children().next() {
-//                     first_child.range() == node.range()
-//                 } else {
-//                     false
-//                 }
-//             }
-
-//             // These are likely references
-//             "call_expression"
-//             | "member_expression"
-//             | "assignment_expression"
-//             | "binary_expression"
-//             | "return_statement"
-//             | "expression_statement" => true,
-
-//             _ => true,
-//         }
-//     } else {
-//         false
-//     }
-// }
 
 pub struct References {
     unresolved: Vec<TypeScriptReferenceInfo>,
@@ -602,7 +329,7 @@ mod tests {
 
     #[test]
     fn test_complex_references() {
-        let code = include_str!("fixtures/typescript/references/complex.ts");
+        let code = include_str!("../fixtures/typescript/references/complex.ts");
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
