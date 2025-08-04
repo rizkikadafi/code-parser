@@ -1,4 +1,4 @@
-use crate::{Chunk, ChunkError, File, FileChunker};
+use crate::{Chunk, ChunkError, File, FileChunker, byte_to_line_number};
 
 /// `SizeChunker` divides source code into chunks of approximately equal size while attempting to
 /// break at reasonable boundaries (line breaks) to avoid splitting tokens or strings.
@@ -42,6 +42,7 @@ impl FileChunker for SizeChunker {
                     file_path: file.file_path,
                     start_byte,
                     end_byte: total_length,
+                    start_line: byte_to_line_number(file.source_code, start_byte),
                     content: &file.source_code[start_byte..total_length],
                     language: "",
                 });
@@ -58,6 +59,7 @@ impl FileChunker for SizeChunker {
                 file_path: file.file_path,
                 start_byte,
                 end_byte,
+                start_line: byte_to_line_number(file.source_code, start_byte),
                 content: &file.source_code[start_byte..end_byte],
                 language: "",
             });
