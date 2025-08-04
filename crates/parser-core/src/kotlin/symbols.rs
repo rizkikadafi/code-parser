@@ -221,6 +221,16 @@ fn extract_function_declaration(
     }
 }
 
+fn explore_control_structure_body(
+    database: &mut KotlinSymbolTable,
+    node: &Node<StrDoc<SupportLang>>,
+    fqn: &KotlinFqn,
+) {
+    if let Some(statements) = get_node_by_kind(node, "statements") {
+        extract_statements(database, &statements, fqn);
+    }
+}
+
 fn extract_statements(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
@@ -235,8 +245,19 @@ fn extract_statements(
             "while_statement" => extract_while_statement(database, &statement, fqn),
             "do_while_statement" => extract_do_while_statement(database, &statement, fqn),
             "try_expression" => extract_try_expression(database, &statement, fqn),
+            "if_expression" => extract_if_expression(database, &statement, fqn),
             _ => (),
         }
+    }
+}
+
+fn extract_if_expression(
+    database: &mut KotlinSymbolTable,
+    node: &Node<StrDoc<SupportLang>>,
+    fqn: &KotlinFqn,
+) {
+    for if_body in get_nodes_by_kind(node, "control_structure_body") {
+        explore_control_structure_body(database, &if_body, fqn);
     }
 }
 
@@ -256,11 +277,7 @@ fn extract_when_expression(
     }
 
     for when_branch in get_nodes_by_kind(node, "when_entry") {
-        if let Some(when_branch_type) = get_node_by_kind(&when_branch, "control_structure_body") {
-            if let Some(statements) = get_node_by_kind(&when_branch_type, "statements") {
-                extract_statements(database, &statements, fqn);
-            }
-        }
+        explore_control_structure_body(database, &when_branch, fqn);
     }
 }
 
@@ -275,9 +292,7 @@ fn extract_for_statement(
     };
 
     if let Some(for_body) = get_node_by_kind(node, "control_structure_body") {
-        if let Some(for_body) = get_node_by_kind(&for_body, "statements") {
-            extract_statements(database, &for_body, fqn);
-        }
+        explore_control_structure_body(database, &for_body, fqn);
     }
 }
 
@@ -287,9 +302,7 @@ fn extract_while_statement(
     fqn: &KotlinFqn,
 ) {
     if let Some(while_body) = get_node_by_kind(node, "control_structure_body") {
-        if let Some(while_body) = get_node_by_kind(&while_body, "statements") {
-            extract_statements(database, &while_body, fqn);
-        }
+        explore_control_structure_body(database, &while_body, fqn);
     }
 }
 
@@ -299,9 +312,7 @@ fn extract_do_while_statement(
     fqn: &KotlinFqn,
 ) {
     if let Some(do_body) = get_node_by_kind(node, "control_structure_body") {
-        if let Some(do_body) = get_node_by_kind(&do_body, "statements") {
-            extract_statements(database, &do_body, fqn);
-        }
+        explore_control_structure_body(database, &do_body, fqn);
     }
 }
 
@@ -1320,5 +1331,51 @@ mod tests {
         };
         let finally_message_class_symbol = db.get_symbol(*finally_message_type_ref).unwrap();
         assert_eq!(finally_message_class_symbol.name, "String");
+    }
+
+    #[test]
+    fn test_properties_declared_in_if_expression_are_added_to_symbols_table() {
+        let kotlin_code = r#"
+        data class User(val id: String)
+
+        fun ifExample() {
+            if (true) {
+                val ifUser: User = User(id = "123")
+                println(ifUser.id)
+            } else {
+                val elseUser: User = User(id = "456")
+                println(elseUser.id)
+            }
+        }
+        "#;
+
+        let (db, definitions) = setup_symbol_table(kotlin_code);
+
+        let if_example_def = definitions.iter().find(|d| d.name == "ifExample").unwrap();
+
+        let if_user_symbol =
+            db.lookup("ifUser", &Scope::from(if_example_def.fqn.as_ref().unwrap()));
+        assert!(if_user_symbol.is_some());
+
+        let if_user_type_ref = match &if_user_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for ifUser symbol"),
+        };
+        let if_user_class_symbol = db.get_symbol(*if_user_type_ref).unwrap();
+        assert_eq!(if_user_class_symbol.name, "User");
+
+        let else_user_symbol = db.lookup(
+            "elseUser",
+            &Scope::from(if_example_def.fqn.as_ref().unwrap()),
+        );
+        assert!(else_user_symbol.is_some());
+
+        let else_user_type_ref = match &else_user_symbol.unwrap().data {
+            KotlinSymbolData::Property { type_ref, .. } => type_ref,
+            _ => panic!("Expected Property type for elseUser symbol"),
+        };
+
+        let else_user_class_symbol = db.get_symbol(*else_user_type_ref).unwrap();
+        assert_eq!(else_user_class_symbol.name, "User");
     }
 }
