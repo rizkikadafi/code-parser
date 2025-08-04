@@ -104,90 +104,77 @@ pub enum PythonReferenceType {
     Call, // obj()
 }
 
-/// Type of symbols/constructs in an expression
+/// Symbol used in an expression
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum SymbolType {
-    Identifier, // obj
-    Attribute,  // obj.attr
-    Method,     // obj.method()
-    Index,      // obj[key]
-    Call,       // obj()
-    Receiver,   // self (refers to instance of a class)
+pub enum SymbolChainElement {
+    Symbol(Symbol),
+    Connector(Connector), // x.y, x[], x()
+    Receiver() // 'self' 
 }
 
-// TODO: Refactor so that a symbol is always just a string, and there is instead
-// also a Connector type (attribute, index, call)
+/// How a symbol is connected to the next in an expression
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Connector {
+    Attribute, // x.y
+    Call,      // x()
+    Index,     // x[0]
+}
 
 /// Symbol used in an expression
 #[derive(Debug, Clone)]
-pub struct AnnotatedSymbol {
-    /// Identifier
-    pub symbol: String,
-    /// How to interpet the symbol in the expression
-    pub symbol_type: SymbolType,
+pub struct Symbol {
+    pub identifier: String,
     /// Target resolution of the symbol (None if we don't care about resolving it)
     pub target: Option<ReferenceTarget<PythonTargetResolution>>,
 }
 
-impl AnnotatedSymbol {
+impl Symbol {
     pub fn new(
-        symbol: String,
-        symbol_type: SymbolType,
+        identifier: String,
         target: Option<ReferenceTarget<PythonTargetResolution>>,
     ) -> Self {
         Self {
-            symbol,
-            symbol_type,
+            identifier,
             target,
         }
     }
 
-    pub fn unresolved(symbol: String, symbol_type: SymbolType) -> Self {
+    pub fn unresolved(identifier: String) -> Self {
         Self {
-            symbol,
-            symbol_type,
-            target: None,
-        }
-    }
-
-    pub fn receiver() -> Self {
-        Self {
-            symbol: "".to_string(),
-            symbol_type: SymbolType::Receiver,
+            identifier,
             target: None,
         }
     }
 }
 
 /// Excluding `target` from hashing since we only care about the symbol and symbol type during lookup
-impl PartialEq for AnnotatedSymbol {
+impl PartialEq for Symbol {
     fn eq(&self, other: &Self) -> bool {
-        self.symbol == other.symbol && self.symbol_type == other.symbol_type
+        self.identifier == other.identifier
     }
 }
-impl Eq for AnnotatedSymbol {}
-impl std::hash::Hash for AnnotatedSymbol {
+impl Eq for Symbol {}
+impl std::hash::Hash for Symbol {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.symbol.hash(state);
-        self.symbol_type.hash(state);
+        self.identifier.hash(state);
     }
 }
 
 /// A partial resolution (chain of connected symbols, i.e. an expression)
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
-pub struct AccessExpression {
-    pub symbols: Vec<AnnotatedSymbol>,
+pub struct SymbolChain {
+    pub symbols: Vec<SymbolChainElement>,
 }
 
-impl AccessExpression {
-    pub fn new(symbols: Vec<AnnotatedSymbol>) -> Self {
+impl SymbolChain {
+    pub fn new(symbols: Vec<SymbolChainElement>) -> Self {
         Self { symbols: symbols }
     }
 }
 
 /// A resolved (or partially resolved) reference target
 pub type PythonTargetResolution =
-    TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, AccessExpression>;
+    TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, SymbolChain>;
 
 /// Python-specific reference info
 pub type PythonReferenceInfo = ReferenceInfo<PythonTargetResolution, PythonReferenceType>;
@@ -237,7 +224,7 @@ pub enum BindingType {
 /// Keeps track of the namespace in a scope
 #[derive(Debug, Clone)]
 pub struct SymbolTable {
-    pub symbols: HashMap<AccessExpression, Vec<Binding>>,
+    pub symbols: HashMap<SymbolChain, Vec<Binding>>,
     pub parent: Option<Box<SymbolTable>>,
     pub children: Vec<Box<SymbolTable>>,
     pub location: Range,
@@ -245,7 +232,7 @@ pub struct SymbolTable {
 }
 
 impl SymbolTable {
-    pub fn new(symbols: HashMap<AccessExpression, Vec<Binding>>, parent: Option<Box<SymbolTable>>, children: Vec<Box<SymbolTable>>, location: Range, scope_type: ScopeType) -> Self {
+    pub fn new(symbols: HashMap<SymbolChain, Vec<Binding>>, parent: Option<Box<SymbolTable>>, children: Vec<Box<SymbolTable>>, location: Range, scope_type: ScopeType) -> Self {
         Self {
             symbols,
             parent,
@@ -265,7 +252,7 @@ impl SymbolTable {
         }
     }
 
-    pub fn add_binding(&mut self, key: AccessExpression, value: Binding) {
+    pub fn add_binding(&mut self, key: SymbolChain, value: Binding) {
         self.symbols.entry(key).or_insert_with(Vec::new).push(value);
     }
 
@@ -298,7 +285,7 @@ impl Binding {
         }
     }
 
-    /// Not a definition, symbol, or expression (e.g. a literal, like `x = 0`)
+    /// An expression we don't care about (e.g. a literal, like `x = "Hello world") `)
     pub fn dead_end(range: Range) -> Self {
         Self {
             value: None,

@@ -2,8 +2,8 @@ use std::borrow::Cow::Borrowed;
 use std::collections::HashMap;
 
 use crate::python::types::{
-    AccessExpression, AnnotatedSymbol, Binding, BindingType, MethodType, PythonDefinitionInfo,
-    PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, SymbolTable, SymbolType,
+    SymbolChain, Symbol, Binding, BindingType, MethodType, PythonDefinitionInfo,
+    PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, SymbolTable, SymbolChainElement, Connector
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
@@ -118,14 +118,11 @@ fn process_class_definition<'a>(
         );
 
         // Bind the class name to the class definition
-        let key = AccessExpression::new(vec![AnnotatedSymbol::unresolved(
-            name,
-            SymbolType::Identifier,
-        )]);
+        let key = SymbolChain::new(vec![SymbolChainElement::Symbol(Symbol::unresolved(name))]);
         symbol_table.add_binding(key, definition_binding.clone());
 
         // Bind the receiver symbol ('self') to the class definition
-        let key = AccessExpression::new(vec![AnnotatedSymbol::receiver()]);
+        let key = SymbolChain::new(vec![SymbolChainElement::Receiver()]);
         child_symbol_table.add_binding(key, definition_binding.clone());
     }
 
@@ -163,28 +160,29 @@ fn process_function_definition<'a>(
         // Treat functions and methods differently
         if symbol_table.scope_type == ScopeType::Class {
             // Add 'self.{method_name}' binding to symbol table
-            let key = AccessExpression::new(vec![
-                AnnotatedSymbol::receiver(),
-                AnnotatedSymbol::unresolved(name.clone(), SymbolType::Attribute),
+            let key = SymbolChain::new(vec![
+                SymbolChainElement::Receiver(),
+                SymbolChainElement::Connector(Connector::Attribute),
+                SymbolChainElement::Symbol(Symbol::unresolved(name.clone())),
             ]);
             symbol_table.add_binding(key, definition_binding.clone());
 
             // Add '{ClassName}.{method_name}' binding to the parent symbol table
             if let Some(class_name) = get_containing_class_name(&node) {
                 if let Some(parent_table) = symbol_table.parent.as_mut() {
-                    let key = AccessExpression::new(vec![
-                        AnnotatedSymbol::unresolved(class_name.clone(), SymbolType::Identifier),
-                        AnnotatedSymbol::unresolved(name.clone(), SymbolType::Attribute),
+                    let key = SymbolChain::new(vec![
+                        SymbolChainElement::Symbol(Symbol::unresolved(class_name.clone())),
+                        SymbolChainElement::Connector(Connector::Attribute),
+                        SymbolChainElement::Symbol(Symbol::unresolved(name.clone()))
                     ]);
                     parent_table.add_binding(key, definition_binding.clone());
                 }
             }
         } else {
             // Add function definition binding to the symbol table
-            let key = AccessExpression::new(vec![AnnotatedSymbol::unresolved(
-                name.clone(),
-                SymbolType::Identifier,
-            )]);
+            let key = SymbolChain::new(vec![
+                SymbolChainElement::Symbol(Symbol::unresolved(name.clone()))
+            ]);
             symbol_table.add_binding(key, definition_binding);
         }
     }
@@ -235,13 +233,12 @@ fn process_parameters<'a>(
                         match get_method_type(node) {
                             MethodType::Instance | MethodType::Property => {
                                 // Add 'self' binding to the function symbol table
-                                let key = AccessExpression::new(vec![AnnotatedSymbol::unresolved(
-                                    parameter_name.clone(),
-                                    SymbolType::Identifier,
-                                )]);
+                                let key = SymbolChain::new(vec![
+                                    SymbolChainElement::Symbol(Symbol::unresolved(parameter_name.clone()))
+                                ]);
                                 let value = Binding::new(
                                     Some(PythonTargetResolution::PartialResolution(
-                                        AccessExpression::new(vec![AnnotatedSymbol::receiver()]),
+                                        SymbolChain::new(vec![SymbolChainElement::Receiver()]),
                                     )),
                                     range,
                                     BindingType::Assignment,
@@ -251,16 +248,14 @@ fn process_parameters<'a>(
                             MethodType::Class => {
                                 // Add 'cls' binding to the function symbol table
                                 if let Some(class_name) = get_containing_class_name(node) {
-                                    let key = AccessExpression::new(vec![AnnotatedSymbol::unresolved(
-                                        parameter_name.clone(),
-                                        SymbolType::Identifier,
-                                    )]);
+                                    let key = SymbolChain::new(vec![
+                                        SymbolChainElement::Symbol(Symbol::unresolved(parameter_name.clone()))
+                                    ]);
                                     let value = Binding::new(
                                         Some(PythonTargetResolution::PartialResolution(
-                                            AccessExpression::new(vec![AnnotatedSymbol::unresolved(
-                                                class_name.clone(),
-                                                SymbolType::Identifier,
-                                            )]),
+                                            SymbolChain::new(vec![
+                                                SymbolChainElement::Symbol(Symbol::unresolved(class_name.clone()))
+                                            ]),
                                         )),
                                         range,
                                         BindingType::Assignment,
@@ -277,10 +272,9 @@ fn process_parameters<'a>(
 
                 // We bind all other parameters to "dead ends" because we cannot
                 // resolve them further without inspecting specific function calls
-                let key = AccessExpression::new(vec![AnnotatedSymbol::unresolved(
-                    parameter_name,
-                    SymbolType::Identifier,
-                )]);
+                let key = SymbolChain::new(vec![
+                    SymbolChainElement::Symbol(Symbol::unresolved(parameter_name))
+                ]);
                 let value = Binding::dead_end(range);
                 symbol_table.add_binding(key, value);
             }
@@ -311,10 +305,11 @@ fn process_for_loop<'a>(
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>
 ) {
-    // NOTE: For loops are NON-ISOLATING scopes, meaning names defined in the scope can be
-    // accessed by the parent scope. The reason we treat it like a scope and give it a symbol 
-    // table is because bindings made in loops are *conditional.* If an iterator is empty,
-    // the bindings will not execute. Therefore there is runtime ambiguity.
+    // For loops aren't isolating scopes, meaning names defined in the scope can be accessed
+    // by the parent scope. We treat loops as their own scopes because the bindings are *conditional,*
+    // and we need a way to distinguish between ambiguous bindings and definite bindings. By conditional,
+    // we mean that if the iterator is empty, the bindings will not execute, and we only know if the 
+    // iterator is empty at runtime.
 
     let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For);
 
@@ -325,25 +320,15 @@ fn process_for_loop<'a>(
 
         if let Some(right_node) = node.field("right") {
             process_node(&right_node, symbol_table, defs_table, imports_table);
+            for target in targets {
+                // Binding takes effect once the for block starts, not before
+                let location = node_to_range(&right_node);
+                let binding = Binding::dead_end(location);
+                child_symbol_table.add_binding(target, binding);
 
-            if let Some(mut value) = parse_expression(&right_node) {
-                // `for x in items` is equivalent to `x = items.__iter__().__next__()`
-                value.symbols.extend([
-                    AnnotatedSymbol::unresolved("__iter__".to_string(), SymbolType::Attribute),
-                    AnnotatedSymbol::unresolved("()".to_string(), SymbolType::Call),
-                    AnnotatedSymbol::unresolved("__next__".to_string(), SymbolType::Attribute),
-                    AnnotatedSymbol::unresolved("()".to_string(), SymbolType::Call),
-                ]);
-
-                for target in targets {
-                    let binding = Binding::new(
-                        Some(PythonTargetResolution::PartialResolution(value.clone())),
-                        // Binding takes effect once the for block starts, not before
-                        node_to_range(&right_node),
-                        BindingType::Assignment
-                    );
-                    child_symbol_table.add_binding(target, binding);
-                }
+                // We are marking the loop targets as dead ends for simplicity. In reality,
+                // `for target in stuff` -> `target = stuff.__iter__().__next__()`, but we are
+                // ignoring magic methods for now
             }
         }
     }
@@ -353,10 +338,12 @@ fn process_for_loop<'a>(
     }
 }
 
-fn process_for_loop_target<'a>(node: &Node<'a, StrDoc<SupportLang>>, targets: &mut Vec<AccessExpression>) {
+fn process_for_loop_target<'a>(node: &Node<'a, StrDoc<SupportLang>>, targets: &mut Vec<SymbolChain>) {
     // TODO: We should treat tuples and unpacks (*) as indexes of the right node in the for loop
     match node.kind() {
-        Borrowed("identifier") => targets.push(AccessExpression::new(vec![AnnotatedSymbol::unresolved(node.text().to_string(), SymbolType::Identifier)])),
+        Borrowed("identifier") => targets.push(SymbolChain::new(vec![
+            SymbolChainElement::Symbol(Symbol::unresolved(node.text().to_string()))
+        ])),
         Borrowed("pattern_list") | Borrowed("list_splat_pattern") | Borrowed("tuple_pattern") => {
             for child in node.children() {
                 process_for_loop_target(&child, targets);
@@ -480,6 +467,32 @@ fn get_containing_class_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option
     None
 }
 
-fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<AccessExpression> {
-    None
+fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>, symbol_chain: &mut Vec<SymbolChainElement>) {
+    match node.kind() {
+        Borrowed("identifier") => {
+            symbol_chain.push(SymbolChainElement::Symbol(Symbol::unresolved(node.text().to_string())));
+        }
+        Borrowed("attribute") => {
+            if let Some(object) = node.field("object") {
+                parse_expression(&object, symbol_chain);
+                if let Some(attribute) = node.field("attribute") {
+                    symbol_chain.push(SymbolChainElement::Connector(Connector::Attribute));
+                    parse_expression(&attribute, symbol_chain);
+                }
+            }
+        }
+        Borrowed("call") => {
+            if let Some(function) = node.field("function") {
+                parse_expression(&function, symbol_chain);
+                symbol_chain.push(SymbolChainElement::Connector(Connector::Call));
+            }
+        }
+        Borrowed("subscript") => {
+            if let Some(value) = node.field("value") {
+                parse_expression(&value, symbol_chain);
+                symbol_chain.push(SymbolChainElement::Connector(Connector::Index));
+            }
+        }
+        _ => {}
+    }
 }
