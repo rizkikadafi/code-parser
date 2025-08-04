@@ -295,9 +295,7 @@ fn resolve_segment_symbols<'a>(
     let mut found_symbols = Vec::new();
 
     // Use the comprehensive resolve_symbol function for all segments
-    if let Some(symbol) = resolve_symbol(segment, current_scope, symbols) {
-        found_symbols.push(symbol);
-    }
+    resolve_symbol(segment, current_scope, symbols, &mut found_symbols);
 
     found_symbols
 }
@@ -307,12 +305,14 @@ fn resolve_symbol<'a>(
     segment: &ExpressionSegment,
     current_scope: &Scope,
     symbols: &'a KotlinSymbolTable,
-) -> Option<&'a KotlinSymbol> {
+    found_symbols: &mut Vec<&'a KotlinSymbol>,
+) -> bool {
     let (name, _part_type) = segment;
 
     // Check current scope
     if let Some(symbol) = symbols.lookup_strictly_in_scope(name, current_scope) {
-        return Some(symbol);
+        found_symbols.push(symbol);
+        return true;
     }
 
     // Check inheritance chain and extension types
@@ -321,31 +321,41 @@ fn resolve_symbol<'a>(
             match &scope_symbol.data {
                 KotlinSymbolData::Class { super_types } => {
                     // Check super types
+                    let mut imported_super_types = Vec::with_capacity(super_types.len());
                     for super_type_id in super_types {
                         if let Some(super_symbol) = symbols.get_symbol(*super_type_id) {
+                            if super_symbol.origin.is_import() {
+                                imported_super_types.push(super_symbol);
+                                continue;
+                            }
+
                             if let Some(super_symbol_fqn) = &super_symbol.fqn {
-                                if let Some(symbol) = resolve_symbol(
+                                if resolve_symbol(
                                     segment,
                                     &Scope::from(super_symbol_fqn.clone()),
                                     symbols,
+                                    found_symbols,
                                 ) {
-                                    return Some(symbol);
+                                    return true;
                                 }
                             }
                         }
                     }
+
+                    found_symbols.extend(imported_super_types);
                 }
                 KotlinSymbolData::Function { extension_of, .. } => {
                     // Check extension type
                     if let Some(extension_id) = extension_of {
                         if let Some(extension_symbol) = symbols.get_symbol(*extension_id) {
                             if let Some(extension_fqn) = &extension_symbol.fqn {
-                                if let Some(symbol) = resolve_symbol(
+                                if resolve_symbol(
                                     segment,
                                     &Scope::from(extension_fqn.clone()),
                                     symbols,
+                                    found_symbols,
                                 ) {
-                                    return Some(symbol);
+                                    return true;
                                 }
                             }
                         }
@@ -356,12 +366,13 @@ fn resolve_symbol<'a>(
                     if let Some(extension_id) = extension_of {
                         if let Some(extension_symbol) = symbols.get_symbol(*extension_id) {
                             if let Some(extension_fqn) = &extension_symbol.fqn {
-                                if let Some(symbol) = resolve_symbol(
+                                if resolve_symbol(
                                     segment,
                                     &Scope::from(extension_fqn.clone()),
                                     symbols,
+                                    found_symbols,
                                 ) {
-                                    return Some(symbol);
+                                    return true;
                                 }
                             }
                         }
@@ -374,12 +385,10 @@ fn resolve_symbol<'a>(
 
     // Check parent scope after checking the extension types or super types (lexical)
     if let Some(parent_scope) = current_scope.parent() {
-        if let Some(symbol) = resolve_symbol(segment, &parent_scope, symbols) {
-            return Some(symbol);
-        }
+        return resolve_symbol(segment, &parent_scope, symbols, found_symbols);
     }
 
-    None
+    false
 }
 
 fn symbol_to_target_resolution(symbol: &KotlinSymbol) -> KotlinTargetResolution {
@@ -788,6 +797,13 @@ mod tests {
             }
         }
 
+        fn get_ambiguous_resolutions(&self) -> Vec<KotlinTargetResolution> {
+            match self {
+                KotlinReferenceTarget::Ambiguous(resolutions) => resolutions.clone(),
+                _ => panic!("Expected an ambiguous resolution, got {self:?}."),
+            }
+        }
+
         fn get_partial_resolution(&self) -> Option<&KotlinExpression> {
             match self {
                 KotlinReferenceTarget::Resolved(resolution) => match resolution {
@@ -802,6 +818,22 @@ mod tests {
 
         fn is_unresolved(&self) -> bool {
             matches!(self, KotlinReferenceTarget::Unresolved())
+        }
+    }
+
+    impl KotlinTargetResolution {
+        fn get_resolved_definition(&self) -> KotlinDefinitionInfo {
+            match self {
+                KotlinTargetResolution::Definition(def) => def.clone(),
+                _ => panic!("Expected a definition, got {self:?}."),
+            }
+        }
+
+        fn get_imported_symbol(&self) -> KotlinImportedSymbolInfo {
+            match self {
+                KotlinTargetResolution::ImportedSymbol(import) => import.clone(),
+                _ => panic!("Expected an imported symbol, got {self:?}."),
+            }
         }
     }
 
@@ -1550,8 +1582,6 @@ mod tests {
         "#,
         );
 
-        pretty_print_references(&references);
-
         let user_references: Vec<_> = references.iter().filter(|r| r.name == "User").collect();
         assert_eq!(user_references.len(), 3);
         for user_ref in user_references {
@@ -1603,8 +1633,6 @@ mod tests {
         "#,
         );
 
-        pretty_print_references(&references);
-
         let my_fun = find_single_reference_by_name(&references, "myFun");
         assert_eq!(my_fun.reference_type, KotlinReferenceType::MethodCall);
 
@@ -1644,6 +1672,73 @@ mod tests {
         assert_eq!(
             kotlin_fqn_to_string(&foo.target.get_resolved_definition().fqn.unwrap()),
             "Foo.foo"
+        );
+    }
+
+    #[test]
+    fn test_it_handles_ambiguous_imported_references_from_super_class() {
+        let references = resolve_references_for_code(
+            r#"
+            import kotlin.log.info
+            import kotlin.log.Logger
+
+            class Foo : Logger {
+                // There is two possible resolutions for this reference:
+                // 1. info is a function in the Logger class
+                // 2. info relates to the imported info function
+                fun foo() = info("Foo")
+            }
+        "#,
+        );
+
+        let info = find_single_reference_by_name(&references, "info");
+        assert_eq!(info.reference_type, KotlinReferenceType::MethodCall);
+
+        let ambiguous_resolutions = info.target.get_ambiguous_resolutions();
+        assert_eq!(ambiguous_resolutions.len(), 2);
+
+        assert_eq!(
+            ambiguous_resolutions[0].get_imported_symbol().import_path,
+            "kotlin.log.Logger"
+        );
+
+        assert_eq!(
+            ambiguous_resolutions[1].get_imported_symbol().import_path,
+            "kotlin.log.info"
+        );
+    }
+
+    #[test]
+    fn test_it_handles_ambiguous_local_references_from_super_class() {
+        let references = resolve_references_for_code(
+            r#"
+            import kotlin.log.Logger
+
+            fun info(message: String) = println(message)
+
+            class Foo : Logger {
+                // There is two possible resolutions for this reference:
+                // 1. info is a function in the Logger class
+                // 2. info relates to the imported info function
+                fun foo() = info("Foo")
+            }
+        "#,
+        );
+
+        let info = find_single_reference_by_name(&references, "info");
+        assert_eq!(info.reference_type, KotlinReferenceType::MethodCall);
+
+        let ambiguous_resolutions = info.target.get_ambiguous_resolutions();
+        assert_eq!(ambiguous_resolutions.len(), 2);
+
+        assert_eq!(
+            ambiguous_resolutions[0].get_imported_symbol().import_path,
+            "kotlin.log.Logger"
+        );
+
+        assert_eq!(
+            ambiguous_resolutions[1].get_resolved_definition().name,
+            "info"
         );
     }
 
