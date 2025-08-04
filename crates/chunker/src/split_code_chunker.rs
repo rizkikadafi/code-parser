@@ -1,4 +1,4 @@
-use crate::{Chunk, ChunkError, File, FileChunker};
+use crate::{Chunk, ChunkError, File, FileChunker, byte_to_line_number};
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::{Language, LanguageExt, SupportLang};
 use std::path::Path;
@@ -123,6 +123,7 @@ impl SplitCodeChunker {
                     file_path: file.file_path,
                     start_byte: start_split.position,
                     end_byte: last_split.position,
+                    start_line: byte_to_line_number(file.source_code, start_split.position),
                     content: &file.source_code[start_split.position..last_split.position],
                     language: support_lang_to_str(*root.lang()),
                 };
@@ -149,6 +150,7 @@ impl SplitCodeChunker {
                     file_path: file.file_path,
                     start_byte: start_split.position,
                     end_byte: file.source_code.len(),
+                    start_line: byte_to_line_number(file.source_code, start_split.position),
                     content: &file.source_code[start_split.position..file.source_code.len()],
                     language: support_lang_to_str(*root.lang()),
                 };
@@ -188,6 +190,7 @@ impl SplitCodeChunker {
         for c in target.iter_mut().skip(n) {
             c.start_byte += start_byte;
             c.end_byte += start_byte;
+            c.start_line = byte_to_line_number(file.source_code, c.start_byte);
             c.language = support_lang_to_str(language);
         }
 

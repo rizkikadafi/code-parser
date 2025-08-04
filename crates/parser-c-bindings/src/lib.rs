@@ -21,6 +21,7 @@ pub struct CChunk {
     pub start_byte: usize,
     pub end_byte: usize,
     pub length: usize,           // Calculated as end_byte - start_byte
+    pub start_line: usize,       // Line number where chunk starts (1-indexed)
     pub content: CStringSlice,   // Points directly into source code
     pub file_path: CStringSlice, // Points directly into file_path input
     pub language: CStringSlice,
@@ -277,6 +278,7 @@ pub unsafe extern "C" fn chunker_enumerate_chunks(
                     start_byte: chunk.start_byte,
                     end_byte: chunk.end_byte,
                     length: chunk.end_byte - chunk.start_byte,
+                    start_line: chunk.start_line,
                     content: CStringSlice {
                         ptr: chunk.content.as_ptr() as *const c_char,
                         len: chunk.content.len(),

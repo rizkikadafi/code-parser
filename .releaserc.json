@@ -119,8 +119,8 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "./scripts/semantic-release-prepare.sh ${nextRelease.version}",
-        "publishCmd": "echo '${nextRelease.version}' > .semantic-release-version"
+        "verifyReleaseCmd": "echo ${nextRelease.version} > .VERSION",
+        "prepareCmd": "./scripts/semantic-release-prepare.sh ${nextRelease.version}"
       }
     ],
     [
@@ -130,7 +130,6 @@
           "package.json",
           "package-lock.json",
           "CHANGELOG.md",
-          "VERSION",
           "Cargo.toml",
           "Cargo.lock",
           "crates/*/Cargo.toml",

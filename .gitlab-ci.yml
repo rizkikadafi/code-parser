@@ -3,7 +3,9 @@ stages:
   - build
   - test
   - bench
-  - deploy
+  - prepare-release
+  - build-release
+  - release
 
 include:
   - template: Security/Dependency-Scanning.gitlab-ci.yml
@@ -44,107 +46,12 @@ secret_detection:
 .install-gitlab-xtasks: &install-gitlab-xtasks |
     cargo install --git https://gitlab.com/gitlab-org/rust/gitlab-xtasks --tag v${GITLAB_XTASKS_VERSION} --force
 
-danger-review:
-  stage: lint
-  needs: []
-  before_script:
-    - bundle init
-    - bundle add gitlab-dangerfiles
-
-lint:mr-title:
-  image: ${GITLAB_DEPENDENCY_PROXY}node:lts-alpine
-  stage: lint
-  before_script:
-    - npm install -g @commitlint/cli @commitlint/config-conventional
-  script:
-    - ./scripts/check-mr-title.sh
-
 .rust-job-template:
   image: registry.gitlab.com/gitlab-org/rust/build-images/rust-kuzu:latest
   tags:
     - saas-linux-large-amd64
   before_script:
-    - rustc --version && cargo --version
-  rules:
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
-# Build used for verification and go tests
-rust-build:
-  stage: build
-  script:
-    - cargo build --release --target x86_64-unknown-linux-gnu
-    - mkdir -p artifacts
-  needs: []
-  extends: .rust-job-template
-  artifacts:
-    paths:
-      - target/x86_64-unknown-linux-gnu/release
-      - crates/parser-c-bindings/target/include
-    expire_in: 1 hour
-
-# Build jobs for Go bindings static library distribution
-# These jobs build the parser-c-bindings crate for multiple platforms and architectures
-# The resulting static libraries (.a files) are committed to the repository during release
-# This allows Go users to `go get` the bindings without requiring Rust installation
-.build-template:
-  stage: build
-  image: rust:bookworm
-  before_script:
-    - rustup target add $RUST_TARGET
-  script:
-    - cargo build --release --target $RUST_TARGET -p parser-c-bindings
-    - mkdir -p artifacts/$PLATFORM_DIR
-    - cp target/$RUST_TARGET/release/libparser_c_bindings.a artifacts/$PLATFORM_DIR/
-    - cp crates/parser-c-bindings/target/include/parser-c-bindings.h artifacts/
-  artifacts:
-    paths:
-      - artifacts/
-      - crates/parser-c-bindings/target/include
-    expire_in: 1 hour
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
-# Native Linux x86_64 build (no cross-compilation needed)
-build:linux-amd64:
-  extends: .build-template
-  tags:
-    - saas-linux-large-amd64
-  variables:
-    RUST_TARGET: "x86_64-unknown-linux-gnu"
-    PLATFORM_DIR: "linux_amd64"
-
-# Native Linux ARM64 build (no cross-compilation needed)
-# Uses ARM64 runners for native ARM64 compilation
-build:linux-arm64:
-  extends: .build-template
-  tags:
-    - saas-linux-large-arm64
-  variables:
-    RUST_TARGET: "aarch64-unknown-linux-gnu"
-    PLATFORM_DIR: "linux_arm64"
-
-# Cross-compile from macOS ARM64 to macOS x86_64 (Intel)
-# Uses macOS runners to avoid Linux-to-macOS cross-compilation complexity
-build:darwin-amd64:
-  extends: .build-template
-  tags:
-    - saas-macos-medium-m1
-  image: macos-14-xcode-15
-  variables:
-    RUST_TARGET: "x86_64-apple-darwin"
-    PLATFORM_DIR: "darwin_amd64"
-
-# Native macOS ARM64 build (no cross-compilation needed)
-# Uses macOS M1 runners for native ARM64 compilation
-build:darwin-arm64:
-  extends: .build-template
-  tags:
-    - saas-macos-medium-m1
-  image: macos-14-xcode-15
-  variables:
-    RUST_TARGET: "aarch64-apple-darwin"
-    PLATFORM_DIR: "darwin_arm64"
+    - rustup set auto-self-update disable
 
 .go-job-template:
   image: ${GITLAB_DEPENDENCY_PROXY}golang:latest
@@ -160,9 +67,68 @@ build:darwin-arm64:
     paths:
       - .go/pkg/mod/
 
+danger-review:
+  stage: lint
+  needs: []
+  before_script:
+    - bundle init
+    - bundle add gitlab-dangerfiles
+
+lint:mr-title:
+  image: ${GITLAB_DEPENDENCY_PROXY}node:lts-alpine
+  stage: lint
+  before_script:
+    - npm install -g @commitlint/cli @commitlint/config-conventional
+  script:
+    - ./scripts/check-mr-title.sh
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+
+lint:rust-fmt-check:
+  stage: lint
+  script:
+    - cargo fmt --check
+  extends: .rust-job-template
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+
+lint:rust-lint-check:
+  stage: lint
+  script:
+    - rustup component add clippy
+    - cargo clippy --all-targets --all-features -- -D warnings
+  extends: .rust-job-template
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+
+lint:xtasks-verify-newlines:
+  tags:
+    - saas-linux-medium-amd64
+  stage: lint
+  script:
+    - *install-gitlab-xtasks
+    - gitlab-xtasks lint verify-newlines --file-extensions rs,md,yml,yaml,toml,astro,js,ts,json,mdx,vue,rb,css,mjs --directory .
+  extends: .rust-job-template
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+
+# Build used for verification and go tests
+rust-build:
+  stage: build
+  script:
+    - cargo build --release --target x86_64-unknown-linux-gnu
+    - mkdir -p artifacts
+  needs: []
+  extends: .rust-job-template
+  artifacts:
+    paths:
+      - target/x86_64-unknown-linux-gnu/release
+      - crates/parser-c-bindings/target/include
+    expire_in: 1 hour
+
 go-unit-tests:
   stage: test
-  dependencies:
+  needs:
     - rust-build
   script:
     - cd bindings/go
@@ -172,9 +138,6 @@ go-unit-tests:
 rust-unit-test-report:
   stage: test
   needs: []
-  rules:
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   variables:
     RUST_BACKTRACE: 1
   script:
@@ -185,83 +148,6 @@ rust-unit-test-report:
     reports:
       junit:
         - target/nextest/ci/junit.xml
-
-lint:rust-fmt-check:
-  stage: lint
-  script:
-    - cargo fmt --check
-  extends: .rust-job-template
-
-lint:rust-lint-check:
-  stage: lint
-  script:
-    - rustup component add clippy
-    - cargo clippy --all-targets --all-features -- -D warnings
-  extends: .rust-job-template
-
-lint:xtask-version-check:
-  stage: lint
-  script:
-    - cargo run --package xtask --manifest-path crates/xtask/Cargo.toml -- check-versions
-  extends: .rust-job-template
-
-lint:xtasks-verify-newlines:
-  tags:
-    - saas-linux-medium-amd64
-  stage: lint
-  script:
-    - *install-gitlab-xtasks
-    - gitlab-xtasks lint verify-newlines --file-extensions rs,md,yml,yaml,toml,astro,js,ts,json,mdx,vue,rb,css,mjs --directory .
-  extends: .rust-job-template
-
-# Release job that publishes a new version and commits pre-built binaries
-# This enables Go users to `go get` the bindings without requiring Rust installation
-# The job depends on all cross-compilation jobs to collect binaries for all platforms
-publish-release::manual:
-  image: registry.gitlab.com/gitlab-org/editor-extensions/build-images/node-codesign:22.14.0
-  stage: deploy
-  dependencies:
-    - build:linux-amd64
-    - build:linux-arm64
-    - build:darwin-amd64
-    - build:darwin-arm64
-  variables:
-    # Prevent rustup from auto-updating to avoid cross-device link issues in Docker
-    RUSTUP_UPDATE_ROOT: "false"
-    RUSTUP_DISABLE_AUTOUPDATE: "1"
-  before_script:
-    # Validate that the repository contains a package.json and extract a few values from it.
-    - |
-      if [[ ! -f package.json ]]; then
-        echo "No package.json found! A package.json file is required to publish a package to GitLab's NPM registry."
-        echo 'For more information, see https://docs.gitlab.com/ee/user/packages/npm_registry/#creating-a-project'
-        exit 1
-      fi
-    - NPM_PACKAGE_NAME=$(node -p "require('./package.json').name")
-    - NPM_PACKAGE_VERSION=$(node -p "require('./package.json').version")
-    # Validate that the package name is properly scoped to the project's root namespace.
-    # For more information, see https://docs.gitlab.com/user/packages/npm_registry/#naming-convention
-    - |
-      if [[ ! $NPM_PACKAGE_NAME =~ ^@$CI_PROJECT_ROOT_NAMESPACE/ ]]; then
-        echo "Invalid package scope! Packages must be scoped in the root namespace of the project, e.g. \"@${CI_PROJECT_ROOT_NAMESPACE}/${CI_PROJECT_NAME}\""
-        echo 'For more information, see https://docs.gitlab.com/user/packages/npm_registry/#naming-convention'
-        exit 1
-      fi
-    # Install git-lfs to handle large static library files during release
-    - apt update && apt install -y git-lfs
-  script:
-    # Run semantic release
-    - npm ci
-    - PREVIOUS_VERSION=$(node -p "require('./package.json').version")
-    - npm run semantic-release
-    - echo "PACKAGE_VERSION=$(node -p "require('./package.json').version")" >> ./build.env
-    
-    # Binary copying and commit is handled by semantic-release-prepare.sh
-    # Semantic-release will automatically commit the prepared binaries
-  when: manual
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  allow_failure: false
 
 rust-criterion-benchmarks:
   stage: bench
@@ -308,6 +194,8 @@ benchmark-pages:
       artifacts: true
     - job: rust-flamegraph-benchmarks
       artifacts: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
 
 comment-benchmark-reports:
   stage: bench
@@ -347,3 +235,141 @@ comment-benchmark-reports:
       gitlab-xtasks comment add-or-edit \
         --unique-id "benchmark-comment" \
         --file-path "benchmark-comment.md"
+
+# Manual trigger for release process
+start-release:
+  when: manual
+  allow_failure: false
+  image: node:22.17.0
+  stage: prepare-release
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - npm ci
+    - npm run semantic-release -- --dry-run
+  artifacts:
+    paths:
+      - .VERSION
+    expire_in: 7 days
+
+# Update Cargo files with new version
+cargo-update:
+  stage: build-release
+  needs:
+    - start-release
+  extends: .rust-job-template
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - cargo install cargo-edit
+    - cargo set-version $(cat .VERSION)
+    - |
+      tar -czf cargo-files.tar.gz \
+        Cargo.toml \
+        Cargo.lock \
+        crates/*/Cargo.toml
+  artifacts:
+    paths:
+      - cargo-files.tar.gz
+    expire_in: 7 days
+
+# Build template for release builds
+.build-release-template:
+  stage: build-release
+  image: rust:bookworm
+  needs:
+    - cargo-update
+  before_script:
+    - tar -xzf cargo-files.tar.gz
+    - rustup target add $RUST_TARGET
+  script:
+    - cargo build --release --target $RUST_TARGET -p parser-c-bindings
+    - mkdir -p artifacts/$PLATFORM_DIR
+    - cp target/$RUST_TARGET/release/libparser_c_bindings.a artifacts/$PLATFORM_DIR/
+    - cp crates/parser-c-bindings/target/include/parser-c-bindings.h artifacts/
+  artifacts:
+    paths:
+      - artifacts/
+      - crates/parser-c-bindings/target/include
+    expire_in: 7 days
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+# Native Linux x86_64 build (no cross-compilation needed)
+build-release:linux-amd64:
+  extends: .build-release-template
+  tags:
+    - saas-linux-large-amd64
+  variables:
+    RUST_TARGET: "x86_64-unknown-linux-gnu"
+    PLATFORM_DIR: "linux_amd64"
+
+# Native Linux ARM64 build (no cross-compilation needed)
+# Uses ARM64 runners for native ARM64 compilation
+build-release:linux-arm64:
+  extends: .build-release-template
+  tags:
+    - saas-linux-large-arm64
+  variables:
+    RUST_TARGET: "aarch64-unknown-linux-gnu"
+    PLATFORM_DIR: "linux_arm64"
+
+# Cross-compile from macOS ARM64 to macOS x86_64 (Intel)
+# Uses macOS runners to avoid Linux-to-macOS cross-compilation complexity
+build-release:darwin-amd64:
+  extends: .build-release-template
+  tags:
+    - saas-macos-medium-m1
+  image: macos-14-xcode-15
+  variables:
+    RUST_TARGET: "x86_64-apple-darwin"
+    PLATFORM_DIR: "darwin_amd64"
+
+# Native macOS ARM64 build (no cross-compilation needed)
+# Uses macOS M1 runners for native ARM64 compilation
+build-release:darwin-arm64:
+  extends: .build-release-template
+  tags:
+    - saas-macos-medium-m1
+  image: macos-14-xcode-15
+  variables:
+    RUST_TARGET: "aarch64-apple-darwin"
+    PLATFORM_DIR: "darwin_arm64"
+
+# Final release job
+release:
+  image: node:22.17.0
+  stage: release
+  needs:
+    - build-release:linux-amd64
+    - build-release:linux-arm64
+    - build-release:darwin-amd64
+    - build-release:darwin-arm64
+    - cargo-update
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  before_script:
+    # Install git-lfs to handle large library files
+    - apt update && apt install -y git-lfs
+    # Use the new Cargo.lock from cargo-update step
+    - tar -xzf cargo-files.tar.gz
+    # Validate that the repository contains a package.json and extract a few values from it.
+    - |
+      if [[ ! -f package.json ]]; then
+        echo "No package.json found! A package.json file is required to publish a package to GitLab's NPM registry."
+        echo 'For more information, see https://docs.gitlab.com/ee/user/packages/npm_registry/#creating-a-project'
+        exit 1
+      fi
+    - NPM_PACKAGE_NAME=$(node -p "require('./package.json').name")
+    # Validate that the package name is properly scoped to the project's root namespace.
+    # For more information, see https://docs.gitlab.com/user/packages/npm_registry/#naming-convention
+    - |
+      if [[ ! $NPM_PACKAGE_NAME =~ ^@$CI_PROJECT_ROOT_NAMESPACE/ ]]; then
+        echo "Invalid package scope! Packages must be scoped in the root namespace of the project, e.g. \"@${CI_PROJECT_ROOT_NAMESPACE}/${CI_PROJECT_NAME}\""
+        echo 'For more information, see https://docs.gitlab.com/user/packages/npm_registry/#naming-convention'
+        exit 1
+      fi
+  script:
+    - npm ci
+    - npm run semantic-release
+  allow_failure: false
