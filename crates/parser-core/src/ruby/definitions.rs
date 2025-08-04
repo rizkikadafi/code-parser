@@ -204,27 +204,27 @@ fn extract_definition_info(
     None
 }
 
-/// Find FQN for a definition by looking up its name node in the Ruby FQN map
+/// Find FQN for a definition by looking up its definition node in the Ruby FQN map
 /// Returns the Ruby FQN with metadata directly
 fn find_fqn_for_definition(
     def_type: &RubyDefinitionType,
     meta_var_map: &FxHashMap<String, crate::rules::MetaVarNode>,
     ruby_node_fqn_map: &RubyNodeFqnMap,
 ) -> Option<RubyFqn> {
-    // Try to find the capture variable for this definition type
-    let meta_var_name = if let Some(var) = def_type.as_meta_var() {
-        var
-    } else {
-        match def_type {
-            RubyDefinitionType::Lambda => {
-                // For lambdas, find the assignment target
-                find_lambda_meta_var(meta_var_map)
+    // Try to find the definition node capture variable for this definition type
+    let meta_var_name = match def_type {
+        RubyDefinitionType::Class => definition_meta_vars::CLASS_DEF_NODE,
+        RubyDefinitionType::Module => definition_meta_vars::MODULE_DEF_NODE,
+        RubyDefinitionType::Method => definition_meta_vars::METHOD_DEF_NODE,
+        RubyDefinitionType::SingletonMethod => definition_meta_vars::SINGLETON_METHOD_DEF_NODE,
+        RubyDefinitionType::Lambda => definition_meta_vars::LAMBDA_DEF_NODE,
+        RubyDefinitionType::Proc => {
+            // For procs, try the different node captures
+            if meta_var_map.contains_key(definition_meta_vars::PROC_DEF_NODE) {
+                definition_meta_vars::PROC_DEF_NODE
+            } else {
+                definition_meta_vars::PROC_STANDALONE_NODE
             }
-            RubyDefinitionType::Proc => {
-                // For procs, find the assignment target
-                find_proc_meta_var(meta_var_map)
-            }
-            _ => return None, // Should not happen due to as_meta_var check
         }
     };
 
@@ -240,36 +240,6 @@ fn find_fqn_for_definition(
     }
 
     None
-}
-
-fn find_lambda_meta_var(
-    meta_var_map: &FxHashMap<String, crate::rules::MetaVarNode>,
-) -> &'static str {
-    if meta_var_map.contains_key(definition_meta_vars::LAMBDA_CONSTANT_NAME) {
-        definition_meta_vars::LAMBDA_CONSTANT_NAME
-    } else if meta_var_map.contains_key(definition_meta_vars::LAMBDA_VARIABLE_NAME) {
-        definition_meta_vars::LAMBDA_VARIABLE_NAME
-    } else if meta_var_map.contains_key(definition_meta_vars::LAMBDA_INSTANCE_VAR) {
-        definition_meta_vars::LAMBDA_INSTANCE_VAR
-    } else if meta_var_map.contains_key(definition_meta_vars::LAMBDA_CLASS_VAR) {
-        definition_meta_vars::LAMBDA_CLASS_VAR
-    } else {
-        definition_meta_vars::LAMBDA_DEF
-    }
-}
-
-fn find_proc_meta_var(meta_var_map: &FxHashMap<String, crate::rules::MetaVarNode>) -> &'static str {
-    if meta_var_map.contains_key(definition_meta_vars::PROC_CONSTANT_NAME) {
-        definition_meta_vars::PROC_CONSTANT_NAME
-    } else if meta_var_map.contains_key(definition_meta_vars::PROC_VARIABLE_NAME) {
-        definition_meta_vars::PROC_VARIABLE_NAME
-    } else if meta_var_map.contains_key(definition_meta_vars::PROC_INSTANCE_VAR) {
-        definition_meta_vars::PROC_INSTANCE_VAR
-    } else if meta_var_map.contains_key(definition_meta_vars::PROC_CLASS_VAR) {
-        definition_meta_vars::PROC_CLASS_VAR
-    } else {
-        definition_meta_vars::PROC_DEF
-    }
 }
 
 #[cfg(test)]
@@ -1239,5 +1209,114 @@ def single_method; end
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn test_fqn_map_uses_definition_node_ranges_not_name_ranges() {
+        let ruby_code = r#"module TestModule
+  class Calculator
+    def initialize(value)
+      @value = value
+    end
+    
+    def self.create(value)
+      new(value)
+    end
+    
+    LAMBDA_PROC = lambda do |x|
+      x * 2
+    end
+  end
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+
+        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+
+        assert!(!definitions.is_empty(), "Should find definitions");
+
+        let module_def = definitions
+            .iter()
+            .find(|def| {
+                def.name == "TestModule"
+                    && matches!(def.definition_type, RubyDefinitionType::Module)
+            })
+            .expect("Should find TestModule");
+        assert_eq!(
+            module_def.range.start.line, 0,
+            "Module should start at line 0"
+        );
+        assert_eq!(
+            module_def.range.end.line, 14,
+            "Module should end at line 14 (entire definition)"
+        );
+
+        let class_def = definitions
+            .iter()
+            .find(|def| {
+                def.name == "Calculator" && matches!(def.definition_type, RubyDefinitionType::Class)
+            })
+            .expect("Should find Calculator");
+        assert_eq!(
+            class_def.range.start.line, 1,
+            "Class should start at line 1"
+        );
+        assert_eq!(
+            class_def.range.end.line, 13,
+            "Class should end at line 13 (entire definition)"
+        );
+
+        let method_def = definitions
+            .iter()
+            .find(|def| {
+                def.name == "initialize"
+                    && matches!(def.definition_type, RubyDefinitionType::Method)
+            })
+            .expect("Should find initialize");
+        assert_eq!(
+            method_def.range.start.line, 2,
+            "Method should start at line 2"
+        );
+        assert_eq!(
+            method_def.range.end.line, 4,
+            "Method should end at line 4 (entire definition)"
+        );
+
+        let singleton_def = definitions
+            .iter()
+            .find(|def| {
+                def.name == "create"
+                    && matches!(def.definition_type, RubyDefinitionType::SingletonMethod)
+            })
+            .expect("Should find create singleton method");
+        assert_eq!(
+            singleton_def.range.start.line, 6,
+            "Singleton method should start at line 6"
+        );
+        assert_eq!(
+            singleton_def.range.end.line, 8,
+            "Singleton method should end at line 8 (entire definition)"
+        );
+
+        let lambda_def = definitions
+            .iter()
+            .find(|def| {
+                def.name == "LAMBDA_PROC"
+                    && matches!(def.definition_type, RubyDefinitionType::Lambda)
+            })
+            .expect("Should find LAMBDA_PROC");
+        assert_eq!(
+            lambda_def.range.start.line, 10,
+            "Lambda should start at line 10"
+        );
+        assert_eq!(
+            lambda_def.range.end.line, 12,
+            "Lambda should end at line 12 (entire definition)"
+        );
     }
 }
