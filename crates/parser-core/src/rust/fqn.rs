@@ -1,4 +1,5 @@
 use crate::rust::definitions::{RustDefinitionsMap, create_definition_from_fqn};
+use crate::rust::imports::{RustImportedSymbolInfo, detect_import_declaration};
 use crate::rust::types::{RustFqn, RustFqnPart, RustFqnPartType, RustNodeFqnMap, node_types};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::{AstGrep, Node, tree_sitter::StrDoc};
@@ -90,6 +91,7 @@ fn compute_fqns_and_index_iterative<'a>(
     node_fqn_map: &mut RustNodeFqnMap<'a>,
     node_index_map: &mut NodeIndexMap<'a>,
     definitions_map: &mut RustDefinitionsMap,
+    discovered_imports: &mut Vec<RustImportedSymbolInfo>,
 ) {
     let mut stack = Vec::with_capacity(256);
     let mut current_scope: ScopeStack = smallvec![];
@@ -110,6 +112,10 @@ fn compute_fqns_and_index_iterative<'a>(
         }
 
         index_node(&entry.node, node_index_map);
+
+        // Detect imports first
+        let detected_imports = detect_import_declaration(&entry.node, &current_scope);
+        discovered_imports.extend(detected_imports);
 
         let fqn_result = process_node(&entry.node, &current_scope, node_fqn_map, definitions_map);
 
@@ -609,23 +615,36 @@ pub type NodeIndexMap<'a> = FxHashMap<Range, Node<'a, StrDoc<SupportLang>>>;
 /// 1. A map from ranges to nodes with their FQNs
 /// 2. A map from ranges to AST nodes for efficient lookup
 /// 3. A map from ranges to definitions found during FQN traversal
+/// 4. A vector of discovered imports during traversal
 ///
-/// Returns a tuple of (RustNodeFqnMap, NodeIndexMap, RustDefinitionsMap)
+/// Returns a tuple of (RustNodeFqnMap, NodeIndexMap, RustDefinitionsMap, Vec<RustImportedSymbolInfo>)
 pub fn build_fqn_and_node_indices<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> (RustNodeFqnMap<'a>, NodeIndexMap<'a>, RustDefinitionsMap) {
+) -> (
+    RustNodeFqnMap<'a>,
+    NodeIndexMap<'a>,
+    RustDefinitionsMap,
+    Vec<RustImportedSymbolInfo>,
+) {
     let mut node_fqn_map = FxHashMap::with_capacity_and_hasher(512, Default::default());
     let mut node_index_map = FxHashMap::with_capacity_and_hasher(512, Default::default());
     let mut definitions_map = RustDefinitionsMap::default();
+    let mut discovered_imports = Vec::new();
 
     compute_fqns_and_index_iterative(
         ast.root(),
         &mut node_fqn_map,
         &mut node_index_map,
         &mut definitions_map,
+        &mut discovered_imports,
     );
 
-    (node_fqn_map, node_index_map, definitions_map)
+    (
+        node_fqn_map,
+        node_index_map,
+        definitions_map,
+        discovered_imports,
+    )
 }
 
 /// Find FQN for a node by looking up its range in the FQN map
@@ -713,7 +732,8 @@ pub fn top_level_function() {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (rust_node_fqn_map, _node_index_map, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _node_index_map, _, _) =
+            build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -778,7 +798,7 @@ mod outer {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("nested.rs")).unwrap();
-        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -839,7 +859,7 @@ impl<'a, T> Iterator<'a, T> for Container<T> {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("generics.rs")).unwrap();
-        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -884,7 +904,7 @@ fn standalone_function() {}
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("metadata.rs")).unwrap();
-        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         // Check that we correctly distinguish between methods and associated functions
         let fqns_with_types: Vec<_> = rust_node_fqn_map
@@ -935,7 +955,7 @@ fn main() {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("closures.rs")).unwrap();
-        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -1008,7 +1028,7 @@ mod test_mod {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("closure_names.rs")).unwrap();
-        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -1073,7 +1093,7 @@ impl AsyncStruct {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("async_unsafe.rs")).unwrap();
-        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -1147,7 +1167,7 @@ pub type StringResult<T> = Result<T, String>;
         let parse_result = parser
             .parse(rust_code, Some("complex_generics.rs"))
             .unwrap();
-        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -1216,7 +1236,7 @@ impl TraitWithSelfVariations for SelfVariations {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("self_variations.rs")).unwrap();
-        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         // Check that methods and associated functions are properly distinguished
         let fqns_with_types: Vec<_> = rust_node_fqn_map
@@ -1332,7 +1352,7 @@ pub struct GenericPair<T, U>(T, U);
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("trait_impls.rs")).unwrap();
-        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -1449,7 +1469,7 @@ mod level1 {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("edge_cases.rs")).unwrap();
-        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let mut fqn_strings: Vec<String> = rust_node_fqn_map
             .values()
@@ -1514,7 +1534,7 @@ impl ComplexSelf {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("complex_self.rs")).unwrap();
-        let (rust_node_fqn_map, _, _) = build_fqn_and_node_indices(&parse_result.ast);
+        let (rust_node_fqn_map, _, _, _) = build_fqn_and_node_indices(&parse_result.ast);
 
         let fqns_with_types: Vec<_> = rust_node_fqn_map
             .values()
