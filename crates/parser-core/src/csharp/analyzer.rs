@@ -1,20 +1,20 @@
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::csharp::definitions::{CSharpDefinitionType, find_definitions};
-use crate::csharp::fqn::{CSharpFqn, build_fqn_index};
+use crate::csharp::fqn::build_fqn_index;
+use crate::csharp::types::{CSharpFqn, CSharpImportType};
 
 /// Type alias for CSharp-specific analyzer
-pub type CSharpAnalyzer = Analyzer<CSharpFqn, CSharpDefinitionType>;
+pub type CSharpAnalyzer = Analyzer<CSharpFqn, CSharpDefinitionType, CSharpImportType>;
 
 /// Type alias for CSharp-specific analysis result
-pub type CSharpAnalysisResult = AnalysisResult<CSharpFqn, CSharpDefinitionType>;
+pub type CSharpAnalysisResult = AnalysisResult<CSharpFqn, CSharpDefinitionType, CSharpImportType>;
 
 impl CSharpAnalyzer {
     /// Analyze CSharp code and extract definitions with FQN computation
     pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<CSharpAnalysisResult> {
-        let fqn_index = build_fqn_index(&parser_result.ast);
+        let (fqn_index, imports) = build_fqn_index(&parser_result.ast);
         let definitions = find_definitions(&fqn_index);
-        let imports = Vec::new();
 
         Ok(CSharpAnalysisResult::new(definitions, imports))
     }
@@ -348,5 +348,61 @@ mod tests {
             expected_type,
             defs.iter().map(|d| d.definition_type).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn test_analyzer_with_imports() {
+        let analyzer = CSharpAnalyzer::new();
+        let code = r#"
+using System;
+using Console = System.Console;
+global using System.IO;
+using static System.Math;
+
+namespace TestNamespace {
+    class TestClass {
+        void TestMethod() {}
+    }
+}
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let parse_result = parser.parse(code, None).unwrap();
+
+        let result = analyzer.analyze(&parse_result).unwrap();
+
+        // Verify we have both definitions and imports
+        assert!(!result.definitions.is_empty(), "Should have definitions");
+        assert!(!result.imports.is_empty(), "Should have imports");
+
+        // Verify we have the expected number of imports
+        assert_eq!(result.imports.len(), 4, "Should have 4 imports");
+
+        // Test import types
+        let default_import = result.imports.iter().find(|i| {
+            i.import_type == CSharpImportType::Default && i.import_path == "System"
+        });
+        assert!(default_import.is_some(), "Should find default import");
+
+        let alias_import = result.imports.iter().find(|i| {
+            i.import_type == CSharpImportType::Alias
+        });
+        assert!(alias_import.is_some(), "Should find alias import");
+
+        let global_import = result.imports.iter().find(|i| {
+            i.import_type == CSharpImportType::Global
+        });
+        assert!(global_import.is_some(), "Should find global import");
+
+        let static_import = result.imports.iter().find(|i| {
+            i.import_type == CSharpImportType::Static
+        });
+        assert!(static_import.is_some(), "Should find static import");
+
+        // Test that definitions still work
+        let class_def = result.definitions.iter().find(|d| {
+            d.name == "TestClass"
+        });
+        assert!(class_def.is_some(), "Should find TestClass definition");
     }
 }
