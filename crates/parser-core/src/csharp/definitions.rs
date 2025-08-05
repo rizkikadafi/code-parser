@@ -108,32 +108,33 @@ fn extract_definition_info(
     for extractor in &*DEFINITION_EXTRACTORS {
         if let Some(meta_var_node) = (extractor.extractor)(meta_var_map) {
             // Try to find FQN for this definition
-            let fqn = find_fqn_for_definition(meta_var_node, fqn_map);
+            if let Some(fqn) = find_fqn_for_definition(meta_var_node, fqn_map) {
+                if extractor.definition_type == CSharpDefinitionType::Operator {
+                    return Some(CSharpDefinitionInfo::new(
+                        CSharpDefinitionType::Operator,
+                        fqn.last()
+                            .map(|part| part.node_name.clone())
+                            .unwrap_or("operator".to_string()),
+                        fqn.clone(),
+                        match_item.match_info.range,
+                    ));
+                } else if extractor.definition_type == CSharpDefinitionType::Indexer {
+                    return Some(CSharpDefinitionInfo::new(
+                        CSharpDefinitionType::Indexer,
+                        "indexer".to_string(),
+                        fqn.clone(),
+                        match_item.match_info.range,
+                    ));
+                }
 
-            if extractor.definition_type == CSharpDefinitionType::Operator {
                 return Some(CSharpDefinitionInfo::new(
-                    CSharpDefinitionType::Operator,
-                    fqn.and_then(|vec| vec.last())
-                        .map(|part| part.node_name.clone())
-                        .unwrap_or("operator".to_string()),
-                    fqn.cloned(),
-                    match_item.match_info.range,
-                ));
-            } else if extractor.definition_type == CSharpDefinitionType::Indexer {
-                return Some(CSharpDefinitionInfo::new(
-                    CSharpDefinitionType::Indexer,
-                    "indexer".to_string(),
-                    fqn.cloned(),
+                    extractor.definition_type,
+                    meta_var_node.text.clone(),
+                    fqn.clone(),
                     match_item.match_info.range,
                 ));
             }
-
-            return Some(CSharpDefinitionInfo::new(
-                extractor.definition_type,
-                meta_var_node.text.clone(),
-                fqn.cloned(),
-                match_item.match_info.range,
-            ));
+            // If no FQN can be computed, skip this definition (don't index it)
         }
     }
 

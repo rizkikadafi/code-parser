@@ -42,19 +42,14 @@ pub struct DefinitionInfo<DefinitionType, FqnType = Fqn<String>> {
     /// The name of the definition
     pub name: String,
     /// The fully qualified name of the definition (language-specific)
-    pub fqn: Option<FqnType>,
+    pub fqn: FqnType,
     /// The match information from the rule engine
     pub range: Range,
 }
 
 impl<DefinitionType, FqnType> DefinitionInfo<DefinitionType, FqnType> {
     /// Create a new definition info with the specified parameters
-    pub fn new(
-        definition_type: DefinitionType,
-        name: String,
-        fqn: Option<FqnType>,
-        range: Range,
-    ) -> Self {
+    pub fn new(definition_type: DefinitionType, name: String, fqn: FqnType, range: Range) -> Self {
         Self {
             definition_type,
             name,
@@ -93,8 +88,8 @@ pub trait DefinitionLookup<FqnType, DefinitionType, ImportType> {
     /// Get all definition names
     fn definition_names(&self) -> Vec<&str>;
 
-    /// Get all definitions with FQNs
-    fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo<DefinitionType, FqnType>>;
+    /// Get all definitions (all definitions now have FQNs)
+    fn all_definitions(&self) -> Vec<&DefinitionInfo<DefinitionType, FqnType>>;
 }
 
 impl<FqnType, DefinitionType, ImportType> DefinitionLookup<FqnType, DefinitionType, ImportType>
@@ -134,10 +129,7 @@ where
             .collect()
     }
 
-    fn definitions_with_fqn(&self) -> Vec<&DefinitionInfo<DefinitionType, FqnType>> {
-        self.definitions
-            .iter()
-            .filter(|def| def.fqn.is_some())
-            .collect()
+    fn all_definitions(&self) -> Vec<&DefinitionInfo<DefinitionType, FqnType>> {
+        self.definitions.iter().collect()
     }
 }

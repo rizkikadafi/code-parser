@@ -67,7 +67,7 @@ where
     {
         self.definitions
             .iter()
-            .filter_map(|def| def.fqn.as_ref().map(&fqn_to_string))
+            .map(|def| fqn_to_string(&def.fqn))
             .collect()
     }
 }

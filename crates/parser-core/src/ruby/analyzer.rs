@@ -119,22 +119,6 @@ end
 
         // Print results for debugging
         println!("Found {} definitions:", result.definitions.len());
-        for def in &result.definitions {
-            if let Some(fqn) = &def.fqn {
-                println!(
-                    "  {:?}: {} -> {} (line {})",
-                    def.definition_type,
-                    def.name,
-                    ruby_fqn_to_string(fqn),
-                    def.range.start.line
-                );
-            } else {
-                println!(
-                    "  {:?}: {} (line {})",
-                    def.definition_type, def.name, def.range.start.line
-                );
-            }
-        }
 
         let counts = result.count_definitions_by_type();
         println!("Counts by type: {counts:?}");
@@ -200,14 +184,11 @@ end
         assert!(counts.get(&RubyDefinitionType::Method).unwrap_or(&0) >= &3);
 
         // Test FQN functionality with nested structures
-        let definitions_with_fqn = result.definitions_with_fqn();
-        assert!(
-            !definitions_with_fqn.is_empty(),
-            "Should have definitions with FQNs"
-        );
+        let definitions = result.all_definitions();
+        assert!(!definitions.is_empty(), "Should have definitions with FQNs");
 
-        for def in &definitions_with_fqn {
-            let fqn_string = ruby_fqn_to_string(def.fqn.as_ref().unwrap());
+        for def in &definitions {
+            let fqn_string = ruby_fqn_to_string(&def.fqn);
             println!("Definition with FQN: {} -> {}", def.name, fqn_string);
         }
 
@@ -248,12 +229,9 @@ end
         assert!(names.contains(&"method1"));
         assert!(names.contains(&"method2"));
 
-        // Test definitions_with_fqn
-        let defs_with_fqn = result.definitions_with_fqn();
-        assert!(
-            !defs_with_fqn.is_empty(),
-            "Should have definitions with FQNs"
-        );
+        // Test definitions
+        let definitions = result.all_definitions();
+        assert!(!definitions.is_empty(), "Should have definitions");
 
         // Test fqn_strings
         let fqn_strings = result.ruby_definition_fqn_strings();
@@ -340,11 +318,8 @@ end
         assert!(names.contains(&"valid_password?"));
 
         // Test FQN functionality
-        let definitions_with_fqn = result.definitions_with_fqn();
-        assert!(
-            !definitions_with_fqn.is_empty(),
-            "Should have definitions with FQNs"
-        );
+        let definitions = result.all_definitions();
+        assert!(!definitions.is_empty(), "Should have definitions with FQNs");
 
         let fqn_strings = result.ruby_definition_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
@@ -353,22 +328,6 @@ end
             "Found {} definitions in sample.rb",
             result.definitions.len()
         );
-        for def in &result.definitions {
-            if let Some(fqn) = &def.fqn {
-                println!(
-                    "  {:?}: {} -> {} (line {})",
-                    def.definition_type,
-                    def.name,
-                    ruby_fqn_to_string(fqn),
-                    def.range.start.line
-                );
-            } else {
-                println!(
-                    "  {:?}: {} (line {})",
-                    def.definition_type, def.name, def.range.start.line
-                );
-            }
-        }
 
         Ok(())
     }
@@ -727,11 +686,11 @@ end
         assert_eq!(names_set, manual_names);
 
         // Test FQN functionality
-        let definitions_with_fqn = result.definitions_with_fqn();
+        let definitions = result.all_definitions();
         let fqn_strings = result.ruby_definition_fqn_strings();
 
         assert_eq!(
-            definitions_with_fqn.len(),
+            definitions.len(),
             fqn_strings.len(),
             "Number of definitions with FQN should match number of FQN strings"
         );
@@ -817,11 +776,8 @@ end
         }
 
         // Test FQN functionality
-        let definitions_with_fqn = result.definitions_with_fqn();
-        assert!(
-            !definitions_with_fqn.is_empty(),
-            "Should have definitions with FQNs"
-        );
+        let definitions = result.all_definitions();
+        assert!(!definitions.is_empty(), "Should have definitions with FQNs");
 
         let fqn_strings = result.ruby_definition_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");
@@ -837,21 +793,13 @@ end
         println!("Found {} total definitions", result.definitions.len());
         println!("Lambda definitions found:");
         for def in lambda_defs {
-            let fqn_str = def
-                .fqn
-                .as_ref()
-                .map(ruby_fqn_to_string)
-                .unwrap_or_else(|| "None".to_string());
+            let fqn_str = ruby_fqn_to_string(&def.fqn);
             println!("  {} -> {}", def.name, fqn_str);
         }
 
         println!("Proc definitions found:");
         for def in proc_defs {
-            let fqn_str = def
-                .fqn
-                .as_ref()
-                .map(ruby_fqn_to_string)
-                .unwrap_or_else(|| "None".to_string());
+            let fqn_str = ruby_fqn_to_string(&def.fqn);
             println!("  {} -> {}", def.name, fqn_str);
         }
 
