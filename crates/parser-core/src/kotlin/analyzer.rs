@@ -19,7 +19,7 @@ impl KotlinAnalyzer {
         parser_result: &ParseResult,
     ) -> Result<KotlinAnalyzerResult> {
         let node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
-        let definitions = find_definitions(matches, &node_fqn_map);
+        let definitions = find_definitions(&node_fqn_map);
         let imports = find_imports(matches);
 
         Ok(KotlinAnalyzerResult::new(definitions, imports))
@@ -216,22 +216,9 @@ mod tests {
         validate_definition_exists(&result, "logger", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "clock", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "validateAccess", KotlinDefinitionType::Function);
-        validate_definition_exists(&result, "body", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "revokeAccess", KotlinDefinitionType::Function);
 
-        validate_definition_exists_with_count(
-            &result,
-            "project",
-            KotlinDefinitionType::Property,
-            2,
-        );
-
-        validate_definition_exists_with_count(
-            &result,
-            "requestUrl",
-            KotlinDefinitionType::Property,
-            2,
-        );
+        validate_definition_exists(&result, "project", KotlinDefinitionType::Property);
 
         validate_definition_exists_with_count(
             &result,
@@ -248,8 +235,6 @@ mod tests {
 
         validate_definition_exists(&result, "printUrlAndPort", KotlinDefinitionType::Lambda);
         validate_definition_exists(&result, "main", KotlinDefinitionType::Function);
-        validate_definition_exists(&result, "url", KotlinDefinitionType::Property);
-        validate_definition_exists(&result, "port", KotlinDefinitionType::Property);
     }
 
     fn validate_import_exists(
