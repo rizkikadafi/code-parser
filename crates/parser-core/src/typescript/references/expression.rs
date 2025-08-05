@@ -74,44 +74,51 @@ impl Expression {
         self.range.byte_offset.0 != 0 && self.range.byte_offset.1 != 0
     }
 
-    // pub fn resolve_modifiers(&mut self, node: &Node<StrDoc<SupportLang>>) {
-    //     // Check parent for await
-    //     if let Some(parent) = node.parent() {
-    //         if parent.kind() == "await_expression" {
-    //             self.modifiers.is_await = true;
-    //         }
-    //     }
+    pub fn resolve_modifiers(&mut self, node: &Node<StrDoc<SupportLang>>) -> (bool, bool, bool) {
+        let mut is_await = false;
+        let mut is_super = false;
+        let mut is_this = false;
+        // Check parent for await
+        if let Some(parent) = node.parent() {
+            if parent.kind() == "await_expression" {
+                is_await = true;
+            }
+        }
 
-    //     // Traverse down to find "this"
-    //     let mut stack = vec![node.clone()];
-    //     while let Some(current) = stack.pop() {
-    //         if current.kind() == "this" {
-    //             self.modifiers.is_this = true;
-    //             break;
-    //         }
+        // Traverse down to find "this"
+        let mut stack = vec![node.clone()];
+        while let Some(current) = stack.pop() {
+            if current.kind() == "this" {
+                is_this = true;
+                break;
+            }
 
-    //         for child in current.children() {
-    //             stack.push(child);
-    //         }
-    //     }
+            for child in current.children() {
+                stack.push(child);
+            }
+        }
 
-    //     // Traverse down to find "super"
-    //     let mut stack = vec![node.clone()];
-    //     while let Some(current) = stack.pop() {
-    //         if current.kind() == "super" {
-    //             self.modifiers.is_super = true;
-    //             break;
-    //         }
+        // Traverse down to find "super"
+        let mut stack = vec![node.clone()];
+        while let Some(current) = stack.pop() {
+            if current.kind() == "super" {
+                is_super = true;
+                break;
+            }
 
-    //         for child in current.children() {
-    //             stack.push(child);
-    //         }
-    //     }
-    // }
+            for child in current.children() {
+                stack.push(child);
+            }
+        }
+
+        (is_await, is_super, is_this)
+    }
 
     pub fn resolve_symbols(&mut self, node: &Node<StrDoc<SupportLang>>) {
         let mut results = vec![];
         self.collect_symbols_recursive(node, &mut results);
+        let (is_await, is_super, is_this) = self.resolve_modifiers(node);
+        // TODO: assign metadata to the symbols
         self.symbols = results;
     }
 
@@ -130,10 +137,10 @@ impl Expression {
                     }
                 }
                 
-                // After processing the deeper call, extract the method name for this level
-                if let Some(method_name) = self.extract_chained_method_name(node) {
+                // After processing the deeper call, extract the method name and range for this level
+                if let Some((method_name, method_range)) = self.extract_chained_method_info(node) {
                     results.push(ExpressionSymbolInfo {
-                        range: node_to_range(node),
+                        range: method_range,
                         name: method_name,
                         symbol_type: TypeScriptSymbolType::MethodCall,
                         metadata: None,
@@ -186,18 +193,18 @@ impl Expression {
 
 
 
-    fn extract_chained_method_name(&self, call_node: &Node<StrDoc<SupportLang>>) -> Option<String> {
-        // For a chained call, extract just the method name
-        let full_text = call_node.text().to_string();
-        let args_node = call_node.field("arguments")?;
-        let args_text = args_node.text().to_string();
+    fn extract_chained_method_info(&self, call_node: &Node<StrDoc<SupportLang>>) -> Option<(String, Range)> {
+        // For a chained call, find the property identifier node and extract its name and range
+        let func_node = call_node.field("function")?;
         
-        // Find the last dot before the arguments
-        let args_start = full_text.rfind(&args_text)?;
-        let before_args = &full_text[..args_start];
-        let dot_pos = before_args.rfind('.')?;
+        // The function should be a member_expression, find the property identifier
+        for child in func_node.children() {
+            if child.kind() == "property_identifier" {
+                return Some((child.text().to_string(), node_to_range(&child)));
+            }
+        }
         
-        Some(before_args[dot_pos + 1..].to_string())
+        None
     }
 
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
