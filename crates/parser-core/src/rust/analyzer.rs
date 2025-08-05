@@ -3,8 +3,6 @@ use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::rules::MatchWithNodes;
 use crate::rust::definitions::extract_definitions_from_map;
 use crate::rust::fqn::{build_fqn_and_node_indices, rust_fqn_to_string};
-use crate::rust::imports::extract_imported_symbols;
-use crate::rust::rust_ast::RustMatchKind;
 use crate::rust::types::{RustDefinitionType, RustFqn, RustImportType};
 
 /// Type aliases for Rust-specific analyzer and analysis result
@@ -14,25 +12,17 @@ pub type RustAnalysisResult = AnalysisResult<RustFqn, RustDefinitionType, RustIm
 impl RustAnalyzer {
     pub fn analyze(
         &self,
-        matches: &[MatchWithNodes],
+        _matches: &[MatchWithNodes],
         parser_result: &ParseResult,
     ) -> crate::Result<RustAnalysisResult> {
-        // Build FQN index using our iterative approach, which also collects definitions
-        let (node_fqn_map, _node_index_map, definitions_map) =
+        // Build FQN index using our iterative approach, which also collects definitions and imports
+        let (_node_fqn_map, _node_index_map, definitions_map, imports) =
             build_fqn_and_node_indices(&parser_result.ast);
 
         // Extract definitions from the map that was populated during FQN traversal
         let definitions = extract_definitions_from_map(&definitions_map);
 
-        // Filter import matches and extract imported symbols
-        let import_matches: Vec<&MatchWithNodes> = matches
-            .iter()
-            .filter(|match_item| {
-                RustMatchKind::from_rule_id(&match_item.match_info.rule_id) == RustMatchKind::Import
-            })
-            .collect();
-
-        let imports = extract_imported_symbols(&import_matches, Some(&node_fqn_map));
+        // Imports are now discovered during FQN traversal, no need for rule-based extraction
 
         Ok(RustAnalysisResult::new(definitions, imports))
     }

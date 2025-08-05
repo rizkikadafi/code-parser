@@ -154,6 +154,7 @@ pub mod node_types {
     pub const SCOPED_USE_LIST: &str = "scoped_use_list";
     pub const USE_WILDCARD: &str = "use_wildcard";
     pub const EXTERN_CRATE: &str = "extern_crate_declaration";
+    pub const VISIBILITY_MODIFIER: &str = "visibility_modifier";
     pub const CRATE: &str = "crate";
     pub const SUPER: &str = "super";
     pub const SELF: &str = "self";
