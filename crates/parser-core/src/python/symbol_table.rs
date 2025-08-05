@@ -70,7 +70,7 @@ fn process_node<'a>(
         Borrowed("elif_clause") => process_elif_clause(&node, symbol_table, defs_table, imports_table),
         Borrowed("else_clause") => process_else_clause(&node, symbol_table, defs_table, imports_table),
         Borrowed("for_statement") => process_for_loop(&node, symbol_table, defs_table, imports_table),
-        Borrowed("while_statement") => todo!(),
+        Borrowed("while_statement") => process_while_loop(&node, symbol_table, defs_table, imports_table),
         Borrowed("try_statement") => todo!(),
         Borrowed("match_statement") => todo!(),
 
@@ -410,6 +410,22 @@ fn process_for_loop_target<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<Symb
 
     process_recursive(node, &mut symbol_chains);
     symbol_chains
+}
+
+fn process_while_loop<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    if let Some(condition) = node.field("condition") {
+        process_node(&condition, symbol_table, defs_table, imports_table);
+    }
+    
+    if let Some(block) = node.field("body") {
+        let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
+        process_node(&block, &mut child_symbol_table, defs_table, imports_table);
+    }
 }
 
 fn process_deletion<'a>(
