@@ -45,22 +45,6 @@ pub mod node_names {
 /// Use SmallVec for scope stack since Kotlin nesting is typically shallow
 type ScopeStack = SmallVec<[KotlinFqnPart; 8]>;
 
-fn get_node_name<'a>(
-    node: Node<'a, StrDoc<SupportLang>>,
-    node_type: &str,
-    path_to_name_node: &str,
-) -> String {
-    match node_type {
-        node_types::COMPANION_OBJECT => node_names::COMPANION_OBJECT.to_string(),
-        node_types::PRIMARY_CONSTRUCTOR | node_types::SECONDARY_CONSTRUCTOR => {
-            node_names::CONSTRUCTOR.to_string()
-        }
-        _ => get_child_by_kind(node, path_to_name_node)
-            .map(|n| n.text().to_string())
-            .unwrap_or_default(),
-    }
-}
-
 fn process_simple_node<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
     path_to_name_node: &str,
