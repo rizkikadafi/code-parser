@@ -56,25 +56,9 @@ mod tests {
         analyzer.analyze(&matches, &parse_result)
     }
 
-    fn print_definitions(result: &[&TypeScriptDefinitionInfo]) {
-        let mut num_without_fqn = 0;
-        let mut defs_cloned = result.to_owned();
-        defs_cloned.sort_by_key(|def| def.range.start.line);
-        let mut defns_without_fqn = Vec::new();
-        for def in defs_cloned {
-            if let Some(fqn) = &def.fqn {
-                println!("Definition FQN: {:?}", typescript_fqn_to_string(fqn));
-            } else {
-                num_without_fqn += 1;
-                defns_without_fqn.push(def);
-            }
-        }
-        if num_without_fqn > 0 {
-            for def in defns_without_fqn {
-                println!("Definition without FQN: {}", def.name);
-            }
-            println!("Number of definitions without FQN: {num_without_fqn}");
-            assert!(num_without_fqn == 0, "Should find FQNs for all definitions");
+    fn print_definitions(result: &Vec<&TypeScriptDefinitionInfo>) {
+        for def in result {
+            println!("Definition FQN: {:?}", typescript_fqn_to_string(&def.fqn));
         }
         println!("--------------------------------");
     }
@@ -91,10 +75,7 @@ mod tests {
         let mut definitions = result.definitions.clone();
         definitions.sort_by_key(|def| def.range.start.line);
         for def in definitions {
-            println!(
-                "Definition: {:?}",
-                typescript_fqn_to_string(def.fqn.as_ref().unwrap())
-            );
+            println!("Definition: {:?}", typescript_fqn_to_string(&def.fqn));
         }
         assert_eq!(result.definitions.len(), 33, "Should find 33 definitions");
 
@@ -115,7 +96,7 @@ mod tests {
         let class_defs = result.definitions_by_name("BaseAuthController");
         let class_def = class_defs.first().unwrap();
         let class_def_range = class_def.range;
-        let class_def_fqn = typescript_fqn_to_string(class_def.fqn.as_ref().unwrap());
+        let class_def_fqn = typescript_fqn_to_string(&class_def.fqn);
         assert_eq!(
             class_def_fqn, "BaseAuthController",
             "Class definition FQN should be BaseAuthController"
@@ -137,7 +118,7 @@ mod tests {
 
         let class_defs_2 = result.definitions_by_name("findForGitClient");
         let class_def_2 = class_defs_2.first().unwrap();
-        let class_def_2_fqn = typescript_fqn_to_string(class_def_2.fqn.as_ref().unwrap());
+        let class_def_2_fqn = typescript_fqn_to_string(&class_def_2.fqn);
         let class_def_2_range = class_def_2.range;
         assert_eq!(
             class_def_2_fqn, "JwtController::findForGitClient",
@@ -200,7 +181,7 @@ mod tests {
         // make sure nested function has correct FQN
         let nested_defs = result.definitions_by_name("nested");
         let nested_def = nested_defs.first().unwrap();
-        let nested_def_fqn = typescript_fqn_to_string(nested_def.fqn.as_ref().unwrap());
+        let nested_def_fqn = typescript_fqn_to_string(&nested_def.fqn);
         let nested_def_range = nested_def.range;
         assert_eq!(
             nested_def_fqn, "withNestedDeclaration::nested",
@@ -225,8 +206,7 @@ mod tests {
         // mixed nesting FQN (making sure anonymous functions are not included)
         let mixed_nesting_defs = result.definitions_by_name("mixedNesting");
         let mixed_nesting_def = mixed_nesting_defs.first().unwrap();
-        let mixed_nesting_def_fqn =
-            typescript_fqn_to_string(mixed_nesting_def.fqn.as_ref().unwrap());
+        let mixed_nesting_def_fqn = typescript_fqn_to_string(&mixed_nesting_def.fqn);
         let mixed_nesting_def_range = mixed_nesting_def.range;
         assert_eq!(
             mixed_nesting_def_fqn, "mixedNesting",
@@ -326,10 +306,7 @@ mod tests {
         let mut definitions = result.definitions.clone();
         definitions.sort_by_key(|def| def.range.start.line);
         for def in definitions {
-            println!(
-                "Definition: {:?}",
-                typescript_fqn_to_string(def.fqn.as_ref().unwrap())
-            );
+            println!("Definition: {:?}", typescript_fqn_to_string(&def.fqn));
         }
         // assert_eq!(result.definitions.len(), 60, "Should find 60 definitions");
 
@@ -410,7 +387,7 @@ mod tests {
         // Definition FQN: "MyNamespace::Nested::NestedType"
         let type_defs = result.definitions_by_name("NestedType");
         let type_def = type_defs.first().unwrap();
-        let type_def_fqn = typescript_fqn_to_string(type_def.fqn.as_ref().unwrap());
+        let type_def_fqn = typescript_fqn_to_string(&type_def.fqn);
         let type_def_range = type_def.range;
         assert_eq!(
             type_def_fqn, "MyNamespace::Nested::NestedType",
@@ -434,7 +411,7 @@ mod tests {
         // Config definition FQN: "MyNamespace::Config"
         let config_defs = result.definitions_by_name("Config");
         let config_def = config_defs.first().unwrap();
-        let config_def_fqn = typescript_fqn_to_string(config_def.fqn.as_ref().unwrap());
+        let config_def_fqn = typescript_fqn_to_string(&config_def.fqn);
         let config_def_range = config_def.range;
         assert_eq!(
             config_def_fqn, "MyNamespace::Config",
@@ -451,7 +428,7 @@ mod tests {
         );
 
         // FQN part range validation
-        for part in config_def.fqn.as_ref().unwrap().iter() {
+        for part in config_def.fqn.iter() {
             if part.node_type == TypeScriptDefinitionType::Namespace {
                 assert_eq!(
                     part.range,
@@ -477,7 +454,7 @@ mod tests {
         // Namespace definition FQN: "MyNamespace"
         let namespace_defs = result.definitions_by_name("MyNamespace");
         let namespace_def = namespace_defs.first().unwrap();
-        let namespace_def_fqn = typescript_fqn_to_string(namespace_def.fqn.as_ref().unwrap());
+        let namespace_def_fqn = typescript_fqn_to_string(&namespace_def.fqn);
         let namespace_def_range = namespace_def.range;
         assert_eq!(
             namespace_def_fqn, "MyNamespace",
@@ -518,7 +495,7 @@ mod tests {
         // Computed
         let enum_defs = result.definitions_by_name("Computed");
         let enum_def = enum_defs.first().unwrap();
-        let enum_def_fqn = typescript_fqn_to_string(enum_def.fqn.as_ref().unwrap());
+        let enum_def_fqn = typescript_fqn_to_string(&enum_def.fqn);
         let enum_def_range = enum_def.range;
         assert_eq!(
             enum_def_fqn, "Computed",

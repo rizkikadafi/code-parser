@@ -163,11 +163,8 @@ mod tests {
         }
 
         // Test FQN functionality
-        let definitions_with_fqn = result.definitions_with_fqn();
-        assert!(
-            !definitions_with_fqn.is_empty(),
-            "Should have definitions with FQNs"
-        );
+        let definitions = result.all_definitions();
+        assert!(!definitions.is_empty(), "Should have definitions");
 
         let fqn_strings = result.python_definition_fqn_strings();
         assert!(!fqn_strings.is_empty(), "Should have FQN strings");

@@ -12,12 +12,17 @@
 //!   or can be invoked. These are the primary targets for code analysis and indexing.
 
 use crate::definitions::DefinitionTypeInfo;
+use crate::fqn::FQNPart;
+use crate::utils::Range;
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
+use std::sync::Arc;
 
 /// Macro to define the core Ruby definition types that can be called or invoked.
 /// These represent the fundamental constructs that create new scopes or can be executed.
 macro_rules! define_ruby_definition_types {
-    ($(($variant:ident, $str_repr:literal, $meta_var:expr)),* $(,)?) => {
+    ($(($variant:ident, $str_repr:literal, $doc:literal)),* $(,)?) => {
         /// Represents a **callable/definable** Ruby construct.
         ///
         /// These are the primary targets for code analysis because they:
@@ -30,7 +35,7 @@ macro_rules! define_ruby_definition_types {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
         pub enum RubyDefinitionType {
             $(
-                #[doc = concat!("A Ruby ", $str_repr, " definition")]
+                #[doc = $doc]
                 $variant,
             )*
         }
@@ -39,18 +44,6 @@ macro_rules! define_ruby_definition_types {
             fn as_str(&self) -> &str {
                 match self {
                     $(RubyDefinitionType::$variant => $str_repr,)*
-                }
-            }
-        }
-
-        impl RubyDefinitionType {
-            /// Get the meta variable name for simple definition types.
-            ///
-            /// Returns `None` for complex types (Lambda, Proc) that require
-            /// special handling to determine their capture variable.
-            pub fn as_meta_var(&self) -> Option<&'static str> {
-                match self {
-                    $(RubyDefinitionType::$variant => $meta_var,)*
                 }
             }
         }
@@ -119,34 +112,17 @@ macro_rules! define_ruby_fqn_part_types {
             type Error = ();
 
             fn try_from(part_type: RubyFqnPartType) -> Result<Self, Self::Error> {
-                match part_type {
-                    $(RubyFqnPartType::$def_variant => Ok(RubyDefinitionType::$def_variant),)*
-                    _ => Err(()), // Contextual types cannot be converted to definition types
+                if part_type.is_definition() {
+                    match part_type {
+                        $(RubyFqnPartType::$def_variant => Ok(RubyDefinitionType::$def_variant),)*
+                        _ => unreachable!("is_definition() returned true but no matching definition type"),
+                    }
+                } else {
+                    Err(()) // Contextual types cannot be converted to definition types
                 }
             }
         }
     };
-}
-
-/// Type-safe constants for capture variable names used in Ruby rule definitions
-/// These can be found in the yaml rules for the ruby parser under
-/// `gitlab-code-parser/crates/parser-core/src/ruby/rules/definitions.yaml`
-pub mod definition_meta_vars {
-    pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
-    pub const MODULE_DEF_NAME: &str = "MODULE_DEF_NAME";
-    pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
-    pub const SINGLETON_METHOD_DEF_NAME: &str = "SINGLETON_METHOD_DEF_NAME";
-    pub const LAMBDA_DEF: &str = "LAMBDA_DEF";
-    pub const LAMBDA_CONSTANT_NAME: &str = "LAMBDA_CONSTANT_NAME";
-    pub const LAMBDA_VARIABLE_NAME: &str = "LAMBDA_VARIABLE_NAME";
-    pub const LAMBDA_INSTANCE_VAR: &str = "LAMBDA_INSTANCE_VAR";
-    pub const LAMBDA_CLASS_VAR: &str = "LAMBDA_CLASS_VAR";
-    pub const PROC_DEF: &str = "PROC_DEF";
-    pub const PROC_ASSIGNMENT: &str = "PROC_ASSIGNMENT";
-    pub const PROC_CONSTANT_NAME: &str = "PROC_CONSTANT_NAME";
-    pub const PROC_VARIABLE_NAME: &str = "PROC_VARIABLE_NAME";
-    pub const PROC_INSTANCE_VAR: &str = "PROC_INSTANCE_VAR";
-    pub const PROC_CLASS_VAR: &str = "PROC_CLASS_VAR";
 }
 
 /// Ruby AST node type constants from tree-sitter-ruby
@@ -165,16 +141,41 @@ pub mod node_types {
     pub const CLASS_VARIABLE: &str = "class_variable";
     pub const SELF: &str = "self";
     pub const RECEIVER: &str = "receiver";
+    pub const STRING: &str = "string";
+    pub const SIMPLE_SYMBOL: &str = "simple_symbol";
+    pub const ARGUMENTS: &str = "arguments";
+    pub const ARGUMENT_LIST: &str = "argument_list";
+    pub const HASH: &str = "hash";
+    pub const ARRAY: &str = "array";
+    pub const PAIR: &str = "pair";
+    pub const BODY_STATEMENT: &str = "body_statement";
+    pub const PROGRAM: &str = "program";
 }
 
-// Define the core definition types with their string representations and meta variables
+/// Ruby method name constants for import detection
+pub mod method_names {
+    pub const REQUIRE: &str = "require";
+    pub const REQUIRE_RELATIVE: &str = "require_relative";
+    pub const LOAD: &str = "load";
+    pub const AUTOLOAD: &str = "autoload";
+    pub const NEW: &str = "new";
+    pub const LAMBDA: &str = "lambda";
+}
+
+/// Ruby constant name strings for import detection
+pub mod constant_names {
+    pub const KERNEL: &str = "Kernel";
+    pub const PROC: &str = "Proc";
+}
+
+// Define the core definition types with their string representations and documentation
 define_ruby_definition_types! {
-    (Class, "Class", Some(definition_meta_vars::CLASS_DEF_NAME)),
-    (Module, "Module", Some(definition_meta_vars::MODULE_DEF_NAME)),
-    (Method, "Method", Some(definition_meta_vars::METHOD_DEF_NAME)),
-    (SingletonMethod, "SingletonMethod", Some(definition_meta_vars::SINGLETON_METHOD_DEF_NAME)),
-    (Lambda, "Lambda", None), // Complex type - requires special handling
-    (Proc, "Proc", None),     // Complex type - requires special handling
+    (Class, "Class", "A Ruby class definition (`class MyClass`)"),
+    (Module, "Module", "A Ruby module definition (`module MyModule`)"),
+    (Method, "Method", "A Ruby method definition (`def my_method`)"),
+    (SingletonMethod, "SingletonMethod", "A Ruby singleton method definition (`def self.my_method` or `def obj.my_method`)"),
+    (Lambda, "Lambda", "A Ruby lambda expression assigned to a variable (`my_lambda = lambda { |x| x + 1 }`)"),
+    (Proc, "Proc", "A Ruby proc expression assigned to a variable (`my_proc = Proc.new { |x| x + 1 }`)"),
 }
 
 // Define all FQN part types, including both definitions and contextual elements
@@ -193,4 +194,65 @@ define_ruby_fqn_part_types! {
         (Block, "Block"),           // Anonymous blocks ({ |x| x + 1 })
         (Unknown, "Unknown"),       // Fallback for unrecognized constructs
     ]
+}
+
+/// Ruby-specific FQN part with metadata
+pub type RubyFqnPart = FQNPart<RubyFqnPartType>;
+
+/// Ruby-specific FQN with rich metadata
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RubyFqn {
+    /// Note: we use a SmallVec here because FQN parts shouldn't be too deep
+    /// SmallVec will automatically spill over to the heap if it exceeds 8 elements
+    /// https://crates.io/crates/smallvec
+    pub parts: Arc<SmallVec<[RubyFqnPart; 8]>>,
+}
+
+impl RubyFqn {
+    pub fn new(parts: SmallVec<[RubyFqnPart; 8]>) -> Self {
+        Self {
+            parts: Arc::new(parts),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.parts.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.parts.is_empty()
+    }
+}
+
+/// Maps node ranges to their corresponding AST nodes and FQN parts
+pub type RubyNodeFqnMap<'a> = FxHashMap<
+    Range,
+    (
+        ast_grep_core::Node<'a, ast_grep_core::tree_sitter::StrDoc<ast_grep_language::SupportLang>>,
+        Arc<SmallVec<[RubyFqnPart; 8]>>,
+    ),
+>;
+
+/// Ruby import types representing different ways to load code
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum RubyImportType {
+    /// `require 'gem'` - Load from $LOAD_PATH, cached
+    Require,
+    /// `require_relative '../path'` - Load relative to current file, cached
+    RequireRelative,
+    /// `load 'file.rb'` - Load every time, not cached
+    Load,
+    /// `autoload :Constant, 'path'` - Lazy load on first access
+    Autoload,
+}
+
+impl crate::imports::ImportTypeInfo for RubyImportType {
+    fn as_str(&self) -> &str {
+        match self {
+            RubyImportType::Require => "Require",
+            RubyImportType::RequireRelative => "RequireRelative",
+            RubyImportType::Load => "Load",
+            RubyImportType::Autoload => "Autoload",
+        }
+    }
 }

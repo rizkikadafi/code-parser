@@ -1,275 +1,37 @@
 use crate::definitions::DefinitionInfo;
-use crate::ruby::fqn::{RubyFqn, RubyNodeFqnMap, find_ruby_fqn_for_node};
-use crate::ruby::ruby_ast::RubyMatchKind;
-use crate::ruby::types::{RubyDefinitionType, definition_meta_vars};
-use crate::rules::MatchWithNodes;
-use once_cell::sync::Lazy;
+use crate::ruby::types::{RubyDefinitionType, RubyFqn, RubyFqnPartType};
+use crate::utils::Range;
 use rustc_hash::FxHashMap;
-use std::collections::HashMap;
-
-/// Configuration for extracting different types of definitions
-#[derive(Debug)]
-struct DefinitionExtractor {
-    definition_type: RubyDefinitionType,
-    extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
-    /// List of meta_vars this extractor captures
-    meta_vars: Vec<&'static str>,
-}
 
 /// Represents a Ruby definition found in the code
 /// This is now a type alias using the generic DefinitionInfo with Ruby-specific types
 pub type RubyDefinitionInfo = DefinitionInfo<RubyDefinitionType, RubyFqn>;
 
-/// Unified entry point for finding definitions with FQN computation
-/// This function combines DefinitionExtractor functionality with FQN computation
-/// and ensures all meta_vars are captured for each definition
-pub fn find_definitions(
-    matches: &[MatchWithNodes],
-    ruby_node_fqn_map: &RubyNodeFqnMap,
-) -> Vec<RubyDefinitionInfo> {
-    let mut definitions = Vec::new();
+/// Map that stores definitions by their node ranges
+/// This is populated during FQN traversal and used by the analyzer
+pub type RubyDefinitionsMap = FxHashMap<Range, RubyDefinitionInfo>;
 
-    for match_item in matches {
-        if RubyMatchKind::from_rule_id(&match_item.match_info.rule_id) != RubyMatchKind::Definition
-        {
-            continue;
-        }
-
-        if let Some(def_info) = extract_definition_info(match_item, ruby_node_fqn_map) {
-            definitions.push(def_info);
-        }
-    }
-
-    definitions
-}
-
-static DEFINITION_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
-    vec![
-        DefinitionExtractor {
-            definition_type: RubyDefinitionType::Class,
-            extractor: |env| {
-                env.get(definition_meta_vars::CLASS_DEF_NAME)
-                    .map(|node| node.text.clone())
-            },
-            meta_vars: vec![definition_meta_vars::CLASS_DEF_NAME],
-        },
-        DefinitionExtractor {
-            definition_type: RubyDefinitionType::Module,
-            extractor: |env| {
-                env.get(definition_meta_vars::MODULE_DEF_NAME)
-                    .map(|node| node.text.clone())
-            },
-            meta_vars: vec![definition_meta_vars::MODULE_DEF_NAME],
-        },
-        DefinitionExtractor {
-            definition_type: RubyDefinitionType::Method,
-            extractor: |env| {
-                env.get(definition_meta_vars::METHOD_DEF_NAME)
-                    .map(|node| node.text.clone())
-            },
-            meta_vars: vec![definition_meta_vars::METHOD_DEF_NAME],
-        },
-        DefinitionExtractor {
-            definition_type: RubyDefinitionType::SingletonMethod,
-            extractor: |meta_vars| {
-                meta_vars
-                    .get(definition_meta_vars::SINGLETON_METHOD_DEF_NAME)
-                    .map(|node| node.text.clone())
-            },
-            meta_vars: vec![definition_meta_vars::SINGLETON_METHOD_DEF_NAME],
-        },
-        DefinitionExtractor {
-            definition_type: RubyDefinitionType::Lambda,
-            extractor: |meta_vars| {
-                if meta_vars.get(definition_meta_vars::LAMBDA_DEF).is_some() {
-                    // For lambda assignments, extract the variable/constant name
-                    if let Some(constant_node) =
-                        meta_vars.get(definition_meta_vars::LAMBDA_CONSTANT_NAME)
-                    {
-                        Some(constant_node.text.clone())
-                    } else if let Some(var_node) =
-                        meta_vars.get(definition_meta_vars::LAMBDA_VARIABLE_NAME)
-                    {
-                        Some(var_node.text.clone())
-                    } else if let Some(ivar_node) =
-                        meta_vars.get(definition_meta_vars::LAMBDA_INSTANCE_VAR)
-                    {
-                        Some(ivar_node.text.clone())
-                    } else {
-                        meta_vars
-                            .get(definition_meta_vars::LAMBDA_CLASS_VAR)
-                            .map(|cvar_node| cvar_node.text.clone())
-                    }
-                } else {
-                    None
-                }
-            },
-            meta_vars: vec![
-                definition_meta_vars::LAMBDA_DEF,
-                definition_meta_vars::LAMBDA_CONSTANT_NAME,
-                definition_meta_vars::LAMBDA_VARIABLE_NAME,
-                definition_meta_vars::LAMBDA_INSTANCE_VAR,
-                definition_meta_vars::LAMBDA_CLASS_VAR,
-            ],
-        },
-        DefinitionExtractor {
-            definition_type: RubyDefinitionType::Proc,
-            extractor: |meta_vars| {
-                if meta_vars.get(definition_meta_vars::PROC_DEF).is_some() {
-                    Some("Proc.new".to_string())
-                } else if meta_vars
-                    .get(definition_meta_vars::PROC_ASSIGNMENT)
-                    .is_some()
-                {
-                    // For proc assignments, extract the variable/constant name
-                    if let Some(constant_node) =
-                        meta_vars.get(definition_meta_vars::PROC_CONSTANT_NAME)
-                    {
-                        Some(constant_node.text.clone())
-                    } else if let Some(var_node) =
-                        meta_vars.get(definition_meta_vars::PROC_VARIABLE_NAME)
-                    {
-                        Some(var_node.text.clone())
-                    } else if let Some(ivar_node) =
-                        meta_vars.get(definition_meta_vars::PROC_INSTANCE_VAR)
-                    {
-                        Some(ivar_node.text.clone())
-                    } else if let Some(cvar_node) =
-                        meta_vars.get(definition_meta_vars::PROC_CLASS_VAR)
-                    {
-                        Some(cvar_node.text.clone())
-                    } else {
-                        Some("Proc.new".to_string())
-                    }
-                } else {
-                    None
-                }
-            },
-            meta_vars: vec![
-                definition_meta_vars::PROC_DEF,
-                definition_meta_vars::PROC_ASSIGNMENT,
-                definition_meta_vars::PROC_CONSTANT_NAME,
-                definition_meta_vars::PROC_VARIABLE_NAME,
-                definition_meta_vars::PROC_INSTANCE_VAR,
-                definition_meta_vars::PROC_CLASS_VAR,
-            ],
-        },
-    ]
-});
-
-/// Extract definition information that combines DefinitionExtractor with FQN computation
-/// and captures all variables
-fn extract_definition_info(
-    match_item: &MatchWithNodes,
-    ruby_node_fqn_map: &RubyNodeFqnMap,
+/// Create definition info from FQN data
+/// This is called during FQN traversal when we encounter nodes that represent definitions
+pub fn create_definition_from_fqn(
+    fqn_part_type: RubyFqnPartType,
+    name: String,
+    fqn: RubyFqn,
+    range: Range,
 ) -> Option<RubyDefinitionInfo> {
-    let meta_var_map = &match_item.match_info.meta_var_map;
-
-    // Try each extractor until we find one that matches
-    for extractor in &*DEFINITION_EXTRACTORS {
-        if let Some(name) = (extractor.extractor)(meta_var_map) {
-            // Capture all variables for this definition type
-            let mut captured_meta_var = HashMap::new();
-
-            // Capture the primary meta_vars for this extractor
-            for meta_var in &extractor.meta_vars {
-                if let Some(meta_var_node) = meta_var_map.get(*meta_var) {
-                    captured_meta_var.insert(meta_var.to_string(), meta_var_node.text.clone());
-                }
-            }
-
-            // Capture any additional meta_vars that might be present
-            for (key, meta_var_node) in meta_var_map {
-                if !captured_meta_var.contains_key(key) {
-                    captured_meta_var.insert(key.clone(), meta_var_node.text.clone());
-                }
-            }
-
-            // Try to find FQN for this definition
-            let fqn = find_fqn_for_definition(
-                &extractor.definition_type,
-                meta_var_map,
-                ruby_node_fqn_map,
-            );
-
-            return Some(RubyDefinitionInfo::new(
-                extractor.definition_type,
-                name,
-                fqn,
-                match_item.match_info.range,
-            ));
-        }
-    }
-
-    None
-}
-
-/// Find FQN for a definition by looking up its name node in the Ruby FQN map
-/// Returns the Ruby FQN with metadata directly
-fn find_fqn_for_definition(
-    def_type: &RubyDefinitionType,
-    meta_var_map: &FxHashMap<String, crate::rules::MetaVarNode>,
-    ruby_node_fqn_map: &RubyNodeFqnMap,
-) -> Option<RubyFqn> {
-    // Try to find the capture variable for this definition type
-    let meta_var_name = if let Some(var) = def_type.as_meta_var() {
-        var
+    if let Ok(definition_type) = RubyDefinitionType::try_from(fqn_part_type) {
+        Some(RubyDefinitionInfo::new(definition_type, name, fqn, range))
     } else {
-        match def_type {
-            RubyDefinitionType::Lambda => {
-                // For lambdas, find the assignment target
-                find_lambda_meta_var(meta_var_map)
-            }
-            RubyDefinitionType::Proc => {
-                // For procs, find the assignment target
-                find_proc_meta_var(meta_var_map)
-            }
-            _ => return None, // Should not happen due to as_meta_var check
-        }
-    };
-
-    if let Some(meta_var_node) = meta_var_map.get(meta_var_name) {
-        use crate::utils::{Position, Range};
-        let range = Range::new(
-            Position::new(meta_var_node.range.0, meta_var_node.range.1),
-            Position::new(meta_var_node.range.2, meta_var_node.range.3),
-            meta_var_node.byte_offset,
-        );
-
-        return find_ruby_fqn_for_node(range, ruby_node_fqn_map);
-    }
-
-    None
-}
-
-fn find_lambda_meta_var(
-    meta_var_map: &FxHashMap<String, crate::rules::MetaVarNode>,
-) -> &'static str {
-    if meta_var_map.contains_key(definition_meta_vars::LAMBDA_CONSTANT_NAME) {
-        definition_meta_vars::LAMBDA_CONSTANT_NAME
-    } else if meta_var_map.contains_key(definition_meta_vars::LAMBDA_VARIABLE_NAME) {
-        definition_meta_vars::LAMBDA_VARIABLE_NAME
-    } else if meta_var_map.contains_key(definition_meta_vars::LAMBDA_INSTANCE_VAR) {
-        definition_meta_vars::LAMBDA_INSTANCE_VAR
-    } else if meta_var_map.contains_key(definition_meta_vars::LAMBDA_CLASS_VAR) {
-        definition_meta_vars::LAMBDA_CLASS_VAR
-    } else {
-        definition_meta_vars::LAMBDA_DEF
+        None
     }
 }
 
-fn find_proc_meta_var(meta_var_map: &FxHashMap<String, crate::rules::MetaVarNode>) -> &'static str {
-    if meta_var_map.contains_key(definition_meta_vars::PROC_CONSTANT_NAME) {
-        definition_meta_vars::PROC_CONSTANT_NAME
-    } else if meta_var_map.contains_key(definition_meta_vars::PROC_VARIABLE_NAME) {
-        definition_meta_vars::PROC_VARIABLE_NAME
-    } else if meta_var_map.contains_key(definition_meta_vars::PROC_INSTANCE_VAR) {
-        definition_meta_vars::PROC_INSTANCE_VAR
-    } else if meta_var_map.contains_key(definition_meta_vars::PROC_CLASS_VAR) {
-        definition_meta_vars::PROC_CLASS_VAR
-    } else {
-        definition_meta_vars::PROC_DEF
-    }
+/// Extract definitions from the definitions map
+/// This is called by the analyzer to get all definitions found during FQN traversal
+pub fn extract_definitions_from_map(
+    definitions_map: &RubyDefinitionsMap,
+) -> Vec<RubyDefinitionInfo> {
+    definitions_map.values().cloned().collect()
 }
 
 #[cfg(test)]
@@ -291,18 +53,15 @@ mod definition_tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, Some("test.rb")).unwrap();
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
 
-        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
+            build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = extract_definitions_from_map(&definitions_map);
 
         println!("Found {} definitions:", definitions.len());
         for def in &definitions {
-            let fqn_str = def
-                .fqn
-                .as_ref()
-                .map(ruby_fqn_to_string)
-                .unwrap_or_else(|| "None".to_string());
+            let fqn_str = ruby_fqn_to_string(&def.fqn);
             println!("  {:?}: {} -> {}", def.definition_type, def.name, fqn_str);
         }
 
@@ -322,10 +81,7 @@ mod definition_tests {
                     panic!("Could not find definition: {expected_name} of type {expected_type:?}")
                 });
 
-            let actual_fqn = matching_def
-                .fqn
-                .as_ref()
-                .unwrap_or_else(|| panic!("Expected FQN for {expected_name}, but found None"));
+            let actual_fqn = &matching_def.fqn;
             let actual_fqn_str = ruby_fqn_to_string(actual_fqn);
             assert_eq!(
                 actual_fqn_str, expected_fqn,
@@ -986,10 +742,11 @@ end
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, Some("test.rb")).unwrap();
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
 
-        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
+            build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = extract_definitions_from_map(&definitions_map);
 
         let problematic_constants = definitions
             .iter()
@@ -1046,10 +803,11 @@ proc_variable = Proc.new { |data| data.process }
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, Some("test.rb")).unwrap();
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
 
-        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
+            build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = extract_definitions_from_map(&definitions_map);
 
         for def in &definitions {
             let start_byte = def.range.byte_offset.0;
@@ -1154,10 +912,11 @@ end
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, Some("test.rb")).unwrap();
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
 
-        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
+            build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = extract_definitions_from_map(&definitions_map);
 
         // Verify that nested definitions don't overlap incorrectly
         for (i, def1) in definitions.iter().enumerate() {
@@ -1205,10 +964,11 @@ def single_method; end
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, Some("test.rb")).unwrap();
         let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
 
-        let (ruby_node_fqn_map, _) = build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = find_definitions(&matches, &ruby_node_fqn_map);
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
+            build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = extract_definitions_from_map(&definitions_map);
 
         for def in &definitions {
             let start_byte = def.range.byte_offset.0;
@@ -1239,5 +999,115 @@ def single_method; end
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn test_fqn_map_uses_definition_node_ranges_not_name_ranges() {
+        let ruby_code = r#"module TestModule
+  class Calculator
+    def initialize(value)
+      @value = value
+    end
+    
+    def self.create(value)
+      new(value)
+    end
+    
+    LAMBDA_PROC = lambda do |x|
+      x * 2
+    end
+  end
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
+            build_fqn_and_node_indices(&parse_result.ast);
+
+        let definitions = extract_definitions_from_map(&definitions_map);
+
+        assert!(!definitions.is_empty(), "Should find definitions");
+
+        let module_def = definitions
+            .iter()
+            .find(|def| {
+                def.name == "TestModule"
+                    && matches!(def.definition_type, RubyDefinitionType::Module)
+            })
+            .expect("Should find TestModule");
+        assert_eq!(
+            module_def.range.start.line, 0,
+            "Module should start at line 0"
+        );
+        assert_eq!(
+            module_def.range.end.line, 14,
+            "Module should end at line 14 (entire definition)"
+        );
+
+        let class_def = definitions
+            .iter()
+            .find(|def| {
+                def.name == "Calculator" && matches!(def.definition_type, RubyDefinitionType::Class)
+            })
+            .expect("Should find Calculator");
+        assert_eq!(
+            class_def.range.start.line, 1,
+            "Class should start at line 1"
+        );
+        assert_eq!(
+            class_def.range.end.line, 13,
+            "Class should end at line 13 (entire definition)"
+        );
+
+        let method_def = definitions
+            .iter()
+            .find(|def| {
+                def.name == "initialize"
+                    && matches!(def.definition_type, RubyDefinitionType::Method)
+            })
+            .expect("Should find initialize");
+        assert_eq!(
+            method_def.range.start.line, 2,
+            "Method should start at line 2"
+        );
+        assert_eq!(
+            method_def.range.end.line, 4,
+            "Method should end at line 4 (entire definition)"
+        );
+
+        let singleton_def = definitions
+            .iter()
+            .find(|def| {
+                def.name == "create"
+                    && matches!(def.definition_type, RubyDefinitionType::SingletonMethod)
+            })
+            .expect("Should find create singleton method");
+        assert_eq!(
+            singleton_def.range.start.line, 6,
+            "Singleton method should start at line 6"
+        );
+        assert_eq!(
+            singleton_def.range.end.line, 8,
+            "Singleton method should end at line 8 (entire definition)"
+        );
+
+        let lambda_def = definitions
+            .iter()
+            .find(|def| {
+                def.name == "LAMBDA_PROC"
+                    && matches!(def.definition_type, RubyDefinitionType::Lambda)
+            })
+            .expect("Should find LAMBDA_PROC");
+        assert_eq!(
+            lambda_def.range.start.line, 10,
+            "Lambda should start at line 10"
+        );
+        assert_eq!(
+            lambda_def.range.end.line, 12,
+            "Lambda should end at line 12 (entire definition)"
+        );
     }
 }
