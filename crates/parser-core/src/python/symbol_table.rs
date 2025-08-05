@@ -75,9 +75,7 @@ fn process_node<'a>(
         Borrowed("match_statement") => todo!(),
 
         // Import statements
-        Borrowed("import_statement") => process_import_statement(&node, symbol_table, imports_table),
-        Borrowed("import_from_statement") => process_import_from_statement(&node, symbol_table, imports_table),
-        Borrowed("future_import_statement") => todo!(),
+        Borrowed("import_statement") | Borrowed("import_from_statement") | Borrowed("future_import_statement") => process_import_statement(&node, symbol_table, imports_table),
 
         // Assignments
         Borrowed("assignment") => todo!(),           // x = y
@@ -453,14 +451,6 @@ fn process_import_statement<'a>(
             _ => {}
         }
     }
-}
-
-fn process_import_from_statement<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
-    
 }
 
 fn process_deletion<'a>(
