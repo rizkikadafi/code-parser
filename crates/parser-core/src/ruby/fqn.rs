@@ -1,5 +1,8 @@
 use crate::fqn::Fqn;
-use crate::ruby::definitions::{RubyDefinitionsMap, create_definition_from_fqn};
+use crate::references::ReferenceTarget;
+use crate::ruby::definitions::{
+    RubyDefinitionsMap, create_definition_from_fqn, create_definition_from_fqn_with_parents,
+};
 use crate::ruby::imports::{RubyImportedSymbolInfo, detect_import_call};
 use crate::ruby::types::{RubyFqn, RubyFqnPart, RubyFqnPartType, RubyNodeFqnMap, node_types};
 use crate::utils::{Range, node_to_range};
@@ -54,6 +57,45 @@ fn store_fqn_mapping<'a>(
             last_part.node_name.clone(),
             fqn,
             node_range,
+        ) {
+            definitions_map.insert(node_range, definition);
+        }
+    }
+
+    node_fqn_map.insert(node_range, (name_node, Arc::new(fqn_parts)));
+}
+
+/// Store an FQN mapping for a node and create a definition with inheritance information
+fn store_fqn_mapping_with_inheritance<'a>(
+    definition_node: Node<'a, StrDoc<SupportLang>>,
+    name_node: Node<'a, StrDoc<SupportLang>>,
+    fqn_parts: SmallVec<[RubyFqnPart; 8]>,
+    node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
+) {
+    let node_range = node_to_range(&definition_node);
+
+    // Create a definition if this FQN part represents a definition
+    if let Some(last_part) = fqn_parts.last() {
+        let fqn = RubyFqn::new(fqn_parts.clone());
+
+        // Extract inheritance information for classes
+        let mut parents = Vec::new();
+        if definition_node.kind() == node_types::CLASS {
+            if let Some(superclass_node) = definition_node.field("superclass") {
+                let _parent_name = superclass_node.text().into_owned();
+                // For now, store the parent as an unresolved string reference
+                // This can be enhanced later to resolve to actual DefinitionInfo objects
+                parents.push(ReferenceTarget::Unresolved());
+            }
+        }
+
+        if let Some(definition) = create_definition_from_fqn_with_parents(
+            last_part.node_type,
+            last_part.node_name.clone(),
+            fqn,
+            node_range,
+            parents,
         ) {
             definitions_map.insert(node_range, definition);
         }
@@ -247,7 +289,7 @@ fn process_class_module_method_node<'a>(
 
     if creates_scope {
         fqn_parts.push(fqn_part.clone());
-        store_fqn_mapping(
+        store_fqn_mapping_with_inheritance(
             node.clone(),
             name_node,
             fqn_parts,

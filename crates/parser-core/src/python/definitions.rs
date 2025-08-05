@@ -152,12 +152,12 @@ fn extract_definition_info(
             if let Some(fqn) =
                 find_fqn_for_definition(&extractor.definition_type, env, node_fqn_map)
             {
-                return Some(PythonDefinitionInfo {
-                    definition_type: extractor.definition_type,
+                return Some(PythonDefinitionInfo::new(
+                    extractor.definition_type,
                     name,
                     fqn,
-                    range: match_item.match_info.range,
-                });
+                    match_item.match_info.range,
+                ));
             }
             // If no FQN can be computed, skip this definition (don't index it)
         }

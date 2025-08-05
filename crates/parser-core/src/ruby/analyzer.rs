@@ -1,5 +1,6 @@
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
+use crate::definitions::DefinitionInfo;
 use crate::ruby::definitions::extract_definitions_from_map;
 use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
 use crate::ruby::types::RubyFqn;
@@ -21,7 +22,13 @@ impl RubyAnalyzer {
     ) -> crate::Result<RubyAnalysisResult> {
         let (_ruby_node_fqn_map, _node_index_map, definitions_map, imports) =
             build_fqn_and_node_indices(&parser_result.ast);
-        let definitions = extract_definitions_from_map(&definitions_map);
+        let ruby_definitions = extract_definitions_from_map(&definitions_map);
+
+        // Convert Ruby-specific definitions to base definitions for compatibility
+        let definitions = ruby_definitions
+            .into_iter()
+            .map(|def| DefinitionInfo::new(def.definition_type, def.name, def.fqn, def.range))
+            .collect();
 
         Ok(RubyAnalysisResult::new(definitions, imports))
     }
