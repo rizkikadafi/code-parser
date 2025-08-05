@@ -9,7 +9,7 @@ pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScrip
         definitions.push(TypeScriptDefinitionInfo::new(
             definition_type,
             node.text().to_string(),
-            Some(fqn.clone()),
+            fqn.clone(),
             last_fqn_part.range,
         ));
     }
@@ -40,11 +40,7 @@ mod definition_tests {
 
         println!("Found {} definitions:", definitions.len());
         for def in &definitions {
-            let fqn_str = def
-                .fqn
-                .as_ref()
-                .map(typescript_fqn_to_string)
-                .unwrap_or_else(|| "None".to_string());
+            let fqn_str = typescript_fqn_to_string(&def.fqn);
             println!("  {:?}: {} -> {}", def.definition_type, def.name, fqn_str);
         }
 
@@ -64,10 +60,7 @@ mod definition_tests {
                     panic!("Could not find definition: {expected_name} of type {expected_type:?}")
                 });
 
-            let actual_fqn = matching_def
-                .fqn
-                .as_ref()
-                .unwrap_or_else(|| panic!("Expected FQN for {expected_name}, but found None"));
+            let actual_fqn = &matching_def.fqn;
             let actual_fqn_str = typescript_fqn_to_string(actual_fqn);
             assert_eq!(
                 actual_fqn_str, expected_fqn,

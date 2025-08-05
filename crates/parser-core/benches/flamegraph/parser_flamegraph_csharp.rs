@@ -30,13 +30,12 @@ fn main() {
 
     let _definition_count = analysis_result.definitions.len();
     let _counts_by_type = analysis_result.count_definitions_by_type();
-    let _definitions_with_fqn = analysis_result.definitions_with_fqn();
+    let _all_definitions = analysis_result.all_definitions();
     let _definition_names = analysis_result.definition_names();
 
     println!(
-        "Completed - Found {} definitions, {} with FQN",
-        analysis_result.definitions.len(),
-        analysis_result.definitions_with_fqn().len()
+        "Completed - Found {} definitions (all have FQNs)",
+        analysis_result.definitions.len()
     );
 
     println!("Flamegraph benchmark completed!");

@@ -147,14 +147,15 @@ fn extract_definition_info(
     for extractor in &*DEFINITIONS_EXTRACTORS {
         if let Some(node) = (extractor.extractor)(env) {
             // Try to find FQN for this definition
-            let fqn = find_fqn_for_definition(match_item, kotlin_node_fqn_map);
-
-            return Some(KotlinDefinitionInfo::new(
-                extractor.definition_type,
-                (extractor.extract_name)(node),
-                fqn.cloned(),
-                match_item.match_info.range,
-            ));
+            if let Some(fqn) = find_fqn_for_definition(match_item, kotlin_node_fqn_map) {
+                return Some(KotlinDefinitionInfo::new(
+                    extractor.definition_type,
+                    (extractor.extract_name)(node),
+                    fqn.clone(),
+                    match_item.match_info.range,
+                ));
+            }
+            // If no FQN can be computed, skip this definition (don't index it)
         }
     }
 
@@ -209,11 +210,7 @@ mod tests {
 
         println!("Found {} definitions:", definitions.len());
         for def in &definitions {
-            let fqn_str = def
-                .fqn
-                .as_ref()
-                .map(kotlin_fqn_to_string)
-                .unwrap_or_else(|| "None".to_string());
+            let fqn_str = kotlin_fqn_to_string(&def.fqn);
             println!("  {:?}: {} -> {}", def.definition_type, def.name, fqn_str);
         }
 
@@ -239,9 +236,7 @@ mod tests {
             matching_defs
                 .iter()
                 .find(|d| {
-                    let actual_fqn = d.fqn.as_ref().unwrap_or_else(|| {
-                        panic!("Expected FQN for {expected_name}, but found None")
-                    });
+                    let actual_fqn = &d.fqn;
                     let actual_fqn_str = kotlin_fqn_to_string(actual_fqn);
                     actual_fqn_str == expected_fqn
                 })
