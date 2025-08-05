@@ -75,8 +75,8 @@ fn process_node<'a>(
         Borrowed("match_statement") => todo!(),
 
         // Import statements
-        Borrowed("import_statement") => todo!(),
-        Borrowed("import_from_statement") => todo!(),
+        Borrowed("import_statement") => process_import_statement(&node, symbol_table, imports_table),
+        Borrowed("import_from_statement") => process_import_from_statement(&node, symbol_table, imports_table),
         Borrowed("future_import_statement") => todo!(),
 
         // Assignments
@@ -426,6 +426,41 @@ fn process_while_loop<'a>(
         let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
         process_node(&block, &mut child_symbol_table, defs_table, imports_table);
     }
+}
+
+fn process_import_statement<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    for child in node.children() {
+        match child.kind() {
+            Borrowed("dotted_name") | Borrowed("aliased_import") => {
+                let range = node_to_range(&child);
+                if let Some(imported_symbol_info) = imports_table.get(&range) {
+                    if let Some(ref identifier) = imported_symbol_info.identifier {
+                        let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
+                        let key = SymbolChain::new(vec![SymbolChainElement::Symbol(Symbol::unresolved(name.clone()))]);
+                        let binding = Binding::new(
+                            Some(PythonTargetResolution::ImportedSymbol(imported_symbol_info.clone())),
+                            range,
+                            BindingType::Assignment,
+                        );
+                        symbol_table.add_binding(key, binding);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn process_import_from_statement<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    
 }
 
 fn process_deletion<'a>(
