@@ -3,7 +3,7 @@ use parser_core::{
     DefinitionLookup,
     csharp::analyzer::CSharpAnalyzer,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
-    rules::{RuleManager, run_rules},
+    rules::RuleManager,
 };
 use std::hint::black_box;
 
@@ -912,10 +912,9 @@ fn bench_different_complexity(c: &mut Criterion, code_samples: &Vec<(&str, &str)
                     let analyzer = CSharpAnalyzer::new();
                     (parser, rule_manager, analyzer)
                 },
-                |(parser, rule_manager, analyzer)| {
+                |(parser, _rule_manager, analyzer)| {
                     let parse_result = parser.parse(black_box(code), Some("test.cs")).unwrap();
-                    let matches = run_rules(&parse_result.ast, Some("test.cs"), &rule_manager);
-                    let analysis_result = analyzer.analyze(&matches, &parse_result).unwrap();
+                    let analysis_result = analyzer.analyze(&parse_result).unwrap();
 
                     black_box((
                         analysis_result.definitions.len(),
