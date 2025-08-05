@@ -105,7 +105,7 @@ pub fn resolve_references<'a>(
     let _spatial_index = ByteRangeSpatialIndex::new(symbols);
     let mut unresolved_references = vec![];
     let mut resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
-    let mut partially_resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
+    let partially_resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
 
     // Basic resolution phase
     while let Some(r) = all_references.pop() {

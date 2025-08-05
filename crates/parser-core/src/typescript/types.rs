@@ -250,6 +250,13 @@ pub enum TypeScriptReferenceMetadata {
     Call {
         /// Whether this is an async call (await expression)
         is_async: bool,
+
+        // is super call
+        is_super: bool,
+
+        // is this call
+        is_this: bool,
+
         /// Arguments passed to the call
         args: Vec<TypeScriptAnnotatedSymbol>,
     },
@@ -326,7 +333,7 @@ impl TypeScriptAnnotatedSymbol {
     }
 
     /// Create a method call symbol
-    pub fn method_call(symbol: String, range: Range, arg_count: usize, is_async: bool) -> Self {
+    pub fn method_call(symbol: String, range: Range, is_async: bool) -> Self {
         Self::new(
             symbol,
             range,
@@ -334,6 +341,8 @@ impl TypeScriptAnnotatedSymbol {
             None,
             Some(TypeScriptReferenceMetadata::Call {
                 is_async,
+                is_super: false,
+                is_this: false,
                 args: vec![],
             }),
         )
@@ -348,6 +357,8 @@ impl TypeScriptAnnotatedSymbol {
             None,
             Some(TypeScriptReferenceMetadata::Call {
                 is_async,
+                is_super: false,
+                is_this: false,
                 args: vec![],
             }),
         )
@@ -360,9 +371,7 @@ impl TypeScriptAnnotatedSymbol {
             range,
             TypeScriptSymbolType::ConstructorCall,
             None,
-            Some(TypeScriptReferenceMetadata::Constructor {
-                args: vec![],
-            }),
+            Some(TypeScriptReferenceMetadata::Constructor { args: vec![] }),
         )
     }
 }

@@ -1,9 +1,8 @@
+use crate::typescript::types::{TypeScriptReferenceMetadata, TypeScriptSymbolType};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
-use crate::typescript::types::{TypeScriptSymbolType, TypeScriptReferenceMetadata};
-
 
 pub struct ExpressionSymbolInfo {
     pub range: Range,
@@ -115,38 +114,33 @@ impl Expression {
         let func_node = node.field("function");
         if let Some(func_node) = func_node {
             let mut children: Vec<_> = func_node.children().collect();
-            if children.len() == 0 {
+            if children.is_empty() {
                 children.push(func_node);
             }
-            let children_len = children.len();
-            let last_child_idx = if children_len > 0 { children_len - 1 } else { 0 };
+            let last_child_idx = children.len() - 1;
             for (index, child) in children.into_iter().enumerate() {
                 if index == last_child_idx {
-                    let symbol_type = if results.len() == 0 {
+                    let symbol_type = if results.is_empty() {
                         TypeScriptSymbolType::Call
                     } else {
                         TypeScriptSymbolType::MethodCall
                     };
-                    results.push(
-                        ExpressionSymbolInfo {
-                            range: node_to_range(&child),
-                            name: child.text().to_string(),
-                            symbol_type: symbol_type,
-                            metadata: None,
-                        }
-                    );
+                    results.push(ExpressionSymbolInfo {
+                        range: node_to_range(&child),
+                        name: child.text().to_string(),
+                        symbol_type,
+                        metadata: None,
+                    });
                 } else {
                     if child.kind() != "member_expression" {
                         continue;
                     }
-                    results.push(
-                        ExpressionSymbolInfo {
-                            range: node_to_range(&child),
-                            name: child.text().to_string(),
-                            symbol_type: TypeScriptSymbolType::MethodCallSource,
-                            metadata: None,
-                        }
-                    );
+                    results.push(ExpressionSymbolInfo {
+                        range: node_to_range(&child),
+                        name: child.text().to_string(),
+                        symbol_type: TypeScriptSymbolType::MethodCallSource,
+                        metadata: None,
+                    });
                 }
             }
         }
@@ -156,7 +150,7 @@ impl Expression {
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
         match node.kind().as_ref() {
             "call_expression" => {
-                if !is_require_or_import_call(&node) {
+                if !is_require_or_import_call(node) {
                     let mut expression = Self::default();
                     expression.range = node_to_range(node);
                     expression.string = node.text().to_string();
@@ -284,7 +278,7 @@ mod tests {
     fn print_ast(ast: &AstGrep<StrDoc<SupportLang>>) {
         let mut stack = vec![ast.root()];
         while let Some(node) = stack.pop() {
-            println!("Node: {:?} {:?}",node.kind(), node.text());
+            println!("Node: {:?} {:?}", node.kind(), node.text());
             stack.extend(node.children());
         }
     }
@@ -298,15 +292,18 @@ mod tests {
     #[test]
     fn test_expression_modifiers() {
         let code = r#"
-        //await this.emailService.sendEmail(to, sanitizedSubject, sanitizedBody);
+        await this.emailService.sendEmail(to, sanitizedSubject, sanitizedBody);
         // let hi = await this.processor.loc.sendEmail(to, sanitizedSubject, sanitizedBody);
-        await super.superclass.postProcess(notification);
-        // foo();
+        // await super.superclass.postProcess(notification);
+        foo();
         "#;
         let expressions = get_expressions(code);
         for expression in expressions {
             for symbol in expression.symbols {
-                println!("Symbol type: {:?}, name: {:?}", symbol.symbol_type, symbol.name);
+                println!(
+                    "Symbol type: {:?}, name: {:?}",
+                    symbol.symbol_type, symbol.name
+                );
             }
         }
     }
