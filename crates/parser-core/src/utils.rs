@@ -71,6 +71,11 @@ impl Range {
     pub const fn byte_length(&self) -> usize {
         self.byte_offset.1.saturating_sub(self.byte_offset.0)
     }
+
+    /// Check if this range contains another range entirely
+    pub fn contains_range(&self, other: &Range) -> bool {
+        self.byte_offset.0 <= other.byte_offset.0 && other.byte_offset.1 <= self.byte_offset.1
+    }
 }
 
 pub fn compare_positions(p1: &Position, p2: &Position) -> std::cmp::Ordering {

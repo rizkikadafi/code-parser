@@ -7,6 +7,8 @@ use smallvec::SmallVec;
 
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
 use crate::fqn::FQNPart;
+use crate::imports::ImportedSymbolInfo;
+use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
 use crate::utils::Range;
 
 // FQN types
@@ -80,3 +82,50 @@ impl DefinitionTypeInfo for KotlinDefinitionType {
         }
     }
 }
+
+// Imports
+
+pub type KotlinImportedSymbolInfo = ImportedSymbolInfo<KotlinImportType, KotlinFqn>;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum KotlinImportType {
+    Import,
+    WildcardImport,
+    AliasedImport,
+}
+
+// Reference types
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum KotlinReferenceType {
+    MethodCall,
+    PropertyReference,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum KotlinExpressionPartType {
+    Identifier,
+    Property,
+    Index,
+    Call,
+}
+
+#[derive(Debug, Clone)]
+pub struct KotlinExpressionPart {
+    pub name: String,
+    pub part_type: KotlinExpressionPartType,
+    pub target: Option<KotlinReferenceTarget>,
+}
+
+#[derive(Debug, Clone)]
+pub struct KotlinExpression {
+    pub parts: Vec<KotlinExpressionPart>,
+}
+
+// The type of a resolved target. Either a definition, an imported symbol, or a partially resolved expression.
+pub type KotlinTargetResolution =
+    TargetResolution<KotlinDefinitionInfo, KotlinImportedSymbolInfo, KotlinExpression>;
+// The type of a reference target. Either a resolved target, an ambiguous target, or an unresolved target.
+pub type KotlinReferenceTarget = ReferenceTarget<KotlinTargetResolution>;
+// The type of a reference.
+pub type KotlinReferenceInfo = ReferenceInfo<KotlinTargetResolution, KotlinReferenceType>;

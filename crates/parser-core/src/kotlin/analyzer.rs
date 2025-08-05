@@ -3,8 +3,10 @@ use crate::{
     kotlin::{
         definitions::find_definitions,
         fqn::{build_fqn_and_node_indices, kotlin_fqn_to_string},
-        imports::{KotlinImportType, find_imports},
-        types::{KotlinDefinitionType, KotlinFqn},
+        imports::find_imports,
+        references::find_references,
+        symbols::build_symbol_table,
+        types::{KotlinDefinitionType, KotlinFqn, KotlinImportType},
     },
     rules::MatchWithNodes,
 };
@@ -21,6 +23,9 @@ impl KotlinAnalyzer {
         let node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
         let definitions = find_definitions(matches, &node_fqn_map);
         let imports = find_imports(matches);
+        let symbols = build_symbol_table(matches, &node_fqn_map, &definitions, &imports);
+
+        let references = find_references(matches, &symbols);
 
         Ok(KotlinAnalyzerResult::new(definitions, imports))
     }
@@ -216,22 +221,8 @@ mod tests {
         validate_definition_exists(&result, "logger", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "clock", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "validateAccess", KotlinDefinitionType::Function);
-        validate_definition_exists(&result, "body", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "revokeAccess", KotlinDefinitionType::Function);
-
-        validate_definition_exists_with_count(
-            &result,
-            "project",
-            KotlinDefinitionType::Property,
-            2,
-        );
-
-        validate_definition_exists_with_count(
-            &result,
-            "requestUrl",
-            KotlinDefinitionType::Property,
-            2,
-        );
+        validate_definition_exists(&result, "project", KotlinDefinitionType::Property);
 
         validate_definition_exists_with_count(
             &result,
@@ -248,8 +239,6 @@ mod tests {
 
         validate_definition_exists(&result, "printUrlAndPort", KotlinDefinitionType::Lambda);
         validate_definition_exists(&result, "main", KotlinDefinitionType::Function);
-        validate_definition_exists(&result, "url", KotlinDefinitionType::Property);
-        validate_definition_exists(&result, "port", KotlinDefinitionType::Property);
     }
 
     fn validate_import_exists(

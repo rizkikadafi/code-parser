@@ -3,8 +3,10 @@ package com.project.access;
 import java.annotation.AnnotationTarget
 import java.time.*
 import java.log as logger
+import java.util.Temporal
+import java.util.logging.CompanionLoggingExtension as LoggingExtension
 
-object Time {
+object Time : Temporal {
    val utcClock = Clock.systemUTC()
 }
 
@@ -18,7 +20,7 @@ data class Project(
    private val absolutePath: String,
    private val name: String
 ) {
-   companion object {
+   companion object : LoggingExtension {
        fun default(): Project = Project("~/", "default-project")
    }
 }

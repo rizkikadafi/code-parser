@@ -1,0 +1,78 @@
+id: kotlin-references
+language: Kotlin
+rule:
+  any:
+    - any:
+      - kind: call_expression
+        pattern: $REFERENCE
+
+      - kind: navigation_expression
+        pattern: $REFERENCE
+
+      - kind: indexing_expression
+        pattern: $REFERENCE
+
+      - kind: infix_expression
+        pattern: $REFERENCE
+
+      - kind: simple_identifier
+        not:
+          precedes:
+            kind: simple_identifier
+            inside: 
+              kind: value_argument
+            stopBy: 
+              kind: value_argument
+        pattern: $REFERENCE
+    
+      - kind: interpolated_identifier
+        pattern: $REFERENCE
+    
+      inside:
+        any: 
+          - kind: jump_expression
+          - kind: property_declaration
+          - kind: function_value_parameters
+          - kind: function_body
+          - kind: statements
+          - kind: prefix_expression
+          - kind: value_argument
+          - kind: multiplicative_expression
+          - kind: additive_expression
+          - kind: when_subject
+          - kind: when_condition
+          - kind: control_structure_body
+          - kind: postfix_expression
+          - kind: equality_expression
+          - kind: assignment
+          - kind: conjunction_expression
+          - kind: elvis_expression
+          - kind: indexing_suffix
+          - kind: check_expression
+          - kind: if_expression
+          - kind: for_statement
+          - kind: while_statement
+          - kind: do_while_statement
+          - kind: range_expression
+          - kind: comparison_expression
+          - kind: interpolated_expression
+          - kind: as_expression
+          - kind: source_file
+          - kind: string_literal
+          - kind: disjunction_expression
+          - kind: parenthesized_expression
+        
+    # This is a fallback rule for infix expressions.
+    # It is used to capture references to the argument of an infix expression.
+    # It is not used for the caller or the function.
+    - any:
+      - kind: simple_identifier
+      - kind: indexing_expression
+      - kind: navigation_expression
+      - kind: call_expression
+      - kind: parenthesized_expression
+      inside:
+        kind: infix_expression
+      nthChild: 
+        position: 3
+      pattern: $REFERENCE

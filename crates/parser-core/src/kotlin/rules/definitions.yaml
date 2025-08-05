@@ -10,6 +10,7 @@ rule:
         - has:
             kind: type_identifier
             pattern: $ENUM_DEF_NAME
+        pattern: $ENUM_DEF
 
     - all:
       - kind: class_declaration
@@ -18,6 +19,7 @@ rule:
             kind: type_identifier
             pattern: $INTERFACE_DEF_NAME
       regex: interface
+      pattern: $INTERFACE_DEF
 
     - all:
       - kind: class_declaration
@@ -30,6 +32,7 @@ rule:
               has:
                 kind: class_modifier
                 regex: annotation
+        pattern: $ANNOTATION_CLASS_DEF
 
     - all:
       - kind: class_declaration
@@ -42,6 +45,7 @@ rule:
               has:
                 kind: class_modifier
                 regex: value
+        pattern: $VALUE_CLASS_DEF
 
     - all:
       - kind: class_declaration
@@ -54,25 +58,28 @@ rule:
               has:
                 kind: class_modifier
                 regex: data
+        pattern: $DATA_CLASS_DEF
 
     - all: 
       - kind: class_declaration
         has:
           kind: type_identifier
-          pattern: $CLASS_DEF_NAME  
-      
+          pattern: $CLASS_DEF_NAME
+        pattern: $CLASS_DEF
+
     - all:
         - kind: object_declaration
           has:
             kind: type_identifier
             pattern: $OBJECT_DEF_NAME
+          pattern: $OBJECT_DEF
     
     - all:
         - kind: function_declaration
           has:
             kind: simple_identifier
             pattern: $FUNCTION_DEF_NAME
-
+          pattern: $FUNCTION_DEF
     - all:
         - kind: property_declaration
           all:
@@ -88,6 +95,7 @@ rule:
                     kind: callable_reference  
                 - has:
                     kind: lambda_literal
+          pattern: $LAMBDA_DEF
 
     - all:
         - kind: property_declaration
@@ -96,14 +104,10 @@ rule:
             has: 
               kind: simple_identifier
               pattern: $PROPERTY_DEF_NAME
-
-    - all:
-        - kind: variable_declaration
-          has:
-            kind: simple_identifier
-            pattern: $PROPERTY_DEF_NAME
-          inside: 
-            kind: multi_variable_declaration
+          not:
+            inside:
+              kind: statements
+          pattern: $PROPERTY_DEF
 
     - all:
         - kind: companion_object
@@ -122,12 +126,14 @@ rule:
                     kind: callable_reference  
                 - has:
                     kind: lambda_literal
+          pattern: $LAMBDA_DEF
 
     - all:
         - kind: class_parameter
           has:
             kind: simple_identifier
             pattern: $PROPERTY_DEF_NAME
+          pattern: $CLASS_PARAMETER_DEF
 
     - all:
         - kind: secondary_constructor
@@ -142,6 +148,7 @@ rule:
           has:
             kind: simple_identifier
             pattern: $ENUM_ENTRY_DEF_NAME
+          pattern: $ENUM_ENTRY_DEF
   not:
     # Ignore nodes that are inside a lambda that can't be called
     inside:
