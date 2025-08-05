@@ -78,16 +78,18 @@ impl Expression {
         let mut is_await = false;
         let mut is_super = false;
         let mut is_this = false;
-        // Check parent for await
-
-        let ancestors = node.ancestors().collect::<Vec<_>>();
-        for ancestor in ancestors {
-            println!("ancestor: {:?}, {:?}", ancestor.kind(), ancestor.text());
-        }
-
-        if let Some(parent) = node.parent() {
-            if parent.kind() == "await_expression" {
-                is_await = true;
+        
+        // Check ancestors for await
+        let mut current_node = Some(node.clone());
+        while let Some(node) = current_node {
+            if let Some(parent) = node.parent() {
+                if parent.kind() == "await_expression" {
+                    is_await = true;
+                    break;
+                }
+                current_node = Some(parent);
+            } else {
+                break;
             }
         }
 
@@ -122,12 +124,13 @@ impl Expression {
 
     pub fn resolve_symbols(&mut self, node: &Node<StrDoc<SupportLang>>) {
         let mut results = vec![];
-        self.collect_symbols_recursive(node, &mut results);
-        // TODO: assign metadata to the symbols
+        // Resolve modifiers once at the top level
+        let (is_await, is_super, is_this) = self.resolve_modifiers(node);
+        self.collect_symbols_recursive(node, &mut results, is_await, is_super, is_this, true);
         self.symbols = results;
     }
 
-    fn collect_symbols_recursive(&self, node: &Node<StrDoc<SupportLang>>, results: &mut Vec<ExpressionSymbolInfo>) {
+    fn collect_symbols_recursive(&self, node: &Node<StrDoc<SupportLang>>, results: &mut Vec<ExpressionSymbolInfo>, has_await: bool, has_super: bool, has_this: bool, is_first_call: bool) {
         let func_node = node.field("function");
         if let Some(func_node) = func_node {
             // Check if the function contains a call_expression (chained call)
@@ -137,13 +140,26 @@ impl Expression {
                 // Find the call_expression inside the member_expression and recurse
                 for child in func_node.children() {
                     if child.kind() == "call_expression" {
-                        self.collect_symbols_recursive(&child, results);
+                        // Pass is_first_call=true for the deeper call, false for this level
+                        self.collect_symbols_recursive(&child, results, has_await, has_super, has_this, true);
                         break;
                     }
                 }
                 
                 // After processing the deeper call, extract the method name and range for this level
-                if let Some((method_name, method_range, metadata)) = self.extract_chained_method_info(node) {
+                if let Some((method_name, method_range, mut metadata)) = self.extract_chained_method_info(node) {
+                    // Update metadata with correct modifiers - chained calls are not async
+                    if let TypeScriptReferenceMetadata::Call { 
+                        ref mut is_async, 
+                        ref mut is_super, 
+                        ref mut is_this, 
+                        .. 
+                    } = metadata {
+                        *is_async = false; // Chained calls are never async
+                        *is_super = has_super;
+                        *is_this = has_this;
+                    }
+                    
                     results.push(ExpressionSymbolInfo {
                         range: method_range,
                         name: method_name,
@@ -159,7 +175,6 @@ impl Expression {
                 }
                 let last_child_idx = children.len() - 1;
                 for (index, child) in children.into_iter().enumerate() {
-                    let (is_await, is_super, is_this) = self.resolve_modifiers(&child);
                     if index == last_child_idx {
                         let symbol_type = if results.is_empty() {
                             TypeScriptSymbolType::Call
@@ -170,9 +185,9 @@ impl Expression {
                         // Extract arguments for the base level call
                         let args = self.extract_call_arguments(node);
                         let metadata = TypeScriptReferenceMetadata::Call {
-                            is_async: is_await,
-                            is_super: is_super,
-                            is_this: is_this,
+                            is_async: has_await && is_first_call, // Only first call can be async
+                            is_super: has_super,
+                            is_this: has_this,
                             args,
                         };
                         results.push(ExpressionSymbolInfo {
@@ -189,7 +204,12 @@ impl Expression {
                             range: node_to_range(&child),
                             name: child.text().to_string(),
                             symbol_type: TypeScriptSymbolType::MethodCallSource,
-                            metadata: None,
+                            metadata: Some(TypeScriptReferenceMetadata::Call {
+                                is_async: has_await && is_first_call, // Only first call can be async
+                                is_super: has_super,
+                                is_this: has_this,
+                                args: vec![],
+                            }),
                         });
                     }
                 }
@@ -303,10 +323,6 @@ impl Expression {
 pub fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
     // Get the function being called (first child)
     if let Some(function_node) = node.children().next() {
-        // println!(
-        //         "is_require_or_import_call::Function node: {:?}",
-        //     function_node.text()
-        // );
         matches!(function_node.text().as_ref(), "require" | "import")
     } else {
         false
@@ -394,8 +410,6 @@ mod tests {
         while let Some(node) = stack.pop() {
             let expression = Expression::from_node(&node);
             if expression.valid() {
-                let node_text = node.text().to_string();
-                // println!("Node text: {:?}", node_text);
                 expressions.push(expression);
             }
             // Add children to stack in reverse order for left-to-right traversal
@@ -432,6 +446,7 @@ mod tests {
         await super.superclass.postProcess(notification);
         foo();
         foo().bar();
+        mycallsouce.baz();
         "#;
         let expressions = get_expressions(code);
         for expression in expressions {
