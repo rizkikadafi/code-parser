@@ -42,9 +42,10 @@ typedef struct CChunk {
   uintptr_t start_byte;
   uintptr_t end_byte;
   uintptr_t length;
+  uintptr_t start_line;
   struct CStringSlice content;
   struct CStringSlice file_path;
-  int32_t language;
+  struct CStringSlice language;
 } CChunk;
 
 typedef int (*CChunkYieldFunc)(const struct CChunk *item, const void *data);

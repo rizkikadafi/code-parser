@@ -1,3 +1,73 @@
+## [0.10.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.9.0...v0.10.0) (2025-08-05)
+
+### :sparkles: Features
+
+* **chunker:** add line number tracking to code chunks ([43863b8](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/43863b8dc6bc6b9c0ad8c2076d5beb574c2adc63)) by Vitali Tatarintev
+* **ruby:** add imports ([7a796e3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/7a796e35158b6e6a1b4ba7065c948cb9ecee7a67)) by Michael Angelo Rivera
+* **rust:** add definitions ([829c579](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/829c57985253751d51ddae7eb025a7673a80efe7)) by michaelangeloio
+* **rust:** add imports ([e316f4b](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/e316f4b62443fddb4df6b405eaef7714d778f12f)) by michaelangeloio
+* **rust:** add rust ast ([3675b8c](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/3675b8cf90321e013e2b9489eb1d3581ea8bb225)) by michaelangeloio
+* **rust:** add rust fqn and types ([13240d4](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/13240d48a1483c1b48a4b04fe4d2877893e67d23)) by michaelangeloio
+* **ts:** remove ast grep for ts definitions ([c38428f](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/c38428f537a085d512f8bea468aef032261a64ce)) by Michael Usachenko
+
+### :bug: Fixes
+
+* **chunker:** handle chunk size and parsing errors within the code chunker ([329c911](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/329c911da4d7d8872e9cbe72c849c244b7ec0784)) by Tian Gao
+* **parser:** make ast-grep rules optional ([b312bfd](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/b312bfd3c2975e11f578457aff35c6eea9243587)) by michaelangeloio
+* **test:** yaml rule loading ([e49ea55](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/e49ea552bb892592ccd96fb9164ff6c077af97d5)) by michaelangeloio
+
+### :zap: Refactor
+
+* **parser:** make FQN mandatory for all definitions ([5914029](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/5914029e1b3778263692764fbcb943279686d55b)) by Vitali Tatarintev
+* **ruby:** remove ast-grep ([4c24a04](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/4c24a0420fb57b347e9adfc6d56acd3b2213dc47)) by michaelangeloio
+* **ruby:** switch to node_range in fqn ([8dfd341](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/8dfd341a2fd0d6be68c47c321ffc882d80c12ed5)) by Michael Angelo Rivera
+* **rust:** remove ast-grep ([aa4819d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/aa4819d861b2f37259d842ed4e704ec8313b02f6)) by michaelangeloio
+
+### :repeat: Chore
+
+* add issue template ([3f826ce](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/3f826ce3da602466d2ffedd2d3c3e88fb3414bd6)) by michaelangeloio
+* add newlines mise task ([f1ef561](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/f1ef56125ce14568948996b15fb241fd71f1f242)) by michaelangeloio
+* **chunker:** add paths to embedded library binaries for CGO FFI ([0972ad2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/0972ad2789c56a7699540738b12bcb648cde7b64)) by James Fargher
+* **ci:** cleanup ci, move heavy builds to release ([70a9ce3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/70a9ce30d879c27ddb2c5d0320b6dd8df8ef0083)) by Bohdan Parkhomchuk
+* **ci:** move ci file sections according to the order ([9279f5e](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/9279f5e3339303c711c5594f7ada930e7ec18aaa)) by Bohdan Parkhomchuk
+* **ci:** remove clutter and repetitions in ci ([3ee92a5](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/3ee92a51abf48020e579b8b61fb1e00aa6e2a5c0)) by Bohdan Parkhomchuk
+* **ci:** xtasks add or edit comment ([5a2be99](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/5a2be99348715bfa92e4e8a7192c8dfe3ba12319)) by michaelangeloio
+* **deps:** update rust crate serde_json to v1.0.142 ([6871034](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/6871034df8ea4d069d88d6abe1696b643d97d1d9)) by GitLab Renovate Bot
+* **deps:** update rust crate tokio to v1.47.1 ([cac64cd](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/cac64cde6ec0e00d69aa0104eacc724e088d42c1)) by GitLab Renovate Bot
+* **deps:** update rust crate toml to v0.9.5 ([d929c6d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/d929c6db49442a42b73330a48bbbfc6d8bb34803)) by GitLab Renovate Bot
+* remove redundant cargo fmt from pre-commit hook ([76b15dc](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/76b15dc1ae64e63b4f847240c3399272e2efd54f)) by Jean-Gabriel Doyon
+
+## [0.9.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.8.3...v0.9.0) (2025-07-31)
+
+### :sparkles: Features
+
+* add Git LFS support for static library binaries ([90bbb6d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/90bbb6dfbf1ff484b205d3bec7df5cac086c5caf)) by Vitali Tatarintev
+* **chunker:** return language str instead of enum number literal from rust FFI ([653ce89](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/653ce89572d894a8261bf43546785d9a56b7aeeb)) by Tian Gao
+
+### :bug: Fixes
+
+* **ci:** remove target/ from cross-build artifacts to prevent 413 error ([f4264fa](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/f4264fa545f67ce4a7e76afac355d89c50394a03)) by Vitali Tatarintev
+
+### :zap: Refactor
+
+* **core:** replace match_info with range ([a1856a7](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/a1856a7fe0ed675013f3ec1755c23ef25746725d)) by michaelangeloio
+* move cbindgen to workspace dependencies ([644b3f2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/644b3f21e5c52257d5c232e90db2b75ff4e8ba96)) by Vitali Tatarintev
+
+### :fast_forward: Performance
+
+* **ts:** use smallvec for ts fqn resolution + unified types ([cf4c79e](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/cf4c79edef55b0c93e1181a60ac3577533a143b4)) by Michael Usachenko
+
+### :repeat: Chore
+
+* add fix all mise command ([e854144](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/e854144d0c03b130de180671f8013491fc212f8c)) by michaelangeloio
+* **ci:** add release optimization for size and perf ([9983258](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/998325821cf9ede274e7131fb651049c5fe54182)) by Bohdan Parkhomchuk
+* **deps:** add gitlab-xtasks verify-newlines ([c2ffc7d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/c2ffc7d9290b92214e4891946ac344b13eedb833)) by Michael Angelo Rivera
+* **deps:** update rust crate ast-grep-language to v0.39.2 ([06ec41b](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/06ec41b584221b7a26fb64db47776ec496003f00)) by GitLab Renovate Bot
+* **deps:** update rust crate tokio to v1.47.0 ([90cabf8](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/90cabf8b08115f41615f431a1e352778854e526f)) by GitLab Renovate Bot
+* **deps:** upgrade ast-grep ([6ff3555](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/6ff3555028de9c50466e766dc05fd4f613fb6db7)) by michaelangeloio
+* **docs:** add common mise commands ([200957d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/200957d392f6099e1adaaf6ed3d7bd1d2e19ffaa)) by michaelangeloio
+* **references:** made partial resolution of reference targets language-specific ([056c9a3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/056c9a31326df8d406abeb3d34a261aec836b066)) by Jonathan Shobrook
+
 ## [0.8.3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.8.2...v0.8.3) (2025-07-29)
 
 ### :bug: Fixes

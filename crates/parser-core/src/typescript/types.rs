@@ -1,44 +1,27 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
+use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 use crate::definitions::DefinitionInfo;
-use crate::fqn::{FQNPart, Fqn};
+use crate::fqn::FQNPart;
 use crate::imports::ImportTypeInfo;
 use crate::imports::ImportedSymbolInfo;
 use crate::utils::Range;
 
 // typescript/fqn.rs
 
+pub type TypeScriptFqnPart = FQNPart<TypeScriptDefinitionType>;
+pub type TypeScriptFqn = Arc<SmallVec<[TypeScriptFqnPart; 8]>>;
+
 pub type TypeScriptNodeFqnMap<'a> =
-    HashMap<Range, (Node<'a, StrDoc<SupportLang>>, Arc<Vec<FQNPart>>)>;
+    FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, TypeScriptFqn)>;
 
 // typescript/definitions.rs
-pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, Fqn<FQNPart>>;
-
-/// Type-safe constants for capture variable names used in JS rule definitions
-pub mod ts_definition_meta_vars {
-    pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
-    pub const CLASS_EXPR_NAME: &str = "CLASS_EXPR_NAME";
-    pub const CLASS_EXPR_BODY: &str = "CLASS_EXPR_BODY";
-    pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
-    pub const FUNCTION_DEF_NAME: &str = "FUNCTION_DEF_NAME";
-    pub const NAMED_ARROW_FUNC_DEF_NAME: &str = "NAMED_ARROW_FUNC_DEF_NAME";
-    pub const NAMED_ARROW_FUNC_BODY: &str = "NAMED_ARROW_FUNC_BODY";
-    pub const NAMED_FUNC_EXP_NAME: &str = "NAMED_FUNC_EXP_NAME";
-    pub const NAMED_FUNC_EXP_BODY: &str = "NAMED_FUNC_EXP_BODY";
-    pub const NAMED_GENERATOR_FUNC_DEF_NAME: &str = "NAMED_GENERATOR_FUNC_DEF_NAME";
-    pub const NAMED_GENERATOR_FUNC_BODY: &str = "NAMED_GENERATOR_FUNC_BODY";
-    pub const NAMED_CALL_EXP_NAME: &str = "NAMED_CALL_EXP_NAME";
-    pub const NAMED_CALL_EXP_BODY: &str = "NAMED_CALL_EXP_BODY";
-    pub const INTERFACE_DEF_NAME: &str = "INTERFACE_DEF_NAME";
-    pub const NAMESPACE_DEF_NAME: &str = "NAMESPACE_DEF_NAME";
-    pub const TYPE_DEF_NAME: &str = "TYPE_DEF_NAME";
-    pub const ENUM_DEF_NAME: &str = "ENUM_DEF_NAME";
-}
+pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, TypeScriptFqn>;
 
 /// Types of definitions that can be found in TS/JS code
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Copy)]
@@ -50,6 +33,7 @@ pub enum TypeScriptDefinitionType {
     NamedFunctionExpression,
     NamedArrowFunction,
     NamedGeneratorFunctionExpression,
+    NamedGeneratorFunctionDeclaration,
     NamedCallExpression,
     Interface,
     Namespace,
@@ -69,38 +53,14 @@ impl TypeScriptDefinitionType {
             TypeScriptDefinitionType::NamedGeneratorFunctionExpression => {
                 "NamedGeneratorFunctionExpression"
             }
+            TypeScriptDefinitionType::NamedGeneratorFunctionDeclaration => {
+                "NamedGeneratorFunctionDeclaration"
+            }
             TypeScriptDefinitionType::NamedCallExpression => "NamedCallExpression",
             TypeScriptDefinitionType::Interface => "Interface",
             TypeScriptDefinitionType::Namespace => "Namespace",
             TypeScriptDefinitionType::Type => "Type",
             TypeScriptDefinitionType::Enum => "Enum",
-        }
-    }
-
-    pub fn as_env_var(&self) -> &'static str {
-        match &self {
-            TypeScriptDefinitionType::Class => ts_definition_meta_vars::CLASS_DEF_NAME,
-            TypeScriptDefinitionType::NamedClassExpression => {
-                ts_definition_meta_vars::CLASS_EXPR_NAME
-            }
-            TypeScriptDefinitionType::Method => ts_definition_meta_vars::METHOD_DEF_NAME,
-            TypeScriptDefinitionType::Function => ts_definition_meta_vars::FUNCTION_DEF_NAME,
-            TypeScriptDefinitionType::NamedArrowFunction => {
-                ts_definition_meta_vars::NAMED_ARROW_FUNC_DEF_NAME
-            }
-            TypeScriptDefinitionType::NamedFunctionExpression => {
-                ts_definition_meta_vars::NAMED_FUNC_EXP_NAME
-            }
-            TypeScriptDefinitionType::NamedGeneratorFunctionExpression => {
-                ts_definition_meta_vars::NAMED_GENERATOR_FUNC_DEF_NAME
-            }
-            TypeScriptDefinitionType::NamedCallExpression => {
-                ts_definition_meta_vars::NAMED_CALL_EXP_NAME
-            }
-            TypeScriptDefinitionType::Interface => ts_definition_meta_vars::INTERFACE_DEF_NAME,
-            TypeScriptDefinitionType::Namespace => ts_definition_meta_vars::NAMESPACE_DEF_NAME,
-            TypeScriptDefinitionType::Type => ts_definition_meta_vars::TYPE_DEF_NAME,
-            TypeScriptDefinitionType::Enum => ts_definition_meta_vars::ENUM_DEF_NAME,
         }
     }
 
@@ -110,11 +70,13 @@ impl TypeScriptDefinitionType {
             "class_declaration" => Some(TypeScriptDefinitionType::Class),
             "method_definition" => Some(TypeScriptDefinitionType::Method),
             "function_declaration" => Some(TypeScriptDefinitionType::Function),
-            "generator_function_declaration" => Some(TypeScriptDefinitionType::Function),
             "arrow_function" => Some(TypeScriptDefinitionType::NamedArrowFunction),
             "function_expression" => Some(TypeScriptDefinitionType::NamedFunctionExpression),
             "generator_function" => {
                 Some(TypeScriptDefinitionType::NamedGeneratorFunctionExpression)
+            }
+            "generator_function_declaration" => {
+                Some(TypeScriptDefinitionType::NamedGeneratorFunctionDeclaration)
             }
             "call_expression" => Some(TypeScriptDefinitionType::NamedCallExpression),
             "interface_declaration" => Some(TypeScriptDefinitionType::Interface),
@@ -124,12 +86,32 @@ impl TypeScriptDefinitionType {
             _ => None,
         }
     }
+
+    pub fn to_node_kind(&self) -> &str {
+        match self {
+            TypeScriptDefinitionType::Class => "class",
+            TypeScriptDefinitionType::NamedClassExpression => "class",
+            TypeScriptDefinitionType::Method => "method_definition",
+            TypeScriptDefinitionType::Function => "function_declaration",
+            TypeScriptDefinitionType::NamedArrowFunction => "arrow_function",
+            TypeScriptDefinitionType::NamedFunctionExpression => "function_expression",
+            TypeScriptDefinitionType::NamedGeneratorFunctionExpression => "generator_function",
+            TypeScriptDefinitionType::NamedGeneratorFunctionDeclaration => {
+                "generator_function_declaration"
+            }
+            TypeScriptDefinitionType::NamedCallExpression => "call_expression",
+            TypeScriptDefinitionType::Interface => "interface_declaration",
+            TypeScriptDefinitionType::Namespace => "internal_module",
+            TypeScriptDefinitionType::Type => "type_alias_declaration",
+            TypeScriptDefinitionType::Enum => "enum_declaration",
+        }
+    }
 }
 
 // Import types
 
 /// Represents a TypeScript/JS import found in the code
-pub type TypeScriptImportedSymbolInfo = ImportedSymbolInfo<TypeScriptImportType, Fqn<FQNPart>>;
+pub type TypeScriptImportedSymbolInfo = ImportedSymbolInfo<TypeScriptImportType, TypeScriptFqn>;
 
 /// Types of imported symbols that can be found in TypeScript/JavaScript code
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

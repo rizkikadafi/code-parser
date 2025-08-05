@@ -21,9 +21,10 @@ pub struct CChunk {
     pub start_byte: usize,
     pub end_byte: usize,
     pub length: usize,           // Calculated as end_byte - start_byte
+    pub start_line: usize,       // Line number where chunk starts (1-indexed)
     pub content: CStringSlice,   // Points directly into source code
     pub file_path: CStringSlice, // Points directly into file_path input
-    pub language: i32,           // -1 for None, or enum value
+    pub language: CStringSlice,
 }
 
 #[repr(C)]
@@ -272,16 +273,12 @@ pub unsafe extern "C" fn chunker_enumerate_chunks(
         let chunk_array = &mut *(chunks as *mut Vec<Chunk>);
 
         for chunk in chunk_array {
-            let language_id = match &chunk.language {
-                Some(lang) => *lang as i32,
-                None => -1,
-            };
-
             let result = yield_fn(
                 &CChunk {
                     start_byte: chunk.start_byte,
                     end_byte: chunk.end_byte,
                     length: chunk.end_byte - chunk.start_byte,
+                    start_line: chunk.start_line,
                     content: CStringSlice {
                         ptr: chunk.content.as_ptr() as *const c_char,
                         len: chunk.content.len(),
@@ -290,7 +287,10 @@ pub unsafe extern "C" fn chunker_enumerate_chunks(
                         ptr: chunk.file_path.as_ptr() as *const c_char,
                         len: chunk.file_path.len(),
                     },
-                    language: language_id,
+                    language: CStringSlice {
+                        ptr: chunk.language.as_ptr() as *const c_char,
+                        len: chunk.language.len(),
+                    },
                 },
                 data,
             );

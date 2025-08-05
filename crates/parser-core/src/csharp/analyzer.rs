@@ -48,17 +48,6 @@ mod tests {
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
 
-        // Ensure all definitions have an FQN.
-        let definitions_without_fqn: Vec<_> = result
-            .definitions
-            .iter()
-            .filter(|d| d.fqn.is_none())
-            .collect();
-        assert!(
-            definitions_without_fqn.is_empty(),
-            "Found definitions without FQN: {definitions_without_fqn:?}"
-        );
-
         println!(
             "ComprehensiveCSharp.cs analyzer counts: {:?}",
             result.count_definitions_by_type()
@@ -301,17 +290,6 @@ mod tests {
 
         let result = analyzer.analyze(&matches, &parse_result).unwrap();
 
-        // Test that all definitions have an FQN, which is critical for references.
-        let definitions_without_fqn: Vec<_> = result
-            .definitions
-            .iter()
-            .filter(|d| d.fqn.is_none())
-            .collect();
-        assert!(
-            definitions_without_fqn.is_empty(),
-            "Found definitions without FQN: {definitions_without_fqn:?}"
-        );
-
         // Test that we can filter definitions by type and they're not empty
         for definition_type in [
             CSharpDefinitionType::Class,
@@ -379,12 +357,5 @@ mod tests {
             expected_type,
             defs.iter().map(|d| d.definition_type).collect::<Vec<_>>()
         );
-
-        for def in matching_defs {
-            assert!(
-                def.fqn.is_some(),
-                "Definition '{name}' ({expected_type:?}) should have an FQN but doesn't: {def:?}"
-            );
-        }
     }
 }
