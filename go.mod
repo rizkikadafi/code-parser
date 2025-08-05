@@ -1,4 +1,4 @@
-module gitlab.com/gitlab-org/rust/gitlab-code-parser/bindings/go
+module gitlab.com/gitlab-org/rust/gitlab-code-parser
 
 go 1.24.0
 
