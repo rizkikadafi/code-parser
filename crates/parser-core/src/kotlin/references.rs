@@ -1,6 +1,5 @@
 use crate::{
     kotlin::{
-        fqn::find_kotlin_fqn_for_node,
         kotlin_ast::KotlinMatchKind,
         symbols_table::{
             scope::Scope,
@@ -8,8 +7,7 @@ use crate::{
             types::{KotlinSymbol, KotlinSymbolData, KotlinSymbolOrigin},
         },
         types::{
-            KotlinExpression, KotlinExpressionPart, KotlinExpressionPartType, KotlinFqn,
-            KotlinNodeFqnMap, KotlinReferenceInfo, KotlinReferenceTarget, KotlinReferenceType,
+            KotlinExpression, KotlinExpressionPart, KotlinExpressionPartType, KotlinReferenceInfo, KotlinReferenceTarget, KotlinReferenceType,
             KotlinTargetResolution,
         },
     },
@@ -25,7 +23,6 @@ type ExpressionSegment = (String, KotlinExpressionPartType);
 
 pub fn find_references(
     matches: &[MatchWithNodes],
-    node_fqn_map: &KotlinNodeFqnMap,
     symbols: &KotlinSymbolTable,
 ) -> Vec<KotlinReferenceInfo> {
     let mut references = Vec::new();
@@ -37,19 +34,14 @@ pub fn find_references(
             continue;
         }
 
-        let extracted_references =
-            extract_reference_info(&match_item.raw_node, node_fqn_map, symbols);
+        let extracted_references = extract_reference_info(&match_item.raw_node, symbols);
         references.extend(extracted_references);
     }
 
     references
 }
 
-fn extract_reference_info(
-    node: &AstNode,
-    node_fqn_map: &KotlinNodeFqnMap,
-    symbols: &KotlinSymbolTable,
-) -> Vec<KotlinReferenceInfo> {
+fn extract_reference_info(node: &AstNode, symbols: &KotlinSymbolTable) -> Vec<KotlinReferenceInfo> {
     let mut reference_path = Vec::new();
     collect_call_segments(node, &mut reference_path);
 
@@ -58,7 +50,7 @@ fn extract_reference_info(
     }
 
     let mut references = Vec::new();
-    let closest_scope = get_closest_scope(node, node_fqn_map);
+    let closest_scope = get_closest_scope(node, symbols);
 
     // For method chaining, create individual r{eferences for each call in the chain
     for i in 0..reference_path.len() {
@@ -90,14 +82,14 @@ fn extract_reference_info(
 
 fn resolve_reference_target(
     reference_path: &[ExpressionSegment],
-    closest_scope: Option<KotlinFqn>,
+    closest_scope: Option<Scope>,
     symbols: &KotlinSymbolTable,
 ) -> KotlinReferenceTarget {
     if reference_path.is_empty() {
         return ReferenceTarget::Unresolved();
     }
 
-    let mut current_scope = Scope::from(closest_scope);
+    let mut current_scope = closest_scope.unwrap_or_else(|| Scope::Root);
     let mut resolved_segments = Vec::new();
 
     for segment in reference_path {
@@ -384,8 +376,8 @@ fn resolve_symbol<'a>(
     }
 
     // Check parent scope after checking the extension types or super types (lexical)
-    if let Some(parent_scope) = current_scope.parent() {
-        return resolve_symbol(segment, &parent_scope, symbols, found_symbols);
+    if let Some(parent_scope) = symbols.get_scope_parent(current_scope) {
+        return resolve_symbol(segment, parent_scope, symbols, found_symbols);
     }
 
     false
@@ -612,49 +604,33 @@ fn collect_from_children(node: &AstNode, segments: &mut Vec<ExpressionSegment>) 
 }
 
 // Helper function to get the closest scope to a node
-fn get_closest_scope(raw_node: &AstNode, node_fqn_map: &KotlinNodeFqnMap) -> Option<KotlinFqn> {
-    let mut current_node = Some(raw_node.clone());
+fn get_closest_scope(raw_node: &AstNode, symbols: &KotlinSymbolTable) -> Option<Scope> {
+    let scope_node = raw_node.clone();
 
-    while let Some(node) = current_node {
-        let mut scope_node = node;
+    // if scope_node.kind() == "getter" {
+    //     println!("Looking up scope for getter: {:?}", scope_node.kind());
+    //     if let Some(previous_node) = scope_node.prev() {
+    //         if previous_node.kind() == "property_declaration" {
+    //             scope_node = previous_node;
+    //         }
+    //     }
+    // }
 
-        // Getters and setters are special cases, we need to find the property declaration they belong to.
-        if scope_node.kind() == "getter" {
-            if let Some(next_node) = scope_node.prev() {
-                if next_node.kind() == "property_declaration" {
-                    scope_node = next_node;
-                }
-            }
-        }
+    // if scope_node.kind() == "setter" {
+    //     println!("Looking up scope for setter: {:?}", scope_node.kind());
+    //     if let Some(previous_node) = scope_node.prev() {
+    //         if previous_node.kind() == "property_declaration" {
+    //             scope_node = previous_node;
+    //         } else if previous_node.kind() == "getter" {
+    //             // If the previous node is a getter, we need to go up to the property declaration.
+    //             scope_node = scope_node.prev().unwrap();
+    //         }
+    //     }
+    // }
 
-        if scope_node.kind() == "setter" {
-            if let Some(next_node) = scope_node.prev() {
-                if next_node.kind() == "property_declaration" {
-                    scope_node = next_node;
-                } else if next_node.kind() == "getter" {
-                    scope_node = scope_node.prev().unwrap();
-                }
-            }
-        }
-
-        if scope_node.kind() == "class_declaration"
-            || scope_node.kind() == "object_declaration"
-            || scope_node.kind() == "function_declaration"
-            || scope_node.kind() == "property_declaration"
-            || scope_node.kind() == "companion_object_declaration"
-        {
-            let range = node_to_range(&scope_node);
-            let fqn = find_kotlin_fqn_for_node(range, node_fqn_map);
-
-            if fqn.is_some() {
-                return fqn;
-            }
-        }
-
-        current_node = scope_node.parent();
-    }
-
-    None
+    println!("Looking up scope for node: {:?}", scope_node.kind());
+    let range = node_to_range(&scope_node);
+    symbols.find_scope_by_range(range.byte_offset.0, range.byte_offset.1)
 }
 
 /// Pretty prints references in a clean, human-readable format
@@ -877,7 +853,7 @@ mod tests {
             &imports,
         );
 
-        find_references(&matches, &kotlin_node_fqn_map, &symbols)
+        find_references(&matches, &symbols)
     }
 
     #[test]
@@ -1596,8 +1572,6 @@ mod tests {
         "#,
         );
 
-        pretty_print_references(&references);
-
         let user_references: Vec<_> = references.iter().filter(|r| r.name == "User").collect();
         assert_eq!(user_references.len(), 3);
         for user_ref in user_references {
@@ -1782,6 +1756,8 @@ mod tests {
         "#;
 
         let references = resolve_references_for_code(kotlin_code);
+
+        pretty_print_references(&references);
 
         let database_type = find_single_reference_by_name(&references, "databaseType");
         assert_eq!(

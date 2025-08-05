@@ -25,7 +25,7 @@ impl KotlinAnalyzer {
         let imports = find_imports(matches);
         let symbols = build_symbol_table(matches, &node_fqn_map, &definitions, &imports);
 
-        let references = find_references(matches, &node_fqn_map, &symbols);
+        let references = find_references(matches, &symbols);
 
         Ok(KotlinAnalyzerResult::new(definitions, imports))
     }

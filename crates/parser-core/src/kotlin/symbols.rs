@@ -277,7 +277,9 @@ fn extract_when_expression(
     }
 
     for when_branch in get_nodes_by_kind(node, "when_entry") {
-        explore_control_structure_body(database, &when_branch, fqn);
+        if let Some(when_branch_body) = get_node_by_kind(&when_branch, "control_structure_body") {
+            explore_control_structure_body(database, &when_branch_body, fqn);
+        }
     }
 }
 

@@ -27,6 +27,8 @@ mod node_types {
     pub const LAMBDA_LITERAL: &str = "lambda_literal";
     pub const CALLABLE_REFERENCE: &str = "callable_reference";
     pub const ANONYMOUS_FUNCTION: &str = "anonymous_function";
+    pub const GETTER: &str = "getter";
+    pub const SETTER: &str = "setter";
 }
 
 const LAMBDA_TYPES: &[&str] = &[
@@ -137,17 +139,47 @@ fn process_property_declaration_node<'a>(
         );
     }
 
-    process_simple_node(
-        node,
-        &format!(
-            "{}, {}",
-            node_types::VARIABLE_DECLARATION,
-            node_types::SIMPLE_IDENTIFIER
-        ),
+    let identifier_node = get_child_by_kind(node.clone(), node_types::SIMPLE_IDENTIFIER).unwrap();
+
+    let mut node_range = node_to_range(&node);
+
+    if let Some(next_node) = node.next() {
+        if next_node.kind() == node_types::GETTER {
+            let getter_node_range = node_to_range(&next_node);
+            node_range.byte_offset.0 =
+                std::cmp::min(node_range.byte_offset.0, getter_node_range.byte_offset.0);
+            node_range.byte_offset.1 =
+                std::cmp::max(node_range.byte_offset.1, getter_node_range.byte_offset.1);
+
+            if let Some(setter_node) = next_node.next() {
+                if setter_node.kind() == node_types::SETTER {
+                    let setter_node_range = node_to_range(&setter_node);
+                    node_range.byte_offset.0 =
+                        std::cmp::min(node_range.byte_offset.0, setter_node_range.byte_offset.0);
+                    node_range.byte_offset.1 =
+                        std::cmp::max(node_range.byte_offset.1, setter_node_range.byte_offset.1);
+                }
+            }
+        }
+
+        if next_node.kind() == node_types::SETTER {
+            let setter_node_range = node_to_range(&next_node);
+            node_range.byte_offset.0 =
+                std::cmp::min(node_range.byte_offset.0, setter_node_range.byte_offset.0);
+            node_range.byte_offset.1 =
+                std::cmp::max(node_range.byte_offset.1, setter_node_range.byte_offset.1);
+        }
+    }
+
+    let mut fqn_parts = current_scope.clone();
+    let fqn_part = KotlinFqnPart::new(
         KotlinFqnPartType::Property,
-        current_scope,
-        node_fqn_map,
+        identifier_node.text().to_string(),
+        node_range,
     );
+
+    fqn_parts.push(fqn_part.clone());
+    node_fqn_map.insert(node_range, (node, Arc::new(fqn_parts)));
 
     None
 }
