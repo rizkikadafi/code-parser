@@ -11,11 +11,12 @@ use crate::{
             types::{KotlinSymbol, KotlinSymbolId, UNKNOWN_SYMBOL},
         },
         types::{
-            KotlinDefinitionInfo, KotlinFqn, KotlinImportType, KotlinImportedSymbolInfo,
+            KotlinDefinitionInfo, KotlinImportType, KotlinImportedSymbolInfo,
             KotlinNodeFqnMap,
         },
     },
     rules::MatchWithNodes,
+    utils::node_to_range,
 };
 
 // Symbol resolution specific methods.
@@ -79,15 +80,19 @@ fn extract_symbols(
         return;
     }
 
-    let fqn = fqn.as_ref().unwrap();
+    let scope = Scope::from(fqn.as_ref().unwrap().clone());
     match match_item.raw_node.kind().to_string().as_str() {
-        "class_declaration" => extract_class_declaration(database, &match_item.raw_node, fqn),
-        "function_declaration" => extract_function_declaration(database, &match_item.raw_node, fqn),
-        "property_declaration" => extract_property_declaration(database, &match_item.raw_node, fqn),
-        "class_parameter" => extract_class_parameter(database, &match_item.raw_node, fqn),
-        "object_declaration" => extract_object_declaration(database, &match_item.raw_node, fqn),
+        "class_declaration" => extract_class_declaration(database, &match_item.raw_node, &scope),
+        "function_declaration" => {
+            extract_function_declaration(database, &match_item.raw_node, &scope)
+        }
+        "property_declaration" => {
+            extract_property_declaration(database, &match_item.raw_node, &scope)
+        }
+        "class_parameter" => extract_class_parameter(database, &match_item.raw_node, &scope),
+        "object_declaration" => extract_object_declaration(database, &match_item.raw_node, &scope),
         "companion_object" => {
-            extract_companion_object_declaration(database, &match_item.raw_node, fqn)
+            extract_companion_object_declaration(database, &match_item.raw_node, &scope)
         }
         _ => (),
     }
@@ -96,7 +101,7 @@ fn extract_symbols(
 fn extract_class_declaration(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
+    scope: &Scope,
 ) {
     let class_name = match get_node_by_kind(node, "type_identifier") {
         Some(node) => node.text(),
@@ -138,7 +143,7 @@ fn extract_class_declaration(
         }
     }
 
-    if let Some(class_symbol) = database.lookup_mut(&class_name, &Scope::from(fqn)) {
+    if let Some(class_symbol) = database.lookup_mut(&class_name, scope) {
         class_symbol.add_super_types(resolved_super_types);
     }
 }
@@ -146,7 +151,7 @@ fn extract_class_declaration(
 fn extract_function_declaration(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
+    scope: &Scope,
 ) {
     let raw_node = &node;
 
@@ -160,21 +165,17 @@ fn extract_function_declaration(
 
     // Resolved extension type
     let extension_type = match extension_type {
-        Some(type_name) => database
-            .lookup(&type_name, &Scope::from(fqn))
-            .map(|symbol| symbol.id),
+        Some(type_name) => database.lookup(&type_name, scope).map(|symbol| symbol.id),
         None => None,
     };
 
     // Resolved return type
     let return_type = match return_type {
-        Some(type_name) => database
-            .lookup(&type_name, &Scope::from(fqn))
-            .map(|symbol| symbol.id),
+        Some(type_name) => database.lookup(&type_name, scope).map(|symbol| symbol.id),
         None => None,
     };
 
-    let function_symbol = database.lookup_mut(&function_name, &Scope::from(fqn));
+    let function_symbol = database.lookup_mut(&function_name, scope);
     if let Some(function_symbol) = function_symbol {
         if let Some(extension_type) = extension_type {
             function_symbol.add_extension_of(extension_type);
@@ -200,21 +201,20 @@ fn extract_function_declaration(
         let parameter_type = extract_type_from_child(&parameter);
         let resolve_parameter_type = match parameter_type {
             Some(type_name) => database
-                .lookup(&type_name, &Scope::from(fqn))
+                .lookup(&type_name, scope)
                 .map(|symbol| symbol.id)
                 .unwrap_or_else(|| database.new_unresolved(type_name.clone())),
             None => UNKNOWN_SYMBOL.id,
         };
 
         let parameter_symbol = KotlinSymbol::parameter(parameter_name, resolve_parameter_type);
-        let scope = Scope::from(Some(fqn.clone()));
-        database.add_symbol(&scope, parameter_symbol);
+        database.add_symbol(scope, parameter_symbol);
     }
 
     // Extract local properties
     if let Some(function_body) = get_node_by_kind(raw_node, "function_body") {
         if let Some(statements) = get_node_by_kind(&function_body, "statements") {
-            extract_statements(database, &statements, fqn);
+            extract_statements(database, &statements, scope);
         }
     }
 }
@@ -222,47 +222,46 @@ fn extract_function_declaration(
 fn explore_control_structure_body(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
 ) {
     if let Some(statements) = get_node_by_kind(node, "statements") {
-        extract_statements(database, &statements, fqn);
+        let node_range = node_to_range(node);
+        let block_scope =
+            database.create_block_scope(node_range.byte_offset.0, node_range.byte_offset.1);
+
+        extract_statements(database, &statements, &block_scope);
     }
 }
 
 fn extract_statements(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
+    scope: &Scope,
 ) {
     for statement in node.children() {
         match statement.kind().as_ref() {
-            "property_declaration" => extract_property_declaration(database, &statement, fqn),
-            "variable_declaration" => extract_variable_declaration(database, &statement, fqn),
-            "when_expression" => extract_when_expression(database, &statement, fqn),
-            "for_statement" => extract_for_statement(database, &statement, fqn),
-            "while_statement" => extract_while_statement(database, &statement, fqn),
-            "do_while_statement" => extract_do_while_statement(database, &statement, fqn),
-            "try_expression" => extract_try_expression(database, &statement, fqn),
-            "if_expression" => extract_if_expression(database, &statement, fqn),
+            "property_declaration" => extract_property_declaration(database, &statement, scope),
+            "variable_declaration" => extract_variable_declaration(database, &statement, scope),
+            "when_expression" => extract_when_expression(database, &statement, scope),
+            "for_statement" => extract_for_statement(database, &statement, scope),
+            "while_statement" => extract_while_statement(database, &statement),
+            "do_while_statement" => extract_do_while_statement(database, &statement),
+            "try_expression" => extract_try_expression(database, &statement),
+            "if_expression" => extract_if_expression(database, &statement),
             _ => (),
         }
     }
 }
 
-fn extract_if_expression(
-    database: &mut KotlinSymbolTable,
-    node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
-) {
+fn extract_if_expression(database: &mut KotlinSymbolTable, node: &Node<StrDoc<SupportLang>>) {
     for if_body in get_nodes_by_kind(node, "control_structure_body") {
-        explore_control_structure_body(database, &if_body, fqn);
+        explore_control_structure_body(database, &if_body);
     }
 }
 
 fn extract_when_expression(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
+    scope: &Scope,
 ) {
     let when_subject = match get_node_by_kind(node, "when_subject") {
         Some(when_subject) => when_subject,
@@ -271,12 +270,12 @@ fn extract_when_expression(
 
     // Check variable declaration
     if let Some(var_decl) = get_node_by_kind(&when_subject, "variable_declaration") {
-        extract_variable_declaration(database, &var_decl, fqn);
+        extract_variable_declaration(database, &var_decl, scope);
     }
 
     for when_branch in get_nodes_by_kind(node, "when_entry") {
         if let Some(when_branch_body) = get_node_by_kind(&when_branch, "control_structure_body") {
-            explore_control_structure_body(database, &when_branch_body, fqn);
+            explore_control_structure_body(database, &when_branch_body);
         }
     }
 }
@@ -284,56 +283,56 @@ fn extract_when_expression(
 fn extract_for_statement(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
+    scope: &Scope,
 ) {
     match get_node_by_kind(node, "variable_declaration") {
-        Some(variable_node) => extract_variable_declaration(database, &variable_node, fqn),
+        Some(variable_node) => extract_variable_declaration(database, &variable_node, scope),
         None => return,
     };
 
     if let Some(for_body) = get_node_by_kind(node, "control_structure_body") {
-        explore_control_structure_body(database, &for_body, fqn);
+        explore_control_structure_body(database, &for_body);
     }
 }
 
-fn extract_while_statement(
-    database: &mut KotlinSymbolTable,
-    node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
-) {
+fn extract_while_statement(database: &mut KotlinSymbolTable, node: &Node<StrDoc<SupportLang>>) {
     if let Some(while_body) = get_node_by_kind(node, "control_structure_body") {
-        explore_control_structure_body(database, &while_body, fqn);
+        explore_control_structure_body(database, &while_body);
     }
 }
 
-fn extract_do_while_statement(
-    database: &mut KotlinSymbolTable,
-    node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
-) {
+fn extract_do_while_statement(database: &mut KotlinSymbolTable, node: &Node<StrDoc<SupportLang>>) {
     if let Some(do_body) = get_node_by_kind(node, "control_structure_body") {
-        explore_control_structure_body(database, &do_body, fqn);
+        explore_control_structure_body(database, &do_body);
     }
 }
 
-fn extract_try_expression(
-    database: &mut KotlinSymbolTable,
-    node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
-) {
+fn extract_try_expression(database: &mut KotlinSymbolTable, node: &Node<StrDoc<SupportLang>>) {
     if let Some(try_body) = get_node_by_kind(node, "statements") {
-        extract_statements(database, &try_body, fqn);
+        let node_range = node_to_range(&try_body);
+        let block_scope =
+            database.create_block_scope(node_range.byte_offset.0, node_range.byte_offset.1);
+
+        extract_statements(database, &try_body, &block_scope);
     }
 
     for catch_block in get_nodes_by_kind(node, "catch_block") {
         if let Some(catch_body) = get_node_by_kind(&catch_block, "statements") {
-            extract_statements(database, &catch_body, fqn);
+            let node_range = node_to_range(&catch_body);
+            let block_scope =
+                database.create_block_scope(node_range.byte_offset.0, node_range.byte_offset.1);
+
+            extract_statements(database, &catch_body, &block_scope);
         }
     }
 
     if let Some(finally_block) = get_node_by_kind(node, "finally_block") {
         if let Some(finally_body) = get_node_by_kind(&finally_block, "statements") {
-            extract_statements(database, &finally_body, fqn);
+            let node_range = node_to_range(&finally_body);
+            let block_scope =
+                database.create_block_scope(node_range.byte_offset.0, node_range.byte_offset.1);
+
+            extract_statements(database, &finally_body, &block_scope);
         }
     }
 }
@@ -368,7 +367,7 @@ fn extract_function_extension_and_return_types(
 fn extract_property_declaration(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
+    scope: &Scope,
 ) {
     let variable_declaration = match get_node_by_kind(node, "variable_declaration") {
         Some(node) => node,
@@ -385,7 +384,7 @@ fn extract_property_declaration(
 
     let extension_type = match extension_type {
         Some(type_name) => database
-            .lookup(&type_name, &Scope::from(fqn))
+            .lookup(&type_name, scope)
             .map(|symbol| symbol.id)
             .or(Some(database.new_unresolved(type_name.clone()))),
         None => None,
@@ -393,13 +392,13 @@ fn extract_property_declaration(
 
     let property_type = match property_type {
         Some(type_name) => database
-            .lookup(&type_name, &Scope::from(fqn))
+            .lookup(&type_name, scope)
             .map(|symbol| symbol.id)
             .unwrap_or(database.new_unresolved(type_name.clone())),
         None => UNKNOWN_SYMBOL.id,
     };
 
-    let property_symbol = database.lookup_mut(&property_name, &Scope::from(fqn));
+    let property_symbol = database.lookup_mut(&property_name, scope);
     if let Some(property_symbol) = property_symbol {
         if let Some(extension_type) = extension_type {
             property_symbol.add_extension_of(extension_type);
@@ -409,14 +408,14 @@ fn extract_property_declaration(
     } else {
         let property_symbol =
             KotlinSymbol::local_property(property_name, property_type, extension_type);
-        database.add_symbol(&Scope::from(fqn), property_symbol);
+        database.add_symbol(scope, property_symbol);
     }
 }
 
 fn extract_variable_declaration(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
+    scope: &Scope,
 ) {
     let raw_node = &node;
 
@@ -428,25 +427,25 @@ fn extract_variable_declaration(
     let return_type = extract_type_from_child(raw_node);
     let return_type = match return_type {
         Some(type_name) => database
-            .lookup(&type_name, &Scope::from(fqn))
+            .lookup(&type_name, scope)
             .map(|symbol| symbol.id)
             .unwrap_or(database.new_unresolved(type_name.clone())),
         None => UNKNOWN_SYMBOL.id,
     };
 
-    let property_symbol = database.lookup_mut(&property_name, &Scope::from(fqn));
+    let property_symbol = database.lookup_mut(&property_name, scope);
     if let Some(property_symbol) = property_symbol {
         property_symbol.add_return_type(return_type);
     } else {
         let property_symbol = KotlinSymbol::local_property(property_name, return_type, None);
-        database.add_symbol(&Scope::from(fqn), property_symbol);
+        database.add_symbol(scope, property_symbol);
     }
 }
 
 fn extract_class_parameter(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
+    scope: &Scope,
 ) {
     let parameter_name = match get_node_by_kind(node, "simple_identifier") {
         Some(node) => node.text().to_string(),
@@ -457,13 +456,13 @@ fn extract_class_parameter(
 
     let parameter_type = match parameter_type {
         Some(type_name) => database
-            .lookup(&type_name, &Scope::from(fqn))
+            .lookup(&type_name, scope)
             .map(|symbol| symbol.id)
             .unwrap_or(database.new_unresolved(type_name.clone())),
         None => UNKNOWN_SYMBOL.id,
     };
 
-    let parameter_symbol = database.lookup_mut(&parameter_name, &Scope::from(fqn));
+    let parameter_symbol = database.lookup_mut(&parameter_name, scope);
     if let Some(parameter_symbol) = parameter_symbol {
         parameter_symbol.add_type_ref(parameter_type);
     }
@@ -472,7 +471,7 @@ fn extract_class_parameter(
 fn extract_object_declaration(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
+    scope: &Scope,
 ) {
     let class_name = match get_node_by_kind(node, "type_identifier") {
         Some(node) => node.text(),
@@ -514,7 +513,7 @@ fn extract_object_declaration(
         }
     }
 
-    if let Some(class_symbol) = database.lookup_mut(&class_name, &Scope::from(fqn)) {
+    if let Some(class_symbol) = database.lookup_mut(&class_name, scope) {
         class_symbol.add_super_types(resolved_super_types);
     }
 }
@@ -522,7 +521,7 @@ fn extract_object_declaration(
 fn extract_companion_object_declaration(
     database: &mut KotlinSymbolTable,
     node: &Node<StrDoc<SupportLang>>,
-    fqn: &KotlinFqn,
+    scope: &Scope,
 ) {
     // Companion objects have a fixed name "Companion"
     let companion_name = "Companion";
@@ -562,7 +561,7 @@ fn extract_companion_object_declaration(
         }
     }
 
-    if let Some(companion_symbol) = database.lookup_mut(companion_name, &Scope::from(fqn)) {
+    if let Some(companion_symbol) = database.lookup_mut(companion_name, scope) {
         companion_symbol.add_super_types(resolved_super_types);
     }
 }

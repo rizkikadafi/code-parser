@@ -79,23 +79,12 @@ impl KotlinSymbolTable {
         // Add to symbols table
         self.symbols.insert(symbol_id, symbol);
 
-        // Add to current scope
         self.scopes
             .get_mut(scope)
             .unwrap()
             .symbols
             .insert(symbol_name.clone(), symbol_id);
 
-        // Add to parent scope if it exists
-        if let Some(parent_scope) = self.get_scope_parent(scope).cloned() {
-            self.scopes
-                .get_mut(&parent_scope)
-                .unwrap()
-                .symbols
-                .insert(symbol_name, symbol_id);
-        }
-
-        // Add FQN mapping if available
         if let Some(fqn) = symbol_fqn {
             self.fqn_to_symbol_id.insert(fqn, symbol_id);
         }

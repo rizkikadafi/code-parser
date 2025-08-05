@@ -44,6 +44,10 @@ impl Display for Scope {
 }
 
 impl Scope {
+    pub fn is_fqn(&self) -> bool {
+        matches!(self, Scope::Fqn(_))
+    }
+
     pub fn byte_range(&self) -> (usize, usize) {
         match self {
             Scope::Root => (0, usize::MAX),

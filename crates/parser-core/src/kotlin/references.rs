@@ -606,30 +606,8 @@ fn collect_from_children(node: &AstNode, segments: &mut Vec<ExpressionSegment>) 
 // Helper function to get the closest scope to a node
 fn get_closest_scope(raw_node: &AstNode, symbols: &KotlinSymbolTable) -> Option<Scope> {
     let scope_node = raw_node.clone();
-
-    // if scope_node.kind() == "getter" {
-    //     println!("Looking up scope for getter: {:?}", scope_node.kind());
-    //     if let Some(previous_node) = scope_node.prev() {
-    //         if previous_node.kind() == "property_declaration" {
-    //             scope_node = previous_node;
-    //         }
-    //     }
-    // }
-
-    // if scope_node.kind() == "setter" {
-    //     println!("Looking up scope for setter: {:?}", scope_node.kind());
-    //     if let Some(previous_node) = scope_node.prev() {
-    //         if previous_node.kind() == "property_declaration" {
-    //             scope_node = previous_node;
-    //         } else if previous_node.kind() == "getter" {
-    //             // If the previous node is a getter, we need to go up to the property declaration.
-    //             scope_node = scope_node.prev().unwrap();
-    //         }
-    //     }
-    // }
-
-    println!("Looking up scope for node: {:?}", scope_node.kind());
     let range = node_to_range(&scope_node);
+
     symbols.find_scope_by_range(range.byte_offset.0, range.byte_offset.1)
 }
 
@@ -1768,6 +1746,63 @@ mod tests {
         assert_eq!(
             created_at.reference_type,
             KotlinReferenceType::PropertyReference
+        );
+    }
+
+    #[test]
+    fn test_it_handles_shadowed_declarations_in_nested_statements() {
+        let kotlin_code = r#"
+        data class User(val name: String)
+        data class Shadow(val shadow: String)
+        
+        fun main() {
+            val user: User = User("John")
+
+            if (user.name == "John") {
+                val user: Shadow = Shadow("Hello")
+                println(user.shadow)
+            }
+        }
+        "#;
+
+        let references = resolve_references_for_code(kotlin_code);
+
+        pretty_print_references(&references);
+
+        let user = find_single_reference_by_name(&references, "User");
+        assert_eq!(user.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            user.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::DataClass
+        );
+        assert_eq!(user.target.get_resolved_definition().name, "User");
+
+        let shadow = find_single_reference_by_name(&references, "Shadow");
+        assert_eq!(shadow.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            shadow.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::DataClass
+        );
+        assert_eq!(shadow.target.get_resolved_definition().name, "Shadow");
+
+        let user_name = find_single_reference_by_name(&references, "name");
+        assert_eq!(
+            user_name.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(
+            user_name.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
+        );
+
+        let shadow_name = find_single_reference_by_name(&references, "shadow");
+        assert_eq!(
+            shadow_name.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(
+            shadow_name.target.get_resolved_definition().definition_type,
+            KotlinDefinitionType::Property
         );
     }
 
