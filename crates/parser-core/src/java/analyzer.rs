@@ -15,11 +15,11 @@ pub type JavaAnalyzerResult = AnalysisResult<JavaFqn, JavaDefinitionType, JavaIm
 impl JavaAnalyzer {
     pub fn analyze(
         &self,
-        matches: &[MatchWithNodes],
+        matches: &[MatchWithNodes], // No longer needed for imports, kept for compatibility
         parser_result: &ParseResult,
     ) -> Result<JavaAnalyzerResult> {
         let node_fqn_map = build_fqn_index(&parser_result.ast);
-        let definitions = find_definitions(matches, &node_fqn_map);
+        let definitions = find_definitions(&node_fqn_map);
         let imports = find_imports(matches);
 
         Ok(JavaAnalyzerResult::new(definitions, imports))

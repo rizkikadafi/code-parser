@@ -109,7 +109,7 @@ fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
         node_types::RECORD => process_simple_node(node, JavaFqnPartType::Record),
         node_types::ANNOTATION => process_simple_node(node, JavaFqnPartType::Annotation),
         node_types::ANNOTATION_DECLARATION => {
-            process_simple_node(node, JavaFqnPartType::Annotation)
+            process_simple_node(node, JavaFqnPartType::AnnotationDeclaration)
         }
         node_types::METHOD => process_simple_node(node, JavaFqnPartType::Method),
         node_types::CONSTRUCTOR => process_simple_node(node, JavaFqnPartType::Constructor),

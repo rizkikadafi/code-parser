@@ -1,142 +1,41 @@
-use crate::java::java_ast::JavaMatchKind;
-use crate::java::types::{JavaDefinitionInfo, JavaDefinitionType, JavaFqn, JavaNodeFqnMap};
-use crate::rules::{MatchWithNodes, MetaVarNode};
-use once_cell::sync::Lazy;
-use rustc_hash::FxHashMap;
+use crate::java::types::{JavaDefinitionInfo, JavaDefinitionType, JavaFqnPartType, JavaNodeFqnMap};
 
-/// Type-safe constants for capture variable names used in Java rule definitions
-pub mod meta_vars {
-    pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
-    pub const INTERFACE_DEF_NAME: &str = "INTERFACE_DEF_NAME";
-    pub const ENUM_DEF_NAME: &str = "ENUM_DEF_NAME";
-    pub const ENUM_CONSTANT_DEF_NAME: &str = "ENUM_CONSTANT_DEF_NAME";
-    pub const RECORD_DEF_NAME: &str = "RECORD_DEF_NAME";
-    pub const ANNOTATION_DEF_NAME: &str = "ANNOTATION_DEF_NAME";
-    pub const ANNOTATION_DECLARATION_DEF_NAME: &str = "ANNOTATION_DECLARATION_DEF_NAME";
-    pub const METHOD_DEF_NAME: &str = "METHOD_DEF_NAME";
-    pub const CONSTRUCTOR_DEF_NAME: &str = "CONSTRUCTOR_DEF_NAME";
-    pub const LAMBDA_DEF_NAME: &str = "LAMBDA_DEF_NAME";
+impl JavaDefinitionType {
+    fn from_fqn_part_type(fqn_part_type: &JavaFqnPartType) -> Option<Self> {
+        match fqn_part_type {
+            JavaFqnPartType::Class => Some(Self::Class),
+            JavaFqnPartType::Interface => Some(Self::Interface),
+            JavaFqnPartType::Enum => Some(Self::Enum),
+            JavaFqnPartType::Record => Some(Self::Record),
+            JavaFqnPartType::Annotation => Some(Self::Annotation),
+            JavaFqnPartType::Method => Some(Self::Method),
+            JavaFqnPartType::Constructor => Some(Self::Constructor),
+            JavaFqnPartType::Lambda => Some(Self::Lambda),
+            JavaFqnPartType::EnumConstant => Some(Self::EnumConstant),
+            JavaFqnPartType::AnnotationDeclaration => Some(Self::AnnotationDeclaration),
+            JavaFqnPartType::Package => None,
+        }
+    }
 }
 
-/// Configuration for extracting different types of definitions
-/// Each extractor is configured with a specific definition type and extraction function
-#[derive(Debug)]
-struct DefinitionExtractor {
-    /// The type of definition this extractor handles
-    definition_type: JavaDefinitionType,
-    /// Function that extracts the definition name from captured meta variables
-    extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<&MetaVarNode>,
-}
-
-/// Unified entry point for finding definitions with FQN computation
-/// This function combines DefinitionExtractor functionality with FQN computation
-/// and ensures all meta_vars are captured for each definition
-pub fn find_definitions(
-    matches: &[MatchWithNodes],
-    java_node_fqn_map: &JavaNodeFqnMap,
-) -> Vec<JavaDefinitionInfo> {
+pub fn find_definitions(fqn_map: &JavaNodeFqnMap) -> Vec<JavaDefinitionInfo> {
     let mut definitions = Vec::new();
 
-    for match_item in matches {
-        // Only process definition matches
-        if JavaMatchKind::from_rule_id(&match_item.match_info.rule_id) != JavaMatchKind::Definition
-        {
-            continue;
-        }
-
-        // Extract definition based on the captured variables
-        if let Some(def_info) = extract_definition_info(match_item, java_node_fqn_map) {
-            definitions.push(def_info);
-        }
-    }
-
-    definitions
-}
-
-static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
-    use meta_vars::*;
-
-    vec![
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::Class,
-            extractor: |env| env.get(CLASS_DEF_NAME),
-        },
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::Interface,
-            extractor: |env| env.get(INTERFACE_DEF_NAME),
-        },
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::Enum,
-            extractor: |env| env.get(ENUM_DEF_NAME),
-        },
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::EnumConstant,
-            extractor: |env| env.get(ENUM_CONSTANT_DEF_NAME),
-        },
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::Record,
-            extractor: |env| env.get(RECORD_DEF_NAME),
-        },
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::Annotation,
-            extractor: |env| env.get(ANNOTATION_DEF_NAME),
-        },
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::AnnotationDeclaration,
-            extractor: |env| env.get(ANNOTATION_DECLARATION_DEF_NAME),
-        },
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::Method,
-            extractor: |env| env.get(METHOD_DEF_NAME),
-        },
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::Constructor,
-            extractor: |env| env.get(CONSTRUCTOR_DEF_NAME),
-        },
-        DefinitionExtractor {
-            definition_type: JavaDefinitionType::Lambda,
-            extractor: |env| env.get(LAMBDA_DEF_NAME),
-        },
-    ]
-});
-
-/// Extract definition information that combines DefinitionExtractor with FQN computation
-/// and captures all variables. This function handles the core logic of extracting
-/// definition information from AST matches.
-fn extract_definition_info(
-    match_item: &MatchWithNodes,
-    java_node_fqn_map: &JavaNodeFqnMap,
-) -> Option<JavaDefinitionInfo> {
-    let env = &match_item.match_info.meta_var_map;
-
-    // Try each extractor until we find one that matches
-    for extractor in &*DEFINITIONS_EXTRACTORS {
-        if let Some(meta_var_node) = (extractor.extractor)(env) {
-            // Try to find FQN for this definition
-            if let Some(fqn) = find_fqn_for_definition(match_item, java_node_fqn_map) {
-                return Some(JavaDefinitionInfo::new(
-                    extractor.definition_type,
-                    meta_var_node.text.clone(),
+    for (_range, (_node, fqn)) in fqn_map.iter() {
+        if let Some(last_fqn_part) = fqn.last() {
+            if let Some(definition_type) =
+                JavaDefinitionType::from_fqn_part_type(&last_fqn_part.node_type)
+            {
+                definitions.push(JavaDefinitionInfo::new(
+                    definition_type,
+                    last_fqn_part.node_name.clone(),
                     fqn.clone(),
-                    match_item.match_info.range,
+                    last_fqn_part.range,
                 ));
             }
-            // If no FQN can be computed, skip this definition (don't index it)
         }
     }
-
-    None
-}
-
-/// Find FQN for a definition by looking up its name node in the Java FQN map
-/// Returns the Java FQN with metadata directly
-fn find_fqn_for_definition<'a>(
-    match_item: &MatchWithNodes,
-    node_fqn_map: &'a JavaNodeFqnMap,
-) -> Option<&'a JavaFqn> {
-    let range = match_item.match_info.range;
-
-    node_fqn_map.get(&range).map(|(_, fqn)| fqn)
+    definitions
 }
 
 #[cfg(test)]
@@ -144,7 +43,6 @@ mod tests {
     use super::*;
     use crate::java::fqn::build_fqn_index;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::rules::{RuleManager, run_rules};
 
     /// Helper function to test a definition type with a code snippet
     fn test_definition_extraction(
@@ -157,11 +55,9 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(code, Some("test.java")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Java);
-        let matches = run_rules(&parse_result.ast, Some("test.java"), &rule_manager);
 
         let java_node_fqn_map = build_fqn_index(&parse_result.ast);
-        let definitions = find_definitions(&matches, &java_node_fqn_map);
+        let definitions = find_definitions(&java_node_fqn_map);
 
         println!("Found {} definitions:", definitions.len());
         for def in &definitions {
