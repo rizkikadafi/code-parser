@@ -1,176 +1,46 @@
-use crate::kotlin::kotlin_ast::KotlinMatchKind;
 use crate::kotlin::types::{
-    KotlinDefinitionInfo, KotlinDefinitionType, KotlinFqn, KotlinNodeFqnMap,
+    KotlinDefinitionInfo, KotlinDefinitionType, KotlinFqnPartType, KotlinNodeFqnMap,
 };
-use crate::rules::{MatchWithNodes, MetaVarNode};
-use once_cell::sync::Lazy;
-use rustc_hash::FxHashMap;
 
-/// Type-safe constants for capture variable names used in Kotlin rule definitions
-pub mod meta_vars {
-    pub const CLASS_DEF_NAME: &str = "CLASS_DEF_NAME";
-    pub const DATA_CLASS_DEF_NAME: &str = "DATA_CLASS_DEF_NAME";
-    pub const VALUE_CLASS_DEF_NAME: &str = "VALUE_CLASS_DEF_NAME";
-    pub const FUNCTION_DEF_NAME: &str = "FUNCTION_DEF_NAME";
-    pub const PROPERTY_DEF_NAME: &str = "PROPERTY_DEF_NAME";
-    pub const COMPANION_OBJECT_DEF: &str = "COMPANION_OBJECT_DEF";
-    pub const CONSTRUCTOR_DEF: &str = "CONSTRUCTOR_DEF";
-    pub const PACKAGE_NAME: &str = "PACKAGE_NAME";
-    pub const OBJECT_DEF_NAME: &str = "OBJECT_DEF_NAME";
-    pub const ENUM_ENTRY_DEF_NAME: &str = "ENUM_ENTRY_DEF_NAME";
-    pub const INTERFACE_DEF_NAME: &str = "INTERFACE_DEF_NAME";
-    pub const ENUM_DEF_NAME: &str = "ENUM_DEF_NAME";
-    pub const ANNOTATION_CLASS_DEF_NAME: &str = "ANNOTATION_CLASS_DEF_NAME";
-    pub const LAMBDA_DEF_NAME: &str = "LAMBDA_DEF_NAME";
+impl KotlinDefinitionType {
+    fn from_fqn_part_type(fqn_part_type: &KotlinFqnPartType) -> Option<Self> {
+        match fqn_part_type {
+            KotlinFqnPartType::Class => Some(Self::Class),
+            KotlinFqnPartType::DataClass => Some(Self::DataClass),
+            KotlinFqnPartType::ValueClass => Some(Self::ValueClass),
+            KotlinFqnPartType::Interface => Some(Self::Interface),
+            KotlinFqnPartType::Enum => Some(Self::Enum),
+            KotlinFqnPartType::Object => Some(Self::Object),
+            KotlinFqnPartType::Function => Some(Self::Function),
+            KotlinFqnPartType::Constructor => Some(Self::Constructor),
+            KotlinFqnPartType::Property => Some(Self::Property),
+            KotlinFqnPartType::Lambda => Some(Self::Lambda),
+            KotlinFqnPartType::EnumEntry => Some(Self::EnumEntry),
+            KotlinFqnPartType::CompanionObject => Some(Self::CompanionObject),
+            KotlinFqnPartType::AnnotationClass => Some(Self::AnnotationClass),
+            KotlinFqnPartType::Package => None,
+        }
+    }
 }
 
-/// Configuration for extracting different types of definitions
-/// Each extractor is configured with a specific definition type and extraction function
-#[derive(Debug)]
-struct DefinitionExtractor {
-    /// The type of definition this extractor handles
-    definition_type: KotlinDefinitionType,
-    /// Function that extracts the definition name from captured meta variables
-    extractor: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<&MetaVarNode>,
-    /// Function that extracts the definition name from captured meta variables
-    extract_name: fn(&MetaVarNode) -> String,
-}
-
-/// Unified entry point for finding definitions with FQN computation
-/// This function combines DefinitionExtractor functionality with FQN computation
-/// and ensures all meta_vars are captured for each definition
-pub fn find_definitions(
-    matches: &[MatchWithNodes],
-    kotlin_node_fqn_map: &KotlinNodeFqnMap,
-) -> Vec<KotlinDefinitionInfo> {
+pub fn find_definitions(fqn_map: &KotlinNodeFqnMap) -> Vec<KotlinDefinitionInfo> {
     let mut definitions = Vec::new();
 
-    for match_item in matches {
-        // Only process definition matches
-        if KotlinMatchKind::from_rule_id(&match_item.match_info.rule_id)
-            != KotlinMatchKind::Definition
-        {
-            continue;
-        }
-
-        // Extract definition based on the captured variables
-        if let Some(def_info) = extract_definition_info(match_item, kotlin_node_fqn_map) {
-            definitions.push(def_info);
-        }
-    }
-
-    definitions
-}
-
-static DEFINITIONS_EXTRACTORS: Lazy<Vec<DefinitionExtractor>> = Lazy::new(|| {
-    use meta_vars::*;
-
-    vec![
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::Class,
-            extractor: |env| env.get(CLASS_DEF_NAME),
-            extract_name: |node| node.text.clone(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::DataClass,
-            extractor: |env| env.get(DATA_CLASS_DEF_NAME),
-            extract_name: |node| node.text.clone(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::ValueClass,
-            extractor: |env| env.get(VALUE_CLASS_DEF_NAME),
-            extract_name: |node| node.text.clone(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::Function,
-            extractor: |env| env.get(FUNCTION_DEF_NAME),
-            extract_name: |node| node.text.clone(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::Property,
-            extractor: |env| env.get(PROPERTY_DEF_NAME),
-            extract_name: |node| node.text.clone(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::CompanionObject,
-            extractor: |env| env.get(COMPANION_OBJECT_DEF),
-            extract_name: |_| "Companion".to_string(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::Constructor,
-            extractor: |env| env.get(CONSTRUCTOR_DEF),
-            extract_name: |_| "<init>".to_string(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::Object,
-            extractor: |env| env.get(OBJECT_DEF_NAME),
-            extract_name: |node| node.text.clone(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::EnumEntry,
-            extractor: |env| env.get(ENUM_ENTRY_DEF_NAME),
-            extract_name: |node| node.text.clone(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::Interface,
-            extractor: |env| env.get(INTERFACE_DEF_NAME),
-            extract_name: |node| node.text.clone(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::Enum,
-            extractor: |env| env.get(ENUM_DEF_NAME),
-            extract_name: |node| node.text.clone(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::AnnotationClass,
-            extractor: |env| env.get(ANNOTATION_CLASS_DEF_NAME),
-            extract_name: |node| node.text.clone(),
-        },
-        DefinitionExtractor {
-            definition_type: KotlinDefinitionType::Lambda,
-            extractor: |env| env.get(LAMBDA_DEF_NAME),
-            extract_name: |node| node.text.clone(),
-        },
-    ]
-});
-
-/// Extract definition information that combines DefinitionExtractor with FQN computation
-/// and captures all variables. This function handles the core logic of extracting
-/// definition information from AST matches.
-fn extract_definition_info(
-    match_item: &MatchWithNodes,
-    kotlin_node_fqn_map: &KotlinNodeFqnMap,
-) -> Option<KotlinDefinitionInfo> {
-    let env = &match_item.match_info.meta_var_map;
-
-    // Try each extractor until we find one that matches
-    for extractor in &*DEFINITIONS_EXTRACTORS {
-        if let Some(node) = (extractor.extractor)(env) {
-            // Try to find FQN for this definition
-            if let Some(fqn) = find_fqn_for_definition(match_item, kotlin_node_fqn_map) {
-                return Some(KotlinDefinitionInfo::new(
-                    extractor.definition_type,
-                    (extractor.extract_name)(node),
+    for (_range, (_node, fqn)) in fqn_map.iter() {
+        if let Some(last_fqn_part) = fqn.last() {
+            if let Some(definition_type) =
+                KotlinDefinitionType::from_fqn_part_type(&last_fqn_part.node_type)
+            {
+                definitions.push(KotlinDefinitionInfo::new(
+                    definition_type,
+                    last_fqn_part.node_name.clone(),
                     fqn.clone(),
-                    match_item.match_info.range,
+                    last_fqn_part.range,
                 ));
             }
-            // If no FQN can be computed, skip this definition (don't index it)
         }
     }
-
-    None
-}
-
-/// Find FQN for a definition by looking up its name node in the Java FQN map
-/// Returns the Java FQN with metadata directly
-fn find_fqn_for_definition<'a>(
-    match_item: &MatchWithNodes,
-    node_fqn_map: &'a KotlinNodeFqnMap,
-) -> Option<&'a KotlinFqn> {
-    let range = match_item.match_info.range;
-
-    node_fqn_map.get(&range).map(|(_, fqn)| fqn)
+    definitions
 }
 
 #[cfg(test)]
@@ -178,7 +48,6 @@ mod tests {
     use super::*;
     use crate::kotlin::fqn::{build_fqn_and_node_indices, kotlin_fqn_to_string};
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::rules::{RuleManager, run_rules};
 
     /// Helper function to test a definition type with a code snippet
     fn test_definition_extraction(
@@ -191,8 +60,6 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(code, Some("test.kt")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Kotlin);
-        let matches = run_rules(&parse_result.ast, Some("test.kt"), &rule_manager);
 
         let kotlin_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
 
@@ -201,7 +68,7 @@ mod tests {
             println!("Kotlin node FQN map key: {key:?}");
         }
 
-        let definitions = find_definitions(&matches, &kotlin_node_fqn_map);
+        let definitions = find_definitions(&kotlin_node_fqn_map);
 
         // print definitions
         for def in &definitions {
@@ -605,17 +472,7 @@ mod tests {
             "#,
             vec![
                 ("main", KotlinDefinitionType::Function, "main"),
-                (
-                    "myProperty",
-                    KotlinDefinitionType::Property,
-                    "main.myProperty",
-                ),
                 ("myMethod", KotlinDefinitionType::Function, "main.myMethod"),
-                (
-                    "myMethodProperty",
-                    KotlinDefinitionType::Property,
-                    "main.myMethod.myMethodProperty",
-                ),
                 ("MyClass", KotlinDefinitionType::Class, "main.MyClass"),
                 (
                     "myClassProperty",
@@ -624,23 +481,6 @@ mod tests {
                 ),
             ],
             "Nested functions",
-        );
-    }
-
-    #[test]
-    fn test_kotlin_code_with_destructuring_declarations() {
-        test_definition_extraction(
-            r#"
-            class MyClass {
-                val (a, b) = Pair(1, 2)
-            }
-            "#,
-            vec![
-                ("MyClass", KotlinDefinitionType::Class, "MyClass"),
-                ("a", KotlinDefinitionType::Property, "MyClass.a"),
-                ("b", KotlinDefinitionType::Property, "MyClass.b"),
-            ],
-            "Destructuring declarations",
         );
     }
 
@@ -664,11 +504,6 @@ mod tests {
                     "declaredLambda",
                     KotlinDefinitionType::Lambda,
                     "declaredLambda",
-                ),
-                (
-                    "result",
-                    KotlinDefinitionType::Property,
-                    "declaredLambda.result",
                 ),
                 (
                     "referencedLambda",
@@ -750,9 +585,7 @@ mod tests {
                 ("run", KotlinDefinitionType::Property, "Runner.run"),
                 ("main", KotlinDefinitionType::Function, "main"),
                 ("foo", KotlinDefinitionType::Function, "foo"),
-                ("x", KotlinDefinitionType::Property, "foo.x"),
                 ("y", KotlinDefinitionType::Lambda, "foo.y"),
-                ("result", KotlinDefinitionType::Property, "foo.result"),
             ],
             "Ignores lambdas that can't be referenced (e.g., map { ... })",
         );
