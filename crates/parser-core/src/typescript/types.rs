@@ -312,68 +312,6 @@ impl TypeScriptAnnotatedSymbol {
             metadata,
         }
     }
-
-    /// Create a simple identifier symbol
-    pub fn identifier(symbol: String, range: Range) -> Self {
-        Self::new(symbol, range, TypeScriptSymbolType::Identifier, None, None)
-    }
-
-    /// Create a property access symbol
-    pub fn property(symbol: String, range: Range, is_optional: bool, is_computed: bool) -> Self {
-        Self::new(
-            symbol,
-            range,
-            TypeScriptSymbolType::Property,
-            None,
-            Some(TypeScriptReferenceMetadata::Property {
-                is_optional,
-                is_computed,
-            }),
-        )
-    }
-
-    /// Create a method call symbol
-    pub fn method_call(symbol: String, range: Range, is_async: bool) -> Self {
-        Self::new(
-            symbol,
-            range,
-            TypeScriptSymbolType::MethodCall,
-            None,
-            Some(TypeScriptReferenceMetadata::Call {
-                is_async,
-                is_super: false,
-                is_this: false,
-                args: vec![],
-            }),
-        )
-    }
-
-    /// Create a function call symbol
-    pub fn function_call(symbol: String, range: Range, is_async: bool) -> Self {
-        Self::new(
-            symbol,
-            range,
-            TypeScriptSymbolType::Call,
-            None,
-            Some(TypeScriptReferenceMetadata::Call {
-                is_async,
-                is_super: false,
-                is_this: false,
-                args: vec![],
-            }),
-        )
-    }
-
-    /// Create a constructor call symbol
-    pub fn constructor_call(symbol: String, range: Range) -> Self {
-        Self::new(
-            symbol,
-            range,
-            TypeScriptSymbolType::ConstructorCall,
-            None,
-            Some(TypeScriptReferenceMetadata::Constructor { args: vec![] }),
-        )
-    }
 }
 
 /// A TypeScript expression as a chain of connected symbols
@@ -401,47 +339,6 @@ impl TypeScriptExpression {
             full_text,
             range,
         }
-    }
-
-    /// Create a simple expression with a single symbol
-    pub fn simple(symbol: TypeScriptAnnotatedSymbol) -> Self {
-        let full_text = symbol.symbol.clone();
-        let range = symbol.range;
-        Self::new(vec![symbol], full_text, range)
-    }
-
-    /// Get the root symbol of the expression (the first one)
-    pub fn root_symbol(&self) -> Option<&TypeScriptAnnotatedSymbol> {
-        self.symbols.first()
-    }
-
-    /// Get the final symbol of the expression (the last one)
-    pub fn final_symbol(&self) -> Option<&TypeScriptAnnotatedSymbol> {
-        self.symbols.last()
-    }
-
-    /// Check if this is a simple identifier expression
-    pub fn is_simple_identifier(&self) -> bool {
-        self.symbols.len() == 1 && self.symbols[0].symbol_type == TypeScriptSymbolType::Identifier
-    }
-
-    /// Check if this expression represents a method call
-    pub fn is_method_call(&self) -> bool {
-        self.symbols.len() >= 2
-            && matches!(
-                self.symbols.last().map(|s| &s.symbol_type),
-                Some(TypeScriptSymbolType::MethodCall)
-            )
-    }
-
-    /// Check if this expression represents a property access chain
-    pub fn is_property_chain(&self) -> bool {
-        self.symbols.len() >= 2
-            && self
-                .symbols
-                .iter()
-                .skip(1)
-                .all(|s| matches!(s.symbol_type, TypeScriptSymbolType::Property))
     }
 }
 

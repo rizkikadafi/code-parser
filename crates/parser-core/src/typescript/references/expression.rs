@@ -1,4 +1,4 @@
-use crate::typescript::types::{TypeScriptReferenceMetadata, TypeScriptSymbolType};
+use crate::typescript::types::{TypeScriptReferenceMetadata, TypeScriptSymbolType, TypeScriptAnnotatedSymbol};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
@@ -74,11 +74,17 @@ impl Expression {
         self.range.byte_offset.0 != 0 && self.range.byte_offset.1 != 0
     }
 
-    pub fn resolve_modifiers(&mut self, node: &Node<StrDoc<SupportLang>>) -> (bool, bool, bool) {
+    pub fn resolve_modifiers(&self, node: &Node<StrDoc<SupportLang>>) -> (bool, bool, bool) {
         let mut is_await = false;
         let mut is_super = false;
         let mut is_this = false;
         // Check parent for await
+
+        let ancestors = node.ancestors().collect::<Vec<_>>();
+        for ancestor in ancestors {
+            println!("ancestor: {:?}, {:?}", ancestor.kind(), ancestor.text());
+        }
+
         if let Some(parent) = node.parent() {
             if parent.kind() == "await_expression" {
                 is_await = true;
@@ -117,7 +123,6 @@ impl Expression {
     pub fn resolve_symbols(&mut self, node: &Node<StrDoc<SupportLang>>) {
         let mut results = vec![];
         self.collect_symbols_recursive(node, &mut results);
-        let (is_await, is_super, is_this) = self.resolve_modifiers(node);
         // TODO: assign metadata to the symbols
         self.symbols = results;
     }
@@ -138,12 +143,12 @@ impl Expression {
                 }
                 
                 // After processing the deeper call, extract the method name and range for this level
-                if let Some((method_name, method_range)) = self.extract_chained_method_info(node) {
+                if let Some((method_name, method_range, metadata)) = self.extract_chained_method_info(node) {
                     results.push(ExpressionSymbolInfo {
                         range: method_range,
                         name: method_name,
                         symbol_type: TypeScriptSymbolType::MethodCall,
-                        metadata: None,
+                        metadata: Some(metadata),
                     });
                 }
             } else {
@@ -154,17 +159,27 @@ impl Expression {
                 }
                 let last_child_idx = children.len() - 1;
                 for (index, child) in children.into_iter().enumerate() {
+                    let (is_await, is_super, is_this) = self.resolve_modifiers(&child);
                     if index == last_child_idx {
                         let symbol_type = if results.is_empty() {
                             TypeScriptSymbolType::Call
                         } else {
                             TypeScriptSymbolType::MethodCall
                         };
+                        
+                        // Extract arguments for the base level call
+                        let args = self.extract_call_arguments(node);
+                        let metadata = TypeScriptReferenceMetadata::Call {
+                            is_async: is_await,
+                            is_super: is_super,
+                            is_this: is_this,
+                            args,
+                        };
                         results.push(ExpressionSymbolInfo {
                             range: node_to_range(&child),
                             name: child.text().to_string(),
                             symbol_type,
-                            metadata: None,
+                            metadata: Some(metadata),
                         });
                     } else {
                         if child.kind() != "member_expression" {
@@ -182,6 +197,7 @@ impl Expression {
         }
     }
 
+    #[inline]
     fn contains_call_expression(&self, node: &Node<StrDoc<SupportLang>>) -> bool {
         for child in node.children() {
             if child.kind() == "call_expression" {
@@ -191,21 +207,61 @@ impl Expression {
         false
     }
 
-
-
-    fn extract_chained_method_info(&self, call_node: &Node<StrDoc<SupportLang>>) -> Option<(String, Range)> {
+    #[inline]
+    fn extract_chained_method_info(&self, call_node: &Node<StrDoc<SupportLang>>) -> Option<(String, Range, TypeScriptReferenceMetadata)> {
         // For a chained call, find the property identifier node and extract its name and range
         let func_node = call_node.field("function")?;
+        
+        let mut method_name = None;
+        let mut method_range = None;
         
         // The function should be a member_expression, find the property identifier
         for child in func_node.children() {
             if child.kind() == "property_identifier" {
-                return Some((child.text().to_string(), node_to_range(&child)));
+                method_name = Some(child.text().to_string());
+                method_range = Some(node_to_range(&child));
+                break;
             }
         }
         
-        None
+        if let (Some(name), Some(range)) = (method_name, method_range) {
+            // Extract arguments from the call
+            let args = self.extract_call_arguments(call_node);
+            let metadata = TypeScriptReferenceMetadata::Call {
+                is_async: false, // Will be set at higher level
+                is_super: false, // Will be set at higher level  
+                is_this: false, // Will be set at higher level
+                args,
+            };
+            
+            Some((name, range, metadata))
+        } else {
+            None
+        }
     }
+    
+    fn extract_call_arguments(&self, call_node: &Node<StrDoc<SupportLang>>) -> Vec<TypeScriptAnnotatedSymbol> {
+        let mut args = Vec::new();
+        
+        if let Some(args_node) = call_node.field("arguments") {
+            for child in args_node.children() {
+                // Skip punctuation like commas and parentheses
+                if !matches!(child.kind().as_ref(), "," | "(" | ")") {
+                    args.push(TypeScriptAnnotatedSymbol::new(
+                        child.text().to_string(),
+                        node_to_range(&child),
+                        TypeScriptSymbolType::Identifier,
+                        None,
+                        None,
+                    ));
+                }
+            }
+        }
+        
+        args
+    }
+
+
 
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
         match node.kind().as_ref() {
@@ -247,10 +303,10 @@ impl Expression {
 pub fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
     // Get the function being called (first child)
     if let Some(function_node) = node.children().next() {
-        println!(
-            "is_require_or_import_call::Function node: {:?}",
-            function_node.text()
-        );
+        // println!(
+        //         "is_require_or_import_call::Function node: {:?}",
+        //     function_node.text()
+        // );
         matches!(function_node.text().as_ref(), "require" | "import")
     } else {
         false
@@ -339,7 +395,7 @@ mod tests {
             let expression = Expression::from_node(&node);
             if expression.valid() {
                 let node_text = node.text().to_string();
-                println!("Node text: {:?}", node_text);
+                // println!("Node text: {:?}", node_text);
                 expressions.push(expression);
             }
             // Add children to stack in reverse order for left-to-right traversal
@@ -375,13 +431,14 @@ mod tests {
         let hi = await this.processor.loc.sendEmail(to, sanitizedSubject, sanitizedBody);
         await super.superclass.postProcess(notification);
         foo();
+        foo().bar();
         "#;
         let expressions = get_expressions(code);
         for expression in expressions {
             for symbol in expression.symbols {
                 println!(
-                    "Symbol type: {:?}, name: {:?}, range[{:?}]",
-                    symbol.symbol_type, symbol.name, symbol.range
+                    "Symbol type: {:?}, name: {:?}, range[{:?}], metadata: {:?}",
+                    symbol.symbol_type, symbol.name, symbol.range, symbol.metadata
                 );
             }
             println!("--------------------------------");
