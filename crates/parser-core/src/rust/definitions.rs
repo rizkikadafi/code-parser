@@ -58,7 +58,7 @@ mod utils;
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (_, _, definitions_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (_, _, definitions_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
         let module_defs: Vec<_> = definitions
@@ -92,7 +92,7 @@ struct User {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (_, _, definitions_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (_, _, definitions_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
         let struct_defs: Vec<_> = definitions
@@ -130,7 +130,7 @@ enum Message {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (_, _, definitions_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (_, _, definitions_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
         let enum_defs: Vec<_> = definitions
@@ -182,7 +182,7 @@ pub trait Clone {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (_, _, definitions_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (_, _, definitions_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
         let trait_defs: Vec<_> = definitions
@@ -254,7 +254,7 @@ pub async fn async_function() -> Result<(), std::io::Error> {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (_, _, definitions_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (_, _, definitions_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
         let associated_function_defs: Vec<_> = definitions
@@ -315,7 +315,7 @@ impl Display for Point {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (_, _, definitions_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (_, _, definitions_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
         let impl_defs: Vec<_> = definitions
@@ -358,7 +358,7 @@ pub fn test_macros() {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (_, _, definitions_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (_, _, definitions_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
         let macro_defs: Vec<_> = definitions
@@ -398,7 +398,7 @@ pub fn test_closures() {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (_, _, definitions_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (_, _, definitions_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
         let closure_defs: Vec<_> = definitions
@@ -433,7 +433,7 @@ pub struct Container {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (_, _, definitions_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (_, _, definitions_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
         let const_defs: Vec<_> = definitions
@@ -499,7 +499,7 @@ impl FloatOrInt {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (_, _, definitions_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (_, _, definitions_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
         let union_defs: Vec<_> = definitions
@@ -557,7 +557,7 @@ mod outer {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs")).unwrap();
-        let (_, _, definitions_map) = build_fqn_and_node_indices(&parse_result.ast);
+        let (_, _, definitions_map, _) = build_fqn_and_node_indices(&parse_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
         // Verify all definition types are found
