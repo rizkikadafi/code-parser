@@ -8,9 +8,8 @@ pub enum CSharpMatchKind {
 }
 
 pub static RULE_ID_KIND_MAP: Lazy<FxHashMap<&'static str, CSharpMatchKind>> = Lazy::new(|| {
-    let mut m = FxHashMap::default();
-    m.insert("csharp-definitions", CSharpMatchKind::Definition);
-    m
+    // No longer using YAML-based rules
+    FxHashMap::default()
 });
 
 impl CSharpMatchKind {
