@@ -1,5 +1,6 @@
 use std::borrow::Cow::Borrowed;
 use std::collections::HashMap;
+use std::os::unix::process;
 
 use crate::python::types::{
     SymbolChain, Symbol, Binding, BindingType, MethodType, PythonDefinitionInfo,
@@ -66,6 +67,8 @@ fn process_node<'a>(
 
         // Non-isolated scopes
         Borrowed("if_statement") => process_if_statement(&node, symbol_table, defs_table, imports_table),
+        Borrowed("elif_clause") => process_elif_clause(&node, symbol_table, defs_table, imports_table),
+        Borrowed("else_clause") => process_else_clause(&node, symbol_table, defs_table, imports_table),
         Borrowed("for_statement") => process_for_loop(&node, symbol_table, defs_table, imports_table),
         Borrowed("while_statement") => todo!(),
         Borrowed("try_statement") => todo!(),
@@ -80,7 +83,7 @@ fn process_node<'a>(
         Borrowed("assignment") => todo!(),           // x = y
         Borrowed("augmented_assignment") => todo!(), // x += y
         Borrowed("type_alias_statement") => todo!(), // type Point = tuple[float, float]
-        // "named_expression" => todo!(), // x := y
+        Borrowed("named_expression") => todo!(), // x := y
         // "for_in_clause" => todo!(), // for x in y (inside a comprehension)
         // "with_item" => todo!(), // with x as y
         // "except_clause" => todo!(), // except x as y
@@ -305,9 +308,46 @@ fn process_if_statement<'a>(
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>
 ) {
-    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
+    if let Some(condition) = node.field("condition") {
+        process_node(&condition, symbol_table, defs_table, imports_table);
+    }
+    
+    if let Some(block) = node.field("consequence") {
+        let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
+        process_node(&block, &mut child_symbol_table, defs_table, imports_table);
+    }
 
-    // TODO: Implement
+    for alt_node in node.field_children("alternative") {
+        process_node(&alt_node, symbol_table, defs_table, imports_table);
+    }
+}
+
+fn process_elif_clause<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
+) {
+    if let Some(condition) = node.field("condition") {
+        process_node(&condition, symbol_table, defs_table, imports_table);
+    }
+
+    if let Some(block) = node.field("consequence") {
+        let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Elif);
+        process_node(&block, &mut child_symbol_table, defs_table, imports_table);
+    }
+}
+
+fn process_else_clause<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
+) {
+    if let Some(block) = node.field("body") {
+        let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Else);
+        process_node(&block, &mut child_symbol_table, defs_table, imports_table);
+    }
 }
 
 fn process_for_loop<'a>(
@@ -530,7 +570,7 @@ fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symbol
             }
             Borrowed("call") => {
                 if let Some(function) = node.field("function") {
-                    parse_recursive(&function, symbol_chain)?;
+                    let result = parse_recursive(&function, symbol_chain)?;
                     symbol_chain.push(SymbolChainElement::Connector(Connector::Call));
                 }
                 Ok(())
@@ -561,3 +601,4 @@ fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symbol
         Err(()) => None
     }
 }
+// TODO: Check if parse_recursive returns an Err
