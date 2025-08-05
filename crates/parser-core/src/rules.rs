@@ -236,8 +236,7 @@ impl RuleManager {
                 vec![]
             }
             SupportedLanguage::CSharp => {
-                let csharp_rules = &*crate::csharp::csharp_ast::RULES_CONFIG;
-                csharp_rules.iter().collect()
+                vec![]
             }
             SupportedLanguage::Python => {
                 // Load Python-specific rules (class definitions, function definitions, etc.)
