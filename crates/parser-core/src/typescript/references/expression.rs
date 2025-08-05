@@ -111,46 +111,99 @@ impl Expression {
 
     pub fn resolve_symbols(&mut self, node: &Node<StrDoc<SupportLang>>) {
         let mut results = vec![];
+        self.collect_symbols_recursive(node, &mut results);
+        self.symbols = results;
+    }
+
+    fn collect_symbols_recursive(&self, node: &Node<StrDoc<SupportLang>>, results: &mut Vec<ExpressionSymbolInfo>) {
         let func_node = node.field("function");
         if let Some(func_node) = func_node {
-            let mut children: Vec<_> = func_node.children().collect();
-            if children.is_empty() {
-                children.push(func_node);
-            }
-            let last_child_idx = children.len() - 1;
-            for (index, child) in children.into_iter().enumerate() {
-                if index == last_child_idx {
-                    let symbol_type = if results.is_empty() {
-                        TypeScriptSymbolType::Call
-                    } else {
-                        TypeScriptSymbolType::MethodCall
-                    };
-                    results.push(ExpressionSymbolInfo {
-                        range: node_to_range(&child),
-                        name: child.text().to_string(),
-                        symbol_type,
-                        metadata: None,
-                    });
-                } else {
-                    if child.kind() != "member_expression" {
-                        continue;
+            // Check if the function contains a call_expression (chained call)
+            let has_chained_call = self.contains_call_expression(&func_node);
+            
+            if has_chained_call {
+                // Find the call_expression inside the member_expression and recurse
+                for child in func_node.children() {
+                    if child.kind() == "call_expression" {
+                        self.collect_symbols_recursive(&child, results);
+                        break;
                     }
+                }
+                
+                // After processing the deeper call, extract the method name for this level
+                if let Some(method_name) = self.extract_chained_method_name(node) {
                     results.push(ExpressionSymbolInfo {
-                        range: node_to_range(&child),
-                        name: child.text().to_string(),
-                        symbol_type: TypeScriptSymbolType::MethodCallSource,
+                        range: node_to_range(node),
+                        name: method_name,
+                        symbol_type: TypeScriptSymbolType::MethodCall,
                         metadata: None,
                     });
                 }
+            } else {
+                // This is the base level (deepest), process normally
+                let mut children: Vec<_> = func_node.children().collect();
+                if children.is_empty() {
+                    children.push(func_node);
+                }
+                let last_child_idx = children.len() - 1;
+                for (index, child) in children.into_iter().enumerate() {
+                    if index == last_child_idx {
+                        let symbol_type = if results.is_empty() {
+                            TypeScriptSymbolType::Call
+                        } else {
+                            TypeScriptSymbolType::MethodCall
+                        };
+                        results.push(ExpressionSymbolInfo {
+                            range: node_to_range(&child),
+                            name: child.text().to_string(),
+                            symbol_type,
+                            metadata: None,
+                        });
+                    } else {
+                        if child.kind() != "member_expression" {
+                            continue;
+                        }
+                        results.push(ExpressionSymbolInfo {
+                            range: node_to_range(&child),
+                            name: child.text().to_string(),
+                            symbol_type: TypeScriptSymbolType::MethodCallSource,
+                            metadata: None,
+                        });
+                    }
+                }
             }
         }
-        self.symbols = results;
+    }
+
+    fn contains_call_expression(&self, node: &Node<StrDoc<SupportLang>>) -> bool {
+        for child in node.children() {
+            if child.kind() == "call_expression" {
+                return true;
+            }
+        }
+        false
+    }
+
+
+
+    fn extract_chained_method_name(&self, call_node: &Node<StrDoc<SupportLang>>) -> Option<String> {
+        // For a chained call, extract just the method name
+        let full_text = call_node.text().to_string();
+        let args_node = call_node.field("arguments")?;
+        let args_text = args_node.text().to_string();
+        
+        // Find the last dot before the arguments
+        let args_start = full_text.rfind(&args_text)?;
+        let before_args = &full_text[..args_start];
+        let dot_pos = before_args.rfind('.')?;
+        
+        Some(before_args[dot_pos + 1..].to_string())
     }
 
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
         match node.kind().as_ref() {
             "call_expression" => {
-                if !is_require_or_import_call(node) {
+                if !is_require_or_import_call(node) && !Self::is_nested_in_chain(node) {
                     let mut expression = Self::default();
                     expression.range = node_to_range(node);
                     expression.string = node.text().to_string();
@@ -166,6 +219,20 @@ impl Expression {
             }
             _ => Self::default(),
         }
+    }
+
+    /// Check if this call expression is nested within a larger call chain
+    fn is_nested_in_chain(node: &Node<StrDoc<SupportLang>>) -> bool {
+        // Check if this node is part of a chained call by looking at parent structure
+        if let Some(parent) = node.parent() {
+            // For chained calls, the structure is: call_expression -> member_expression -> call_expression
+            if parent.kind() == "member_expression" {
+                if let Some(grandparent) = parent.parent() {
+                    return grandparent.kind() == "call_expression";
+                }
+            }
+        }
+        false
     }
 }
 
@@ -264,6 +331,8 @@ mod tests {
         while let Some(node) = stack.pop() {
             let expression = Expression::from_node(&node);
             if expression.valid() {
+                let node_text = node.text().to_string();
+                println!("Node text: {:?}", node_text);
                 expressions.push(expression);
             }
             // Add children to stack in reverse order for left-to-right traversal
@@ -271,6 +340,9 @@ mod tests {
             for child in children.into_iter().rev() {
                 stack.push(child);
             }
+            // for child in node.children() {
+            //     stack.push(child);
+            // }
         }
         expressions
     }
@@ -291,20 +363,21 @@ mod tests {
 
     #[test]
     fn test_expression_modifiers() {
-        let code = r#"
-        await this.emailService.sendEmail(to, sanitizedSubject, sanitizedBody);
-        // let hi = await this.processor.loc.sendEmail(to, sanitizedSubject, sanitizedBody);
-        // await super.superclass.postProcess(notification);
+        let code: &'static str = r#"
+        await this.emailService.sendEmail(to, sanitizedSubject, sanitizedBody).foo(bars).apples(baz);
+        let hi = await this.processor.loc.sendEmail(to, sanitizedSubject, sanitizedBody);
+        await super.superclass.postProcess(notification);
         foo();
         "#;
         let expressions = get_expressions(code);
         for expression in expressions {
             for symbol in expression.symbols {
                 println!(
-                    "Symbol type: {:?}, name: {:?}",
-                    symbol.symbol_type, symbol.name
+                    "Symbol type: {:?}, name: {:?}, range[{:?}]",
+                    symbol.symbol_type, symbol.name, symbol.range
                 );
             }
+            println!("--------------------------------");
         }
     }
 }

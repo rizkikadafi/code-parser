@@ -115,7 +115,7 @@ pub fn resolve_references<'a>(
                     if LOG_RESOLUTION {
                         println!(
                             "Resolved definition: FQN({:?})[{}, {}] for reference: NAME({:?})[{}, {}]",
-                            typescript_fqn_to_string(def.fqn.as_ref().unwrap()),
+                            typescript_fqn_to_string(&def.fqn),
                             def.range.start.line,
                             def.range.end.line,
                             r.name,
