@@ -152,7 +152,7 @@ fn extract_definition_info(
                     extractor.definition_type,
                     (extractor.extract_name)(node),
                     fqn.clone(),
-                    match_item.match_info.range,
+                    fqn.last().unwrap().range,
                 ));
             }
             // If no FQN can be computed, skip this definition (don't index it)

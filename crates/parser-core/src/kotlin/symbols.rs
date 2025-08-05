@@ -33,8 +33,6 @@ impl KotlinSymbolTable {
     }
 
     fn add_definition(&mut self, definition: &KotlinDefinitionInfo) -> Option<KotlinSymbolId> {
-        definition.fqn.as_ref()?;
-
         let symbol = KotlinSymbol::from(definition.clone());
         let scope = Scope::from(definition.fqn.clone());
         Some(self.add_symbol(&scope, symbol))
@@ -671,16 +669,14 @@ mod tests {
             .find(|d| d.name == "Button")
             .unwrap()
             .fqn
-            .as_ref()
-            .unwrap();
+            .clone();
 
         let base_view_fqn = definitions
             .iter()
             .find(|d| d.name == "BaseView")
             .unwrap()
             .fqn
-            .as_ref()
-            .unwrap();
+            .clone();
 
         let button_symbol = db.lookup("Button", &Scope::from(button_fqn)).unwrap();
         let base_view_symbol = db.lookup("BaseView", &Scope::from(base_view_fqn)).unwrap();
@@ -727,7 +723,7 @@ mod tests {
         let display_def = definitions.iter().find(|d| d.name == "display").unwrap();
 
         let display_symbol = db
-            .lookup("display", &Scope::from(display_def.fqn.as_ref().unwrap()))
+            .lookup("display", &Scope::from(display_def.fqn.clone()))
             .unwrap();
 
         let project_symbol = db.lookup("Project", &Scope::Root).unwrap();
@@ -746,7 +742,7 @@ mod tests {
         let is_valid_def = definitions.iter().find(|d| d.name == "isValid").unwrap();
 
         let is_valid_symbol = db
-            .lookup("isValid", &Scope::from(is_valid_def.fqn.as_ref().unwrap()))
+            .lookup("isValid", &Scope::from(is_valid_def.fqn.clone()))
             .unwrap();
 
         let extension_of = match &is_valid_symbol.data {
@@ -784,8 +780,7 @@ mod tests {
             .find(|d| d.name == "Project")
             .unwrap()
             .fqn
-            .as_ref()
-            .unwrap();
+            .clone();
 
         let companion_symbol = db.lookup("Companion", &Scope::from(project_fqn)).unwrap();
         let logging_extension_symbol = db.lookup("LoggingExtension", &Scope::Root).unwrap();
@@ -818,10 +813,7 @@ mod tests {
         let find_user_def = definitions.iter().find(|d| d.name == "findUser").unwrap();
 
         let find_user_symbol = db
-            .lookup(
-                "findUser",
-                &Scope::from(find_user_def.fqn.as_ref().unwrap()),
-            )
+            .lookup("findUser", &Scope::from(find_user_def.fqn.clone()))
             .unwrap();
 
         let user_symbol = db.lookup("User", &Scope::Root).unwrap();
@@ -835,7 +827,7 @@ mod tests {
 
         // Check function parameter is available in scope
         let id_symbol = db
-            .lookup("id", &Scope::from(find_user_def.fqn.as_ref().unwrap()))
+            .lookup("id", &Scope::from(find_user_def.fqn.clone()))
             .unwrap();
 
         let id_type_ref = match &id_symbol.data {
@@ -874,10 +866,11 @@ mod tests {
             .find(|d| d.name == "Service")
             .unwrap()
             .fqn
-            .as_ref()
-            .unwrap();
+            .clone();
 
-        let list_symbol = db.lookup("List", &Scope::from(service_fqn)).unwrap();
+        let list_symbol = db
+            .lookup("List", &Scope::from(service_fqn.clone()))
+            .unwrap();
         let import_info = match &list_symbol.origin {
             KotlinSymbolOrigin::Import { import_info } => import_info,
             _ => panic!("Expected Import type for List symbol"),
@@ -885,7 +878,9 @@ mod tests {
         assert_eq!(import_info.import_path, "java.util.List");
 
         // Check aliased import TimeClock is available
-        let clock_symbol = db.lookup("TimeClock", &Scope::from(service_fqn)).unwrap();
+        let clock_symbol = db
+            .lookup("TimeClock", &Scope::from(service_fqn.clone()))
+            .unwrap();
         let import_info = match &clock_symbol.origin {
             KotlinSymbolOrigin::Import { import_info } => import_info,
             _ => panic!("Expected Import type for TimeClock symbol"),
@@ -922,10 +917,9 @@ mod tests {
             .find(|d| d.name == "Person")
             .unwrap()
             .fqn
-            .as_ref()
-            .unwrap();
+            .clone();
 
-        let name_symbol = db.lookup("name", &Scope::from(person_fqn)).unwrap();
+        let name_symbol = db.lookup("name", &Scope::from(person_fqn.clone())).unwrap();
 
         let name_type_ref = match &name_symbol.data {
             KotlinSymbolData::Property { type_ref, .. } => type_ref,
@@ -938,7 +932,7 @@ mod tests {
         let string_symbol = db.get_symbol(*name_type_ref).unwrap();
         assert_eq!(string_symbol.name, "String");
 
-        let age_symbol = db.lookup("age", &Scope::from(person_fqn)).unwrap();
+        let age_symbol = db.lookup("age", &Scope::from(person_fqn.clone())).unwrap();
         let age_type_ref = match &age_symbol.data {
             KotlinSymbolData::Property { type_ref, .. } => type_ref,
             _ => panic!("Expected Property type for age symbol"),
@@ -953,8 +947,7 @@ mod tests {
             .find(|d| d.name == "Service")
             .unwrap()
             .fqn
-            .as_ref()
-            .unwrap();
+            .clone();
 
         let repository_symbol = db.lookup("repository", &Scope::from(service_fqn)).unwrap();
         let repository_type_ref = match &repository_symbol.data {
@@ -994,7 +987,7 @@ mod tests {
 
         // Check user parameter
         let user_symbol = db
-            .lookup("user", &Scope::from(process_user_def.fqn.as_ref().unwrap()))
+            .lookup("user", &Scope::from(process_user_def.fqn.clone()))
             .unwrap();
         let user_type_ref = match &user_symbol.data {
             KotlinSymbolData::Parameter { type_ref, .. } => type_ref,
@@ -1006,7 +999,7 @@ mod tests {
 
         // Check db parameter
         let db_symbol = db
-            .lookup("db", &Scope::from(process_user_def.fqn.as_ref().unwrap()))
+            .lookup("db", &Scope::from(process_user_def.fqn.clone()))
             .unwrap();
         let db_type_ref = match &db_symbol.data {
             KotlinSymbolData::Parameter { type_ref, .. } => type_ref,
@@ -1018,10 +1011,7 @@ mod tests {
 
         // Check timeout parameter with primitive type
         let timeout_symbol = db
-            .lookup(
-                "timeout",
-                &Scope::from(process_user_def.fqn.as_ref().unwrap()),
-            )
+            .lookup("timeout", &Scope::from(process_user_def.fqn.clone()))
             .unwrap();
 
         let timeout_type_ref = match &timeout_symbol.data {
@@ -1036,10 +1026,7 @@ mod tests {
         let validate_def = definitions.iter().find(|d| d.name == "validate").unwrap();
 
         let max_length_symbol = db
-            .lookup(
-                "maxLength",
-                &Scope::from(validate_def.fqn.as_ref().unwrap()),
-            )
+            .lookup("maxLength", &Scope::from(validate_def.fqn.clone()))
             .unwrap();
         let max_length_type_ref = match &max_length_symbol.data {
             KotlinSymbolData::Parameter { type_ref, .. } => type_ref,
@@ -1050,10 +1037,7 @@ mod tests {
         assert_eq!(max_length_int_symbol.name, "Int");
 
         // Check that function-scoped variable is also available as symbol
-        let result_symbol = db.lookup(
-            "result",
-            &Scope::from(process_user_def.fqn.as_ref().unwrap()),
-        );
+        let result_symbol = db.lookup("result", &Scope::from(process_user_def.fqn.clone()));
         assert!(
             result_symbol.is_some(),
             "Function-scoped variable 'result' should be available as symbol"
@@ -1077,17 +1061,14 @@ mod tests {
         // Check enum class is available
         let status_def = definitions.iter().find(|d| d.name == "Status").unwrap();
 
-        let status_symbol = db.lookup("Status", &Scope::from(status_def.fqn.as_ref().unwrap()));
+        let status_symbol = db.lookup("Status", &Scope::from(status_def.fqn.clone()));
         assert!(status_symbol.is_some());
 
         // Check function return type resolves to enum
         let get_status_def = definitions.iter().find(|d| d.name == "getStatus").unwrap();
 
         let get_status_symbol = db
-            .lookup(
-                "getStatus",
-                &Scope::from(get_status_def.fqn.as_ref().unwrap()),
-            )
+            .lookup("getStatus", &Scope::from(get_status_def.fqn.clone()))
             .unwrap();
 
         let status_symbol = db.lookup("Status", &Scope::Root).unwrap();
@@ -1120,7 +1101,7 @@ mod tests {
 
         let explicit_user_symbol = db.lookup(
             "explicitUser",
-            &Scope::from(example_with_local_properties_def.fqn.as_ref().unwrap()),
+            &Scope::from(example_with_local_properties_def.fqn.clone()),
         );
         assert!(explicit_user_symbol.is_some());
 
@@ -1133,7 +1114,7 @@ mod tests {
 
         let non_explicit_user_symbol = db.lookup(
             "nonExplicitUser",
-            &Scope::from(example_with_local_properties_def.fqn.as_ref().unwrap()),
+            &Scope::from(example_with_local_properties_def.fqn.clone()),
         );
         assert!(non_explicit_user_symbol.is_some());
 
@@ -1180,10 +1161,7 @@ mod tests {
             .find(|d| d.name == "loopExample")
             .unwrap();
 
-        let for_user_symbol = db.lookup(
-            "forUser",
-            &Scope::from(loop_example_def.fqn.as_ref().unwrap()),
-        );
+        let for_user_symbol = db.lookup("forUser", &Scope::from(loop_example_def.fqn.clone()));
         assert!(for_user_symbol.is_some());
 
         let for_user_type_ref = match &for_user_symbol.unwrap().data {
@@ -1193,10 +1171,7 @@ mod tests {
         let for_user_class_symbol = db.get_symbol(*for_user_type_ref).unwrap();
         assert_eq!(for_user_class_symbol.name, "User");
 
-        let while_user_symbol = db.lookup(
-            "whileUser",
-            &Scope::from(loop_example_def.fqn.as_ref().unwrap()),
-        );
+        let while_user_symbol = db.lookup("whileUser", &Scope::from(loop_example_def.fqn.clone()));
         assert!(while_user_symbol.is_some());
 
         let while_user_type_ref = match &while_user_symbol.unwrap().data {
@@ -1206,10 +1181,8 @@ mod tests {
         let while_user_class_symbol = db.get_symbol(*while_user_type_ref).unwrap();
         assert_eq!(while_user_class_symbol.name, "User");
 
-        let do_while_user_symbol = db.lookup(
-            "doWhileUser",
-            &Scope::from(loop_example_def.fqn.as_ref().unwrap()),
-        );
+        let do_while_user_symbol =
+            db.lookup("doWhileUser", &Scope::from(loop_example_def.fqn.clone()));
         assert!(do_while_user_symbol.is_some());
 
         let do_while_user_type_ref = match &do_while_user_symbol.unwrap().data {
@@ -1244,10 +1217,7 @@ mod tests {
             .find(|d| d.name == "whenExample")
             .unwrap();
 
-        let when_user_symbol = db.lookup(
-            "whenUser",
-            &Scope::from(when_example_def.fqn.as_ref().unwrap()),
-        );
+        let when_user_symbol = db.lookup("whenUser", &Scope::from(when_example_def.fqn.clone()));
         assert!(when_user_symbol.is_some());
 
         let when_user_type_ref = match &when_user_symbol.unwrap().data {
@@ -1257,10 +1227,7 @@ mod tests {
         let when_user_class_symbol = db.get_symbol(*when_user_type_ref).unwrap();
         assert_eq!(when_user_class_symbol.name, "User");
 
-        let message_symbol = db.lookup(
-            "message",
-            &Scope::from(when_example_def.fqn.as_ref().unwrap()),
-        );
+        let message_symbol = db.lookup("message", &Scope::from(when_example_def.fqn.clone()));
         assert!(message_symbol.is_some());
 
         let message_type_ref = match &message_symbol.unwrap().data {
@@ -1295,10 +1262,7 @@ mod tests {
 
         let try_example_def = definitions.iter().find(|d| d.name == "tryExample").unwrap();
 
-        let try_user_symbol = db.lookup(
-            "tryUser",
-            &Scope::from(try_example_def.fqn.as_ref().unwrap()),
-        );
+        let try_user_symbol = db.lookup("tryUser", &Scope::from(try_example_def.fqn.clone()));
         assert!(try_user_symbol.is_some());
 
         let try_user_type_ref = match &try_user_symbol.unwrap().data {
@@ -1308,10 +1272,8 @@ mod tests {
         let try_user_class_symbol = db.get_symbol(*try_user_type_ref).unwrap();
         assert_eq!(try_user_class_symbol.name, "User");
 
-        let catch_message_symbol = db.lookup(
-            "catchMessage",
-            &Scope::from(try_example_def.fqn.as_ref().unwrap()),
-        );
+        let catch_message_symbol =
+            db.lookup("catchMessage", &Scope::from(try_example_def.fqn.clone()));
         assert!(catch_message_symbol.is_some());
 
         let catch_message_type_ref = match &catch_message_symbol.unwrap().data {
@@ -1321,10 +1283,8 @@ mod tests {
         let catch_message_class_symbol = db.get_symbol(*catch_message_type_ref).unwrap();
         assert_eq!(catch_message_class_symbol.name, "String");
 
-        let finally_message_symbol = db.lookup(
-            "finallyMessage",
-            &Scope::from(try_example_def.fqn.as_ref().unwrap()),
-        );
+        let finally_message_symbol =
+            db.lookup("finallyMessage", &Scope::from(try_example_def.fqn.clone()));
         assert!(finally_message_symbol.is_some());
 
         let finally_message_type_ref = match &finally_message_symbol.unwrap().data {
@@ -1355,8 +1315,7 @@ mod tests {
 
         let if_example_def = definitions.iter().find(|d| d.name == "ifExample").unwrap();
 
-        let if_user_symbol =
-            db.lookup("ifUser", &Scope::from(if_example_def.fqn.as_ref().unwrap()));
+        let if_user_symbol = db.lookup("ifUser", &Scope::from(if_example_def.fqn.clone()));
         assert!(if_user_symbol.is_some());
 
         let if_user_type_ref = match &if_user_symbol.unwrap().data {
@@ -1366,10 +1325,7 @@ mod tests {
         let if_user_class_symbol = db.get_symbol(*if_user_type_ref).unwrap();
         assert_eq!(if_user_class_symbol.name, "User");
 
-        let else_user_symbol = db.lookup(
-            "elseUser",
-            &Scope::from(if_example_def.fqn.as_ref().unwrap()),
-        );
+        let else_user_symbol = db.lookup("elseUser", &Scope::from(if_example_def.fqn.clone()));
         assert!(else_user_symbol.is_some());
 
         let else_user_type_ref = match &else_user_symbol.unwrap().data {

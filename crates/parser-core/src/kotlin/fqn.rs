@@ -139,9 +139,18 @@ fn process_property_declaration_node<'a>(
         );
     }
 
-    let identifier_node = get_child_by_kind(node.clone(), node_types::SIMPLE_IDENTIFIER).unwrap();
+    let identifier_node = get_child_by_kind(
+        node.clone(),
+        &format!(
+            "{}, {}",
+            node_types::VARIABLE_DECLARATION,
+            node_types::SIMPLE_IDENTIFIER
+        ),
+    )
+    .unwrap();
 
-    let mut node_range = node_to_range(&node);
+    let property_range = node_to_range(&node);
+    let mut node_range = property_range;
 
     if let Some(next_node) = node.next() {
         if next_node.kind() == node_types::GETTER {
@@ -179,7 +188,7 @@ fn process_property_declaration_node<'a>(
     );
 
     fqn_parts.push(fqn_part.clone());
-    node_fqn_map.insert(node_range, (node, Arc::new(fqn_parts)));
+    node_fqn_map.insert(property_range, (node, Arc::new(fqn_parts)));
 
     None
 }

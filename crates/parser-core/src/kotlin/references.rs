@@ -7,8 +7,8 @@ use crate::{
             types::{KotlinSymbol, KotlinSymbolData, KotlinSymbolOrigin},
         },
         types::{
-            KotlinExpression, KotlinExpressionPart, KotlinExpressionPartType, KotlinReferenceInfo, KotlinReferenceTarget, KotlinReferenceType,
-            KotlinTargetResolution,
+            KotlinExpression, KotlinExpressionPart, KotlinExpressionPartType, KotlinReferenceInfo,
+            KotlinReferenceTarget, KotlinReferenceType, KotlinTargetResolution,
         },
     },
     references::ReferenceTarget,
@@ -708,11 +708,10 @@ fn print_resolution_details(resolution: &KotlinTargetResolution, indent: &str) {
                 def.name,
                 format_definition_type(def.definition_type)
             );
-            if let Some(fqn) = &def.fqn {
-                let fqn_string: Vec<String> =
-                    fqn.iter().map(|part| part.node_name.clone()).collect();
-                println!("{}   at {}", indent, fqn_string.join("::"));
-            }
+
+            let fqn_string: Vec<String> =
+                def.fqn.iter().map(|part| part.node_name.clone()).collect();
+            println!("{}   at {}", indent, fqn_string.join("::"));
         }
         KotlinTargetResolution::ImportedSymbol(import) => {
             println!("{}-> IMPORT: {}", indent, import.import_path);
@@ -1639,7 +1638,7 @@ mod tests {
         );
 
         assert_eq!(
-            kotlin_fqn_to_string(&my_fun.target.get_resolved_definition().fqn.unwrap()),
+            kotlin_fqn_to_string(&my_fun.target.get_resolved_definition().fqn),
             "Test.myFun"
         );
     }
@@ -1667,7 +1666,7 @@ mod tests {
             KotlinDefinitionType::Function
         );
         assert_eq!(
-            kotlin_fqn_to_string(&foo.target.get_resolved_definition().fqn.unwrap()),
+            kotlin_fqn_to_string(&foo.target.get_resolved_definition().fqn),
             "Foo.foo"
         );
     }

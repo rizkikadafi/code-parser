@@ -183,7 +183,6 @@ impl KotlinSymbolTable {
 
     /// Get parent scope from symbol table (replaces scope.parent())
     pub fn get_scope_parent(&self, scope: &Scope) -> Option<&Scope> {
-        
         self.scopes.get(scope)?.parent.as_ref()
     }
 

@@ -218,7 +218,7 @@ impl From<KotlinDefinitionInfo> for KotlinSymbol {
 
         Self::new(
             definition.name.clone(),
-            definition.fqn.clone(),
+            Some(definition.fqn.clone()),
             KotlinSymbolOrigin::Definition {
                 definition_info: definition,
             },
