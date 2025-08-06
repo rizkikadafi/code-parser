@@ -1,7 +1,6 @@
 use parser_core::{
     java::analyzer::JavaAnalyzer,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
-    rules::{RuleManager, run_rules},
 };
 
 fn main() {
@@ -510,12 +509,10 @@ public class AuditEntry {
     // Run the benchmark multiple times to generate flamegraph data
     for i in 0..1000 {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
-        let rule_manager = RuleManager::new(SupportedLanguage::Java);
         let analyzer = JavaAnalyzer::new();
 
         let parse_result = parser.parse(complex_java_code, Some("test.java")).unwrap();
-        let matches = run_rules(&parse_result.ast, Some("test.java"), &rule_manager);
-        let _result = analyzer.analyze(&matches, &parse_result).unwrap();
+        let _result = analyzer.analyze(&parse_result).unwrap();
 
         if i % 100 == 0 {
             println!("Processed iteration {i}");

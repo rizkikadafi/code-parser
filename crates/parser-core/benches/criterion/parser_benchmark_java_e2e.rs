@@ -2,7 +2,7 @@ use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_ma
 use parser_core::{
     java::analyzer::JavaAnalyzer,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
-    rules::{RuleManager, run_rules},
+    rules::RuleManager,
 };
 use std::hint::black_box;
 
@@ -276,12 +276,7 @@ public class Main {
                     |(parser, rule_manager, analyzer, code)| {
                         let parse_result =
                             black_box(parser.parse(code, Some("test.java")).unwrap());
-                        let matches = black_box(run_rules(
-                            &parse_result.ast,
-                            Some("test.java"),
-                            &rule_manager,
-                        ));
-                        let _result = black_box(analyzer.analyze(&matches, &parse_result).unwrap());
+                        let _result = black_box(analyzer.analyze(&parse_result).unwrap());
                     },
                     BatchSize::SmallInput,
                 )
