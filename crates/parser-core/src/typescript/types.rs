@@ -130,7 +130,6 @@ pub enum TypeScriptImportType {
     NamespaceImport,        // import * as React from 'react'
     // TODO: Capture type-information too
     TypeOnlyImport, // import type { FC } from 'react'
-                    // ReExport,            // export { Component } from 'react'
 }
 
 impl ImportTypeInfo for TypeScriptImportType {
@@ -147,7 +146,6 @@ impl ImportTypeInfo for TypeScriptImportType {
             TypeScriptImportType::SideEffectImportOrRequire => "SideEffectImportOrRequire",
             TypeScriptImportType::DestructuredImportOrRequire => "DestructuredImportOrRequire",
             TypeScriptImportType::AliasedImportOrRequire => "AliasedImportOrRequire",
-            // TypeScriptImportType::ReExport => "ReExport",
         }
     }
 }
@@ -390,3 +388,24 @@ impl TypeScriptSymbol {
         }
     }
 }
+/// TypeScript node kinds for import-related constructs
+pub mod ts_import_node_types {
+    pub const IMPORT_STATEMENT: &str = "import_statement";
+    pub const IMPORT_CLAUSE: &str = "import_clause";
+    pub const IMPORT_SPECIFIER: &str = "import_specifier";
+    pub const NAMESPACE_IMPORT: &str = "namespace_import";
+    pub const NAMED_IMPORTS: &str = "named_imports";
+    pub const IMPORT_REQUIRE_CLAUSE: &str = "import_require_clause";
+    pub const VARIABLE_DECLARATOR: &str = "variable_declarator";
+    pub const CALL_EXPRESSION: &str = "call_expression";
+    pub const OBJECT_PATTERN: &str = "object_pattern";
+    pub const PAIR_PATTERN: &str = "pair_pattern";
+    pub const SHORTHAND_PROPERTY_IDENTIFIER_PATTERN: &str = "shorthand_property_identifier_pattern";
+    pub const AWAIT_EXPRESSION: &str = "await_expression";
+    pub const IDENTIFIER: &str = "identifier";
+    pub const STRING: &str = "string";
+    pub const ASSIGNMENT_EXPRESSION: &str = "assignment_expression";
+}
+
+pub type TypeScriptScopeStack = SmallVec<[TypeScriptFqnPart; 8]>;
+pub type TypeScriptImportedSymbolInfoVec = SmallVec<[TypeScriptImportedSymbolInfo; 8]>;

@@ -1,5 +1,5 @@
 use crate::{
-    csharp::fqn::{CSharpFqn, CSharpFqnPartType, CSharpNodeFqnMap},
+    csharp::types::{CSharpDefinitions, CSharpFqn, CSharpFqnPartType},
     definitions::DefinitionInfo,
 };
 
@@ -53,10 +53,10 @@ impl CSharpDefinitionType {
     }
 }
 
-pub fn find_definitions(fqn_map: &CSharpNodeFqnMap) -> Vec<CSharpDefinitionInfo> {
+pub fn find_definitions(fqn_definitions: &CSharpDefinitions) -> Vec<CSharpDefinitionInfo> {
     let mut definitions = Vec::new();
 
-    for (_range, (_node, fqn)) in fqn_map.iter() {
+    for fqn in fqn_definitions.iter() {
         if let Some(last_fqn_part) = fqn.last() {
             if let Some(definition_type) =
                 CSharpDefinitionType::from_fqn_part_type(&last_fqn_part.node_type)

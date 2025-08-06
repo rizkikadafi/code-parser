@@ -1,6 +1,6 @@
 use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::parser::ParseResult;
-use crate::rules::MatchWithNodes;
+use crate::typescript::ast::parse_ast;
 use crate::typescript::definitions::find_definitions;
 use crate::typescript::fqn::build_fqn_and_node_indices;
 use crate::typescript::imports::find_imports;
@@ -15,19 +15,13 @@ pub type TypeScriptAnalysisResult =
 
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
-    pub fn analyze(
-        &self,
-        matches: &[MatchWithNodes],
-        parser_result: &ParseResult,
-    ) -> crate::Result<TypeScriptAnalysisResult> {
-        let ts_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
-        let definitions = find_definitions(&ts_node_fqn_map);
-        let imports = find_imports(matches, &ts_node_fqn_map);
+    pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
+        let (ts_node_fqn_map, imports) = parse_ast(&parser_result.ast);
         let _references = find_references(&parser_result.ast);
-
+        let definitions = find_definitions(&ts_node_fqn_map);
         Ok(TypeScriptAnalysisResult {
             definitions,
-            imports,
+            imports: imports.into_vec(),
         })
     }
 }
@@ -38,8 +32,7 @@ mod tests {
     use crate::definitions::DefinitionLookup;
     use crate::parser::SupportedLanguage;
     use crate::parser::{GenericParser, LanguageParser};
-    use crate::rules::{RuleManager, run_rules};
-    use crate::typescript::fqn::typescript_fqn_to_string;
+    use crate::typescript::ast::typescript_fqn_to_string;
     use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType};
     use crate::utils::{Position, Range};
     use std::fs;
@@ -51,9 +44,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let code = fs::read_to_string(test_path).expect("Error in reading JS file");
         let parse_result = parser.parse(&code, Some(test_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        let matches = run_rules(&parse_result.ast, Some(test_path), &rule_manager);
-        analyzer.analyze(&matches, &parse_result)
+        analyzer.analyze(&parse_result)
     }
 
     fn print_definitions(result: &Vec<&TypeScriptDefinitionInfo>) {

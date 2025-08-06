@@ -1,195 +1,389 @@
 use crate::imports::ImportIdentifier;
-use crate::rules::MatchWithNodes;
-use crate::typescript::fqn::find_typescript_fqn_for_node;
 use crate::typescript::types::{
-    TypeScriptImportType, TypeScriptImportedSymbolInfo, TypeScriptNodeFqnMap,
+    TypeScriptFqn, TypeScriptImportType, TypeScriptImportedSymbolInfo,
+    TypeScriptImportedSymbolInfoVec, TypeScriptScopeStack, ts_import_node_types,
 };
-use crate::typescript::typescript_ast::TypeScriptMatchKind;
-use crate::utils::{Position, Range};
-use rustc_hash::FxHashMap;
+use crate::utils::node_to_range;
 
-/// Configuration for extracting different types of imports
-#[derive(Debug)]
-struct ImportedSymbolExtractor {
-    import_type: TypeScriptImportType,
-    import_path: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
-    identifier: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<ImportIdentifier>,
-    env_node:
-        fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<&crate::rules::MetaVarNode>,
+use ast_grep_core::Node;
+use ast_grep_core::tree_sitter::StrDoc;
+use ast_grep_language::SupportLang;
+
+/// Detect if a node represents an import statement and extract the import information
+pub fn detect_import_declaration(
+    node: &Node<StrDoc<SupportLang>>,
+    current_scope: &TypeScriptScopeStack,
+) -> TypeScriptImportedSymbolInfoVec {
+    match node.kind().as_ref() {
+        ts_import_node_types::IMPORT_STATEMENT => extract_import_statement(node, current_scope),
+        ts_import_node_types::VARIABLE_DECLARATOR => extract_require_imports(node, current_scope),
+        ts_import_node_types::CALL_EXPRESSION => extract_side_effect_imports(node, current_scope),
+        _ => TypeScriptImportedSymbolInfoVec::new(),
+    }
 }
 
-/// Unified entry point for finding imported symbols
-pub fn find_imports(
-    matches: &[MatchWithNodes],
-    node_fqn_map: &TypeScriptNodeFqnMap,
-) -> Vec<TypeScriptImportedSymbolInfo> {
-    let mut imported_symbols = Vec::new();
+/// Extract imports from import statements (ES6 style)
+fn extract_import_statement(
+    node: &Node<StrDoc<SupportLang>>,
+    current_scope: &TypeScriptScopeStack,
+) -> TypeScriptImportedSymbolInfoVec {
+    let mut imports = TypeScriptImportedSymbolInfoVec::new();
 
-    for match_item in matches {
-        // Only process import matches
-        if TypeScriptMatchKind::from_rule_id(&match_item.match_info.rule_id)
-            != TypeScriptMatchKind::Import
-        {
-            continue;
+    // Check for import express = require('express') e.g import_require_clause
+    if let Some(import_require) = node
+        .children()
+        .find(|child| child.kind() == ts_import_node_types::IMPORT_REQUIRE_CLAUSE)
+    {
+        // Extract source and identifier directly from children
+        if let (Some(name_node), Some(source_node)) = (
+            import_require
+                .children()
+                .find(|child| child.kind() == ts_import_node_types::IDENTIFIER),
+            import_require
+                .children()
+                .find(|child| child.kind() == ts_import_node_types::STRING),
+        ) {
+            let source_path = clean_source_string(&source_node.text());
+            let identifier = ImportIdentifier {
+                name: name_node.text().to_string(),
+                alias: None,
+            };
+            imports.push(create_import_info(
+                TypeScriptImportType::ImportAndRequire,
+                source_path,
+                Some(identifier),
+                &name_node,
+                current_scope,
+            ));
+        }
+        return imports;
+    }
+
+    let source_path = if let Some(source_node) = node.field("source") {
+        clean_source_string(&source_node.text())
+    } else {
+        return imports;
+    };
+
+    let import_clause = node
+        .children()
+        .find(|child| child.kind() == ts_import_node_types::IMPORT_CLAUSE);
+
+    // Check for side effect imports e.g import 'react'
+    if import_clause.is_none() {
+        imports.push(create_import_info(
+            TypeScriptImportType::SideEffectImport,
+            source_path,
+            None,
+            node,
+            current_scope,
+        ));
+        return imports;
+    }
+
+    if let Some(import_clause) = import_clause {
+        // Handle import-require syntax: import express = require('express') e.g import_require_clause
+        if let Some(import_require) = import_clause.field("import_require_clause") {
+            if let Some(name_node) = import_require.field("name") {
+                let identifier = ImportIdentifier {
+                    name: name_node.text().to_string(),
+                    alias: None,
+                };
+                imports.push(create_import_info(
+                    TypeScriptImportType::ImportAndRequire,
+                    source_path,
+                    Some(identifier),
+                    &name_node,
+                    current_scope,
+                ));
+            }
+            return imports;
         }
 
-        // Extract imported symbol based on the captured variables
-        if let Some(imported_symbol_info) = extract_imported_symbol_info(match_item, node_fqn_map) {
-            imported_symbols.push(imported_symbol_info);
+        for child in import_clause.children() {
+            match child.kind().as_ref() {
+                ts_import_node_types::IDENTIFIER => {
+                    // Handle default imports e.g import React from 'react' e.g identifier
+                    let identifier = ImportIdentifier {
+                        name: child.text().to_string(),
+                        alias: None,
+                    };
+                    imports.push(create_import_info(
+                        TypeScriptImportType::DefaultImport,
+                        source_path.clone(),
+                        Some(identifier),
+                        &child,
+                        current_scope,
+                    ));
+                }
+                ts_import_node_types::NAMESPACE_IMPORT => {
+                    // Namespace import: import * as React from 'react' e.g namespace_import
+                    if let Some(alias_node) = child
+                        .children()
+                        .find(|grandchild| grandchild.kind() == ts_import_node_types::IDENTIFIER)
+                    {
+                        let identifier = ImportIdentifier {
+                            name: "*".to_string(),
+                            alias: Some(alias_node.text().to_string()),
+                        };
+                        imports.push(create_import_info(
+                            TypeScriptImportType::NamespaceImport,
+                            source_path.clone(),
+                            Some(identifier),
+                            &alias_node,
+                            current_scope,
+                        ));
+                    }
+                }
+                ts_import_node_types::NAMED_IMPORTS => {
+                    // Named imports: import { useState, useEffect } from 'react'
+                    imports.extend(extract_named_imports(&child, &source_path, current_scope));
+                }
+                _ => {}
+            }
         }
     }
 
-    imported_symbols
+    imports
 }
 
-/// Create the imported symbol extractors configuration
-fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
-    use crate::typescript::types::ts_import_meta_vars::*;
-    vec![
-        // Default imports: import React from 'react'
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::DefaultImport,
-            import_path: |env| {
-                env.get(DEFAULT_IMPORT_SOURCE)
-                    .map(|node| clean_source_string(&node.text))
-            },
-            identifier: |env| {
-                env.get(DEFAULT_IMPORT_NAME)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier { name, alias: None })
-            },
-            env_node: |env| env.get(DEFAULT_IMPORT_NAME),
-        },
-        // Named imports: import { useState } from 'react'
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::NamedImport,
-            import_path: |env| {
-                env.get(NAMED_IMPORT_SOURCE)
-                    .map(|node| clean_source_string(&node.text))
-            },
-            identifier: |env| {
-                env.get(NAMED_IMPORT_NAME)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier { name, alias: None })
-            },
-            env_node: |env| env.get(NAMED_IMPORT_NAME),
-        },
-        // Aliased imports: import { Component as ReactComponent } from 'react'
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::AliasedImport,
-            import_path: |env| {
-                env.get(ALIASED_IMPORT_SOURCE)
-                    .map(|node| clean_source_string(&node.text))
-            },
-            identifier: |env| {
-                env.get(ALIASED_IMPORT_ORIGINAL)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier {
-                        name,
-                        alias: env.get(ALIASED_IMPORT_ALIAS).map(|node| node.text.clone()),
-                    })
-            },
-            env_node: |env| env.get(ALIASED_IMPORT_ALIAS),
-        },
-        // Require imports: const fs = require('fs')
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::SvaRequireOrImport,
-            import_path: |env| {
-                env.get(SVA_REQUIRE_OR_IMPORT_SOURCE)
-                    .map(|node| clean_source_string(&node.text))
-            },
-            identifier: |env| {
-                env.get(SVA_REQUIRE_OR_IMPORT_NAME)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier { name, alias: None })
-            },
-            env_node: |env| env.get(SVA_REQUIRE_OR_IMPORT_NAME),
-        },
-        // Destructured require: const { readFile } = require('fs')
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::DestructuredImportOrRequire,
-            import_path: |env| {
-                env.get(DESTRUCTURED_REQUIRE_OR_IMPORT_SOURCE)
-                    .map(|node| clean_source_string(&node.text))
-            },
-            identifier: |env| {
-                env.get(DESTRUCTURED_REQUIRE_OR_IMPORT_NAME)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier { name, alias: None })
-            },
-            env_node: |env| env.get(DESTRUCTURED_REQUIRE_OR_IMPORT_NAME),
-        },
-        // Aliased require: const { readFile: fsRead } = require('fs')
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::AliasedImportOrRequire,
-            import_path: |env| {
-                env.get(ALIASED_REQUIRE_OR_IMPORT_SOURCE)
-                    .map(|node| clean_source_string(&node.text))
-            },
-            identifier: |env| {
-                env.get(ALIASED_REQUIRE_OR_IMPORT_NAME)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier {
-                        name,
-                        alias: env
-                            .get(ALIASED_REQUIRE_OR_IMPORT_ALIAS)
-                            .map(|node| node.text.clone()),
-                    })
-            },
-            env_node: |env| env.get(ALIASED_REQUIRE_OR_IMPORT_ALIAS),
-        },
-        // Import-require: import express = require('express')
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::ImportAndRequire,
-            import_path: |env| {
-                env.get(IMPORT_AND_REQUIRE_SOURCE)
-                    .map(|node| clean_source_string(&node.text))
-            },
-            identifier: |env| {
-                env.get(IMPORT_AND_REQUIRE_NAME)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier { name, alias: None })
-            },
-            env_node: |env| env.get(IMPORT_AND_REQUIRE_NAME),
-        },
-        // Namespace imports: import * as React from 'react'
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::NamespaceImport,
-            import_path: |env| {
-                env.get(NAMESPACE_IMPORT_SOURCE)
-                    .map(|node| clean_source_string(&node.text))
-            },
-            identifier: |env| {
-                env.get(NAMESPACE_IMPORT_NAME)
-                    .map(|node| node.text.clone())
-                    .map(|alias| ImportIdentifier {
-                        name: "*".to_string(),
-                        alias: Some(alias),
-                    })
-            },
-            env_node: |env| env.get(NAMESPACE_IMPORT_NAME),
-        },
-        // Side effect imports: import 'reflect-metadata'
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::SideEffectImport,
-            import_path: |env| {
-                env.get(SIDE_EFFECT_IMPORT_SOURCE)
-                    .map(|node| clean_source_string(&node.text))
-            },
-            identifier: |_env| None, // Side effect imports don't have identifiers
-            env_node: |env| env.get(SIDE_EFFECT_IMPORT_SOURCE),
-        },
-        // Require side effect: either(require('reflect-metadata'), import('reflect-metadata'))
-        ImportedSymbolExtractor {
-            import_type: TypeScriptImportType::SideEffectImportOrRequire,
-            import_path: |env| {
-                env.get(SIDE_EFFECT_IMPORT_OR_REQUIRE_SOURCE)
-                    .map(|node| clean_source_string(&node.text))
-            },
-            identifier: |_env| None, // Side effect requires don't have identifiers
-            env_node: |env| env.get(SIDE_EFFECT_IMPORT_OR_REQUIRE_SOURCE),
-        },
-    ]
+/// Extract named imports from a named_imports node
+fn extract_named_imports(
+    named_imports_node: &Node<StrDoc<SupportLang>>,
+    source_path: &str,
+    current_scope: &TypeScriptScopeStack,
+) -> TypeScriptImportedSymbolInfoVec {
+    let mut imports = TypeScriptImportedSymbolInfoVec::new();
+
+    for child in named_imports_node.children() {
+        if child.kind() == ts_import_node_types::IMPORT_SPECIFIER {
+            if let Some(name_node) = child.field("name") {
+                let name = name_node.text().to_string();
+                let alias = child
+                    .field("alias")
+                    .map(|alias_node| alias_node.text().to_string());
+
+                let (import_type, identifier_node) = if alias.is_some() {
+                    (
+                        TypeScriptImportType::AliasedImport,
+                        child.field("alias").unwrap(),
+                    )
+                } else {
+                    (TypeScriptImportType::NamedImport, name_node)
+                };
+
+                let identifier = ImportIdentifier { name, alias };
+                imports.push(create_import_info(
+                    import_type,
+                    source_path.to_string(),
+                    Some(identifier),
+                    &identifier_node,
+                    current_scope,
+                ));
+            }
+        }
+    }
+
+    imports
+}
+
+/// Extract require-style imports from variable declarations
+fn extract_require_imports(
+    node: &Node<StrDoc<SupportLang>>,
+    current_scope: &TypeScriptScopeStack,
+) -> TypeScriptImportedSymbolInfoVec {
+    let mut imports = TypeScriptImportedSymbolInfoVec::new();
+
+    // Check if the value is a require/import call
+    if let Some(value_node) = node.field("value") {
+        let source_path = match extract_source_from_call(&value_node) {
+            Some(source) => source,
+            None => return imports,
+        };
+
+        // Check the name pattern to determine import type
+        if let Some(name_node) = node.field("name") {
+            match name_node.kind().as_ref() {
+                ts_import_node_types::IDENTIFIER => {
+                    // Simple assignment: const fs = require('fs')
+                    let identifier = ImportIdentifier {
+                        name: name_node.text().to_string(),
+                        alias: None,
+                    };
+                    imports.push(create_import_info(
+                        TypeScriptImportType::SvaRequireOrImport,
+                        source_path,
+                        Some(identifier),
+                        &name_node,
+                        current_scope,
+                    ));
+                }
+                ts_import_node_types::OBJECT_PATTERN => {
+                    // Destructuring: const { readFile } = require('fs')
+                    imports.extend(extract_destructured_imports(
+                        &name_node,
+                        &source_path,
+                        current_scope,
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    imports
+}
+
+/// Extract destructured imports from object patterns
+fn extract_destructured_imports(
+    object_pattern: &Node<StrDoc<SupportLang>>,
+    source_path: &str,
+    current_scope: &TypeScriptScopeStack,
+) -> TypeScriptImportedSymbolInfoVec {
+    let mut imports = TypeScriptImportedSymbolInfoVec::new();
+
+    for child in object_pattern.children() {
+        match child.kind().as_ref() {
+            ts_import_node_types::SHORTHAND_PROPERTY_IDENTIFIER_PATTERN => {
+                // Shorthand: { readFile }
+                let identifier = ImportIdentifier {
+                    name: child.text().to_string(),
+                    alias: None,
+                };
+                imports.push(create_import_info(
+                    TypeScriptImportType::DestructuredImportOrRequire,
+                    source_path.to_string(),
+                    Some(identifier),
+                    &child,
+                    current_scope,
+                ));
+            }
+            ts_import_node_types::PAIR_PATTERN => {
+                // Aliased: { readFile: fsRead }
+                if let (Some(key_node), Some(value_node)) =
+                    (child.field("key"), child.field("value"))
+                {
+                    let identifier = ImportIdentifier {
+                        name: key_node.text().to_string(),
+                        alias: Some(value_node.text().to_string()),
+                    };
+                    imports.push(create_import_info(
+                        TypeScriptImportType::AliasedImportOrRequire,
+                        source_path.to_string(),
+                        Some(identifier),
+                        &value_node,
+                        current_scope,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    imports
+}
+
+/// Extract side effect imports from call expressions
+fn extract_side_effect_imports(
+    node: &Node<StrDoc<SupportLang>>,
+    current_scope: &TypeScriptScopeStack,
+) -> TypeScriptImportedSymbolInfoVec {
+    let mut imports = TypeScriptImportedSymbolInfoVec::new();
+
+    // Check if it's a standalone require/import call (not assigned to a variable)
+    if let Some(function_node) = node.field("function") {
+        let function_name = function_node.text();
+        if matches!(function_name.as_ref(), "require" | "import") {
+            // Check if it's not inside a variable_declarator or assignment
+            if !is_inside_assignment(node) {
+                if let Some(args) = node.field("arguments") {
+                    for arg in args.children() {
+                        if arg.kind() == ts_import_node_types::STRING {
+                            let source_path = clean_source_string(&arg.text());
+                            imports.push(create_import_info(
+                                TypeScriptImportType::SideEffectImportOrRequire,
+                                source_path,
+                                None,
+                                node,
+                                current_scope,
+                            ));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    imports
+}
+
+/// Helper to extract source path from call expressions (handles await expressions)
+fn extract_source_from_call(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
+    // Handle await expression by looking at its argument
+    let target_node = if node.kind() == ts_import_node_types::AWAIT_EXPRESSION {
+        // Find the call_expression child (should be the second child after 'await')
+        node.children()
+            .find(|child| child.kind() == ts_import_node_types::CALL_EXPRESSION)?
+    } else {
+        node.clone()
+    };
+
+    // Check if it's a call expression
+    if target_node.kind() == ts_import_node_types::CALL_EXPRESSION {
+        if let Some(function_node) = target_node.field("function") {
+            let function_name = function_node.text();
+            if matches!(function_name.as_ref(), "require" | "import") {
+                if let Some(args) = target_node.field("arguments") {
+                    for arg in args.children() {
+                        if arg.kind() == ts_import_node_types::STRING {
+                            let source_path = clean_source_string(&arg.text());
+                            return Some(source_path);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
+/// Check if a node is inside an assignment context
+fn is_inside_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
+    let mut current = node.parent();
+    while let Some(parent) = current {
+        match parent.kind().as_ref() {
+            ts_import_node_types::VARIABLE_DECLARATOR => return true,
+            ts_import_node_types::ASSIGNMENT_EXPRESSION => return true,
+            _ => current = parent.parent(),
+        }
+    }
+    false
+}
+
+/// Create a TypeScriptImportedSymbolInfo from the given parameters
+fn create_import_info(
+    import_type: TypeScriptImportType,
+    import_path: String,
+    identifier: Option<ImportIdentifier>,
+    node: &Node<StrDoc<SupportLang>>,
+    current_scope: &TypeScriptScopeStack,
+) -> TypeScriptImportedSymbolInfo {
+    let range = node_to_range(node);
+    let scope = if current_scope.is_empty() {
+        None
+    } else {
+        Some(TypeScriptFqn::new(current_scope.clone()))
+    };
+
+    TypeScriptImportedSymbolInfo {
+        import_type,
+        import_path,
+        identifier,
+        range,
+        scope,
+    }
 }
 
 /// Helper function to clean source strings by removing quotes
@@ -200,43 +394,11 @@ fn clean_source_string(source: &str) -> String {
         .to_string()
 }
 
-fn extract_imported_symbol_info(
-    match_item: &MatchWithNodes,
-    node_fqn_map: &TypeScriptNodeFqnMap,
-) -> Option<TypeScriptImportedSymbolInfo> {
-    let env = &match_item.match_info.meta_var_map;
-
-    // Try each extractor until we find one that matches
-    // Each extractor will only match if its specific meta variables are present
-    for extractor in create_imported_symbol_extractors() {
-        if let Some(import_path) = (extractor.import_path)(env) {
-            if let Some(env_node) = (extractor.env_node)(env) {
-                let range = Range::new(
-                    Position::new(env_node.range.0, env_node.range.1),
-                    Position::new(env_node.range.2, env_node.range.3),
-                    env_node.byte_offset,
-                );
-                let scope = find_typescript_fqn_for_node(&range, node_fqn_map);
-                return Some(TypeScriptImportedSymbolInfo {
-                    import_type: extractor.import_type,
-                    import_path,
-                    identifier: (extractor.identifier)(env),
-                    range,
-                    scope,
-                });
-            }
-        }
-    }
-
-    None
-}
-
 #[cfg(test)]
 mod import_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::rules::{RuleManager, run_rules};
-    use crate::typescript::fqn::build_fqn_and_node_indices;
+    use crate::typescript::ast::parse_ast;
     use rustc_hash::FxHashSet;
 
     fn test_import_extraction(
@@ -249,34 +411,31 @@ mod import_tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
 
-        let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
-        let imported_symbols = find_imports(&matches, &node_fqn_map);
+        let (_, imports) = parse_ast(&parse_result.ast);
 
-        for symbol in &imported_symbols {
+        for symbol in &imports {
             println!("symbol: {symbol:?}");
         }
 
         assert_eq!(
-            imported_symbols.len(),
+            imports.len(),
             expected_imported_symbols.len(),
             "Expected {} imported symbols, found {}",
             expected_imported_symbols.len(),
-            imported_symbols.len()
+            imports.len()
         );
 
-        let ranges = FxHashSet::from_iter(imported_symbols.iter().map(|i| i.range.byte_offset));
+        let ranges = FxHashSet::from_iter(imports.iter().map(|i| i.range.byte_offset));
         assert_eq!(
             ranges.len(),
-            imported_symbols.len(),
+            imports.len(),
             "Imported symbols have duplicate ranges"
         );
 
-        println!("Found {} imported symbols:", imported_symbols.len());
+        println!("Found {} imported symbols:", imports.len());
         for (expected_type, expected_path, expected_identifier) in expected_imported_symbols {
-            let _matching_symbol = imported_symbols
+            let _matching_symbol = imports
                 .iter()
                 .find(|i| {
                     i.import_type == expected_type
@@ -317,11 +476,9 @@ mod import_tests {
         let code = std::fs::read_to_string(path)?;
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(&code, Some("test.ts")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
 
-        let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
-        for symbol in &find_imports(&matches, &node_fqn_map) {
+        let (_, imports) = parse_ast(&parse_result.ast);
+        for symbol in &imports {
             println!(
                 "Found: type={:?}, path={}, name={:?}, alias={:?}",
                 symbol.import_type, symbol.import_path, "None", "None"
