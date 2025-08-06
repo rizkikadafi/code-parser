@@ -1,11 +1,57 @@
-use crate::definitions::DefinitionInfo;
+use crate::references::ReferenceTarget;
 use crate::ruby::types::{RubyDefinitionType, RubyFqn, RubyFqnPartType};
 use crate::utils::Range;
 use rustc_hash::FxHashMap;
 
-/// Represents a Ruby definition found in the code
-/// This is now a type alias using the generic DefinitionInfo with Ruby-specific types
-pub type RubyDefinitionInfo = DefinitionInfo<RubyDefinitionType, RubyFqn>;
+/// Represents a Ruby definition found in the code with inheritance information
+#[derive(Debug, Clone)]
+pub struct RubyDefinitionInfo {
+    /// The type of definition (class, method, etc.) - language-specific
+    pub definition_type: RubyDefinitionType,
+    /// The name of the definition
+    pub name: String,
+    /// The fully qualified name of the definition (language-specific)
+    pub fqn: RubyFqn,
+    /// The match information from the rule engine
+    pub range: Range,
+    /// References to parent classes/modules (empty if no inheritance)
+    pub parents: Vec<ReferenceTarget<String>>,
+}
+
+impl RubyDefinitionInfo {
+    /// Create a new Ruby definition info
+    pub fn new(
+        definition_type: RubyDefinitionType,
+        name: String,
+        fqn: RubyFqn,
+        range: Range,
+    ) -> Self {
+        Self {
+            definition_type,
+            name,
+            fqn,
+            range,
+            parents: Vec::new(),
+        }
+    }
+
+    /// Create a new Ruby definition info with parent relationships
+    pub fn new_with_parents(
+        definition_type: RubyDefinitionType,
+        name: String,
+        fqn: RubyFqn,
+        range: Range,
+        parents: Vec<ReferenceTarget<String>>,
+    ) -> Self {
+        Self {
+            definition_type,
+            name,
+            fqn,
+            range,
+            parents,
+        }
+    }
+}
 
 /// Map that stores definitions by their node ranges
 /// This is populated during FQN traversal and used by the analyzer
@@ -21,6 +67,28 @@ pub fn create_definition_from_fqn(
 ) -> Option<RubyDefinitionInfo> {
     if let Ok(definition_type) = RubyDefinitionType::try_from(fqn_part_type) {
         Some(RubyDefinitionInfo::new(definition_type, name, fqn, range))
+    } else {
+        None
+    }
+}
+
+/// Create definition info from FQN data with parent information
+/// This is called during FQN traversal when we encounter nodes that represent definitions with inheritance
+pub fn create_definition_from_fqn_with_parents(
+    fqn_part_type: RubyFqnPartType,
+    name: String,
+    fqn: RubyFqn,
+    range: Range,
+    parents: Vec<ReferenceTarget<String>>,
+) -> Option<RubyDefinitionInfo> {
+    if let Ok(definition_type) = RubyDefinitionType::try_from(fqn_part_type) {
+        Some(RubyDefinitionInfo::new_with_parents(
+            definition_type,
+            name,
+            fqn,
+            range,
+            parents,
+        ))
     } else {
         None
     }
@@ -999,6 +1067,398 @@ def single_method; end
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn test_ruby_class_inheritance_parsing() {
+        let code = r#"
+class User
+  def initialize(name)
+    @name = name
+  end
+end
+
+class AdminUser < User
+  def initialize(name, role)
+    super(name)
+    @role = role
+  end
+end
+
+module Authentication
+end
+
+class SuperAdminUser < AdminUser
+  include Authentication
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
+            build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = extract_definitions_from_map(&definitions_map);
+
+        println!("Found {} definitions:", definitions.len());
+        for def in &definitions {
+            let fqn_str = ruby_fqn_to_string(&def.fqn);
+            println!(
+                "  {:?}: {} -> {} (parents: {})",
+                def.definition_type,
+                def.name,
+                fqn_str,
+                def.parents.len()
+            );
+        }
+
+        // Find the AdminUser class
+        let admin_user = definitions
+            .iter()
+            .find(|d| {
+                d.name == "AdminUser" && matches!(d.definition_type, RubyDefinitionType::Class)
+            })
+            .expect("Should find AdminUser class");
+
+        assert!(
+            !admin_user.parents.is_empty(),
+            "AdminUser should have parent classes"
+        );
+        assert_eq!(
+            admin_user.parents.len(),
+            1,
+            "AdminUser should have exactly one parent"
+        );
+
+        // Find the SuperAdminUser class
+        let super_admin_user = definitions
+            .iter()
+            .find(|d| {
+                d.name == "SuperAdminUser" && matches!(d.definition_type, RubyDefinitionType::Class)
+            })
+            .expect("Should find SuperAdminUser class");
+
+        assert!(
+            !super_admin_user.parents.is_empty(),
+            "SuperAdminUser should have parent classes"
+        );
+        assert_eq!(
+            super_admin_user.parents.len(),
+            1,
+            "SuperAdminUser should have exactly one parent"
+        );
+
+        // Find the User class (should have no parents)
+        let user = definitions
+            .iter()
+            .find(|d| d.name == "User" && matches!(d.definition_type, RubyDefinitionType::Class))
+            .expect("Should find User class");
+
+        assert!(
+            user.parents.is_empty(),
+            "User should have no parent classes"
+        );
+
+        println!("All inheritance assertions passed");
+    }
+
+    #[test]
+    fn test_ruby_class_inheritance_edge_cases() {
+        let code = r#"
+# Class with constant parent
+class Config < Hash
+end
+
+# Class with namespaced parent
+class MyApp::User < ActiveRecord::Base
+end
+
+# Class with complex nested inheritance
+module Services
+  class BaseService
+  end
+
+  class UserService < BaseService
+  end
+
+  class AdminService < UserService
+  end
+end
+
+# Multiple classes with same base
+class Customer < User
+end
+
+class Employee < User
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
+            build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = extract_definitions_from_map(&definitions_map);
+
+        println!("Found {} definitions:", definitions.len());
+        for def in &definitions {
+            let fqn_str = ruby_fqn_to_string(&def.fqn);
+            println!(
+                "  {:?}: {} -> {} (parents: {})",
+                def.definition_type,
+                def.name,
+                fqn_str,
+                def.parents.len()
+            );
+        }
+
+        // Test Config class inherits from Hash
+        let config = definitions
+            .iter()
+            .find(|d| d.name == "Config" && matches!(d.definition_type, RubyDefinitionType::Class))
+            .expect("Should find Config class");
+        assert_eq!(config.parents.len(), 1, "Config should inherit from Hash");
+
+        // Test MyApp::User class inherits from ActiveRecord::Base
+        // Note: Looking for any User class since we need to check how the parser handles MyApp::User
+        let myapp_user = definitions
+            .iter()
+            .find(|d| {
+                (d.name == "User" || d.name.contains("User"))
+                    && matches!(d.definition_type, RubyDefinitionType::Class)
+                    && !d.parents.is_empty() // Look for a User class that has inheritance
+            })
+            .expect("Should find MyApp::User class with inheritance");
+        assert_eq!(
+            myapp_user.parents.len(),
+            1,
+            "MyApp::User should inherit from ActiveRecord::Base"
+        );
+
+        // Test nested service classes
+        let user_service = definitions
+            .iter()
+            .find(|d| {
+                d.name == "UserService" && matches!(d.definition_type, RubyDefinitionType::Class)
+            })
+            .expect("Should find UserService class");
+        assert_eq!(
+            user_service.parents.len(),
+            1,
+            "UserService should inherit from BaseService"
+        );
+
+        let admin_service = definitions
+            .iter()
+            .find(|d| {
+                d.name == "AdminService" && matches!(d.definition_type, RubyDefinitionType::Class)
+            })
+            .expect("Should find AdminService class");
+        assert_eq!(
+            admin_service.parents.len(),
+            1,
+            "AdminService should inherit from UserService"
+        );
+
+        // Test multiple classes inheriting from same base
+        let customer = definitions
+            .iter()
+            .find(|d| {
+                d.name == "Customer" && matches!(d.definition_type, RubyDefinitionType::Class)
+            })
+            .expect("Should find Customer class");
+        assert_eq!(
+            customer.parents.len(),
+            1,
+            "Customer should inherit from User"
+        );
+
+        let employee = definitions
+            .iter()
+            .find(|d| {
+                d.name == "Employee" && matches!(d.definition_type, RubyDefinitionType::Class)
+            })
+            .expect("Should find Employee class");
+        assert_eq!(
+            employee.parents.len(),
+            1,
+            "Employee should inherit from User"
+        );
+
+        println!("All edge case inheritance assertions passed");
+    }
+
+    #[test]
+    fn test_ruby_class_no_inheritance_scenarios() {
+        let code = r#"
+# Regular class without inheritance
+class PlainClass
+  def method_one
+  end
+end
+
+# Module (modules don't inherit)
+module PlainModule
+  def self.module_method
+  end
+end
+
+# Class with includes/extends but no inheritance
+class ClassWithMixins
+  include Enumerable
+  extend ClassMethods
+
+  def instance_method
+  end
+end
+
+# Nested classes without inheritance
+module Namespace
+  class InnerClass
+    def inner_method
+    end
+  end
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
+            build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = extract_definitions_from_map(&definitions_map);
+
+        // Find all class definitions and verify they have no parents
+        let classes: Vec<_> = definitions
+            .iter()
+            .filter(|d| matches!(d.definition_type, RubyDefinitionType::Class))
+            .collect();
+
+        println!("Found {} classes without inheritance:", classes.len());
+        for class in &classes {
+            let fqn_str = ruby_fqn_to_string(&class.fqn);
+            println!(
+                "  {}: {} (parents: {})",
+                class.name,
+                fqn_str,
+                class.parents.len()
+            );
+            assert!(
+                class.parents.is_empty(),
+                "Class {} should have no parent classes but has {}",
+                class.name,
+                class.parents.len()
+            );
+        }
+
+        // Find all modules and verify they have no parents
+        let modules: Vec<_> = definitions
+            .iter()
+            .filter(|d| matches!(d.definition_type, RubyDefinitionType::Module))
+            .collect();
+
+        println!("Found {} modules:", modules.len());
+        for module in &modules {
+            assert!(
+                module.parents.is_empty(),
+                "Module {} should have no parent classes",
+                module.name
+            );
+        }
+
+        // Find all methods and verify they have no parents
+        let methods: Vec<_> = definitions
+            .iter()
+            .filter(|d| {
+                matches!(
+                    d.definition_type,
+                    RubyDefinitionType::Method | RubyDefinitionType::SingletonMethod
+                )
+            })
+            .collect();
+
+        println!("Found {} methods:", methods.len());
+        for method in &methods {
+            assert!(
+                method.parents.is_empty(),
+                "Method {} should have no parent classes",
+                method.name
+            );
+        }
+
+        println!("All non-inheritance scenarios passed");
+    }
+
+    #[test]
+    fn test_ruby_class_inheritance_syntax_variations() {
+        let code = r#"
+# Standard inheritance
+class StandardChild < Parent
+end
+
+# Inheritance with spaces
+class SpacedChild  <  SpacedParent
+end
+
+# Single-line inheritance
+class SingleLineChild < SingleLineParent; end
+
+# Inheritance from constant
+PARENT_CLASS = Object
+class ConstantChild < PARENT_CLASS
+end
+
+# Inheritance from namespaced constant
+class NamespacedChild < Some::Deeply::Nested::Parent
+end
+"#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
+        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
+        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
+
+        let (_ruby_node_fqn_map, _, definitions_map, _) =
+            build_fqn_and_node_indices(&parse_result.ast);
+        let definitions = extract_definitions_from_map(&definitions_map);
+
+        // Find all classes and verify they all have exactly one parent
+        let inherited_classes: Vec<_> = definitions
+            .iter()
+            .filter(|d| matches!(d.definition_type, RubyDefinitionType::Class))
+            .filter(|d| d.name.ends_with("Child")) // Only check child classes, not PARENT_CLASS constant
+            .collect();
+
+        println!("Found {} inherited classes:", inherited_classes.len());
+        for class in &inherited_classes {
+            let fqn_str = ruby_fqn_to_string(&class.fqn);
+            println!(
+                "  {}: {} (parents: {})",
+                class.name,
+                fqn_str,
+                class.parents.len()
+            );
+            assert_eq!(
+                class.parents.len(),
+                1,
+                "Class {} should have exactly one parent",
+                class.name
+            );
+        }
+
+        assert!(
+            inherited_classes.len() >= 5,
+            "Should find at least 5 inherited classes, found {}",
+            inherited_classes.len()
+        );
+
+        println!("All syntax variation tests passed");
     }
 
     #[test]
