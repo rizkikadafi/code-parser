@@ -1,6 +1,5 @@
 pub mod analyzer;
-pub mod definitions;
-pub mod fqn;
+pub mod ast;
 pub mod imports;
-pub mod kotlin_ast;
 pub mod types;
+pub mod utils;

@@ -248,8 +248,7 @@ impl RuleManager {
                 ts_rules.iter().collect()
             }
             SupportedLanguage::Kotlin => {
-                let kotlin_rules = &*crate::kotlin::kotlin_ast::RULES_CONFIG;
-                kotlin_rules.iter().collect()
+                vec![]
             }
             SupportedLanguage::Java => {
                 vec![]
