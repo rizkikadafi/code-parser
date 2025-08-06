@@ -15,6 +15,8 @@ use crate::utils::Range;
 pub enum KotlinFqnPartType {
     Package,
     Class,
+    DataClass,
+    ValueClass,
     Interface,
     Enum,
     EnumEntry,
