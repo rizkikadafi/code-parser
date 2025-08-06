@@ -54,18 +54,22 @@ fn extract_path_and_symbol(
 
 /// Extract path and symbol for wildcard imports (e.g., "java.util.*")
 fn extract_wildcard_import(import_node: &AstNode) -> Option<(String, String)> {
-    if let Some(scoped_identifier) = get_child_by_kind(import_node, node_types::SCOPED_IDENTIFIER)
-    {
+    if let Some(scoped_identifier) = get_child_by_kind(import_node, node_types::SCOPED_IDENTIFIER) {
         Some((scoped_identifier.text().to_string(), "*".to_string()))
-    } else { get_child_by_kind(import_node, node_types::IDENTIFIER).map(|identifier| (identifier.text().to_string(), "*".to_string())) }
+    } else {
+        get_child_by_kind(import_node, node_types::IDENTIFIER)
+            .map(|identifier| (identifier.text().to_string(), "*".to_string()))
+    }
 }
 
 /// Extract path and symbol for regular imports (e.g., "java.util.List")
 fn extract_regular_import(import_node: &AstNode) -> Option<(String, String)> {
-    if let Some(scoped_identifier) = get_child_by_kind(import_node, node_types::SCOPED_IDENTIFIER)
-    {
+    if let Some(scoped_identifier) = get_child_by_kind(import_node, node_types::SCOPED_IDENTIFIER) {
         let scope = scoped_identifier.field("scope")?.text().to_string();
         let name = scoped_identifier.field("name")?.text().to_string();
         Some((scope, name))
-    } else { get_child_by_kind(import_node, node_types::IDENTIFIER).map(|identifier| ("".to_string(), identifier.text().to_string())) }
+    } else {
+        get_child_by_kind(import_node, node_types::IDENTIFIER)
+            .map(|identifier| ("".to_string(), identifier.text().to_string()))
+    }
 }
