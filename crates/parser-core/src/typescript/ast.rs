@@ -1,8 +1,8 @@
-use crate::typescript::types::{TypeScriptFqn, TypeScriptNodeFqnMap};
-use crate::utils::Range;
 use crate::typescript::definitions::process_definition_node;
 use crate::typescript::imports::detect_import_declaration;
+use crate::typescript::types::{TypeScriptFqn, TypeScriptNodeFqnMap};
 use crate::typescript::types::{TypeScriptImportedSymbolInfoVec, TypeScriptScopeStack};
+use crate::utils::Range;
 
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -11,7 +11,6 @@ use rustc_hash::FxHashMap;
 use smallvec::smallvec;
 
 pub const TS_FQN_SEPARATOR: &str = "::";
-
 
 /// FQN indexing and computation functionality for JS/TS
 /// This handles the core logic for building FQN maps from AST traversal
@@ -38,11 +37,9 @@ pub fn parse_ast<'a>(
             let detected_imports = detect_import_declaration(&node, &current_scope);
             imports.extend(detected_imports);
 
-            if let Some(new_scope) = process_definition_node(
-                node,
-                &mut current_scope,
-                &mut node_fqn_map,
-            ) {
+            if let Some(new_scope) =
+                process_definition_node(node, &mut current_scope, &mut node_fqn_map)
+            {
                 current_scope.push(new_scope);
                 stack.push(None); // Sentinel indicating end of scope
             }

@@ -195,8 +195,6 @@ pub mod ts_import_meta_vars {
     pub const TYPE_ONLY_IMPORT_SOURCE: &str = "TYPE_ONLY_IMPORT_SOURCE";
 }
 
-
-
 /// TypeScript node kinds for import-related constructs
 pub mod ts_import_node_types {
     pub const IMPORT_STATEMENT: &str = "import_statement";

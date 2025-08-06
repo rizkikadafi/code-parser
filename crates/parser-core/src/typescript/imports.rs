@@ -1,6 +1,7 @@
 use crate::imports::ImportIdentifier;
 use crate::typescript::types::{
-    TypeScriptImportType, TypeScriptImportedSymbolInfo, TypeScriptFqn, ts_import_node_types, TypeScriptImportedSymbolInfoVec, TypeScriptScopeStack
+    TypeScriptFqn, TypeScriptImportType, TypeScriptImportedSymbolInfo,
+    TypeScriptImportedSymbolInfoVec, TypeScriptScopeStack, ts_import_node_types,
 };
 use crate::utils::node_to_range;
 
@@ -27,13 +28,20 @@ fn extract_import_statement(
     current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
     let mut imports = TypeScriptImportedSymbolInfoVec::new();
-    
+
     // Check for import express = require('express') e.g import_require_clause
-    if let Some(import_require) = node.children().find(|child| child.kind() == ts_import_node_types::IMPORT_REQUIRE_CLAUSE) {
+    if let Some(import_require) = node
+        .children()
+        .find(|child| child.kind() == ts_import_node_types::IMPORT_REQUIRE_CLAUSE)
+    {
         // Extract source and identifier directly from children
         if let (Some(name_node), Some(source_node)) = (
-            import_require.children().find(|child| child.kind() == ts_import_node_types::IDENTIFIER),
-            import_require.children().find(|child| child.kind() == ts_import_node_types::STRING)
+            import_require
+                .children()
+                .find(|child| child.kind() == ts_import_node_types::IDENTIFIER),
+            import_require
+                .children()
+                .find(|child| child.kind() == ts_import_node_types::STRING),
         ) {
             let source_path = clean_source_string(&source_node.text());
             let identifier = ImportIdentifier {
@@ -50,15 +58,17 @@ fn extract_import_statement(
         }
         return imports;
     }
-    
+
     let source_path = if let Some(source_node) = node.field("source") {
         clean_source_string(&source_node.text())
     } else {
         return imports;
     };
 
-    let import_clause = node.children().find(|child| child.kind() == ts_import_node_types::IMPORT_CLAUSE);
-    
+    let import_clause = node
+        .children()
+        .find(|child| child.kind() == ts_import_node_types::IMPORT_CLAUSE);
+
     // Check for side effect imports e.g import 'react'
     if import_clause.is_none() {
         imports.push(create_import_info(
@@ -108,7 +118,10 @@ fn extract_import_statement(
                 }
                 ts_import_node_types::NAMESPACE_IMPORT => {
                     // Namespace import: import * as React from 'react' e.g namespace_import
-                    if let Some(alias_node) = child.children().find(|grandchild| grandchild.kind() == ts_import_node_types::IDENTIFIER) {
+                    if let Some(alias_node) = child
+                        .children()
+                        .find(|grandchild| grandchild.kind() == ts_import_node_types::IDENTIFIER)
+                    {
                         let identifier = ImportIdentifier {
                             name: "*".to_string(),
                             alias: Some(alias_node.text().to_string()),
@@ -146,10 +159,15 @@ fn extract_named_imports(
         if child.kind() == ts_import_node_types::IMPORT_SPECIFIER {
             if let Some(name_node) = child.field("name") {
                 let name = name_node.text().to_string();
-                let alias = child.field("alias").map(|alias_node| alias_node.text().to_string());
-                
+                let alias = child
+                    .field("alias")
+                    .map(|alias_node| alias_node.text().to_string());
+
                 let (import_type, identifier_node) = if alias.is_some() {
-                    (TypeScriptImportType::AliasedImport, child.field("alias").unwrap())
+                    (
+                        TypeScriptImportType::AliasedImport,
+                        child.field("alias").unwrap(),
+                    )
                 } else {
                     (TypeScriptImportType::NamedImport, name_node)
                 };
@@ -202,7 +220,11 @@ fn extract_require_imports(
                 }
                 ts_import_node_types::OBJECT_PATTERN => {
                     // Destructuring: const { readFile } = require('fs')
-                    imports.extend(extract_destructured_imports(&name_node, &source_path, current_scope));
+                    imports.extend(extract_destructured_imports(
+                        &name_node,
+                        &source_path,
+                        current_scope,
+                    ));
                 }
                 _ => {}
             }
@@ -238,7 +260,9 @@ fn extract_destructured_imports(
             }
             ts_import_node_types::PAIR_PATTERN => {
                 // Aliased: { readFile: fsRead }
-                if let (Some(key_node), Some(value_node)) = (child.field("key"), child.field("value")) {
+                if let (Some(key_node), Some(value_node)) =
+                    (child.field("key"), child.field("value"))
+                {
                     let identifier = ImportIdentifier {
                         name: key_node.text().to_string(),
                         alias: Some(value_node.text().to_string()),
@@ -299,11 +323,12 @@ fn extract_source_from_call(node: &Node<StrDoc<SupportLang>>) -> Option<String> 
     // Handle await expression by looking at its argument
     let target_node = if node.kind() == ts_import_node_types::AWAIT_EXPRESSION {
         // Find the call_expression child (should be the second child after 'await')
-        node.children().find(|child| child.kind() == ts_import_node_types::CALL_EXPRESSION)?
+        node.children()
+            .find(|child| child.kind() == ts_import_node_types::CALL_EXPRESSION)?
     } else {
         node.clone()
     };
-    
+
     // Check if it's a call expression
     if target_node.kind() == ts_import_node_types::CALL_EXPRESSION {
         if let Some(function_node) = target_node.field("function") {
@@ -320,7 +345,7 @@ fn extract_source_from_call(node: &Node<StrDoc<SupportLang>>) -> Option<String> 
             }
         }
     }
-    
+
     None
 }
 

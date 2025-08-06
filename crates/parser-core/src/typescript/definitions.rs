@@ -1,8 +1,11 @@
-use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqnPart, TypeScriptScopeStack, TypeScriptNodeFqnMap, TypeScriptFqn};
+use crate::typescript::types::{
+    TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart,
+    TypeScriptNodeFqnMap, TypeScriptScopeStack,
+};
+use crate::utils::node_to_range;
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
-use crate::utils::node_to_range;
 
 pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScriptDefinitionInfo> {
     let mut definitions = Vec::new();
