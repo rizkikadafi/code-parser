@@ -258,8 +258,13 @@ fn process_parameters<'a>(
                     && let Some(parent_table) = symbol_table.parent.as_mut()
                 {
                     if parent_table.scope_type == ScopeType::Class {
+                        // A method is a function definition or a named lambda inside a class
+                        if !(is_lambda_method(&node) || node.kind() == "function_definition") {
+                            continue;
+                        }
+
                         match get_method_type(node) {
-                            MethodType::Instance | MethodType::Property => {
+                            Some(MethodType::Instance) | Some(MethodType::Property) => {
                                 // Add 'self' binding to the function symbol table
                                 let key = SymbolChain::new(vec![
                                     SymbolChainElement::Symbol(Symbol::unresolved(parameter_name.clone()))
@@ -273,7 +278,7 @@ fn process_parameters<'a>(
                                 );
                                 symbol_table.add_binding(key, value);
                             }
-                            MethodType::Class => {
+                            Some(MethodType::Class) => {
                                 // Add 'cls' binding to the function symbol table
                                 if let Some(class_name) = get_containing_class_name(node) {
                                     let key = SymbolChain::new(vec![
@@ -564,31 +569,44 @@ fn get_parameter_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String
     }
 }
 
-fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> MethodType {
+fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<MethodType> {
     // NOTE: Assumes that node is already inside a class
 
-    if let Some(parent_node) = node.parent() {
-        if parent_node.kind() == "decorated_definition" {
-            for child in parent_node.children() {
-                if child.kind() == "decorator" {
-                    // TODO: Confirm that the built-in hasn't been shadowed by a local definition
-                    // - Will require resolution, which we technically don't do until *after* the 
-                    //   symbol table is built
-                    let decorator_name = child.text().trim_start_matches("@").to_string();
-                    match decorator_name.as_str() {
-                        "classmethod" => return MethodType::Class,
-                        "property" => return MethodType::Property,
-                        "staticmethod" => return MethodType::Static,
-                        _ => continue
+    match node.kind() {
+        Borrowed("function_definition") => {
+            if let Some(parent_node) = node.parent() {
+                if parent_node.kind() == "decorated_definition" {
+                    for child in parent_node.children() {
+                        if child.kind() == "decorator" {
+                            // TODO: Confirm that the built-in hasn't been shadowed by a local definition
+                            // - Will require resolution, which we technically don't do until *after* the 
+                            //   symbol table is built
+                            let decorator_name = child.text().trim_start_matches("@").to_string();
+                            match decorator_name.as_str() {
+                                "classmethod" => return Some(MethodType::Class),
+                                "property" => return Some(MethodType::Property),
+                                "staticmethod" => return Some(MethodType::Static),
+                                _ => continue
+                            }
+                        }
                     }
+
+                    return Some(MethodType::Instance);
                 }
             }
 
-            return MethodType::Instance;
+            Some(MethodType::Instance)
         }
+        Borrowed("lambda") => {
+            // TODO: Handle direct calls of decorators:
+            // - method = classmethod(lambda: ...)
+            // - method = staticmethod(lambda: ...)
+            // - method = property(lambda: ...) # Getter
+            // - method = property(lambda: ..., lambda: ...) # Getter, setter
+            Some(MethodType::Instance)
+        }
+        _ => None
     }
-
-    MethodType::Instance
 }
 
 fn get_containing_class_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String> {
@@ -666,3 +684,24 @@ fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symbol
     }
 }
 // TODO: Check if parse_recursive returns an Err
+
+fn is_lambda_method<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> bool {
+    // TODO: This handles the `x = lambda` case, which is the most common. It does *not* handle 
+    // the following cases:
+    // - `x = (lambda)`
+    // - `x, y = lambda, lambda`
+    // - `x, y = (lambda), (lambda)`
+    // - `x, y = (lambda, lambda)`
+
+    if node.kind() == "lambda" {
+        if let Some(parent) = node.parent() {
+            if parent.kind() == "assignment" {
+                if let Some(left) = parent.field("left") {
+                    return left.kind() == "identifier";
+                }
+            }
+        }
+    }
+
+    false
+}
