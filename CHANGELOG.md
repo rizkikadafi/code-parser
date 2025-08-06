@@ -1,3 +1,26 @@
+## [0.11.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.10.0...v0.11.0) (2025-08-06)
+
+### :sparkles: Features
+
+* **csharp:** imports parsing ([720e6e3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/720e6e33853ded91021afb4eb80976419f9b7c2c)) by Bohdan Parkhomchuk
+* **csharp:** parse definitions without ast-grep rules ([571bd17](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/571bd175f8628c78dc3920a08109444fa9a32404)) by Bohdan Parkhomchuk
+* **java:** parse definitions without ast-grep ([c6b358a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/c6b358a1c2e2dba52a4f9f5e3372db98b43fae49)) by Jean-Gabriel Doyon
+* **java:** parse Java definitions and import in a single pass ([1d828da](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/1d828da22380ffaa570dd5f6578b14792c137a35)) by Jean-Gabriel Doyon
+* **kotlin:** parse definitions without ast-grep ([ee7f800](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/ee7f800000f1994c368edf6d25fa7ee99eba2ba4)) by Jean-Gabriel Doyon
+* **kotlin:** parse Kotlin imports and definitions in a single pass ([fe6caf6](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/fe6caf6cac0fd277715bb9983b438a5462f4e1ef)) by Jean-Gabriel Doyon
+
+### :bug: Fixes
+
+* **rust:** unique import identifier ranges ([79a28e8](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/79a28e8618d6925b5b8db52fe3a1fbef3a9533e3)) by Michael Angelo Rivera
+
+### :fast_forward: Performance
+
+* **ts:** replace TS/JS ast grep import parsing with ast traversal ([bdd9a2c](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/bdd9a2c0dda35cd9a6b21b78ef5c9740606c62b9)) by Michael Usachenko
+
+### :repeat: Chore
+
+* update default mr template ([a9ff1fe](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/a9ff1fe1981128816653bb3f5d880d9efc086144)) by michaelangeloio
+
 ## [0.10.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.9.0...v0.10.0) (2025-08-05)
 
 ### :sparkles: Features
