@@ -8,6 +8,13 @@ use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 use smallvec::SmallVec;
 
+/// A symbol extracted from a use list with its corresponding AST node
+#[derive(Clone)]
+struct UseListSymbol<'a> {
+    identifier: ImportIdentifier,
+    node: Node<'a, StrDoc<SupportLang>>,
+}
+
 pub type RustImportedSymbolInfo = ImportedSymbolInfo<RustImportType, RustFqn>;
 
 type ScopeStack = SmallVec<[RustFqnPart; 8]>;
@@ -111,8 +118,8 @@ fn extract_use_imports(
                             imports.push(create_import_info(
                                 import_type,
                                 base_path.clone(),
-                                Some(symbol),
-                                node,
+                                Some(symbol.identifier),
+                                &symbol.node,
                                 current_scope,
                             ));
                         }
@@ -128,8 +135,8 @@ fn extract_use_imports(
                     imports.push(create_import_info(
                         import_type,
                         "".to_string(), // Will be extracted from symbol name
-                        Some(symbol),
-                        node,
+                        Some(symbol.identifier),
+                        &symbol.node,
                         current_scope,
                     ));
                 }
@@ -243,9 +250,9 @@ fn extract_mod_declaration_import(
 }
 
 /// Extract individual symbols from a use_list AST node by traversing its children
-fn extract_use_list_symbols(
-    use_list_node: &Node<StrDoc<SupportLang>>,
-) -> SmallVec<[ImportIdentifier; 8]> {
+fn extract_use_list_symbols<'a>(
+    use_list_node: &Node<'a, StrDoc<SupportLang>>,
+) -> SmallVec<[UseListSymbol<'a>; 8]> {
     let mut symbols = SmallVec::new();
 
     // Traverse children of the use_list node
@@ -253,9 +260,12 @@ fn extract_use_list_symbols(
         match child.kind().as_ref() {
             node_types::IDENTIFIER => {
                 // Simple identifier like "Error"
-                symbols.push(ImportIdentifier {
-                    name: child.text().to_string(),
-                    alias: None,
+                symbols.push(UseListSymbol {
+                    identifier: ImportIdentifier {
+                        name: child.text().to_string(),
+                        alias: None,
+                    },
+                    node: child,
                 });
             }
             node_types::USE_AS_CLAUSE => {
@@ -277,14 +287,20 @@ fn extract_use_list_symbols(
                 }
 
                 if let Some(name) = name {
-                    symbols.push(ImportIdentifier { name, alias });
+                    symbols.push(UseListSymbol {
+                        identifier: ImportIdentifier { name, alias },
+                        node: child,
+                    });
                 }
             }
             node_types::SCOPED_IDENTIFIER => {
                 // Handle scoped identifiers that might appear in use lists
-                symbols.push(ImportIdentifier {
-                    name: child.text().to_string(),
-                    alias: None,
+                symbols.push(UseListSymbol {
+                    identifier: ImportIdentifier {
+                        name: child.text().to_string(),
+                        alias: None,
+                    },
+                    node: child,
                 });
             }
             node_types::SCOPED_USE_LIST => {
@@ -309,9 +325,12 @@ fn extract_use_list_symbols(
                 if let Some(prefix_path) = prefix {
                     // Combine prefix with nested symbols
                     for nested_symbol in nested_symbols {
-                        symbols.push(ImportIdentifier {
-                            name: format!("{}::{}", prefix_path, nested_symbol.name),
-                            alias: nested_symbol.alias,
+                        symbols.push(UseListSymbol {
+                            identifier: ImportIdentifier {
+                                name: format!("{}::{}", prefix_path, nested_symbol.identifier.name),
+                                alias: nested_symbol.identifier.alias,
+                            },
+                            node: nested_symbol.node,
                         });
                     }
                 }
@@ -324,9 +343,12 @@ fn extract_use_list_symbols(
                         if sibling.kind() == node_types::SCOPED_IDENTIFIER
                             || sibling.kind() == node_types::IDENTIFIER
                         {
-                            symbols.push(ImportIdentifier {
-                                name: format!("{}::*", sibling.text()),
-                                alias: None,
+                            symbols.push(UseListSymbol {
+                                identifier: ImportIdentifier {
+                                    name: format!("{}::*", sibling.text()),
+                                    alias: None,
+                                },
+                                node: child,
                             });
                             break;
                         }
@@ -988,6 +1010,31 @@ use std::io;
                 "Import path should not be empty"
             );
         }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_use_group_unique_ranges() -> crate::Result<()> {
+        let rust_code = "use std::collections::{HashMap as Map, BTreeMap, HashSet};";
+
+        let imports = extract_imports_for_test(rust_code)?;
+
+        let use_group_imports: Vec<_> = imports
+            .iter()
+            .filter(|imp| imp.import_type == RustImportType::UseGroup)
+            .collect();
+
+        assert_eq!(use_group_imports.len(), 3, "Should find 3 symbols");
+
+        // Verify each import has unique byte ranges
+        let mut ranges: Vec<_> = use_group_imports
+            .iter()
+            .map(|imp| imp.range.byte_offset)
+            .collect();
+        ranges.sort();
+        ranges.dedup();
+        assert_eq!(ranges.len(), 3, "All ranges should be unique");
 
         Ok(())
     }
