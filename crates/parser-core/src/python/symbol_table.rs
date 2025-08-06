@@ -73,7 +73,7 @@ fn process_node<'a>(
         Borrowed("else_clause") => process_else_clause(&node, symbol_table, defs_table, imports_table),
         Borrowed("for_statement") => process_for_loop(&node, symbol_table, defs_table, imports_table),
         Borrowed("while_statement") => process_while_loop(&node, symbol_table, defs_table, imports_table),
-        Borrowed("try_statement") => todo!(),
+        Borrowed("try_statement") => process_try_statement(&node, symbol_table, defs_table, imports_table),
         Borrowed("match_statement") => todo!(),
 
         // Import statements
@@ -84,10 +84,7 @@ fn process_node<'a>(
         Borrowed("augmented_assignment") => todo!(), // x += y
         Borrowed("type_alias_statement") => todo!(), // type Point = tuple[float, float]
         Borrowed("named_expression") => todo!(), // x := y
-        // "for_in_clause" => todo!(), // for x in y (inside a comprehension)
-        // "with_item" => todo!(), // with x as y
-        // "except_group_clause" => todo!(), // except* x as y
-        // "case_clause" => todo!(), // case x, case x if y, case x as y, case [x, y], etc.
+        Borrowed("with_item") => todo!(), // with x as y
 
         // Deletions
         Borrowed("delete_statement") => process_deletion(&node, symbol_table, defs_table, imports_table), // del x
@@ -385,6 +382,8 @@ fn process_for_loop<'a>(
     // we mean that if the iterator is empty, the bindings will not execute, and we only know if the 
     // iterator is empty at runtime.
 
+    // TODO: Handle for-else
+
     let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For);
 
     if let Some(left_node) = node.field("left") {
@@ -451,6 +450,83 @@ fn process_while_loop<'a>(
         let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
         process_node(&block, &mut child_symbol_table, defs_table, imports_table);
         symbol_table.add_child(child_symbol_table);
+    }
+}
+
+fn process_try_statement<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    // TODO: This treats the entire try block as a conditional scope, and the except blocks as separate
+    // conditional scopes. This isn't exactly correct. Technically, *some* of the try block could execute
+    // before an exception is raised, in which case some bindings in the try block would be in effect at the 
+    // same time as bindings made in the except block. For simplicity, we currently assume no overlap.
+
+    // Handle try and else blocks
+    if let Some(body) = node.field("body") {
+        let mut try_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(&body), ScopeType::Try);
+        process_node(&body, &mut try_symbol_table, defs_table, imports_table);
+
+        // else block executes if the try block does not raise an exception, so we include it in the try 
+        // block scope
+        let else_clauses = node.children().filter(|n| n.kind() == "else_clause");
+        for else_clause in else_clauses { // Should never be more than one else clause
+            process_node(&else_clause, &mut try_symbol_table, defs_table, imports_table);
+        }
+        symbol_table.add_child(try_symbol_table);
+    }
+
+    // Handle except blocks
+    for child in node.children() {
+        match child.kind() {
+            Borrowed("except_clause") | Borrowed("except_group_clause") => {
+                let mut except_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(&child), ScopeType::Except);
+
+                // Handle as-pattern aliasing
+                let as_pattern_nodes = child.children().filter(|n| n.kind() == "as_pattern");
+                for as_pattern_node in as_pattern_nodes { // Should never be more than one as pattern
+                    if let Some(alias) = as_pattern_node.field("alias") {
+                        if let Some(alias) = parse_symbol_chain(&alias) {
+                            match child.kind() {
+                                Borrowed("except_clause") => {
+                                    if let Some(value_node) = as_pattern_node.child(0) && value_node.kind() != "as_pattern_target" {
+                                        let value = if let Some(mut value_chain) = parse_symbol_chain(&value_node) {
+                                            value_chain.symbols.push(SymbolChainElement::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
+                                            Some(PythonTargetResolution::PartialResolution(value_chain))
+                                        } else {
+                                            None
+                                        };
+
+                                        let binding = Binding::new(value, node_to_range(&as_pattern_node), BindingType::Assignment);
+                                        except_symbol_table.add_binding(alias, binding);
+
+                                    }       
+                                }
+                                Borrowed("except_group_clause") => {
+                                    // Caught exception is always an `ExceptionGroup` instance, which is a built-in, so we 
+                                    // just mark the alias as a dead-end
+                                    let binding = Binding::dead_end(node_to_range(&as_pattern_node));
+                                    except_symbol_table.add_binding(alias, binding);
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+
+                process_node(&child, &mut except_symbol_table, defs_table, imports_table);
+                symbol_table.add_child(except_symbol_table);
+            }
+            Borrowed("else_clause") => {
+                // Don't process the node, already handled above
+            }
+            _ => {
+                // Handles finally_clause, etc. These run no matter what, so they're processed in the parent scope.
+                process_node(&child, symbol_table, defs_table, imports_table);
+            }
+        }
     }
 }
 
