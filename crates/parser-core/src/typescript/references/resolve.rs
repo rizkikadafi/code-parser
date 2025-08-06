@@ -366,13 +366,16 @@ mod tests {
             const { readFile, writeFile } = require('fs/promises');
             
             // // These should be included
-            // console.log('test');
-            // someFunction();
-            // obj.method();
+            console.log('test');
+            someFunction();
+            obj.method();
         "#;
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         let _references = find_references(&parse_result.ast);
+        for r in _references {
+            println!("Reference: {r:?}");
+        }
     }
 }

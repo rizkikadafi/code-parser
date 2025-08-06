@@ -1,4 +1,6 @@
-use crate::typescript::types::{TypeScriptReferenceMetadata, TypeScriptSymbolType, TypeScriptAnnotatedSymbol};
+use crate::typescript::types::{
+    TypeScriptAnnotatedSymbol, TypeScriptReferenceMetadata, TypeScriptSymbolType,
+};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
@@ -19,7 +21,7 @@ pub struct ExpressionModifiers {
 }
 
 impl ExpressionSymbolInfo {
-    pub fn default() -> Self {
+    pub fn new() -> Self {
         Self {
             range: Range::empty(),
             name: String::new(),
@@ -29,10 +31,16 @@ impl ExpressionSymbolInfo {
     }
 
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
-        let mut info = Self::default();
+        let mut info = Self::new();
         info.range = node_to_range(node);
         info.name = node.text().to_string();
         info
+    }
+}
+
+impl Default for ExpressionSymbolInfo {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -42,8 +50,14 @@ pub struct Expression {
     pub symbols: Vec<ExpressionSymbolInfo>,
 }
 
+impl Default for Expression {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Expression {
-    pub fn default() -> Self {
+    pub fn new() -> Self {
         Self {
             range: Range::empty(),
             string: String::new(),
@@ -57,7 +71,7 @@ impl Expression {
 
     pub fn resolve_modifiers(&self, node: &Node<StrDoc<SupportLang>>) -> ExpressionModifiers {
         let mut modifiers = ExpressionModifiers::default();
-        
+
         // Check ancestors for await
         let mut current_node = Some(node.clone());
         while let Some(node) = current_node {
@@ -109,12 +123,18 @@ impl Expression {
         self.symbols = results;
     }
 
-    fn collect_symbols_recursive(&self, node: &Node<StrDoc<SupportLang>>, results: &mut Vec<ExpressionSymbolInfo>, modifiers: ExpressionModifiers, is_first_call: bool) {
+    fn collect_symbols_recursive(
+        &self,
+        node: &Node<StrDoc<SupportLang>>,
+        results: &mut Vec<ExpressionSymbolInfo>,
+        modifiers: ExpressionModifiers,
+        is_first_call: bool,
+    ) {
         let func_node = node.field("function");
         if let Some(func_node) = func_node {
             // Check if the function contains a call_expression (chained call)
             let has_chained_call = self.contains_call_expression(&func_node);
-            
+
             if has_chained_call {
                 // Find the call_expression inside the member_expression and recurse
                 for child in func_node.children() {
@@ -124,20 +144,23 @@ impl Expression {
                         break;
                     }
                 }
-                
+
                 // After processing the deeper call, extract the method name and range for this level
-                if let Some((method_name, method_range, mut metadata)) = self.extract_chained_method_info(node) {
-                    if let TypeScriptReferenceMetadata::Call { 
-                        ref mut is_async, 
-                        ref mut is_super, 
-                        ref mut is_this, 
-                        .. 
-                    } = metadata {
-                        *is_async = false; 
+                if let Some((method_name, method_range, mut metadata)) =
+                    self.extract_chained_method_info(node)
+                {
+                    if let TypeScriptReferenceMetadata::Call {
+                        ref mut is_async,
+                        ref mut is_super,
+                        ref mut is_this,
+                        ..
+                    } = metadata
+                    {
+                        *is_async = false;
                         *is_super = modifiers.is_super;
                         *is_this = modifiers.is_this;
                     }
-                    
+
                     // NOTE: Chained calls are never async
                     results.push(ExpressionSymbolInfo {
                         range: method_range,
@@ -152,7 +175,7 @@ impl Expression {
                     // Extract object and property from member expression
                     let mut object_node = None;
                     let mut property_node = None;
-                    
+
                     for child in func_node.children() {
                         match child.kind().as_ref() {
                             "identifier" | "member_expression" | "this" | "super" => {
@@ -164,7 +187,7 @@ impl Expression {
                             _ => {}
                         }
                     }
-                    
+
                     // Add the object as MethodCallSource
                     if let Some(object) = object_node {
                         results.push(ExpressionSymbolInfo {
@@ -179,7 +202,7 @@ impl Expression {
                             }),
                         });
                     }
-                    
+
                     // Add the property as MethodCall
                     if let Some(property) = property_node {
                         let args = self.extract_call_arguments(node);
@@ -225,13 +248,16 @@ impl Expression {
     }
 
     #[inline]
-    fn extract_chained_method_info(&self, call_node: &Node<StrDoc<SupportLang>>) -> Option<(String, Range, TypeScriptReferenceMetadata)> {
+    fn extract_chained_method_info(
+        &self,
+        call_node: &Node<StrDoc<SupportLang>>,
+    ) -> Option<(String, Range, TypeScriptReferenceMetadata)> {
         // For a chained call, find the property identifier node and extract its name and range
         let func_node = call_node.field("function")?;
-        
+
         let mut method_name = None;
         let mut method_range = None;
-        
+
         // The function should be a member_expression, find the property identifier
         for child in func_node.children() {
             if child.kind() == "property_identifier" {
@@ -240,26 +266,29 @@ impl Expression {
                 break;
             }
         }
-        
+
         if let (Some(name), Some(range)) = (method_name, method_range) {
             // Extract arguments from the call
             let args = self.extract_call_arguments(call_node);
             let metadata = TypeScriptReferenceMetadata::Call {
                 is_async: false, // Will be set at higher level
-                is_super: false, // Will be set at higher level  
-                is_this: false, // Will be set at higher level
+                is_super: false, // Will be set at higher level
+                is_this: false,  // Will be set at higher level
                 args,
             };
-            
+
             Some((name, range, metadata))
         } else {
             None
         }
     }
-    
-    fn extract_call_arguments(&self, call_node: &Node<StrDoc<SupportLang>>) -> Vec<TypeScriptAnnotatedSymbol> {
+
+    fn extract_call_arguments(
+        &self,
+        call_node: &Node<StrDoc<SupportLang>>,
+    ) -> Vec<TypeScriptAnnotatedSymbol> {
         let mut args = Vec::new();
-        
+
         if let Some(args_node) = call_node.field("arguments") {
             for child in args_node.children() {
                 // Skip punctuation like commas and parentheses
@@ -274,30 +303,25 @@ impl Expression {
                 }
             }
         }
-        
+
         args
     }
-
-
 
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
         match node.kind().as_ref() {
             "call_expression" => {
                 if !is_require_or_import_call(node) && !Self::is_nested_in_chain(node) {
-                    let mut expression = Self::default();
+                    let mut expression = Self::new();
                     expression.range = node_to_range(node);
                     expression.string = node.text().to_string();
-                    // expression.modifiers = ExpressionModifiers::default();
                     expression.symbols = vec![];
-                    // expression.args = ExpressionArgs::default();
-                    // expression.resolve_modifiers(node);
                     expression.resolve_symbols(node);
                     expression
                 } else {
-                    Self::default()
+                    Self::new()
                 }
             }
-            _ => Self::default(),
+            _ => Self::new(),
         }
     }
 
