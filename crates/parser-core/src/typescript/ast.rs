@@ -2,16 +2,16 @@ use crate::typescript::types::TypeScriptNodeFqnMap;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart};
 use crate::utils::{Range, node_to_range};
 use crate::typescript::imports::detect_import_declaration;
-use crate::typescript::types::TypeScriptImportedSymbolInfo;
+use crate::typescript::types::{TypeScriptImportedSymbolInfoVec, TypeScriptScopeStack};
 
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
-use smallvec::{SmallVec, smallvec};
+use smallvec::smallvec;
 
-type ScopeStack = SmallVec<[TypeScriptFqnPart; 8]>;
 pub const TS_FQN_SEPARATOR: &str = "::";
+
 
 /// FQN indexing and computation functionality for JS/TS
 /// This handles the core logic for building FQN maps from AST traversal
@@ -20,10 +20,10 @@ pub const TS_FQN_SEPARATOR: &str = "::";
 /// - imports: List of imported symbols detected directly from AST
 pub fn parse_ast<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> (TypeScriptNodeFqnMap<'a>, Vec<TypeScriptImportedSymbolInfo>) {
+) -> (TypeScriptNodeFqnMap<'a>, TypeScriptImportedSymbolInfoVec) {
     let mut node_fqn_map = FxHashMap::default();
-    let mut current_scope: ScopeStack = smallvec![]; // Start with empty scope
-    let mut imports = Vec::new();
+    let mut current_scope: TypeScriptScopeStack = smallvec![]; // Start with empty scope
+    let mut imports: TypeScriptImportedSymbolInfoVec = smallvec![];
 
     // Stack of nodes to process
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = vec![];
@@ -59,7 +59,7 @@ pub fn parse_ast<'a>(
 /// Process a node and returns the FQN part if the node creates a scope
 fn process_node<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
-    current_scope: &mut ScopeStack,
+    current_scope: &mut TypeScriptScopeStack,
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
 ) -> Option<TypeScriptFqnPart> {
     let node_kind = node.kind();
@@ -174,15 +174,6 @@ fn process_node<'a>(
             }
         }
 
-        // // FIXME: capture scope for imports properly
-        // "import_statement"
-        // | "shorthand_property_identifier_pattern"
-        // | "pair_pattern"
-        // | "await_expression" => {
-        //     let fqn_parts = current_scope.clone();
-        //     let fqn = TypeScriptFqn::new(fqn_parts);
-        //     node_fqn_map.insert(node_to_range(&node), (node.clone(), fqn));
-        // }
         _ => {}
     }
 
@@ -212,7 +203,7 @@ fn handle_named_declaration<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
     definition_node: &Node<'a, StrDoc<SupportLang>>,
     definition_type: TypeScriptDefinitionType,
-    current_scope: &mut ScopeStack,
+    current_scope: &mut TypeScriptScopeStack,
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
 ) -> Option<TypeScriptFqnPart> {
     let name = name_node.text();

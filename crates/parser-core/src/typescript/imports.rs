@@ -1,6 +1,6 @@
 use crate::imports::ImportIdentifier;
 use crate::typescript::types::{
-    TypeScriptImportType, TypeScriptImportedSymbolInfo, TypeScriptFqnPart
+    TypeScriptImportType, TypeScriptImportedSymbolInfo, TypeScriptFqnPart, ts_import_node_types
 };
 use crate::utils::node_to_range;
 
@@ -10,35 +10,18 @@ use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 
 type ScopeStack = SmallVec<[TypeScriptFqnPart; 8]>;
-
-/// TypeScript node kinds for import-related constructs
-pub mod ts_node_types {
-    pub const IMPORT_STATEMENT: &str = "import_statement";
-    pub const IMPORT_CLAUSE: &str = "import_clause";
-    pub const IMPORT_SPECIFIER: &str = "import_specifier";
-    pub const NAMESPACE_IMPORT: &str = "namespace_import";
-    pub const NAMED_IMPORTS: &str = "named_imports";
-    pub const IMPORT_REQUIRE_CLAUSE: &str = "import_require_clause";
-    pub const VARIABLE_DECLARATOR: &str = "variable_declarator";
-    pub const CALL_EXPRESSION: &str = "call_expression";
-    pub const OBJECT_PATTERN: &str = "object_pattern";
-    pub const PAIR_PATTERN: &str = "pair_pattern";
-    pub const SHORTHAND_PROPERTY_IDENTIFIER_PATTERN: &str = "shorthand_property_identifier_pattern";
-    pub const AWAIT_EXPRESSION: &str = "await_expression";
-    pub const IDENTIFIER: &str = "identifier";
-    pub const STRING: &str = "string";
-}
+type TypeScriptImportedSymbolInfoVec = SmallVec<[TypeScriptImportedSymbolInfo; 8]>;
 
 /// Detect if a node represents an import statement and extract the import information
 pub fn detect_import_declaration(
     node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
-) -> Vec<TypeScriptImportedSymbolInfo> {
+) -> TypeScriptImportedSymbolInfoVec {
     match node.kind().as_ref() {
-        ts_node_types::IMPORT_STATEMENT => extract_import_statement(node, current_scope),
-        ts_node_types::VARIABLE_DECLARATOR => extract_require_imports(node, current_scope),
-        ts_node_types::CALL_EXPRESSION => extract_side_effect_imports(node, current_scope),
-        _ => Vec::new(),
+        ts_import_node_types::IMPORT_STATEMENT => extract_import_statement(node, current_scope),
+        ts_import_node_types::VARIABLE_DECLARATOR => extract_require_imports(node, current_scope),
+        ts_import_node_types::CALL_EXPRESSION => extract_side_effect_imports(node, current_scope),
+        _ => TypeScriptImportedSymbolInfoVec::new(),
     }
 }
 
@@ -46,15 +29,15 @@ pub fn detect_import_declaration(
 fn extract_import_statement(
     node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
-) -> Vec<TypeScriptImportedSymbolInfo> {
-    let mut imports = Vec::new();
+) -> TypeScriptImportedSymbolInfoVec {
+    let mut imports = TypeScriptImportedSymbolInfoVec::new();
     
-    // Check for import assignment syntax first (import express = require('express'))
-    if let Some(import_require) = node.children().find(|child| child.kind() == ts_node_types::IMPORT_REQUIRE_CLAUSE) {
+    // Check for import express = require('express') e.g import_require_clause
+    if let Some(import_require) = node.children().find(|child| child.kind() == ts_import_node_types::IMPORT_REQUIRE_CLAUSE) {
         // Extract source and identifier directly from children
         if let (Some(name_node), Some(source_node)) = (
-            import_require.children().find(|child| child.kind() == ts_node_types::IDENTIFIER),
-            import_require.children().find(|child| child.kind() == ts_node_types::STRING)
+            import_require.children().find(|child| child.kind() == ts_import_node_types::IDENTIFIER),
+            import_require.children().find(|child| child.kind() == ts_import_node_types::STRING)
         ) {
             let source_path = clean_source_string(&source_node.text());
             let identifier = ImportIdentifier {
@@ -72,17 +55,15 @@ fn extract_import_statement(
         return imports;
     }
     
-    // Get the source path for regular import statements
     let source_path = if let Some(source_node) = node.field("source") {
         clean_source_string(&source_node.text())
     } else {
         return imports;
     };
 
-    // Find the import_clause by looking through children
-    let import_clause = node.children().find(|child| child.kind() == ts_node_types::IMPORT_CLAUSE);
+    let import_clause = node.children().find(|child| child.kind() == ts_import_node_types::IMPORT_CLAUSE);
     
-    // Check if it's a side effect import (no import_clause)
+    // Check for side effect imports e.g import 'react'
     if import_clause.is_none() {
         imports.push(create_import_info(
             TypeScriptImportType::SideEffectImport,
@@ -94,9 +75,8 @@ fn extract_import_statement(
         return imports;
     }
 
-    // Process import_clause
     if let Some(import_clause) = import_clause {
-        // Handle import-require syntax: import express = require('express')
+        // Handle import-require syntax: import express = require('express') e.g import_require_clause
         if let Some(import_require) = import_clause.field("import_require_clause") {
             if let Some(name_node) = import_require.field("name") {
                 let identifier = ImportIdentifier {
@@ -114,11 +94,10 @@ fn extract_import_statement(
             return imports;
         }
 
-        // Handle default imports and named imports
         for child in import_clause.children() {
             match child.kind().as_ref() {
-                ts_node_types::IDENTIFIER => {
-                    // Default import: import React from 'react'
+                ts_import_node_types::IDENTIFIER => {
+                    // Handle default imports e.g import React from 'react' e.g identifier
                     let identifier = ImportIdentifier {
                         name: child.text().to_string(),
                         alias: None,
@@ -131,10 +110,9 @@ fn extract_import_statement(
                         current_scope,
                     ));
                 }
-                ts_node_types::NAMESPACE_IMPORT => {
-                    // Namespace import: import * as React from 'react'
-                    // Find the identifier child (should be the third child after '*' and 'as')
-                    if let Some(alias_node) = child.children().find(|grandchild| grandchild.kind() == ts_node_types::IDENTIFIER) {
+                ts_import_node_types::NAMESPACE_IMPORT => {
+                    // Namespace import: import * as React from 'react' e.g namespace_import
+                    if let Some(alias_node) = child.children().find(|grandchild| grandchild.kind() == ts_import_node_types::IDENTIFIER) {
                         let identifier = ImportIdentifier {
                             name: "*".to_string(),
                             alias: Some(alias_node.text().to_string()),
@@ -148,7 +126,7 @@ fn extract_import_statement(
                         ));
                     }
                 }
-                ts_node_types::NAMED_IMPORTS => {
+                ts_import_node_types::NAMED_IMPORTS => {
                     // Named imports: import { useState, useEffect } from 'react'
                     imports.extend(extract_named_imports(&child, &source_path, current_scope));
                 }
@@ -165,11 +143,11 @@ fn extract_named_imports(
     named_imports_node: &Node<StrDoc<SupportLang>>,
     source_path: &str,
     current_scope: &ScopeStack,
-) -> Vec<TypeScriptImportedSymbolInfo> {
-    let mut imports = Vec::new();
+) -> TypeScriptImportedSymbolInfoVec {
+    let mut imports = TypeScriptImportedSymbolInfoVec::new();
 
     for child in named_imports_node.children() {
-        if child.kind() == ts_node_types::IMPORT_SPECIFIER {
+        if child.kind() == ts_import_node_types::IMPORT_SPECIFIER {
             if let Some(name_node) = child.field("name") {
                 let name = name_node.text().to_string();
                 let alias = child.field("alias").map(|alias_node| alias_node.text().to_string());
@@ -199,8 +177,8 @@ fn extract_named_imports(
 fn extract_require_imports(
     node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
-) -> Vec<TypeScriptImportedSymbolInfo> {
-    let mut imports = Vec::new();
+) -> TypeScriptImportedSymbolInfoVec {
+    let mut imports = TypeScriptImportedSymbolInfoVec::new();
 
     // Check if the value is a require/import call
     if let Some(value_node) = node.field("value") {
@@ -212,7 +190,7 @@ fn extract_require_imports(
         // Check the name pattern to determine import type
         if let Some(name_node) = node.field("name") {
             match name_node.kind().as_ref() {
-                ts_node_types::IDENTIFIER => {
+                ts_import_node_types::IDENTIFIER => {
                     // Simple assignment: const fs = require('fs')
                     let identifier = ImportIdentifier {
                         name: name_node.text().to_string(),
@@ -226,7 +204,7 @@ fn extract_require_imports(
                         current_scope,
                     ));
                 }
-                ts_node_types::OBJECT_PATTERN => {
+                ts_import_node_types::OBJECT_PATTERN => {
                     // Destructuring: const { readFile } = require('fs')
                     imports.extend(extract_destructured_imports(&name_node, &source_path, current_scope));
                 }
@@ -243,12 +221,12 @@ fn extract_destructured_imports(
     object_pattern: &Node<StrDoc<SupportLang>>,
     source_path: &str,
     current_scope: &ScopeStack,
-) -> Vec<TypeScriptImportedSymbolInfo> {
-    let mut imports = Vec::new();
+) -> TypeScriptImportedSymbolInfoVec {
+    let mut imports = TypeScriptImportedSymbolInfoVec::new();
 
     for child in object_pattern.children() {
         match child.kind().as_ref() {
-            ts_node_types::SHORTHAND_PROPERTY_IDENTIFIER_PATTERN => {
+            ts_import_node_types::SHORTHAND_PROPERTY_IDENTIFIER_PATTERN => {
                 // Shorthand: { readFile }
                 let identifier = ImportIdentifier {
                     name: child.text().to_string(),
@@ -262,7 +240,7 @@ fn extract_destructured_imports(
                     current_scope,
                 ));
             }
-            ts_node_types::PAIR_PATTERN => {
+            ts_import_node_types::PAIR_PATTERN => {
                 // Aliased: { readFile: fsRead }
                 if let (Some(key_node), Some(value_node)) = (child.field("key"), child.field("value")) {
                     let identifier = ImportIdentifier {
@@ -289,18 +267,18 @@ fn extract_destructured_imports(
 fn extract_side_effect_imports(
     node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
-) -> Vec<TypeScriptImportedSymbolInfo> {
-    let mut imports = Vec::new();
+) -> TypeScriptImportedSymbolInfoVec {
+    let mut imports = TypeScriptImportedSymbolInfoVec::new();
 
     // Check if it's a standalone require/import call (not assigned to a variable)
     if let Some(function_node) = node.field("function") {
         let function_name = function_node.text();
-        if function_name == "require" || function_name == "import" {
+        if matches!(function_name.as_ref(), "require" | "import") {
             // Check if it's not inside a variable_declarator or assignment
             if !is_inside_assignment(node) {
                 if let Some(args) = node.field("arguments") {
                     for arg in args.children() {
-                        if arg.kind() == ts_node_types::STRING {
+                        if arg.kind() == ts_import_node_types::STRING {
                             let source_path = clean_source_string(&arg.text());
                             imports.push(create_import_info(
                                 TypeScriptImportType::SideEffectImportOrRequire,
@@ -323,21 +301,21 @@ fn extract_side_effect_imports(
 /// Helper to extract source path from call expressions (handles await expressions)
 fn extract_source_from_call(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
     // Handle await expression by looking at its argument
-    let target_node = if node.kind() == ts_node_types::AWAIT_EXPRESSION {
+    let target_node = if node.kind() == ts_import_node_types::AWAIT_EXPRESSION {
         // Find the call_expression child (should be the second child after 'await')
-        node.children().find(|child| child.kind() == ts_node_types::CALL_EXPRESSION)?
+        node.children().find(|child| child.kind() == ts_import_node_types::CALL_EXPRESSION)?
     } else {
         node.clone()
     };
     
     // Check if it's a call expression
-    if target_node.kind() == ts_node_types::CALL_EXPRESSION {
+    if target_node.kind() == ts_import_node_types::CALL_EXPRESSION {
         if let Some(function_node) = target_node.field("function") {
             let function_name = function_node.text();
-            if function_name == "require" || function_name == "import" {
+            if matches!(function_name.as_ref(), "require" | "import") {
                 if let Some(args) = target_node.field("arguments") {
                     for arg in args.children() {
-                        if arg.kind() == ts_node_types::STRING {
+                        if arg.kind() == ts_import_node_types::STRING {
                             let source_path = clean_source_string(&arg.text());
                             return Some(source_path);
                         }
@@ -355,8 +333,8 @@ fn is_inside_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
     let mut current = node.parent();
     while let Some(parent) = current {
         match parent.kind().as_ref() {
-            ts_node_types::VARIABLE_DECLARATOR => return true,
-            "assignment_expression" => return true,
+            ts_import_node_types::VARIABLE_DECLARATOR => return true,
+            ts_import_node_types::ASSIGNMENT_EXPRESSION => return true,
             _ => current = parent.parent(),
         }
     }
