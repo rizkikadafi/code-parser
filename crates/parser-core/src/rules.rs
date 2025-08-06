@@ -252,8 +252,7 @@ impl RuleManager {
                 kotlin_rules.iter().collect()
             }
             SupportedLanguage::Java => {
-                let java_rules = &*crate::java::java_ast::RULES_CONFIG;
-                java_rules.iter().collect()
+                vec![]
             }
             SupportedLanguage::Rust => {
                 let rust_rules = &*crate::rust::rust_ast::RULES_CONFIG;

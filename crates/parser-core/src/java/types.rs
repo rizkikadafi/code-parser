@@ -1,13 +1,18 @@
-use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
-use ast_grep_core::{Node, tree_sitter::StrDoc};
+use ast_grep_core::{AstGrep, Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
 use smallvec::SmallVec;
 
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
+use crate::imports::{ImportTypeInfo, ImportedSymbolInfo};
+
 use crate::fqn::FQNPart;
-use crate::utils::Range;
+
+// ast types
+
+pub type AstNode<'a> = Node<'a, StrDoc<SupportLang>>;
+pub type AstRootNode = AstGrep<StrDoc<SupportLang>>;
 
 // FQN types
 
@@ -36,14 +41,12 @@ pub type JavaFqnPart = FQNPart<JavaFqnPartType, JavaFqnMetadata>;
 /// Java-specific FQN with rich metadata
 pub type JavaFqn = Arc<SmallVec<[JavaFqnPart; 8]>>;
 
-/// Maps node ranges to their corresponding AST nodes and FQN parts
-pub type JavaNodeFqnMap<'a> = FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, JavaFqn)>;
-
 // Definition types
 
 /// Represents a Java definition found in the code
 /// This is now a type alias using the generic DefinitionInfo with Java-specific types
 pub type JavaDefinitionInfo = DefinitionInfo<JavaDefinitionType, JavaFqn>;
+pub type JavaDefinitions = Vec<JavaDefinitionInfo>;
 
 /// Types of definitions that can be found in Java code
 /// Limited to what is actually supported in the Java FQN implementation
@@ -61,6 +64,24 @@ pub enum JavaDefinitionType {
     Lambda,
 }
 
+impl JavaDefinitionType {
+    pub fn from_fqn_part_type(fqn_part_type: &JavaFqnPartType) -> Option<Self> {
+        match fqn_part_type {
+            JavaFqnPartType::Class => Some(Self::Class),
+            JavaFqnPartType::Interface => Some(Self::Interface),
+            JavaFqnPartType::Enum => Some(Self::Enum),
+            JavaFqnPartType::Record => Some(Self::Record),
+            JavaFqnPartType::Annotation => Some(Self::Annotation),
+            JavaFqnPartType::Method => Some(Self::Method),
+            JavaFqnPartType::Constructor => Some(Self::Constructor),
+            JavaFqnPartType::Lambda => Some(Self::Lambda),
+            JavaFqnPartType::EnumConstant => Some(Self::EnumConstant),
+            JavaFqnPartType::AnnotationDeclaration => Some(Self::AnnotationDeclaration),
+            JavaFqnPartType::Package => None,
+        }
+    }
+}
+
 impl DefinitionTypeInfo for JavaDefinitionType {
     /// Convert JavaDefinitionType to its string representation
     fn as_str(&self) -> &str {
@@ -75,6 +96,28 @@ impl DefinitionTypeInfo for JavaDefinitionType {
             JavaDefinitionType::Method => "Method",
             JavaDefinitionType::Constructor => "Constructor",
             JavaDefinitionType::Lambda => "Lambda",
+        }
+    }
+}
+
+// Import types
+
+pub type JavaImportedSymbolInfo = ImportedSymbolInfo<JavaImportType, JavaFqn>;
+pub type JavaImports = Vec<JavaImportedSymbolInfo>;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum JavaImportType {
+    Import,
+    WildcardImport,
+    StaticImport,
+}
+
+impl ImportTypeInfo for JavaImportType {
+    fn as_str(&self) -> &str {
+        match self {
+            JavaImportType::Import => "Import",
+            JavaImportType::WildcardImport => "WildcardImport",
+            JavaImportType::StaticImport => "StaticImport",
         }
     }
 }
