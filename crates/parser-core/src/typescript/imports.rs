@@ -1,21 +1,17 @@
 use crate::imports::ImportIdentifier;
 use crate::typescript::types::{
-    TypeScriptImportType, TypeScriptImportedSymbolInfo, TypeScriptFqnPart, ts_import_node_types
+    TypeScriptImportType, TypeScriptImportedSymbolInfo, TypeScriptFqn, ts_import_node_types, TypeScriptImportedSymbolInfoVec, TypeScriptScopeStack
 };
 use crate::utils::node_to_range;
 
-use smallvec::SmallVec;
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 
-type ScopeStack = SmallVec<[TypeScriptFqnPart; 8]>;
-type TypeScriptImportedSymbolInfoVec = SmallVec<[TypeScriptImportedSymbolInfo; 8]>;
-
 /// Detect if a node represents an import statement and extract the import information
 pub fn detect_import_declaration(
     node: &Node<StrDoc<SupportLang>>,
-    current_scope: &ScopeStack,
+    current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
     match node.kind().as_ref() {
         ts_import_node_types::IMPORT_STATEMENT => extract_import_statement(node, current_scope),
@@ -28,7 +24,7 @@ pub fn detect_import_declaration(
 /// Extract imports from import statements (ES6 style)
 fn extract_import_statement(
     node: &Node<StrDoc<SupportLang>>,
-    current_scope: &ScopeStack,
+    current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
     let mut imports = TypeScriptImportedSymbolInfoVec::new();
     
@@ -142,7 +138,7 @@ fn extract_import_statement(
 fn extract_named_imports(
     named_imports_node: &Node<StrDoc<SupportLang>>,
     source_path: &str,
-    current_scope: &ScopeStack,
+    current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
     let mut imports = TypeScriptImportedSymbolInfoVec::new();
 
@@ -176,7 +172,7 @@ fn extract_named_imports(
 /// Extract require-style imports from variable declarations
 fn extract_require_imports(
     node: &Node<StrDoc<SupportLang>>,
-    current_scope: &ScopeStack,
+    current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
     let mut imports = TypeScriptImportedSymbolInfoVec::new();
 
@@ -220,7 +216,7 @@ fn extract_require_imports(
 fn extract_destructured_imports(
     object_pattern: &Node<StrDoc<SupportLang>>,
     source_path: &str,
-    current_scope: &ScopeStack,
+    current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
     let mut imports = TypeScriptImportedSymbolInfoVec::new();
 
@@ -266,7 +262,7 @@ fn extract_destructured_imports(
 /// Extract side effect imports from call expressions
 fn extract_side_effect_imports(
     node: &Node<StrDoc<SupportLang>>,
-    current_scope: &ScopeStack,
+    current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
     let mut imports = TypeScriptImportedSymbolInfoVec::new();
 
@@ -347,13 +343,13 @@ fn create_import_info(
     import_path: String,
     identifier: Option<ImportIdentifier>,
     node: &Node<StrDoc<SupportLang>>,
-    current_scope: &ScopeStack,
+    current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfo {
     let range = node_to_range(node);
     let scope = if current_scope.is_empty() {
         None
     } else {
-        Some(crate::typescript::types::TypeScriptFqn::new(current_scope.clone()))
+        Some(TypeScriptFqn::new(current_scope.clone()))
     };
 
     TypeScriptImportedSymbolInfo {

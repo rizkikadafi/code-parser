@@ -21,7 +21,7 @@ pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScrip
 }
 
 /// Process a node and returns the FQN part if the node creates a scope
-pub fn process_node<'a>(
+pub fn process_definition_node<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut TypeScriptScopeStack,
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
@@ -46,7 +46,7 @@ pub fn process_node<'a>(
                 };
 
                 if let Some(name_node) = name_node {
-                    return handle_named_declaration(
+                    return handle_named_definition_node(
                         &name_node,
                         &node,
                         def_type,
@@ -63,10 +63,7 @@ pub fn process_node<'a>(
         | TypeScriptDefinitionType::NamedGeneratorFunctionDeclaration
         | TypeScriptDefinitionType::Enum => {
             if let Some(name_node) = node.field("name") {
-                // if name_node.kind() == "computed_property_name" {
-                //     return None;
-                // }
-                return handle_named_declaration(
+                return handle_named_definition_node(
                     &name_node,
                     &node,
                     def_type,
@@ -85,7 +82,7 @@ pub fn process_node<'a>(
                         if parent.kind() == "class_body"
                             && grandparent.kind() == "class_declaration"
                         {
-                            return handle_named_declaration(
+                            return handle_named_definition_node(
                                 &name_node,
                                 &node,
                                 def_type,
@@ -112,7 +109,7 @@ pub fn process_node<'a>(
                     None
                 };
                 if let Some(name_node) = name_node {
-                    return handle_named_declaration(
+                    return handle_named_definition_node(
                         &name_node,
                         &parent,
                         def_type,
@@ -128,7 +125,7 @@ pub fn process_node<'a>(
         | TypeScriptDefinitionType::Interface
         | TypeScriptDefinitionType::Namespace => {
             if let Some(name_node) = node.field("name") {
-                return handle_named_declaration(
+                return handle_named_definition_node(
                     &name_node,
                     &node,
                     def_type,
@@ -144,7 +141,7 @@ pub fn process_node<'a>(
     None
 }
 
-fn compute_metadata<'a>(
+fn compute_definition_metadata<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
     definition_type: TypeScriptDefinitionType,
 ) -> Option<&'a str> {
@@ -163,7 +160,7 @@ fn compute_metadata<'a>(
 }
 
 /// Helper function to create and insert FQN parts for a named node
-fn handle_named_declaration<'a>(
+fn handle_named_definition_node<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
     definition_node: &Node<'a, StrDoc<SupportLang>>,
     definition_type: TypeScriptDefinitionType,
@@ -174,7 +171,7 @@ fn handle_named_declaration<'a>(
     let mut fqn_parts = current_scope.to_owned();
 
     // TODO: Add metadata to FQNPart
-    let _metadata = compute_metadata(name_node, definition_type);
+    let _metadata = compute_definition_metadata(name_node, definition_type);
     let new_part = TypeScriptFqnPart::new(
         definition_type,
         name.to_string(),
