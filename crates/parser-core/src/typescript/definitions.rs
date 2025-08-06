@@ -21,7 +21,7 @@ pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScrip
 mod definition_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::typescript::fqn::{build_fqn_and_node_indices, typescript_fqn_to_string};
+    use crate::typescript::ast::{parse_ast, typescript_fqn_to_string};
     use crate::typescript::types::TypeScriptDefinitionType;
 
     /// Helper function to test a definition type with a code snippet
@@ -35,7 +35,7 @@ mod definition_tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let typescript_node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+        let (typescript_node_fqn_map, _) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&typescript_node_fqn_map);
 
         println!("Found {} definitions:", definitions.len());

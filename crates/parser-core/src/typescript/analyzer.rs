@@ -2,8 +2,7 @@ use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::parser::ParseResult;
 use crate::rules::MatchWithNodes;
 use crate::typescript::definitions::find_definitions;
-use crate::typescript::fqn::build_fqn_and_node_indices;
-use crate::typescript::imports::find_imports;
+use crate::typescript::ast::parse_ast;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
 
 /// Type aliases for Typescript-specific analyzer and analysis result
@@ -19,9 +18,8 @@ impl TypeScriptAnalyzer {
         matches: &[MatchWithNodes],
         parser_result: &ParseResult,
     ) -> crate::Result<TypeScriptAnalysisResult> {
-        let ts_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
+        let (ts_node_fqn_map, imports) = parse_ast(&parser_result.ast);
         let definitions = find_definitions(&ts_node_fqn_map);
-        let imports = find_imports(matches, &ts_node_fqn_map);
 
         Ok(TypeScriptAnalysisResult {
             definitions,
@@ -37,7 +35,7 @@ mod tests {
     use crate::parser::SupportedLanguage;
     use crate::parser::{GenericParser, LanguageParser};
     use crate::rules::{RuleManager, run_rules};
-    use crate::typescript::fqn::typescript_fqn_to_string;
+    use crate::typescript::ast::typescript_fqn_to_string;
     use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType};
     use crate::utils::{Position, Range};
     use std::fs;

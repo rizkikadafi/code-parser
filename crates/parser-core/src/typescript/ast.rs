@@ -1,6 +1,8 @@
 use crate::typescript::types::TypeScriptNodeFqnMap;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart};
 use crate::utils::{Range, node_to_range};
+use crate::typescript::imports::detect_import_declaration;
+use crate::typescript::types::TypeScriptImportedSymbolInfo;
 
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -13,13 +15,15 @@ pub const TS_FQN_SEPARATOR: &str = "::";
 
 /// FQN indexing and computation functionality for JS/TS
 /// This handles the core logic for building FQN maps from AST traversal
-/// Returns a tuple of (js_node_fqn_map) where:
+/// Returns a tuple of (js_node_fqn_map, imports) where:
 /// - js_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)
-pub fn build_fqn_and_node_indices<'a>(
+/// - imports: List of imported symbols detected directly from AST
+pub fn parse_ast<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> TypeScriptNodeFqnMap<'a> {
+) -> (TypeScriptNodeFqnMap<'a>, Vec<TypeScriptImportedSymbolInfo>) {
     let mut node_fqn_map = FxHashMap::default();
     let mut current_scope: ScopeStack = smallvec![]; // Start with empty scope
+    let mut imports = Vec::new();
 
     // Stack of nodes to process
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = vec![];
@@ -29,6 +33,10 @@ pub fn build_fqn_and_node_indices<'a>(
         if let Some(node) = node_option {
             let children: Vec<_> = node.children().collect();
             stack.reserve(children.len());
+
+            // Check if this node is an import declaration
+            let detected_imports = detect_import_declaration(&node, &current_scope);
+            imports.extend(detected_imports);
 
             if let Some(new_scope) = process_node(node, &mut current_scope, &mut node_fqn_map) {
                 current_scope.push(new_scope);
@@ -45,7 +53,7 @@ pub fn build_fqn_and_node_indices<'a>(
         }
     }
 
-    node_fqn_map
+    (node_fqn_map, imports)
 }
 
 /// Process a node and returns the FQN part if the node creates a scope
