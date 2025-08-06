@@ -3,9 +3,7 @@ use parser_core::{
     DefinitionLookup,
     kotlin::analyzer::KotlinAnalyzer,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
-    rules::{RuleManager, run_rules},
 };
-use std::hint::black_box;
 
 fn bench_e2e(c: &mut Criterion) {
     let code_samples = vec![
@@ -209,21 +207,19 @@ fn bench_different_complexity(c: &mut Criterion, code_samples: &Vec<(&str, &str)
                 || {
                     // Setup: fresh instances for each iteration
                     let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
-                    let rule_manager = RuleManager::new(SupportedLanguage::Kotlin);
                     let analyzer = KotlinAnalyzer::new();
-                    (parser, rule_manager, analyzer)
+                    (parser, analyzer)
                 },
-                |(parser, rule_manager, analyzer)| {
+                |(parser, analyzer)| {
                     // Full e2e workflow: Parse -> Rules -> Analysis -> Definition Extraction
-                    let parse_result = parser.parse(black_box(code), Some("test.kt")).unwrap();
-                    let matches = run_rules(&parse_result.ast, Some("test.kt"), &rule_manager);
-                    let analysis_result = analyzer.analyze(&matches, &parse_result).unwrap();
+                    let parse_result = parser.parse(code, Some("test.kt")).unwrap();
+                    let analysis_result = analyzer.analyze(&parse_result).unwrap();
 
-                    black_box((
+                    (
                         analysis_result.definitions.len(),
                         analysis_result.count_definitions_by_type().len(),
                         analysis_result.kotlin_definition_fqn_strings().len(),
-                    ))
+                    )
                 },
                 BatchSize::SmallInput,
             )

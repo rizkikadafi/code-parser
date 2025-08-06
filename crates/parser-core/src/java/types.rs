@@ -11,8 +11,8 @@ use crate::fqn::FQNPart;
 
 // ast types
 
-pub type AstNode<'a> = Node<'a, StrDoc<SupportLang>>;
-pub type AstRootNode = AstGrep<StrDoc<SupportLang>>;
+pub(in crate::java) type AstNode<'a> = Node<'a, StrDoc<SupportLang>>;
+pub(in crate::java) type AstRootNode = AstGrep<StrDoc<SupportLang>>;
 
 // FQN types
 
