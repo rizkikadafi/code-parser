@@ -11,30 +11,11 @@ pub struct ExpressionSymbolInfo {
     pub metadata: Option<TypeScriptReferenceMetadata>,
 }
 
+#[derive(Default, Clone, Copy)]
 pub struct ExpressionModifiers {
     pub is_await: bool,
     pub is_super: bool,
     pub is_this: bool,
-}
-
-impl ExpressionModifiers {
-    pub fn default() -> Self {
-        Self {
-            is_await: false,
-            is_super: false,
-            is_this: false,
-        }
-    }
-}
-
-pub struct ExpressionArgs {
-    pub symbols: Vec<ExpressionSymbolInfo>,
-}
-
-impl ExpressionArgs {
-    pub fn default() -> Self {
-        Self { symbols: vec![] }
-    }
 }
 
 impl ExpressionSymbolInfo {
@@ -74,17 +55,15 @@ impl Expression {
         self.range.byte_offset.0 != 0 && self.range.byte_offset.1 != 0
     }
 
-    pub fn resolve_modifiers(&self, node: &Node<StrDoc<SupportLang>>) -> (bool, bool, bool) {
-        let mut is_await = false;
-        let mut is_super = false;
-        let mut is_this = false;
+    pub fn resolve_modifiers(&self, node: &Node<StrDoc<SupportLang>>) -> ExpressionModifiers {
+        let mut modifiers = ExpressionModifiers::default();
         
         // Check ancestors for await
         let mut current_node = Some(node.clone());
         while let Some(node) = current_node {
             if let Some(parent) = node.parent() {
                 if parent.kind() == "await_expression" {
-                    is_await = true;
+                    modifiers.is_await = true;
                     break;
                 }
                 current_node = Some(parent);
@@ -97,7 +76,7 @@ impl Expression {
         let mut stack = vec![node.clone()];
         while let Some(current) = stack.pop() {
             if current.kind() == "this" {
-                is_this = true;
+                modifiers.is_this = true;
                 break;
             }
 
@@ -110,7 +89,7 @@ impl Expression {
         let mut stack = vec![node.clone()];
         while let Some(current) = stack.pop() {
             if current.kind() == "super" {
-                is_super = true;
+                modifiers.is_super = true;
                 break;
             }
 
@@ -119,18 +98,18 @@ impl Expression {
             }
         }
 
-        (is_await, is_super, is_this)
+        modifiers
     }
 
     pub fn resolve_symbols(&mut self, node: &Node<StrDoc<SupportLang>>) {
         let mut results = vec![];
         // Resolve modifiers once at the top level
-        let (is_await, is_super, is_this) = self.resolve_modifiers(node);
-        self.collect_symbols_recursive(node, &mut results, is_await, is_super, is_this, true);
+        let modifiers = self.resolve_modifiers(node);
+        self.collect_symbols_recursive(node, &mut results, modifiers, true);
         self.symbols = results;
     }
 
-    fn collect_symbols_recursive(&self, node: &Node<StrDoc<SupportLang>>, results: &mut Vec<ExpressionSymbolInfo>, has_await: bool, has_super: bool, has_this: bool, is_first_call: bool) {
+    fn collect_symbols_recursive(&self, node: &Node<StrDoc<SupportLang>>, results: &mut Vec<ExpressionSymbolInfo>, modifiers: ExpressionModifiers, is_first_call: bool) {
         let func_node = node.field("function");
         if let Some(func_node) = func_node {
             // Check if the function contains a call_expression (chained call)
@@ -141,25 +120,25 @@ impl Expression {
                 for child in func_node.children() {
                     if child.kind() == "call_expression" {
                         // Pass is_first_call=true for the deeper call, false for this level
-                        self.collect_symbols_recursive(&child, results, has_await, has_super, has_this, true);
+                        self.collect_symbols_recursive(&child, results, modifiers, true);
                         break;
                     }
                 }
                 
                 // After processing the deeper call, extract the method name and range for this level
                 if let Some((method_name, method_range, mut metadata)) = self.extract_chained_method_info(node) {
-                    // Update metadata with correct modifiers - chained calls are not async
                     if let TypeScriptReferenceMetadata::Call { 
                         ref mut is_async, 
                         ref mut is_super, 
                         ref mut is_this, 
                         .. 
                     } = metadata {
-                        *is_async = false; // Chained calls are never async
-                        *is_super = has_super;
-                        *is_this = has_this;
+                        *is_async = false; 
+                        *is_super = modifiers.is_super;
+                        *is_this = modifiers.is_this;
                     }
                     
+                    // NOTE: Chained calls are never async
                     results.push(ExpressionSymbolInfo {
                         range: method_range,
                         name: method_name,
@@ -168,50 +147,68 @@ impl Expression {
                     });
                 }
             } else {
-                // This is the base level (deepest), process normally
-                let mut children: Vec<_> = func_node.children().collect();
-                if children.is_empty() {
-                    children.push(func_node);
-                }
-                let last_child_idx = children.len() - 1;
-                for (index, child) in children.into_iter().enumerate() {
-                    if index == last_child_idx {
-                        let symbol_type = if results.is_empty() {
-                            TypeScriptSymbolType::Call
-                        } else {
-                            TypeScriptSymbolType::MethodCall
-                        };
-                        
-                        // Extract arguments for the base level call
-                        let args = self.extract_call_arguments(node);
-                        let metadata = TypeScriptReferenceMetadata::Call {
-                            is_async: has_await && is_first_call, // Only first call can be async
-                            is_super: has_super,
-                            is_this: has_this,
-                            args,
-                        };
-                        results.push(ExpressionSymbolInfo {
-                            range: node_to_range(&child),
-                            name: child.text().to_string(),
-                            symbol_type,
-                            metadata: Some(metadata),
-                        });
-                    } else {
-                        if child.kind() != "member_expression" {
-                            continue;
+                // This is a member expression without chained calls
+                if func_node.kind() == "member_expression" {
+                    // Extract object and property from member expression
+                    let mut object_node = None;
+                    let mut property_node = None;
+                    
+                    for child in func_node.children() {
+                        match child.kind().as_ref() {
+                            "identifier" | "member_expression" | "this" | "super" => {
+                                object_node = Some(child);
+                            }
+                            "property_identifier" => {
+                                property_node = Some(child);
+                            }
+                            _ => {}
                         }
+                    }
+                    
+                    // Add the object as MethodCallSource
+                    if let Some(object) = object_node {
                         results.push(ExpressionSymbolInfo {
-                            range: node_to_range(&child),
-                            name: child.text().to_string(),
+                            range: node_to_range(&object),
+                            name: object.text().to_string(),
                             symbol_type: TypeScriptSymbolType::MethodCallSource,
                             metadata: Some(TypeScriptReferenceMetadata::Call {
-                                is_async: has_await && is_first_call, // Only first call can be async
-                                is_super: has_super,
-                                is_this: has_this,
+                                is_async: modifiers.is_await && is_first_call,
+                                is_super: modifiers.is_super,
+                                is_this: modifiers.is_this,
                                 args: vec![],
                             }),
                         });
                     }
+                    
+                    // Add the property as MethodCall
+                    if let Some(property) = property_node {
+                        let args = self.extract_call_arguments(node);
+                        results.push(ExpressionSymbolInfo {
+                            range: node_to_range(&property),
+                            name: property.text().to_string(),
+                            symbol_type: TypeScriptSymbolType::MethodCall,
+                            metadata: Some(TypeScriptReferenceMetadata::Call {
+                                is_async: modifiers.is_await && is_first_call,
+                                is_super: modifiers.is_super,
+                                is_this: modifiers.is_this,
+                                args,
+                            }),
+                        });
+                    }
+                } else {
+                    // This is a simple function call (identifier), process normally
+                    let args = self.extract_call_arguments(node);
+                    results.push(ExpressionSymbolInfo {
+                        range: node_to_range(&func_node),
+                        name: func_node.text().to_string(),
+                        symbol_type: TypeScriptSymbolType::Call,
+                        metadata: Some(TypeScriptReferenceMetadata::Call {
+                            is_async: modifiers.is_await && is_first_call,
+                            is_super: modifiers.is_super,
+                            is_this: modifiers.is_this,
+                            args,
+                        }),
+                    });
                 }
             }
         }
@@ -417,19 +414,8 @@ mod tests {
             for child in children.into_iter().rev() {
                 stack.push(child);
             }
-            // for child in node.children() {
-            //     stack.push(child);
-            // }
         }
         expressions
-    }
-
-    fn print_ast(ast: &AstGrep<StrDoc<SupportLang>>) {
-        let mut stack = vec![ast.root()];
-        while let Some(node) = stack.pop() {
-            println!("Node: {:?} {:?}", node.kind(), node.text());
-            stack.extend(node.children());
-        }
     }
 
     fn get_expressions(code: &str) -> Vec<Expression> {
@@ -446,7 +432,8 @@ mod tests {
         await super.superclass.postProcess(notification);
         foo();
         foo().bar();
-        mycallsouce.baz();
+        mycallsource.baz();
+        mycallsource.source2.bee();
         "#;
         let expressions = get_expressions(code);
         for expression in expressions {
