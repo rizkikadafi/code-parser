@@ -62,8 +62,10 @@ fn process_node<'a>(
         Borrowed("function_definition") => {
             process_function_definition(&node, symbol_table, defs_table, imports_table)
         }
-        Borrowed("lambda") => todo!(),
-        Borrowed("list_comprehension") | Borrowed("set_comprehension") | Borrowed("dictionary_comprehension") | Borrowed("generator_expression") => process_comprehension(&node, symbol_table, defs_table, imports_table),
+        Borrowed("lambda") => process_lambda_definition(&node, symbol_table, defs_table, imports_table),
+
+        // Semi-isolated scopes
+        Borrowed("list_comprehension") | Borrowed("set_comprehension") | Borrowed("dictionary_comprehension") | Borrowed("generator_expression") => todo!(),
 
         // Non-isolated scopes
         Borrowed("if_statement") => process_if_statement(&node, symbol_table, defs_table, imports_table),
@@ -84,7 +86,6 @@ fn process_node<'a>(
         Borrowed("named_expression") => todo!(), // x := y
         // "for_in_clause" => todo!(), // for x in y (inside a comprehension)
         // "with_item" => todo!(), // with x as y
-        // "except_clause" => todo!(), // except x as y
         // "except_group_clause" => todo!(), // except* x as y
         // "case_clause" => todo!(), // case x, case x if y, case x as y, case [x, y], etc.
 
@@ -207,6 +208,32 @@ fn process_function_definition<'a>(
     // TODO: We need to mark properties as getters (@property) or setters (@property_name.setter) to help with resolution
 }
 
+fn process_lambda_definition<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    // Create symbol table for the lambda scope
+    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Lambda);
+
+    // Process the lambda parameters
+    process_parameters(&node, &mut child_symbol_table, &defs_table, &imports_table);
+
+    // Process the lambda body
+    if let Some(body_node) = node.field("body") {
+        process_children(
+            &body_node,
+            &mut child_symbol_table,
+            defs_table,
+            imports_table,
+        );
+    }
+
+    // Add the processed child table to the parent's children
+    symbol_table.add_child(child_symbol_table);
+}
+
 fn process_parameters<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
@@ -290,16 +317,6 @@ fn process_parameters<'a>(
     }
 }
 
-fn process_comprehension<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
-    defs_table: &HashMap<Range, PythonDefinitionInfo>,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) { 
-    // TODO: Implement
-    // NOTE: Walrus operators can leak out of the comprehension scope
-}
-
 fn process_if_statement<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
@@ -313,6 +330,7 @@ fn process_if_statement<'a>(
     if let Some(block) = node.field("consequence") {
         let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
         process_node(&block, &mut child_symbol_table, defs_table, imports_table);
+        symbol_table.add_child(child_symbol_table);
     }
 
     for alt_node in node.field_children("alternative") {
@@ -333,6 +351,7 @@ fn process_elif_clause<'a>(
     if let Some(block) = node.field("consequence") {
         let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Elif);
         process_node(&block, &mut child_symbol_table, defs_table, imports_table);
+        symbol_table.add_child(child_symbol_table);
     }
 }
 
@@ -345,6 +364,7 @@ fn process_else_clause<'a>(
     if let Some(block) = node.field("body") {
         let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Else);
         process_node(&block, &mut child_symbol_table, defs_table, imports_table);
+        symbol_table.add_child(child_symbol_table);
     }
 }
 
@@ -384,6 +404,8 @@ fn process_for_loop<'a>(
     if let Some(body_node) = node.field("body") {
         process_node(&body_node, &mut child_symbol_table, defs_table, imports_table);
     }
+
+    symbol_table.add_child(child_symbol_table);
 }
 
 fn process_for_loop_target<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<SymbolChain> {
@@ -423,6 +445,7 @@ fn process_while_loop<'a>(
     if let Some(block) = node.field("body") {
         let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
         process_node(&block, &mut child_symbol_table, defs_table, imports_table);
+        symbol_table.add_child(child_symbol_table);
     }
 }
 
