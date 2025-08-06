@@ -1,14 +1,14 @@
 use crate::typescript::fqn::typescript_fqn_to_string;
-use crate::typescript::references::expression::{
-    Expression, extract_constructor_name, extract_function_name, is_require_or_import_call,
-};
+use crate::typescript::references::expression::Expression;
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptReferenceInfo,
-    TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbol, TypeScriptSymbolType,
+    TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbolType,
     TypeScriptTargetResolution,
 };
-use crate::utils::{Range, node_to_range};
+use crate::typescript::types::TypeScriptSymbol;
+use crate::utils::Range;
+
 use ast_grep_core::AstGrep;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
@@ -16,54 +16,68 @@ use std::collections::HashMap;
 
 pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptReferenceInfo> {
     let mut references = vec![];
+    let mut expressions = vec![];
     let mut stack = vec![ast.root()];
 
     while let Some(node) = stack.pop() {
         let node_kind = node.kind();
-
+        println!("Node kind: {:?}", node_kind);
         let expression = Expression::from_node(&node);
-        if !expression.valid() {
-            println!("Skipping invalid expression");
+        if expression.valid() {
+            expressions.push(expression);
+            // references.extend(expression.symbols.iter().map(|s| {
+            //     TypeScriptReferenceInfo::new(
+            //         s.name.clone(),
+            //         s.range,
+            //         TypeScriptReferenceTarget::Unresolved(),
+            //         TypeScriptReferenceType::FunctionCall,
+            //         s.metadata.clone(),
+            //     )
+            // }));    
         }
-        println!("Captured expression: {:?}", expression.string);
+       
 
-        // Process current node
-        match node_kind.as_ref() {
-            "call_expression" => {
-                // Skip require/import calls - these are handled by import processing
-                if !is_require_or_import_call(&node) {
-                    if let Some(function_name) = extract_function_name(&node) {
-                        let range = node_to_range(&node);
-                        references.push(TypeScriptReferenceInfo::new(
-                            function_name,
-                            range,
-                            TypeScriptReferenceTarget::Unresolved(),
-                            TypeScriptReferenceType::FunctionCall,
-                            None,
-                        ));
-                    }
-                }
-            }
-            "new_expression" => {
-                if let Some(constructor_name) = extract_constructor_name(&node) {
-                    let range = node_to_range(&node);
-                    references.push(TypeScriptReferenceInfo::new(
-                        constructor_name,
-                        range,
-                        TypeScriptReferenceTarget::Unresolved(),
-                        TypeScriptReferenceType::ConstructorCall,
-                        None,
-                    ));
-                }
-            }
-            _ => {}
-        }
+        // // Process current node
+        // match node_kind.as_ref() {
+        //     "call_expression" => {
+        //         // Skip require/import calls - these are handled by import processing
+        //         if !is_require_or_import_call(&node) {
+        //             if let Some(function_name) = extract_function_name(&node) {
+        //                 let range = node_to_range(&node);
+        //                 references.push(TypeScriptReferenceInfo::new(
+        //                     function_name,
+        //                     range,
+        //                     TypeScriptReferenceTarget::Unresolved(),
+        //                     TypeScriptReferenceType::FunctionCall,
+        //                     None,
+        //                 ));
+        //             }
+        //         }
+        //     }
+        //     "new_expression" => {
+        //         if let Some(constructor_name) = extract_constructor_name(&node) {
+        //             let range = node_to_range(&node);
+        //             references.push(TypeScriptReferenceInfo::new(
+        //                 constructor_name,
+        //                 range,
+        //                 TypeScriptReferenceTarget::Unresolved(),
+        //                 TypeScriptReferenceType::ConstructorCall,
+        //                 None,
+        //             ));
+        //         }
+        //     }
+        //     _ => {}
+        // }
 
         // Add children to stack in reverse order for left-to-right traversal
         let children: Vec<_> = node.children().collect();
         for child in children.into_iter().rev() {
             stack.push(child);
         }
+    }
+
+    for e in expressions {
+        println!("Expression: {:?}", e.string);
     }
 
     references

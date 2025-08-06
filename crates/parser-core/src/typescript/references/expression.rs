@@ -309,8 +309,8 @@ impl Expression {
 
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
         match node.kind().as_ref() {
-            "call_expression" => {
-                if !is_require_or_import_call(node) && !Self::is_nested_in_chain(node) {
+            "call_expression" | "new_expression" => {
+                if !Self::is_require_or_import_call(node) && !Self::is_nested_in_chain(node) {
                     let mut expression = Self::new();
                     expression.range = node_to_range(node);
                     expression.string = node.text().to_string();
@@ -338,10 +338,9 @@ impl Expression {
         }
         false
     }
-}
 
-/// Check if a call expression is a require/import call that should be skipped
-pub fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
+    /// Check if a call expression is a require/import call that should be skipped
+    pub fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
     // Get the function being called (first child)
     if let Some(function_node) = node.children().next() {
         matches!(function_node.text().as_ref(), "require" | "import")
@@ -350,72 +349,6 @@ pub fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
     }
 }
 
-/// Extract function name from call expression
-pub fn extract_function_name(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
-    // Get the function being called (first child)
-    if let Some(function_node) = node.children().next() {
-        match function_node.kind().as_ref() {
-            "identifier" => Some(function_node.text().to_string()),
-            "member_expression" => extract_member_expression_name(&function_node),
-            _ => Some(function_node.text().to_string()),
-        }
-    } else {
-        None
-    }
-}
-
-/// Extract constructor name from new expression
-pub fn extract_constructor_name(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
-    // Skip the 'new' keyword and get the constructor
-    for child in node.children() {
-        if child.kind() != "new" {
-            match child.kind().as_ref() {
-                "identifier" => return Some(child.text().to_string()),
-                "member_expression" => return extract_member_expression_name(&child),
-                _ => return Some(child.text().to_string()),
-            }
-        }
-    }
-    None
-}
-
-/// Extract the full name from member expression (e.g., "obj.method" or "namespace.Class")
-pub fn extract_member_expression_name(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
-    let mut parts = vec![];
-    let mut current = Some(node.clone());
-
-    while let Some(node) = current {
-        match node.kind().as_ref() {
-            "member_expression" => {
-                let mut children: Vec<_> = node.children().collect();
-                if children.len() >= 2 {
-                    // Get property (last part)
-                    if let Some(property) = children.pop() {
-                        if property.kind() == "property_identifier"
-                            || property.kind() == "identifier"
-                        {
-                            parts.insert(0, property.text().to_string());
-                        }
-                    }
-                    // Continue with object (first part)
-                    current = children.into_iter().next();
-                } else {
-                    break;
-                }
-            }
-            "identifier" => {
-                parts.insert(0, node.text().to_string());
-                break;
-            }
-            _ => break,
-        }
-    }
-
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join("."))
-    }
 }
 
 #[cfg(test)]
@@ -458,9 +391,15 @@ mod tests {
         foo().bar();
         mycallsource.baz();
         mycallsource.source2.bee();
+        let newClass = new MyClass();
+        let newClass2 = new MyClass().cafe(bar);
+          this.processNotification(notification)
+                    .then(() => this.emit('notification:success', notification))
+                    .catch(error => this.emit('notification:failed', notification, error.message));
         "#;
         let expressions = get_expressions(code);
         for expression in expressions {
+            println!("Expression: {:?}", expression.string);
             for symbol in expression.symbols {
                 println!(
                     "Symbol type: {:?}, name: {:?}, range[{:?}], metadata: {:?}",
