@@ -244,8 +244,7 @@ impl RuleManager {
                 python_rules.iter().collect()
             }
             SupportedLanguage::TypeScript => {
-                let ts_rules = &*crate::typescript::typescript_ast::RULES_CONFIG;
-                ts_rules.iter().collect()
+                vec![]
             }
             SupportedLanguage::Kotlin => {
                 vec![]
