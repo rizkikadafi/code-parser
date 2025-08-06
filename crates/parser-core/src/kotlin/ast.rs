@@ -4,10 +4,9 @@ use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
 use smallvec::{SmallVec, smallvec};
 
-use crate::java::types::AstRootNode;
 use crate::kotlin::imports::extract_import_declaration;
 use crate::kotlin::types::{
-    AstNode, KotlinDefinitionInfo, KotlinDefinitionType, KotlinDefinitions, KotlinFqn,
+    AstNode, AstRootNode, KotlinDefinitionInfo, KotlinDefinitionType, KotlinDefinitions, KotlinFqn,
     KotlinFqnPart, KotlinFqnPartType, KotlinImports, KotlinNodeFqnMap, node_types,
 };
 use crate::kotlin::utils::{get_child_by_any_kind, get_child_by_kind};
