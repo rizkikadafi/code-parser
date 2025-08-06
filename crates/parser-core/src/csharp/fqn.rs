@@ -1,42 +1,14 @@
-use crate::fqn::FQNPart;
-use crate::utils::{Range, node_to_range};
+use crate::csharp::types::{
+    CSharpDefinitions, CSharpFqnPart, CSharpFqnPartType, CSharpImportType, CSharpImportedSymbols,
+};
+use crate::imports::{ImportIdentifier, ImportedSymbolInfo};
+use crate::utils::node_to_range;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
-use rustc_hash::FxHashMap;
 use smallvec::{SmallVec, smallvec};
-use std::sync::Arc;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum CSharpFqnPartType {
-    Namespace,
-    Class,
-    InstanceMethod,
-    StaticMethod,
-    ExtensionMethod,
-    Property,
-    Field,
-    Constructor,
-    Finalizer,
-    Delegate,
-    Interface,
-    Enum,
-    Struct,
-    Record,
-    Lambda,
-    Operator,
-    Indexer,
-    Event,
-    AnonymousType,
-}
-
-pub type CSharpFqnPart = FQNPart<CSharpFqnPartType>;
-
-pub type CSharpFqn = Arc<SmallVec<[CSharpFqnPart; 8]>>;
-
-pub type CSharpNodeFqnMap<'a> = FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, CSharpFqn)>;
-
-type ScopeStack = SmallVec<[CSharpFqnPart; 8]>;
+type ScopeStack = SmallVec<[CSharpFqnPart; 16]>;
 
 /// Helper function to add children to stack in reverse order
 fn push_children_reverse<'a>(
@@ -50,11 +22,85 @@ fn push_children_reverse<'a>(
     }
 }
 
-// get the range of node identifier and build the fqn part
-fn node_to_fqn_part(
+/// Process a using directive node and create an ImportedSymbolInfo
+fn process_using_directive(
     node: &Node<StrDoc<SupportLang>>,
-    kind: &str,
-) -> Option<(Range, CSharpFqnPart)> {
+    current_scope: &ScopeStack,
+) -> Option<ImportedSymbolInfo<CSharpImportType, SmallVec<[CSharpFqnPart; 16]>>> {
+    let node_text_cow = node.text();
+    let node_text = node_text_cow.as_ref();
+
+    // Determine if it's global and/or static
+    let is_global = node_text.starts_with("global ");
+    let is_static = node_text.contains(" static ");
+
+    // Parse the using directive based on its structure
+    let children: Vec<_> = node.children().collect();
+
+    // Find identifier and qualified_name nodes
+    let identifier_node = children.iter().find(|c| c.kind() == "identifier");
+    let qualified_name_node = children.iter().find(|c| c.kind() == "qualified_name");
+
+    let (import_path, import_identifier) =
+        if let (Some(identifier), Some(qualified_name)) = (identifier_node, qualified_name_node) {
+            // Alias case: using Console = System.Console;
+            let alias_name = identifier.text().into_owned();
+            let qualified_name_text = qualified_name.text().into_owned();
+
+            let import_id = ImportIdentifier {
+                name: qualified_name_text.clone(),
+                alias: Some(alias_name),
+            };
+            (qualified_name_text, Some(import_id))
+        } else if let Some(qualified_name) = qualified_name_node {
+            // Regular case with qualified name: using System.Console;
+            let qualified_name_text = qualified_name.text().into_owned();
+            let import_id = ImportIdentifier {
+                name: qualified_name_text.clone(),
+                alias: None,
+            };
+            (qualified_name_text, Some(import_id))
+        } else if let Some(identifier) = identifier_node {
+            // Simple case: using System;
+            let identifier_text = identifier.text().into_owned();
+            let import_id = ImportIdentifier {
+                name: identifier_text.clone(),
+                alias: None,
+            };
+            (identifier_text, Some(import_id))
+        } else {
+            return None;
+        };
+
+    // Determine import type based on global and static flags
+    let import_type = match (
+        is_global,
+        is_static,
+        import_identifier.as_ref().and_then(|id| id.alias.as_ref()),
+    ) {
+        (true, true, _) => CSharpImportType::GlobalStatic,
+        (true, false, Some(_)) => CSharpImportType::GlobalAlias,
+        (true, false, None) => CSharpImportType::Global,
+        (false, true, _) => CSharpImportType::Static,
+        (false, false, Some(_)) => CSharpImportType::Alias,
+        (false, false, None) => CSharpImportType::Default,
+    };
+
+    Some(ImportedSymbolInfo::new(
+        import_type,
+        import_path,
+        import_identifier,
+        node_to_range(node),
+        if current_scope.is_empty() {
+            None
+        } else {
+            Some(current_scope.clone())
+        },
+    ))
+}
+
+// get the range of node identifier and build the fqn part
+fn node_to_fqn_part(node: &Node<StrDoc<SupportLang>>, kind: &str) -> Option<CSharpFqnPart> {
     match kind {
         "namespace_declaration" => process_simple_node(node, CSharpFqnPartType::Namespace),
         "class_declaration" => process_simple_node(node, CSharpFqnPartType::Class),
@@ -79,23 +125,18 @@ fn node_to_fqn_part(
 fn process_simple_node(
     node: &Node<StrDoc<SupportLang>>,
     node_type: CSharpFqnPartType,
-) -> Option<(Range, CSharpFqnPart)> {
+) -> Option<CSharpFqnPart> {
     let identifier_node = node.field("name")?;
     let name = identifier_node.text().into_owned();
-    Some((
-        node_to_range(&identifier_node),
-        CSharpFqnPart {
-            node_type,
-            node_name: name,
-            range: node_to_range(node),
-            metadata: None,
-        },
-    ))
+    Some(CSharpFqnPart {
+        node_type,
+        node_name: name,
+        range: node_to_range(node),
+        metadata: None,
+    })
 }
 
-fn process_operator_declaration_node(
-    node: &Node<StrDoc<SupportLang>>,
-) -> Option<(Range, CSharpFqnPart)> {
+fn process_operator_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
     let mut children = node.children();
     // The "operator" keyword has to exist.
     children.find(|c| c.kind() == "operator")?;
@@ -105,39 +146,27 @@ fn process_operator_declaration_node(
 
     let name = format!("operator{}", identifier_node.text());
 
-    Some((
-        node_to_range(node),
-        CSharpFqnPart {
-            node_type: CSharpFqnPartType::Operator,
-            node_name: name,
-            range: node_to_range(node),
-            metadata: None,
-        },
-    ))
+    Some(CSharpFqnPart {
+        node_type: CSharpFqnPartType::Operator,
+        node_name: name,
+        range: node_to_range(node),
+        metadata: None,
+    })
 }
 
-fn process_indexer_declaration_node(
-    node: &Node<StrDoc<SupportLang>>,
-) -> Option<(Range, CSharpFqnPart)> {
-    let identifier_node = node
-        .children()
-        .find(|c| c.kind() == "bracketed_parameter_list")?;
-
-    Some((
-        node_to_range(&identifier_node),
-        CSharpFqnPart {
-            node_type: CSharpFqnPartType::Indexer,
-            node_name: "indexer".to_string(),
-            range: node_to_range(node),
-            metadata: None,
-        },
-    ))
+fn process_indexer_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
+    Some(CSharpFqnPart {
+        node_type: CSharpFqnPartType::Indexer,
+        node_name: "indexer".to_string(),
+        range: node_to_range(node),
+        metadata: None,
+    })
 }
 
 fn process_class_member_node(
     node: &Node<StrDoc<SupportLang>>,
     node_type: CSharpFqnPartType,
-) -> Option<(Range, CSharpFqnPart)> {
+) -> Option<CSharpFqnPart> {
     let variable_declaration_node = node
         .children()
         .find(|c| c.kind() == "variable_declaration")?;
@@ -147,20 +176,15 @@ fn process_class_member_node(
     let identifier_node = variable_declarator_node.field("name")?;
     let name = identifier_node.text().into_owned();
 
-    Some((
-        node_to_range(&identifier_node),
-        CSharpFqnPart {
-            node_type,
-            node_name: name,
-            range: node_to_range(node),
-            metadata: None,
-        },
-    ))
+    Some(CSharpFqnPart {
+        node_type,
+        node_name: name,
+        range: node_to_range(node),
+        metadata: None,
+    })
 }
 
-fn process_variable_declarator_node(
-    node: &Node<StrDoc<SupportLang>>,
-) -> Option<(Range, CSharpFqnPart)> {
+fn process_variable_declarator_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
     let part_type = if node
         .children()
         .any(|child| child.kind() == "lambda_expression")
@@ -179,21 +203,18 @@ fn process_variable_declarator_node(
         let identifier_node = node.field("name")?;
         let name = identifier_node.text().into_owned();
 
-        Some((
-            node_to_range(&identifier_node),
-            CSharpFqnPart {
-                node_type: part_type,
-                node_name: name,
-                range: node_to_range(node),
-                metadata: None,
-            },
-        ))
+        Some(CSharpFqnPart {
+            node_type: part_type,
+            node_name: name,
+            range: node_to_range(node),
+            metadata: None,
+        })
     } else {
         None
     }
 }
 
-fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<(Range, CSharpFqnPart)> {
+fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
     // Check if method has static modifier
     let has_static_modifier = node
         .children()
@@ -222,26 +243,28 @@ fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<(Range, CShar
         CSharpFqnPartType::InstanceMethod
     };
 
-    Some((
-        node_to_range(&identifier_node),
-        CSharpFqnPart {
-            node_type,
-            node_name: name,
-            range: node_to_range(node),
-            metadata: None,
-        },
-    ))
+    Some(CSharpFqnPart {
+        node_type,
+        node_name: name,
+        range: node_to_range(node),
+        metadata: None,
+    })
 }
 
-fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<(Range, CSharpFqnPart)> {
+fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
     let node_kind = node.kind();
     let kind_str = node_kind.as_ref();
     node_to_fqn_part(node, kind_str)
 }
 
-pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> CSharpNodeFqnMap {
+pub fn build_fqn_index(
+    ast: &AstGrep<StrDoc<SupportLang>>,
+) -> (CSharpDefinitions, CSharpImportedSymbols) {
     // a map of ranges to nodes with their fqns
-    let mut node_fqn_map = FxHashMap::with_capacity_and_hasher(128, Default::default());
+    let mut definitions = Vec::with_capacity(128);
+
+    // a collection of imported symbols
+    let mut imports = Vec::with_capacity(32);
 
     // a stack of fqn parts for the current scope
     let mut current_scope: ScopeStack = smallvec![];
@@ -268,7 +291,16 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> CSharpNodeFqnMap {
 
     while let Some(node_option) = stack.pop() {
         if let Some(node) = node_option {
-            if let Some((range, fqn_part)) = process_node(&node) {
+            let node_kind = node.kind();
+
+            // Check if this is a using directive
+            if node_kind == "using_directive" {
+                if let Some(import) = process_using_directive(&node, &current_scope) {
+                    imports.push(import);
+                }
+                // using directives don't create scope, so just add children
+                push_children_reverse(&node, &mut stack);
+            } else if let Some(fqn_part) = process_node(&node) {
                 current_scope.push(fqn_part);
 
                 // add a None to the stack to indicate the end of the scope
@@ -278,7 +310,7 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> CSharpNodeFqnMap {
                 push_children_reverse(&node, &mut stack);
 
                 // add the fqn to the map
-                node_fqn_map.insert(range, (node, Arc::new(current_scope.clone())));
+                definitions.push(current_scope.clone());
             } else {
                 // this node kind does not create a scope just add children to the stack in reverse order
                 push_children_reverse(&node, &mut stack);
@@ -288,7 +320,7 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> CSharpNodeFqnMap {
             current_scope.pop();
         }
     }
-    node_fqn_map
+    (definitions, imports)
 }
 
 #[cfg(test)]
@@ -308,20 +340,18 @@ mod tests {
     ) {
         let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
         let ast = parser.parse(code, None).unwrap().ast;
-        let fqn_index = build_fqn_index(&ast);
+        let (fqn_index, _imports) = build_fqn_index(&ast);
 
         println!("--- Testing for {name} ---");
-        for (range, (node, fqn)) in &fqn_index {
+        for fqn in &fqn_index {
             println!(
-                "Found FQN: {:?}, range: {:?}, node kind: {}, node text: '{}'",
+                "Found FQN: {:?}, range: {:?}",
                 fqn.iter().map(|p| &p.node_name).collect::<Vec<_>>(),
-                range,
-                node.kind(),
-                node.text()
+                fqn.last().unwrap().range,
             );
         }
 
-        let found_entry = fqn_index.iter().find(|(_, (_node, fqn))| {
+        let found_entry = fqn_index.iter().find(|fqn| {
             if let Some(part) = fqn.last() {
                 part.node_name == name && part.node_type == expected_type
             } else {
@@ -330,9 +360,10 @@ mod tests {
         });
 
         match found_entry {
-            Some((range, (_node, fqn))) => {
+            Some(fqn) => {
+                let last_part = fqn.last().unwrap();
                 assert_eq!(
-                    *range, expected_range,
+                    last_part.range, expected_range,
                     "Range mismatch for FQN of '{name}': {fqn:?}"
                 );
             }
@@ -349,7 +380,7 @@ mod tests {
             code,
             "My.Test.App",
             CSharpFqnPartType::Namespace,
-            Range::new(Position::new(0, 10), Position::new(0, 21), (10, 21)),
+            Range::new(Position::new(0, 0), Position::new(0, 25), (0, 25)),
         );
     }
 
@@ -360,7 +391,7 @@ mod tests {
             code,
             "MyClass",
             CSharpFqnPartType::Class,
-            Range::new(Position::new(0, 6), Position::new(0, 13), (6, 13)),
+            Range::new(Position::new(0, 0), Position::new(0, 17), (0, 17)),
         );
     }
 
@@ -371,7 +402,7 @@ mod tests {
             code,
             "IMyInterface",
             CSharpFqnPartType::Interface,
-            Range::new(Position::new(0, 10), Position::new(0, 22), (10, 22)),
+            Range::new(Position::new(0, 0), Position::new(0, 26), (0, 26)),
         );
     }
 
@@ -382,7 +413,7 @@ mod tests {
             code,
             "MyEnum",
             CSharpFqnPartType::Enum,
-            Range::new(Position::new(0, 5), Position::new(0, 11), (5, 11)),
+            Range::new(Position::new(0, 0), Position::new(0, 24), (0, 24)),
         );
     }
 
@@ -393,7 +424,7 @@ mod tests {
             code,
             "MyStruct",
             CSharpFqnPartType::Struct,
-            Range::new(Position::new(0, 7), Position::new(0, 15), (7, 15)),
+            Range::new(Position::new(0, 0), Position::new(0, 19), (0, 19)),
         );
     }
 
@@ -404,7 +435,7 @@ mod tests {
             code,
             "Person",
             CSharpFqnPartType::Record,
-            Range::new(Position::new(0, 14), Position::new(0, 20), (14, 20)),
+            Range::new(Position::new(0, 0), Position::new(0, 34), (0, 34)),
         );
     }
 
@@ -415,7 +446,7 @@ mod tests {
             code,
             "MyClass",
             CSharpFqnPartType::Constructor,
-            Range::new(Position::new(0, 23), Position::new(0, 30), (23, 30)),
+            Range::new(Position::new(0, 16), Position::new(0, 35), (16, 35)),
         );
     }
 
@@ -426,7 +457,7 @@ mod tests {
             code,
             "MyClass",
             CSharpFqnPartType::Finalizer,
-            Range::new(Position::new(0, 17), Position::new(0, 24), (17, 24)),
+            Range::new(Position::new(0, 16), Position::new(0, 29), (16, 29)),
         );
     }
 
@@ -437,7 +468,7 @@ mod tests {
             code,
             "MyDelegate",
             CSharpFqnPartType::Delegate,
-            Range::new(Position::new(0, 21), Position::new(0, 31), (21, 31)),
+            Range::new(Position::new(0, 0), Position::new(0, 41), (0, 41)),
         );
     }
 
@@ -448,7 +479,7 @@ mod tests {
             code,
             "MyProperty",
             CSharpFqnPartType::Property,
-            Range::new(Position::new(0, 21), Position::new(0, 31), (21, 31)),
+            Range::new(Position::new(0, 10), Position::new(0, 45), (10, 45)),
         );
     }
 
@@ -459,7 +490,7 @@ mod tests {
             code,
             "MyMethod",
             CSharpFqnPartType::InstanceMethod,
-            Range::new(Position::new(0, 15), Position::new(0, 23), (15, 23)),
+            Range::new(Position::new(0, 10), Position::new(0, 28), (10, 28)),
         );
     }
 
@@ -470,7 +501,7 @@ mod tests {
             code,
             "MyStaticMethod",
             CSharpFqnPartType::StaticMethod,
-            Range::new(Position::new(0, 22), Position::new(0, 36), (22, 36)),
+            Range::new(Position::new(0, 10), Position::new(0, 41), (10, 41)),
         );
     }
 
@@ -481,7 +512,7 @@ mod tests {
             code,
             "a",
             CSharpFqnPartType::Lambda,
-            Range::new(Position::new(0, 17), Position::new(0, 18), (17, 18)),
+            Range::new(Position::new(0, 17), Position::new(0, 29), (17, 29)),
         );
     }
 
@@ -503,7 +534,7 @@ mod tests {
             code,
             "indexer",
             CSharpFqnPartType::Indexer,
-            Range::new(Position::new(0, 25), Position::new(0, 36), (25, 36)),
+            Range::new(Position::new(0, 10), Position::new(0, 50), (10, 50)),
         );
     }
 
@@ -514,7 +545,7 @@ mod tests {
             code,
             "MyExt",
             CSharpFqnPartType::ExtensionMethod,
-            Range::new(Position::new(0, 36), Position::new(0, 41), (36, 41)),
+            Range::new(Position::new(0, 17), Position::new(0, 56), (17, 56)),
         );
     }
 
@@ -525,7 +556,7 @@ mod tests {
             code,
             "MyEvent",
             CSharpFqnPartType::Event,
-            Range::new(Position::new(0, 37), Position::new(0, 44), (37, 44)),
+            Range::new(Position::new(0, 10), Position::new(0, 45), (10, 45)),
         );
     }
 
@@ -536,7 +567,7 @@ mod tests {
             code,
             "myField",
             CSharpFqnPartType::Field,
-            Range::new(Position::new(0, 21), Position::new(0, 28), (21, 28)),
+            Range::new(Position::new(0, 10), Position::new(0, 29), (10, 29)),
         );
     }
 
@@ -547,7 +578,7 @@ mod tests {
             code,
             "an",
             CSharpFqnPartType::AnonymousType,
-            Range::new(Position::new(0, 25), Position::new(0, 27), (25, 27)),
+            Range::new(Position::new(0, 25), Position::new(0, 43), (25, 43)),
         );
     }
 
@@ -562,11 +593,11 @@ namespace N {
         "#;
         let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
         let ast = parser.parse(code, None).unwrap().ast;
-        let fqn_index = build_fqn_index(&ast);
+        let (fqn_index, _imports) = build_fqn_index(&ast);
 
         let method_entry = fqn_index
             .iter()
-            .find(|(_, (_node, fqn))| {
+            .find(|fqn| {
                 if let Some(part) = fqn.last() {
                     part.node_name == "M"
                 } else {
@@ -575,7 +606,7 @@ namespace N {
             })
             .expect("Could not find method M");
 
-        let fqn = &method_entry.1.1;
+        let fqn = method_entry;
         let fqn_parts: Vec<_> = fqn.iter().map(|p| p.node_name.as_str()).collect();
         assert_eq!(fqn_parts, vec!["N", "C", "M"]);
     }
@@ -591,14 +622,14 @@ class MyClass {
         "#;
         let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
         let ast = parser.parse(code, None).unwrap().ast;
-        let fqn_index = build_fqn_index(&ast);
+        let (fqn_index, _imports) = build_fqn_index(&ast);
 
         assert!(
             !fqn_index.is_empty(),
             "FQN index should not be empty for the given code"
         );
 
-        for (_node, fqn) in fqn_index.values() {
+        for fqn in fqn_index.iter() {
             assert!(!fqn.is_empty(), "FQN should not be empty");
             let first_part = fqn.first().unwrap();
             assert_eq!(first_part.node_name, "MyFileScopedNamespace");
@@ -607,14 +638,97 @@ class MyClass {
 
         let method_entry = fqn_index
             .iter()
-            .find(|(_, (_node, fqn))| fqn.last().is_some_and(|part| part.node_name == "MyMethod"))
+            .find(|fqn| fqn.last().is_some_and(|part| part.node_name == "MyMethod"))
             .expect("Could not find method MyMethod");
 
-        let fqn = &method_entry.1.1;
+        let fqn = method_entry;
         let fqn_parts: Vec<_> = fqn.iter().map(|p| p.node_name.as_str()).collect();
         assert_eq!(
             fqn_parts,
             vec!["MyFileScopedNamespace", "MyClass", "MyMethod"]
+        );
+    }
+
+    #[test]
+    fn test_using_directives_parsing() {
+        let code = r#"
+using System;
+using Console = System.Console;
+"#;
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let ast = parser.parse(code, None).unwrap().ast;
+        let (_definitions, imports) = build_fqn_index(&ast);
+
+        assert_eq!(imports.len(), 2, "Should find 2 using directives");
+
+        // Test default import
+        let default_import = imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Default && i.import_path == "System");
+        assert!(default_import.is_some(), "Should find default using System");
+
+        // Test alias import
+        let alias_import = imports.iter().find(|i| {
+            i.import_type == CSharpImportType::Alias && i.import_path == "System.Console"
+        });
+        assert!(
+            alias_import.is_some(),
+            "Should find alias using Console = System.Console"
+        );
+        if let Some(import) = alias_import {
+            assert_eq!(
+                import.identifier.as_ref().unwrap().alias.as_ref().unwrap(),
+                "Console"
+            );
+        }
+    }
+
+    #[test]
+    fn test_comprehensive_using_directives() {
+        let fixture_path = "src/csharp/fixtures/ComprehensiveCSharp.cs";
+        let csharp_code = std::fs::read_to_string(fixture_path)
+            .expect("Should be able to read ComprehensiveCSharp.cs fixture");
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let ast = parser.parse(&csharp_code, Some(fixture_path)).unwrap().ast;
+        let (_definitions, imports) = build_fqn_index(&ast);
+
+        assert!(
+            !imports.is_empty(),
+            "Should find imports in comprehensive fixture"
+        );
+
+        // Test that we find the basic using System
+        let system_import = imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Default && i.import_path == "System");
+        assert!(system_import.is_some(), "Should find 'using System;'");
+
+        // Test that we find the static import
+        let static_import = imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Static);
+        assert!(
+            static_import.is_some(),
+            "Should find at least one static import"
+        );
+
+        // Test that we find the alias import
+        let alias_import = imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Alias);
+        assert!(
+            alias_import.is_some(),
+            "Should find at least one alias import"
+        );
+
+        // Test that we find the global import
+        let global_import = imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Global);
+        assert!(
+            global_import.is_some(),
+            "Should find at least one global import"
         );
     }
 }
