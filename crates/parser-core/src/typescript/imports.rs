@@ -398,7 +398,6 @@ fn clean_source_string(source: &str) -> String {
 mod import_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::rules::{RuleManager, run_rules};
     use crate::typescript::ast::parse_ast;
     use rustc_hash::FxHashSet;
 
@@ -412,10 +411,8 @@ mod import_tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
 
-        let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
+        let (_, imports) = parse_ast(&parse_result.ast);
 
         for symbol in &imports {
             println!("symbol: {symbol:?}");
@@ -479,10 +476,8 @@ mod import_tests {
         let code = std::fs::read_to_string(path)?;
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(&code, Some("test.ts")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
 
-        let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
+        let (_, imports) = parse_ast(&parse_result.ast);
         for symbol in &imports {
             println!(
                 "Found: type={:?}, path={}, name={:?}, alias={:?}",
