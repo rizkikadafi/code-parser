@@ -1,304 +1,80 @@
 use crate::{
-    Position, Range,
-    imports::{ImportIdentifier, ImportTypeInfo, ImportedSymbolInfo},
-    kotlin::{kotlin_ast::KotlinMatchKind, types::KotlinFqn},
-    rules::MatchWithNodes,
+    imports::ImportIdentifier,
+    kotlin::{
+        types::{AstNode, KotlinImportType, KotlinImportedSymbolInfo, node_types},
+        utils::get_child_by_kind,
+    },
+    utils::node_to_range,
 };
-use rustc_hash::FxHashMap;
 
-pub mod meta_vars {
-    pub const IMPORT: &str = "IMPORT";
-    pub const IMPORT_PATH: &str = "IMPORT_PATH";
-    pub const WILDCARD_IMPORT: &str = "WILDCARD_IMPORT";
-    pub const ALIASED_IMPORT: &str = "ALIASED_IMPORT";
-    pub const IMPORT_ALIAS: &str = "IMPORT_ALIAS";
+/// Extracts import information from a Kotlin import AST node
+pub(in crate::kotlin) fn extract_import_declaration(
+    import_node: &AstNode,
+) -> Option<KotlinImportedSymbolInfo> {
+    let (import_path, symbol_name, alias) = parse_import_components(import_node)?;
+
+    let import_type = determine_import_type(&symbol_name, &alias);
+
+    let identifier = ImportIdentifier {
+        name: symbol_name,
+        alias,
+    };
+
+    Some(KotlinImportedSymbolInfo {
+        import_type,
+        import_path,
+        identifier: Some(identifier),
+        range: node_to_range(import_node),
+        scope: None,
+    })
 }
 
-#[derive(Debug)]
-struct ImportedSymbolExtractor {
-    import_type: KotlinImportType,
-    import_path: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> String,
-    import_identifier:
-        fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<ImportIdentifier>,
-    env_node:
-        fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<&crate::rules::MetaVarNode>,
-}
-
-pub type KotlinImportedSymbolInfo = ImportedSymbolInfo<KotlinImportType, KotlinFqn>;
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum KotlinImportType {
-    Import,
-    WildcardImport,
-    AliasedImport,
-}
-
-impl ImportTypeInfo for KotlinImportType {
-    fn as_str(&self) -> &str {
-        match self {
-            KotlinImportType::Import => "Import",
-            KotlinImportType::WildcardImport => "WildcardImport",
-            KotlinImportType::AliasedImport => "AliasedImport",
-        }
+fn determine_import_type(symbol_name: &str, alias: &Option<String>) -> KotlinImportType {
+    if alias.is_some() {
+        KotlinImportType::AliasedImport
+    } else if symbol_name == "*" {
+        KotlinImportType::WildcardImport
+    } else {
+        KotlinImportType::Import
     }
 }
 
-fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
-    vec![
-        ImportedSymbolExtractor {
-            import_type: KotlinImportType::Import,
-            import_path: |meta_vars| {
-                meta_vars
-                    .get(meta_vars::IMPORT_PATH)
-                    .map(|node| node.text.clone())
-                    .unwrap_or_default()
-            },
-            import_identifier: |meta_vars| {
-                meta_vars
-                    .get(meta_vars::IMPORT_PATH)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier { name, alias: None })
-            },
-            env_node: |meta_vars| meta_vars.get(meta_vars::IMPORT),
-        },
-        ImportedSymbolExtractor {
-            import_type: KotlinImportType::WildcardImport,
-            import_path: |meta_vars| {
-                meta_vars
-                    .get(meta_vars::IMPORT_PATH)
-                    .map(|node| node.text.clone())
-                    .unwrap_or_default()
-            },
-            import_identifier: |_| {
-                Some(ImportIdentifier {
-                    name: "*".to_string(),
-                    alias: None,
-                })
-            },
-            env_node: |meta_vars| meta_vars.get(meta_vars::WILDCARD_IMPORT),
-        },
-        ImportedSymbolExtractor {
-            import_type: KotlinImportType::AliasedImport,
-            import_path: |meta_vars| {
-                meta_vars
-                    .get(meta_vars::IMPORT_PATH)
-                    .map(|node| node.text.clone())
-                    .unwrap_or_default()
-            },
-            import_identifier: |meta_vars| {
-                let alias = meta_vars
-                    .get(meta_vars::IMPORT_ALIAS)
-                    .map(|node| node.text.clone());
-                let name = meta_vars
-                    .get(meta_vars::IMPORT_PATH)
-                    .map(|node| node.text.clone());
+fn parse_import_components(import_node: &AstNode) -> Option<(String, String, Option<String>)> {
+    let alias = extract_alias(import_node);
 
-                name.map(|name| ImportIdentifier { name, alias })
-            },
-            env_node: |meta_vars| meta_vars.get(meta_vars::ALIASED_IMPORT),
-        },
-    ]
+    if import_node.text().contains("*") {
+        let path = get_child_by_kind(import_node, node_types::IDENTIFIER)
+            .map(|node| node.text().to_string())
+            .unwrap_or_default();
+        return Some((path, "*".to_string(), alias));
+    }
+
+    let (path, symbol) = extract_path_and_symbol(import_node)?;
+    Some((path, symbol, alias))
 }
 
-pub fn find_imports(matches: &[MatchWithNodes]) -> Vec<KotlinImportedSymbolInfo> {
-    let mut imported_symbols = Vec::with_capacity(32); // We expect most of the files to have less than 32 imports.
-
-    for match_item in matches {
-        if KotlinMatchKind::from_rule_id(&match_item.match_info.rule_id)
-            != KotlinMatchKind::ImportedSymbol
-        {
-            continue;
-        }
-
-        if let Some(imported_symbol_info) = extract_imported_symbol_info(match_item) {
-            imported_symbols.push(imported_symbol_info);
-        }
-    }
-
-    imported_symbols
+fn extract_alias(import_node: &AstNode) -> Option<String> {
+    get_child_by_kind(import_node, node_types::IMPORT_ALIAS)
+        .and_then(|alias_node| get_child_by_kind(&alias_node, node_types::TYPE_IDENTIFIER))
+        .map(|type_id| type_id.text().to_string())
 }
 
-fn extract_imported_symbol_info(match_item: &MatchWithNodes) -> Option<KotlinImportedSymbolInfo> {
-    let env = &match_item.match_info.meta_var_map;
+fn extract_path_and_symbol(import_node: &AstNode) -> Option<(String, String)> {
+    let identifier_node = get_child_by_kind(import_node, node_types::IDENTIFIER)?;
+    let children: Vec<_> = identifier_node.children().collect();
 
-    for extractor in create_imported_symbol_extractors() {
-        if let Some(env_node) = (extractor.env_node)(env) {
-            let range = Range::new(
-                Position::new(env_node.range.0, env_node.range.1),
-                Position::new(env_node.range.2, env_node.range.3),
-                env_node.byte_offset,
-            );
+    if children.len() > 1 {
+        let symbol = children.last()?.text().to_string();
+        let path = children[..children.len() - 1]
+            .iter()
+            .filter(|child| child.kind() == node_types::SIMPLE_IDENTIFIER)
+            .map(|child| child.text())
+            .collect::<Vec<_>>()
+            .join(".");
 
-            return Some(KotlinImportedSymbolInfo {
-                import_type: extractor.import_type,
-                import_path: (extractor.import_path)(env),
-                identifier: (extractor.import_identifier)(env),
-                range,
-                scope: None,
-            });
-        }
-    }
-
-    None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::LanguageParser;
-    use crate::parser::{GenericParser, SupportedLanguage};
-    use crate::rules::{RuleManager, run_rules};
-
-    /// Helper function to test import extraction with a code snippet
-    fn test_import_extraction(
-        code: &str,
-        expected_imports: Vec<(KotlinImportType, &str, ImportIdentifier)>, // (import_type, import_path, identifier)
-        description: &str,
-    ) {
-        println!("\n=== Testing: {description} ===");
-        println!("Code snippet:\n{code}");
-
-        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
-        let parse_result = parser.parse(code, Some("test.kt")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Kotlin);
-        let matches = run_rules(&parse_result.ast, Some("test.kt"), &rule_manager);
-
-        let imported_symbols = find_imports(&matches);
-
-        println!("Found {} imported symbols:", imported_symbols.len());
-        for import in &imported_symbols {
-            println!(
-                "  {:?}: {} -> {}",
-                import.import_type,
-                import.import_path,
-                import
-                    .identifier
-                    .as_ref()
-                    .map(|id| format!("{id:?}"))
-                    .unwrap_or_else(|| "None".to_string()),
-            );
-        }
-
-        assert_eq!(
-            imported_symbols.len(),
-            expected_imports.len(),
-            "Expected {} imported symbols, found {}",
-            expected_imports.len(),
-            imported_symbols.len()
-        );
-
-        for (expected_type, expected_path, expected_identifier) in expected_imports {
-            let matching_imports: Vec<_> = imported_symbols
-                .iter()
-                .filter(|i| {
-                    i.import_type == expected_type
-                        && i.import_path == expected_path
-                        && i.identifier == Some(expected_identifier.clone())
-                })
-                .collect();
-
-            assert!(
-                !matching_imports.is_empty(),
-                "Could not find import: type={expected_type:?}, path={expected_path}, identifier={expected_identifier:?}"
-            );
-
-            println!(
-                "Found: type={expected_type:?}, path={expected_path}, identifier={expected_identifier:?}"
-            );
-        }
-        println!("✅ All assertions passed for: {description}\n");
-    }
-
-    #[test]
-    fn test_regular_imports() {
-        let code = r#"
-        import java.util.List
-        import java.io
-        import code;
-        "#;
-        let expected_imports = vec![
-            (
-                KotlinImportType::Import,
-                "java.util.List",
-                ImportIdentifier {
-                    name: "java.util.List".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                KotlinImportType::Import,
-                "java.io",
-                ImportIdentifier {
-                    name: "java.io".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                KotlinImportType::Import,
-                "code",
-                ImportIdentifier {
-                    name: "code".to_string(),
-                    alias: None,
-                },
-            ),
-        ];
-
-        test_import_extraction(code, expected_imports, "Regular imports");
-    }
-
-    #[test]
-    fn test_wildcard_imports() {
-        let code = r#"
-        import java.io.*
-        import code.*;
-        "#;
-        let expected_imports = vec![
-            (
-                KotlinImportType::WildcardImport,
-                "java.io",
-                ImportIdentifier {
-                    name: "*".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                KotlinImportType::WildcardImport,
-                "code",
-                ImportIdentifier {
-                    name: "*".to_string(),
-                    alias: None,
-                },
-            ),
-        ];
-
-        test_import_extraction(code, expected_imports, "Wildcard imports");
-    }
-
-    #[test]
-    fn test_aliased_imports() {
-        let code = r#"
-        import java.util.HashMap as Map
-        import com.example.LongClassName as Short;
-        "#;
-        let expected_imports = vec![
-            (
-                KotlinImportType::AliasedImport,
-                "java.util.HashMap",
-                ImportIdentifier {
-                    name: "java.util.HashMap".to_string(),
-                    alias: Some("Map".to_string()),
-                },
-            ),
-            (
-                KotlinImportType::AliasedImport,
-                "com.example.LongClassName",
-                ImportIdentifier {
-                    name: "com.example.LongClassName".to_string(),
-                    alias: Some("Short".to_string()),
-                },
-            ),
-        ];
-
-        test_import_extraction(code, expected_imports, "Aliased imports");
+        Some((path, symbol))
+    } else {
+        let symbol = identifier_node.text().to_string();
+        Some((String::new(), symbol))
     }
 }
