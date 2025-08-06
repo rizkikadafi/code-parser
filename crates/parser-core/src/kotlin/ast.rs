@@ -405,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn test_kotlin_code_in_a_package() {
+    fn test_kotlin_code_in_a_package_are_included_in_definitions() {
         let kotlin_code = r#"
         package com.example.test;
 
@@ -492,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn test_includes_declarations_inside_functions() {
+    fn test_includes_declarations_inside_functions_are_included_in_definitions() {
         let kotlin_code = r#"
         fun main() {
             val myProperty = 1;
@@ -538,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn test_nested_classes_are_included_in_fqn() {
+    fn test_nested_classes_are_included_in_definitions() {
         let kotlin_code = r#"
         class MyClass {
             class MyNestedClass {
@@ -577,7 +577,7 @@ mod tests {
     }
 
     #[test]
-    fn test_companion_objects_are_included_in_fqn() {
+    fn test_companion_objects_are_included_in_definitions() {
         let kotlin_code = r#"
         class MyClass {
             companion object {
@@ -616,7 +616,7 @@ mod tests {
     }
 
     #[test]
-    fn test_operator_functions_are_included_in_fqn() {
+    fn test_operator_functions_are_included_in_definitions() {
         let kotlin_code = r#"
         class MyClass {
             operator fun plus(other: MyClass) = MyClass()
@@ -645,7 +645,7 @@ mod tests {
     }
 
     #[test]
-    fn test_function_overloading_have_the_same_fqn() {
+    fn test_function_overloading_have_the_same_definitions() {
         let kotlin_code = r#"
         class MyClass {
             fun myMethod(a: Int) = 1
@@ -675,7 +675,7 @@ mod tests {
     }
 
     #[test]
-    fn test_secondary_constructors_are_included_in_fqn() {
+    fn test_secondary_constructors_are_included_in_definitions() {
         let kotlin_code = r#"
         class MyClass {
             constructor(a: Int) = This()
@@ -740,7 +740,7 @@ mod tests {
     }
 
     #[test]
-    fn test_interface_definitions_are_included_in_fqn() {
+    fn test_interface_definitions_are_included_in_definitions() {
         let kotlin_code = r#"
         interface Repository<T> {
             fun findById(id: String): T
@@ -804,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn object_declarations_are_included_in_fqn() {
+    fn object_declarations_are_included_in_definitions() {
         let kotlin_code = r#"
         object MyObject {
             fun myMethod() {
@@ -835,7 +835,7 @@ mod tests {
     }
 
     #[test]
-    fn annotation_classes_are_included_in_fqn() {
+    fn annotation_classes_are_included_in_definitions() {
         let kotlin_code = r#"
         @Target(AnnotationTarget.CLASS)
         annotation class MyAnnotation(
@@ -955,7 +955,7 @@ mod tests {
     }
 
     #[test]
-    fn extension_methods_are_included_in_fqn() {
+    fn extension_methods_are_included_in_definitions() {
         let kotlin_code = r#"
         fun String.capitalizeFirst(): String {
             return this.replaceFirstChar { it.uppercase() }
@@ -978,7 +978,7 @@ mod tests {
     }
 
     #[test]
-    fn test_lambda_declarations_are_included_in_fqn() {
+    fn test_lambda_declarations_are_included_in_definitions() {
         let kotlin_code = r#"
         val declaredLambda = { a, b -> 
             val result = a + b
@@ -1038,7 +1038,129 @@ mod tests {
     }
 
     #[test]
-    fn test_imports_are_included_in_fqn() {
+    fn test_value_classes_are_included_in_definitions() {
+        let kotlin_code = r#"
+        @JvmInline
+        value class MyValueClass(val value: Int)
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
+        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
+
+        let (definitions, _) = extract_ast_information(&parse_result.ast);
+
+        assert_eq!(definitions.len(), 3);
+
+        validate_definition_exists(
+            &definitions,
+            "MyValueClass",
+            "MyValueClass",
+            KotlinDefinitionType::ValueClass,
+        );
+
+        validate_definition_exists(
+            &definitions,
+            "<init>",
+            "MyValueClass.<init>",
+            KotlinDefinitionType::Constructor,
+        );
+
+        validate_definition_exists(
+            &definitions,
+            "value",
+            "MyValueClass.value",
+            KotlinDefinitionType::Property,
+        );
+    }
+
+    #[test]
+    fn test_nested_functions_are_included_in_definitions() {
+        let kotlin_code = r#"
+        fun main() {
+            fun nestedFunction() {
+                println("Hello, World!")
+            }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
+        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
+
+        let (definitions, _) = extract_ast_information(&parse_result.ast);
+
+        assert_eq!(definitions.len(), 2);
+
+        validate_definition_exists(&definitions, "main", "main", KotlinDefinitionType::Function);
+
+        validate_definition_exists(
+            &definitions,
+            "nestedFunction",
+            "main.nestedFunction",
+            KotlinDefinitionType::Function,
+        );
+    }
+
+    #[test]
+    fn test_ignores_uncallable_lambdas_in_definitions() {
+        let kotlin_code = r#"
+            r#"
+            class Runner(val run: () -> Unit)
+
+            fun main() {
+                Runner(fun() {
+                    class C {}
+                    interface I {}
+                    fun f() {}
+                    val v = 1
+                })
+
+                Runner({
+                    class C {}
+                    interface I {}
+                    fun f() {}
+                    val v = 1
+                })
+            }
+
+            fun foo() {
+                val x = listOf(1, 2, 3).map { it * 2 }
+                val y = { z: Int -> z + 1 }
+                val result = y(5)
+            }
+            "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
+        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
+
+        let (definitions, _) = extract_ast_information(&parse_result.ast);
+
+        assert_eq!(definitions.len(), 6);
+
+        validate_definition_exists(
+            &definitions,
+            "Runner",
+            "Runner",
+            KotlinDefinitionType::Class,
+        );
+        validate_definition_exists(
+            &definitions,
+            "<init>",
+            "Runner.<init>",
+            KotlinDefinitionType::Constructor,
+        );
+        validate_definition_exists(
+            &definitions,
+            "run",
+            "Runner.run",
+            KotlinDefinitionType::Property,
+        );
+        validate_definition_exists(&definitions, "main", "main", KotlinDefinitionType::Function);
+        validate_definition_exists(&definitions, "foo", "foo", KotlinDefinitionType::Function);
+        validate_definition_exists(&definitions, "y", "foo.y", KotlinDefinitionType::Lambda);
+    }
+
+    #[test]
+    fn test_imports_are_extracted_correctly() {
         let kotlin_code = r#"
         import kotlin.io.println
         import kotlin.io.File as DiskFile
