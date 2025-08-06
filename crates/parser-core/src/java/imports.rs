@@ -1,299 +1,75 @@
 use crate::{
-    Position, Range,
-    imports::{ImportIdentifier, ImportTypeInfo, ImportedSymbolInfo},
-    java::{java_ast::JavaMatchKind, types::JavaFqn},
-    rules::MatchWithNodes,
+    imports::ImportIdentifier,
+    java::{
+        types::{AstNode, JavaImportType, JavaImportedSymbolInfo},
+        utils::{get_child_by_kind, node_types},
+    },
+    utils::node_to_range,
 };
-use rustc_hash::FxHashMap;
 
-pub mod meta_vars {
-    pub const IMPORT: &str = "IMPORT";
-    pub const IMPORT_PATH: &str = "IMPORT_PATH";
-    pub const STATIC_IMPORT: &str = "STATIC_IMPORT";
-    pub const WILDCARD_IMPORT: &str = "WILDCARD_IMPORT";
+pub(in crate::java) fn extract_import_declaration(
+    import_node: &AstNode,
+) -> Option<JavaImportedSymbolInfo> {
+    let import_text = import_node.text();
+    let import_type = determine_import_type(&import_text, import_node);
+
+    let (import_path, import_symbol) = extract_path_and_symbol(import_node, &import_type)?;
+
+    let identifier = ImportIdentifier {
+        name: import_symbol,
+        alias: None,
+    };
+
+    Some(JavaImportedSymbolInfo {
+        import_type,
+        import_path,
+        identifier: Some(identifier),
+        range: node_to_range(import_node),
+        scope: None,
+    })
 }
 
-#[derive(Debug)]
-struct ImportedSymbolExtractor {
-    import_type: JavaImportType,
-    import_path: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
-    identifier: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<ImportIdentifier>,
-    env_node:
-        fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<&crate::rules::MetaVarNode>,
-}
+/// Determine the type of import (static, wildcard, or regular)
+fn determine_import_type(import_text: &str, import_node: &AstNode) -> JavaImportType {
+    let is_static = import_text.trim_start().starts_with("import static");
+    let is_wildcard = get_child_by_kind(import_node, "asterisk").is_some();
 
-pub type JavaImportedSymbolInfo = ImportedSymbolInfo<JavaImportType, JavaFqn>;
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum JavaImportType {
-    Import,
-    WildcardImport,
-    StaticImport,
-}
-
-impl ImportTypeInfo for JavaImportType {
-    fn as_str(&self) -> &str {
-        match self {
-            JavaImportType::Import => "Import",
-            JavaImportType::WildcardImport => "WildcardImport",
-            JavaImportType::StaticImport => "StaticImport",
-        }
+    match (is_static, is_wildcard) {
+        (true, _) => JavaImportType::StaticImport,
+        (false, true) => JavaImportType::WildcardImport,
+        (false, false) => JavaImportType::Import,
     }
 }
 
-fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
-    vec![
-        ImportedSymbolExtractor {
-            import_type: JavaImportType::Import,
-            import_path: |meta_vars| {
-                meta_vars
-                    .get(meta_vars::IMPORT_PATH)
-                    .map(|node| node.text.clone())
-            },
-            identifier: |meta_vars| {
-                meta_vars
-                    .get(meta_vars::IMPORT_PATH)
-                    .map(|node| ImportIdentifier {
-                        name: node.text.clone(),
-                        alias: None,
-                    })
-            },
-            env_node: |meta_vars| meta_vars.get(meta_vars::IMPORT),
-        },
-        ImportedSymbolExtractor {
-            import_type: JavaImportType::WildcardImport,
-            import_path: |meta_vars| {
-                meta_vars
-                    .get(meta_vars::IMPORT_PATH)
-                    .map(|node| node.text.clone())
-            },
-            identifier: |_| {
-                Some(ImportIdentifier {
-                    name: "*".to_string(),
-                    alias: None,
-                })
-            },
-            env_node: |meta_vars| meta_vars.get(meta_vars::WILDCARD_IMPORT),
-        },
-        ImportedSymbolExtractor {
-            import_type: JavaImportType::StaticImport,
-            import_path: |meta_vars| {
-                meta_vars
-                    .get(meta_vars::IMPORT_PATH)
-                    .map(|node| node.text.clone())
-            },
-            identifier: |meta_vars| {
-                meta_vars
-                    .get(meta_vars::IMPORT_PATH)
-                    .map(|node| ImportIdentifier {
-                        name: node.text.clone(),
-                        alias: None,
-                    })
-            },
-            env_node: |meta_vars| meta_vars.get(meta_vars::STATIC_IMPORT),
-        },
-    ]
+/// Extract the import path and symbol name from the import node
+fn extract_path_and_symbol(
+    import_node: &AstNode,
+    import_type: &JavaImportType,
+) -> Option<(String, String)> {
+    match import_type {
+        JavaImportType::WildcardImport => extract_wildcard_import(import_node),
+        _ => extract_regular_import(import_node),
+    }
 }
 
-pub fn find_imports(matches: &[MatchWithNodes]) -> Vec<JavaImportedSymbolInfo> {
-    let mut imported_symbols = Vec::with_capacity(32); // We expect most of the files to have less than 32 imports.
-
-    for match_item in matches {
-        if JavaMatchKind::from_rule_id(&match_item.match_info.rule_id)
-            != JavaMatchKind::ImportedSymbol
-        {
-            continue;
-        }
-
-        if let Some(imported_symbol_info) = extract_imported_symbol_info(match_item) {
-            imported_symbols.push(imported_symbol_info);
-        }
+/// Extract path and symbol for wildcard imports (e.g., "java.util.*")
+fn extract_wildcard_import(import_node: &AstNode) -> Option<(String, String)> {
+    if let Some(scoped_identifier) = get_child_by_kind(import_node, node_types::SCOPED_IDENTIFIER) {
+        Some((scoped_identifier.text().to_string(), "*".to_string()))
+    } else {
+        get_child_by_kind(import_node, node_types::IDENTIFIER)
+            .map(|identifier| (identifier.text().to_string(), "*".to_string()))
     }
-
-    imported_symbols
 }
 
-fn extract_imported_symbol_info(match_item: &MatchWithNodes) -> Option<JavaImportedSymbolInfo> {
-    let env = &match_item.match_info.meta_var_map;
-
-    for extractor in create_imported_symbol_extractors() {
-        if let Some(env_node) = (extractor.env_node)(env) {
-            let range = Range::new(
-                Position::new(env_node.range.0, env_node.range.1),
-                Position::new(env_node.range.2, env_node.range.3),
-                env_node.byte_offset,
-            );
-
-            return Some(JavaImportedSymbolInfo {
-                import_type: extractor.import_type,
-                import_path: (extractor.import_path)(env).unwrap_or_else(|| "".to_string()),
-                identifier: (extractor.identifier)(env),
-                range,
-                scope: None,
-            });
-        }
-    }
-
-    None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::LanguageParser;
-    use crate::parser::{GenericParser, SupportedLanguage};
-    use crate::rules::{RuleManager, run_rules};
-
-    /// Helper function to test import extraction with a code snippet
-    fn test_import_extraction(
-        code: &str,
-        expected_imports: Vec<(JavaImportType, &str, ImportIdentifier)>, // (import_type, import_path, identifier)
-        description: &str,
-    ) {
-        println!("\n=== Testing: {description} ===");
-        println!("Code snippet:\n{code}");
-
-        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
-        let parse_result = parser.parse(code, Some("test.java")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Java);
-        let matches = run_rules(&parse_result.ast, Some("test.java"), &rule_manager);
-
-        let imported_symbols = find_imports(&matches);
-
-        println!("Found {} imported symbols:", imported_symbols.len());
-        for import in &imported_symbols {
-            println!(
-                "  {:?}: {} -> {}",
-                import.import_type,
-                import.import_path,
-                import
-                    .identifier
-                    .as_ref()
-                    .map(|id| format!("{id:?}"))
-                    .unwrap_or_else(|| "None".to_string()),
-            );
-        }
-
-        assert_eq!(
-            imported_symbols.len(),
-            expected_imports.len(),
-            "Expected {} imported symbols, found {}",
-            expected_imports.len(),
-            imported_symbols.len()
-        );
-
-        for (expected_type, expected_path, expected_identifier) in expected_imports {
-            let matching_imports: Vec<_> = imported_symbols
-                .iter()
-                .filter(|i| {
-                    i.import_type == expected_type
-                        && i.import_path == expected_path
-                        && i.identifier == Some(expected_identifier.clone())
-                })
-                .collect();
-
-            assert!(
-                !matching_imports.is_empty(),
-                "Could not find import: type={expected_type:?}, path={expected_path}, identifier={expected_identifier:?}"
-            );
-
-            println!(
-                "Found: type={expected_type:?}, path={expected_path}, identifier={expected_identifier:?}"
-            );
-        }
-        println!("✅ All assertions passed for: {description}\n");
-    }
-
-    #[test]
-    fn test_regular_imports() {
-        let code = r#"
-        import java.util.List;
-        import java.io;
-        import code;
-        "#;
-        let expected_imports = vec![
-            (
-                JavaImportType::Import,
-                "java.util.List",
-                ImportIdentifier {
-                    name: "java.util.List".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                JavaImportType::Import,
-                "java.io",
-                ImportIdentifier {
-                    name: "java.io".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                JavaImportType::Import,
-                "code",
-                ImportIdentifier {
-                    name: "code".to_string(),
-                    alias: None,
-                },
-            ),
-        ];
-
-        test_import_extraction(code, expected_imports, "Regular imports");
-    }
-
-    #[test]
-    fn test_wildcard_imports() {
-        let code = r#"
-        import java.io.*;
-        import code.*;
-        "#;
-        let expected_imports = vec![
-            (
-                JavaImportType::WildcardImport,
-                "java.io",
-                ImportIdentifier {
-                    name: "*".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                JavaImportType::WildcardImport,
-                "code",
-                ImportIdentifier {
-                    name: "*".to_string(),
-                    alias: None,
-                },
-            ),
-        ];
-
-        test_import_extraction(code, expected_imports, "Wildcard imports");
-    }
-
-    #[test]
-    fn test_static_imports() {
-        let code = r#"
-        import static java.util.Map.entry;
-        import static java.lang.Math.PI;
-        "#;
-        let expected_imports = vec![
-            (
-                JavaImportType::StaticImport,
-                "java.util.Map.entry",
-                ImportIdentifier {
-                    name: "java.util.Map.entry".to_string(),
-                    alias: None,
-                },
-            ),
-            (
-                JavaImportType::StaticImport,
-                "java.lang.Math.PI",
-                ImportIdentifier {
-                    name: "java.lang.Math.PI".to_string(),
-                    alias: None,
-                },
-            ),
-        ];
-
-        test_import_extraction(code, expected_imports, "Static imports");
+/// Extract path and symbol for regular imports (e.g., "java.util.List")
+fn extract_regular_import(import_node: &AstNode) -> Option<(String, String)> {
+    if let Some(scoped_identifier) = get_child_by_kind(import_node, node_types::SCOPED_IDENTIFIER) {
+        let scope = scoped_identifier.field("scope")?.text().to_string();
+        let name = scoped_identifier.field("name")?.text().to_string();
+        Some((scope, name))
+    } else {
+        get_child_by_kind(import_node, node_types::IDENTIFIER)
+            .map(|identifier| ("".to_string(), identifier.text().to_string()))
     }
 }
