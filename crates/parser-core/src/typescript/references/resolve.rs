@@ -1,4 +1,4 @@
-use crate::typescript::fqn::typescript_fqn_to_string;
+use crate::typescript::ast::typescript_fqn_to_string;
 use crate::typescript::references::expression::Expression;
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
 use crate::typescript::types::{
@@ -243,8 +243,7 @@ mod tests {
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::rules::{RuleManager, run_rules};
     use crate::typescript::definitions::find_definitions;
-    use crate::typescript::fqn::build_fqn_and_node_indices;
-    use crate::typescript::imports::find_imports;
+    use crate::typescript::ast::parse_ast;
 
     fn print_references(references: &References) {
         println!("--------------------------------");
@@ -294,12 +293,11 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
-        let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+        let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
         let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
-        let imported_symbols = find_imports(&matches, &node_fqn_map);
         let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&parse_result.ast, &definitions, &imported_symbols);
+        let references = resolve_references(&parse_result.ast, &definitions, &imports);
         print_references(&references);
     }
 
@@ -327,12 +325,11 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
-        let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+        let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
         let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
-        let imported_symbols = find_imports(&matches, &node_fqn_map);
         let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&parse_result.ast, &definitions, &imported_symbols);
+        let references = resolve_references(&parse_result.ast, &definitions, &imports);
         print_references(&references);
     }
 
@@ -346,12 +343,11 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
-        let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+        let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
         let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
-        let imported_symbols = find_imports(&matches, &node_fqn_map);
         let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&parse_result.ast, &definitions, &imported_symbols);
+        let references = resolve_references(&parse_result.ast, &definitions, &imports);
         print_references(&references);
     }
 
@@ -361,12 +357,11 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
-        let node_fqn_map = build_fqn_and_node_indices(&parse_result.ast);
+        let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
         let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
         let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
 
         let definitions = find_definitions(&node_fqn_map);
-        let imports = find_imports(&matches, &node_fqn_map);
         let references = resolve_references(&parse_result.ast, &definitions, &imports);
         print_references(&references);
     }
