@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use ast_grep_core::{AstGrep, Node, tree_sitter::StrDoc};
+use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
 use smallvec::{SmallVec, smallvec};
 
+use crate::java::types::AstRootNode;
 use crate::kotlin::imports::extract_import_declaration;
 use crate::kotlin::types::{
     AstNode, KotlinDefinitionInfo, KotlinDefinitionType, KotlinDefinitions, KotlinFqn,
@@ -262,9 +263,7 @@ fn process_node<'a>(
 
 /// Build FQN and node indices by traversing the AST
 /// This function handles the core logic of building FQNs for all nodes in the AST
-pub fn extract_ast_information(
-    ast: &AstGrep<StrDoc<SupportLang>>,
-) -> (KotlinDefinitions, KotlinImports) {
+pub fn extract_ast_information(ast: &AstRootNode) -> (KotlinDefinitions, KotlinImports) {
     // a map of ranges to nodes with their fqns
     let mut definitions = Vec::with_capacity(128);
     let mut imports = Vec::with_capacity(32);
