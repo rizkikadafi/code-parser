@@ -379,30 +379,32 @@ namespace TestNamespace {
         assert_eq!(result.imports.len(), 4, "Should have 4 imports");
 
         // Test import types
-        let default_import = result.imports.iter().find(|i| {
-            i.import_type == CSharpImportType::Default && i.import_path == "System"
-        });
+        let default_import = result
+            .imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Default && i.import_path == "System");
         assert!(default_import.is_some(), "Should find default import");
 
-        let alias_import = result.imports.iter().find(|i| {
-            i.import_type == CSharpImportType::Alias
-        });
+        let alias_import = result
+            .imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Alias);
         assert!(alias_import.is_some(), "Should find alias import");
 
-        let global_import = result.imports.iter().find(|i| {
-            i.import_type == CSharpImportType::Global
-        });
+        let global_import = result
+            .imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Global);
         assert!(global_import.is_some(), "Should find global import");
 
-        let static_import = result.imports.iter().find(|i| {
-            i.import_type == CSharpImportType::Static
-        });
+        let static_import = result
+            .imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Static);
         assert!(static_import.is_some(), "Should find static import");
 
         // Test that definitions still work
-        let class_def = result.definitions.iter().find(|d| {
-            d.name == "TestClass"
-        });
+        let class_def = result.definitions.iter().find(|d| d.name == "TestClass");
         assert!(class_def.is_some(), "Should find TestClass definition");
     }
 }

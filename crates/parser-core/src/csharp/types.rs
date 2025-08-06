@@ -33,12 +33,12 @@ pub type CSharpDefinitions = Vec<CSharpFqn>;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CSharpImportType {
-    Default,                   // using System;
-    Global,                    // global using System;
-    Static,                    // using static System.Console;
-    Alias,                     // using Console = System.Console;
-    GlobalStatic,              // global using static System.Console;
-    GlobalAlias,               // global using Console = System.Console;
+    Default,      // using System;
+    Global,       // global using System;
+    Static,       // using static System.Console;
+    Alias,        // using Console = System.Console;
+    GlobalStatic, // global using static System.Console;
+    GlobalAlias,  // global using Console = System.Console;
 }
 
 impl crate::imports::ImportTypeInfo for CSharpImportType {

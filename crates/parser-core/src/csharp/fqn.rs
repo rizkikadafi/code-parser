@@ -1,6 +1,8 @@
-use crate::csharp::types::{CSharpDefinitions, CSharpFqnPart, CSharpFqnPartType, CSharpImportedSymbols, CSharpImportType};
+use crate::csharp::types::{
+    CSharpDefinitions, CSharpFqnPart, CSharpFqnPartType, CSharpImportType, CSharpImportedSymbols,
+};
 use crate::imports::{ImportIdentifier, ImportedSymbolInfo};
-use crate::utils::{node_to_range};
+use crate::utils::node_to_range;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
@@ -27,50 +29,55 @@ fn process_using_directive(
 ) -> Option<ImportedSymbolInfo<CSharpImportType, SmallVec<[CSharpFqnPart; 16]>>> {
     let node_text_cow = node.text();
     let node_text = node_text_cow.as_ref();
-    
+
     // Determine if it's global and/or static
     let is_global = node_text.starts_with("global ");
     let is_static = node_text.contains(" static ");
-    
+
     // Parse the using directive based on its structure
     let children: Vec<_> = node.children().collect();
-    
+
     // Find identifier and qualified_name nodes
     let identifier_node = children.iter().find(|c| c.kind() == "identifier");
     let qualified_name_node = children.iter().find(|c| c.kind() == "qualified_name");
-    
-    let (import_path, import_identifier) = if let (Some(identifier), Some(qualified_name)) = (identifier_node, qualified_name_node) {
-        // Alias case: using Console = System.Console;
-        let alias_name = identifier.text().into_owned();
-        let qualified_name_text = qualified_name.text().into_owned();
-        
-        let import_id = ImportIdentifier {
-            name: qualified_name_text.clone(),
-            alias: Some(alias_name),
+
+    let (import_path, import_identifier) =
+        if let (Some(identifier), Some(qualified_name)) = (identifier_node, qualified_name_node) {
+            // Alias case: using Console = System.Console;
+            let alias_name = identifier.text().into_owned();
+            let qualified_name_text = qualified_name.text().into_owned();
+
+            let import_id = ImportIdentifier {
+                name: qualified_name_text.clone(),
+                alias: Some(alias_name),
+            };
+            (qualified_name_text, Some(import_id))
+        } else if let Some(qualified_name) = qualified_name_node {
+            // Regular case with qualified name: using System.Console;
+            let qualified_name_text = qualified_name.text().into_owned();
+            let import_id = ImportIdentifier {
+                name: qualified_name_text.clone(),
+                alias: None,
+            };
+            (qualified_name_text, Some(import_id))
+        } else if let Some(identifier) = identifier_node {
+            // Simple case: using System;
+            let identifier_text = identifier.text().into_owned();
+            let import_id = ImportIdentifier {
+                name: identifier_text.clone(),
+                alias: None,
+            };
+            (identifier_text, Some(import_id))
+        } else {
+            return None;
         };
-        (qualified_name_text, Some(import_id))
-    } else if let Some(qualified_name) = qualified_name_node {
-        // Regular case with qualified name: using System.Console;
-        let qualified_name_text = qualified_name.text().into_owned();
-        let import_id = ImportIdentifier {
-            name: qualified_name_text.clone(),
-            alias: None,
-        };
-        (qualified_name_text, Some(import_id))
-    } else if let Some(identifier) = identifier_node {
-        // Simple case: using System;
-        let identifier_text = identifier.text().into_owned();
-        let import_id = ImportIdentifier {
-            name: identifier_text.clone(),
-            alias: None,
-        };
-        (identifier_text, Some(import_id))
-    } else {
-        return None;
-    };
-    
+
     // Determine import type based on global and static flags
-    let import_type = match (is_global, is_static, import_identifier.as_ref().and_then(|id| id.alias.as_ref())) {
+    let import_type = match (
+        is_global,
+        is_static,
+        import_identifier.as_ref().and_then(|id| id.alias.as_ref()),
+    ) {
         (true, true, _) => CSharpImportType::GlobalStatic,
         (true, false, Some(_)) => CSharpImportType::GlobalAlias,
         (true, false, None) => CSharpImportType::Global,
@@ -78,7 +85,7 @@ fn process_using_directive(
         (false, false, Some(_)) => CSharpImportType::Alias,
         (false, false, None) => CSharpImportType::Default,
     };
-    
+
     Some(ImportedSymbolInfo::new(
         import_type,
         import_path,
@@ -93,10 +100,7 @@ fn process_using_directive(
 }
 
 // get the range of node identifier and build the fqn part
-fn node_to_fqn_part(
-    node: &Node<StrDoc<SupportLang>>,
-    kind: &str,
-) -> Option<CSharpFqnPart> {
+fn node_to_fqn_part(node: &Node<StrDoc<SupportLang>>, kind: &str) -> Option<CSharpFqnPart> {
     match kind {
         "namespace_declaration" => process_simple_node(node, CSharpFqnPartType::Namespace),
         "class_declaration" => process_simple_node(node, CSharpFqnPartType::Class),
@@ -124,19 +128,15 @@ fn process_simple_node(
 ) -> Option<CSharpFqnPart> {
     let identifier_node = node.field("name")?;
     let name = identifier_node.text().into_owned();
-    Some(
-        CSharpFqnPart {
-            node_type,
-            node_name: name,
-            range: node_to_range(node),
-            metadata: None,
-        }
-    )
+    Some(CSharpFqnPart {
+        node_type,
+        node_name: name,
+        range: node_to_range(node),
+        metadata: None,
+    })
 }
 
-fn process_operator_declaration_node(
-    node: &Node<StrDoc<SupportLang>>,
-) -> Option<CSharpFqnPart> {
+fn process_operator_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
     let mut children = node.children();
     // The "operator" keyword has to exist.
     children.find(|c| c.kind() == "operator")?;
@@ -146,27 +146,21 @@ fn process_operator_declaration_node(
 
     let name = format!("operator{}", identifier_node.text());
 
-    Some(
-        CSharpFqnPart {
-            node_type: CSharpFqnPartType::Operator,
-            node_name: name,
-            range: node_to_range(node),
-            metadata: None,
-        },
-    )
+    Some(CSharpFqnPart {
+        node_type: CSharpFqnPartType::Operator,
+        node_name: name,
+        range: node_to_range(node),
+        metadata: None,
+    })
 }
 
-fn process_indexer_declaration_node(
-    node: &Node<StrDoc<SupportLang>>,
-) -> Option<CSharpFqnPart> {
-    Some(
-        CSharpFqnPart {
-            node_type: CSharpFqnPartType::Indexer,
-            node_name: "indexer".to_string(),
-            range: node_to_range(node),
-            metadata: None,
-        },
-    )
+fn process_indexer_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
+    Some(CSharpFqnPart {
+        node_type: CSharpFqnPartType::Indexer,
+        node_name: "indexer".to_string(),
+        range: node_to_range(node),
+        metadata: None,
+    })
 }
 
 fn process_class_member_node(
@@ -182,19 +176,15 @@ fn process_class_member_node(
     let identifier_node = variable_declarator_node.field("name")?;
     let name = identifier_node.text().into_owned();
 
-    Some(
-        CSharpFqnPart {
-            node_type,
-            node_name: name,
-            range: node_to_range(node),
-            metadata: None,
-        }
-    )
+    Some(CSharpFqnPart {
+        node_type,
+        node_name: name,
+        range: node_to_range(node),
+        metadata: None,
+    })
 }
 
-fn process_variable_declarator_node(
-    node: &Node<StrDoc<SupportLang>>,
-) -> Option<CSharpFqnPart> {
+fn process_variable_declarator_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
     let part_type = if node
         .children()
         .any(|child| child.kind() == "lambda_expression")
@@ -213,14 +203,12 @@ fn process_variable_declarator_node(
         let identifier_node = node.field("name")?;
         let name = identifier_node.text().into_owned();
 
-        Some(
-            CSharpFqnPart {
-                node_type: part_type,
-                node_name: name,
-                range: node_to_range(node),
-                metadata: None,
-            },
-        )
+        Some(CSharpFqnPart {
+            node_type: part_type,
+            node_name: name,
+            range: node_to_range(node),
+            metadata: None,
+        })
     } else {
         None
     }
@@ -255,14 +243,12 @@ fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart
         CSharpFqnPartType::InstanceMethod
     };
 
-    Some(
-        CSharpFqnPart {
-            node_type,
-            node_name: name,
-            range: node_to_range(node),
-            metadata: None,
-        }
-    )
+    Some(CSharpFqnPart {
+        node_type,
+        node_name: name,
+        range: node_to_range(node),
+        metadata: None,
+    })
 }
 
 fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
@@ -271,10 +257,12 @@ fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
     node_to_fqn_part(node, kind_str)
 }
 
-pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> (CSharpDefinitions, CSharpImportedSymbols) {
+pub fn build_fqn_index(
+    ast: &AstGrep<StrDoc<SupportLang>>,
+) -> (CSharpDefinitions, CSharpImportedSymbols) {
     // a map of ranges to nodes with their fqns
     let mut definitions = Vec::with_capacity(128);
-    
+
     // a collection of imported symbols
     let mut imports = Vec::with_capacity(32);
 
@@ -304,7 +292,7 @@ pub fn build_fqn_index(ast: &AstGrep<StrDoc<SupportLang>>) -> (CSharpDefinitions
     while let Some(node_option) = stack.pop() {
         if let Some(node) = node_option {
             let node_kind = node.kind();
-            
+
             // Check if this is a using directive
             if node_kind == "using_directive" {
                 if let Some(import) = process_using_directive(&node, &current_scope) {
@@ -674,20 +662,25 @@ using Console = System.Console;
         assert_eq!(imports.len(), 2, "Should find 2 using directives");
 
         // Test default import
-        let default_import = imports.iter().find(|i| {
-            i.import_type == CSharpImportType::Default && i.import_path == "System"
-        });
+        let default_import = imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Default && i.import_path == "System");
         assert!(default_import.is_some(), "Should find default using System");
 
         // Test alias import
         let alias_import = imports.iter().find(|i| {
             i.import_type == CSharpImportType::Alias && i.import_path == "System.Console"
         });
-        assert!(alias_import.is_some(), "Should find alias using Console = System.Console");
+        assert!(
+            alias_import.is_some(),
+            "Should find alias using Console = System.Console"
+        );
         if let Some(import) = alias_import {
-            assert_eq!(import.identifier.as_ref().unwrap().alias.as_ref().unwrap(), "Console");
+            assert_eq!(
+                import.identifier.as_ref().unwrap().alias.as_ref().unwrap(),
+                "Console"
+            );
         }
-
     }
 
     #[test]
@@ -700,30 +693,42 @@ using Console = System.Console;
         let ast = parser.parse(&csharp_code, Some(fixture_path)).unwrap().ast;
         let (_definitions, imports) = build_fqn_index(&ast);
 
-        assert!(!imports.is_empty(), "Should find imports in comprehensive fixture");
+        assert!(
+            !imports.is_empty(),
+            "Should find imports in comprehensive fixture"
+        );
 
         // Test that we find the basic using System
-        let system_import = imports.iter().find(|i| {
-            i.import_type == CSharpImportType::Default && i.import_path == "System"
-        });
+        let system_import = imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Default && i.import_path == "System");
         assert!(system_import.is_some(), "Should find 'using System;'");
 
         // Test that we find the static import
-        let static_import = imports.iter().find(|i| {
-            i.import_type == CSharpImportType::Static
-        });
-        assert!(static_import.is_some(), "Should find at least one static import");
+        let static_import = imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Static);
+        assert!(
+            static_import.is_some(),
+            "Should find at least one static import"
+        );
 
         // Test that we find the alias import
-        let alias_import = imports.iter().find(|i| {
-            i.import_type == CSharpImportType::Alias
-        });
-        assert!(alias_import.is_some(), "Should find at least one alias import");
+        let alias_import = imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Alias);
+        assert!(
+            alias_import.is_some(),
+            "Should find at least one alias import"
+        );
 
         // Test that we find the global import
-        let global_import = imports.iter().find(|i| {
-            i.import_type == CSharpImportType::Global
-        });
-        assert!(global_import.is_some(), "Should find at least one global import");
+        let global_import = imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Global);
+        assert!(
+            global_import.is_some(),
+            "Should find at least one global import"
+        );
     }
 }
