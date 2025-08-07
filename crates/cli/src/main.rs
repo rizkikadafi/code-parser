@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 use std::thread;
 use tracing::{error, info};
 
-const DEFAULT_THREADS: LazyLock<usize> = LazyLock::new(num_cpus::get);
+static DEFAULT_THREADS: LazyLock<usize> = LazyLock::new(num_cpus::get);
 
 #[derive(Parser, Debug)]
 #[clap(author, version, about, long_about = None)]
@@ -95,7 +95,7 @@ fn analyze_files(directory: &Path, threads: usize) {
 
     let analyze_time_start = std::time::Instant::now();
 
-    let chunk_size = (files.len() + threads - 1) / threads;
+    let chunk_size = files.len().div_ceil(threads);
     let file_chunks: Vec<Vec<PathBuf>> = files
         .chunks(chunk_size)
         .map(|chunk| chunk.to_vec())
@@ -130,12 +130,12 @@ fn analyze_file_chunk(files: Vec<PathBuf>) {
         let extension = file.extension().unwrap().to_str().unwrap();
         let language = detect_language_from_extension(extension).unwrap();
 
-        if !parsers.contains_key(&language) {
-            parsers.insert(language, GenericParser::default_for_language(language));
-        }
-        if !analyzers.contains_key(&language) {
-            analyzers.insert(language, language_to_analyzer(language));
-        }
+        parsers
+            .entry(language)
+            .or_insert_with(|| GenericParser::default_for_language(language));
+        analyzers
+            .entry(language)
+            .or_insert_with(|| language_to_analyzer(language));
         let parser = parsers.get(&language).unwrap();
         let analyzer = analyzers.get(&language).unwrap();
 
@@ -145,9 +145,7 @@ fn analyze_file_chunk(files: Vec<PathBuf>) {
         let matches = rule_manager
             .execute_rules(&parse_result.ast, Some(file_path))
             .unwrap();
-        match analyzer.analyze_code(&matches, &parse_result) {
-            _ => {}
-        }
+        let _analysis_result = analyzer.analyze_code(&matches, &parse_result).unwrap();
     }
 }
 
