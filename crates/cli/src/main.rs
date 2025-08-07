@@ -143,7 +143,11 @@ fn analyze_file_chunk(files: Vec<PathBuf>) {
     }
 }
 
-fn analyze_file(matches: Vec<MatchWithNodes>, parse_result: &ParseResult, supported_language: SupportedLanguage) {
+fn analyze_file(
+    matches: Vec<MatchWithNodes>,
+    parse_result: &ParseResult,
+    supported_language: SupportedLanguage,
+) {
     match supported_language {
         SupportedLanguage::Ruby => {
             let analyzer = parser_core::ruby::analyzer::RubyAnalyzer::new();
