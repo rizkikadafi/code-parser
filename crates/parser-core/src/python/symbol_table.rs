@@ -320,6 +320,51 @@ fn process_parameters<'a>(
     }
 }
 
+fn process_comprehension<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
+) {
+    let mut comprehension_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Comprehension);
+
+    let for_in_clauses = node.children().filter(|n| n.kind() == "for_in_clause");
+    for for_in_clause in for_in_clauses {
+        // We process these the same way we process for loops, and with the same limitations (see
+        // process_for_loop for more information)
+        if let Some(left_node) = for_in_clause.field("left") {
+            let targets = process_for_loop_targets(&left_node);
+            process_node(&left_node, &mut comprehension_symbol_table, defs_table, imports_table);
+
+            if let Some(right_node) = node.field("right") {
+                for target in targets {
+                    // TODO: Technically, this binding cannot be accessed outside the comprehension scope. But other bindings
+                    // in this scope (i.e. via the walrus operator) CAN be accessed. By default, during reference resolution,
+                    // we treat all bindings in the comprehension scope as accessible. But we should change this so that for-in 
+                    // targets are INACCESSIBLE.
+
+                    let location = node_to_range(&right_node);
+                    let binding = Binding::dead_end(location);
+                    comprehension_symbol_table.add_binding(target, binding);
+                }
+                process_node(&right_node, &mut comprehension_symbol_table, defs_table, imports_table);
+            }
+        }
+    }
+
+    // We don't need to create scopes for if clauses in comprehensions, because if the condition is always False,
+    // then nothing in the comprehension executes. Otherwise, if it's True once, then the comprehension executes.
+    // This is the same as treating the comprehension itself as a conditional scope, which we already do.
+    let if_clauses = node.children().filter(|n| n.kind() == "if_clause");
+    for if_clause in if_clauses {
+        process_node(&if_clause, &mut comprehension_symbol_table, defs_table, imports_table);
+    }
+
+    if let Some(body) = node.field("body") {
+        process_node(&body, &mut comprehension_symbol_table, defs_table, imports_table);
+    }
+}
+
 fn process_if_statement<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
