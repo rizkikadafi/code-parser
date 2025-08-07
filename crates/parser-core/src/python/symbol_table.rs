@@ -81,7 +81,7 @@ fn process_node<'a>(
         // Assignments
         Borrowed("assignment") => todo!(),           // x = y
         Borrowed("augmented_assignment") => todo!(), // x += y
-        Borrowed("type_alias_statement") => todo!(), // type Point = tuple[float, float]
+        Borrowed("type_alias_statement") => process_type_alias_statement(&node, symbol_table, defs_table, imports_table), // type x = tuple[float, float]
         Borrowed("named_expression") => process_named_expression(&node, symbol_table, defs_table, imports_table), // x := y
         Borrowed("with_item") => todo!(), // with x as y
 
@@ -651,6 +651,37 @@ fn process_import_statement<'a>(
             _ => {}
         }
     }
+}
+
+fn process_type_alias_statement<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    // Extract and process the identifier from the type alias
+    if let Some(left_node) = node.child(0) {
+        if let Some(child_node) = left_node.child(0) {
+            let identifier = match child_node.kind() {
+                Borrowed("identifier") => parse_symbol_chain(&child_node),
+                Borrowed("generic_type") => {
+                    child_node
+                        .child(0)
+                        .filter(|n| n.kind() == "identifier")
+                        .and_then(|n| parse_symbol_chain(&n))
+                }
+                _ => None,
+            };
+
+            if let Some(identifier) = identifier {
+                let location = node_to_range(node);
+                let binding = Binding::dead_end(location);
+                symbol_table.add_binding(identifier, binding);
+            }
+        }
+    }
+    
+    process_children(node, symbol_table, defs_table, imports_table);
 }
 
 fn process_named_expression<'a>(
