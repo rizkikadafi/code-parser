@@ -276,14 +276,13 @@ pub fn parse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> (CSharpDefinitions, CSha
         .root()
         .children()
         .find(|c| c.kind() == "file_scoped_namespace_declaration")
+        && let Some(namespace_name) = file_namespace_node.field("name")
     {
-        if let Some(namespace_name) = file_namespace_node.field("name") {
-            current_scope.push(CSharpFqnPart::new(
-                CSharpFqnPartType::Namespace,
-                namespace_name.text().to_string(),
-                node_to_range(&namespace_name),
-            ));
-        }
+        current_scope.push(CSharpFqnPart::new(
+            CSharpFqnPartType::Namespace,
+            namespace_name.text().to_string(),
+            node_to_range(&namespace_name),
+        ));
     }
 
     stack.push(Some(ast.root()));
@@ -309,17 +308,16 @@ pub fn parse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> (CSharpDefinitions, CSha
                 push_children_reverse(&node, &mut stack);
 
                 // Create definition if this is a definition type
-                if let Some(last_fqn_part) = current_scope.last() {
-                    if let Some(definition_type) =
+                if let Some(last_fqn_part) = current_scope.last()
+                    && let Some(definition_type) =
                         CSharpDefinitionType::from_fqn_part_type(&last_fqn_part.node_type)
-                    {
-                        fqn_definitions.push(CSharpDefinitionInfo::new(
-                            definition_type,
-                            last_fqn_part.node_name.clone(),
-                            current_scope.clone(),
-                            last_fqn_part.range,
-                        ));
-                    }
+                {
+                    fqn_definitions.push(CSharpDefinitionInfo::new(
+                        definition_type,
+                        last_fqn_part.node_name.clone(),
+                        current_scope.clone(),
+                        last_fqn_part.range,
+                    ));
                 }
             } else {
                 // this node kind does not create a scope just add children to the stack in reverse order
