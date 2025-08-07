@@ -1,13 +1,15 @@
-use std::path::{Path, PathBuf};
-use std::collections::HashMap;
-use std::thread;
 use clap::Parser;
 use ignore::WalkBuilder;
-use tracing::{error, info};
-use std::sync::LazyLock;
-use parser_core::parser::{GenericParser, LanguageParser, SupportedLanguage, detect_language_from_extension};
 use parser_core::analyzer::GenericAnalyzer;
-use parser_core::rules::{RuleManager};
+use parser_core::parser::{
+    GenericParser, LanguageParser, SupportedLanguage, detect_language_from_extension,
+};
+use parser_core::rules::RuleManager;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::thread;
+use tracing::{error, info};
 
 const DEFAULT_THREADS: LazyLock<usize> = LazyLock::new(num_cpus::get);
 
@@ -63,7 +65,6 @@ fn capture_files(directory: &Path) -> Vec<PathBuf> {
         })
         .build();
 
-
     for result in walker {
         match result {
             Ok(entry) => {
@@ -84,19 +85,22 @@ fn capture_files(directory: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn analyze_files(directory: &Path, threads: usize) {    
+fn analyze_files(directory: &Path, threads: usize) {
     let files = capture_files(directory);
-    
+
     if files.is_empty() {
         info!("No files found to analyze");
         return;
     }
 
     let analyze_time_start = std::time::Instant::now();
-        
+
     let chunk_size = (files.len() + threads - 1) / threads;
-    let file_chunks: Vec<Vec<PathBuf>> = files.chunks(chunk_size).map(|chunk| chunk.to_vec()).collect();
-    
+    let file_chunks: Vec<Vec<PathBuf>> = files
+        .chunks(chunk_size)
+        .map(|chunk| chunk.to_vec())
+        .collect();
+
     let mut handles = vec![];
     for chunk in file_chunks.into_iter() {
         let handle = thread::spawn(move || {
@@ -104,7 +108,7 @@ fn analyze_files(directory: &Path, threads: usize) {
         });
         handles.push(handle);
     }
-    
+
     // Wait for all threads to complete
     for handle in handles {
         if let Err(e) = handle.join() {
@@ -120,7 +124,7 @@ fn analyze_files(directory: &Path, threads: usize) {
 fn analyze_file_chunk(files: Vec<PathBuf>) {
     let mut parsers: HashMap<SupportedLanguage, GenericParser> = HashMap::new();
     let mut analyzers: HashMap<SupportedLanguage, Box<dyn GenericAnalyzer>> = HashMap::new();
-        
+
     for file in files {
         let file_path = file.to_str().unwrap();
         let extension = file.extension().unwrap().to_str().unwrap();
@@ -138,7 +142,9 @@ fn analyze_file_chunk(files: Vec<PathBuf>) {
         let file_content = std::fs::read_to_string(&file).unwrap();
         let parse_result = parser.parse(&file_content, Some(file_path)).unwrap();
         let rule_manager = RuleManager::new(language);
-        let matches = rule_manager.execute_rules(&parse_result.ast, Some(file_path)).unwrap();
+        let matches = rule_manager
+            .execute_rules(&parse_result.ast, Some(file_path))
+            .unwrap();
         match analyzer.analyze_code(&matches, &parse_result) {
             _ => {}
         }
@@ -153,6 +159,8 @@ fn language_to_analyzer(language: SupportedLanguage) -> Box<dyn GenericAnalyzer>
         SupportedLanguage::Kotlin => Box::new(parser_core::kotlin::analyzer::KotlinAnalyzer::new()),
         SupportedLanguage::CSharp => Box::new(parser_core::csharp::analyzer::CSharpAnalyzer::new()),
         SupportedLanguage::Rust => Box::new(parser_core::rust::analyzer::RustAnalyzer::new()),
-        SupportedLanguage::TypeScript => Box::new(parser_core::typescript::analyzer::TypeScriptAnalyzer::new()),
+        SupportedLanguage::TypeScript => {
+            Box::new(parser_core::typescript::analyzer::TypeScriptAnalyzer::new())
+        }
     }
 }

@@ -1,10 +1,10 @@
 use crate::{
     AnalysisResult, Analyzer, ParseResult, Result,
+    analyzer::GenericAnalyzer,
     java::{
         ast::{extract_ast_information, java_fqn_to_string},
         types::{JavaDefinitionType, JavaFqn, JavaImportType},
     },
-    analyzer::GenericAnalyzer,
     parser::SupportedLanguage,
     rules::MatchWithNodes,
 };
@@ -27,12 +27,15 @@ impl JavaAnalyzerResult {
 }
 
 impl GenericAnalyzer for JavaAnalyzer {
-
-    fn analyze_code(&self, _matches: &[MatchWithNodes], parser_result: &ParseResult) -> crate::Result<Box<dyn std::any::Any>> {
+    fn analyze_code(
+        &self,
+        _matches: &[MatchWithNodes],
+        parser_result: &ParseResult,
+    ) -> crate::Result<Box<dyn std::any::Any>> {
         let result = self.analyze(parser_result)?;
         Ok(Box::new(result))
     }
-    
+
     fn language(&self) -> SupportedLanguage {
         SupportedLanguage::Java
     }
