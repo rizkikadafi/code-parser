@@ -1,10 +1,9 @@
 use clap::Parser;
 use ignore::WalkBuilder;
-use parser_core::analyzer::GenericAnalyzer;
 use parser_core::parser::{
-    GenericParser, LanguageParser, SupportedLanguage, detect_language_from_extension,
+    GenericParser, LanguageParser, ParseResult, SupportedLanguage, detect_language_from_extension,
 };
-use parser_core::rules::RuleManager;
+use parser_core::rules::{MatchWithNodes, RuleManager};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -123,7 +122,6 @@ fn analyze_files(directory: &Path, threads: usize) {
 
 fn analyze_file_chunk(files: Vec<PathBuf>) {
     let mut parsers: HashMap<SupportedLanguage, GenericParser> = HashMap::new();
-    let mut analyzers: HashMap<SupportedLanguage, Box<dyn GenericAnalyzer>> = HashMap::new();
 
     for file in files {
         let file_path = file.to_str().unwrap();
@@ -133,11 +131,7 @@ fn analyze_file_chunk(files: Vec<PathBuf>) {
         parsers
             .entry(language)
             .or_insert_with(|| GenericParser::default_for_language(language));
-        analyzers
-            .entry(language)
-            .or_insert_with(|| language_to_analyzer(language));
         let parser = parsers.get(&language).unwrap();
-        let analyzer = analyzers.get(&language).unwrap();
 
         let file_content = std::fs::read_to_string(&file).unwrap();
         let parse_result = parser.parse(&file_content, Some(file_path)).unwrap();
@@ -145,20 +139,88 @@ fn analyze_file_chunk(files: Vec<PathBuf>) {
         let matches = rule_manager
             .execute_rules(&parse_result.ast, Some(file_path))
             .unwrap();
-        let _analysis_result = analyzer.analyze_code(&matches, &parse_result).unwrap();
+        analyze_file(matches, &parse_result, language);
     }
 }
 
-fn language_to_analyzer(language: SupportedLanguage) -> Box<dyn GenericAnalyzer> {
-    match language {
-        SupportedLanguage::Ruby => Box::new(parser_core::ruby::analyzer::RubyAnalyzer::new()),
-        SupportedLanguage::Python => Box::new(parser_core::python::analyzer::PythonAnalyzer::new()),
-        SupportedLanguage::Java => Box::new(parser_core::java::analyzer::JavaAnalyzer::new()),
-        SupportedLanguage::Kotlin => Box::new(parser_core::kotlin::analyzer::KotlinAnalyzer::new()),
-        SupportedLanguage::CSharp => Box::new(parser_core::csharp::analyzer::CSharpAnalyzer::new()),
-        SupportedLanguage::Rust => Box::new(parser_core::rust::analyzer::RustAnalyzer::new()),
+fn analyze_file(matches: Vec<MatchWithNodes>, parse_result: &ParseResult, supported_language: SupportedLanguage) {
+    match supported_language {
+        SupportedLanguage::Ruby => {
+            let analyzer = parser_core::ruby::analyzer::RubyAnalyzer::new();
+            match analyzer.analyze(&matches, &parse_result) {
+                Ok(_analysis_result) => {
+                    // println!("Analysis result: {:?}", analysis_result);
+                }
+                Err(e) => {
+                    error!("Error analyzing file: {:?}", e);
+                }
+            }
+        }
+        SupportedLanguage::Python => {
+            let analyzer = parser_core::python::analyzer::PythonAnalyzer::new();
+            match analyzer.analyze(&matches, &parse_result) {
+                Ok(_analysis_result) => {
+                    // println!("Analysis result: {:?}", analysis_result);
+                }
+                Err(e) => {
+                    error!("Error analyzing file: {:?}", e);
+                }
+            }
+        }
+        SupportedLanguage::Java => {
+            let analyzer = parser_core::java::analyzer::JavaAnalyzer::new();
+            match analyzer.analyze(&parse_result) {
+                Ok(_analysis_result) => {
+                    // println!("Analysis result: {:?}", analysis_result);
+                }
+                Err(e) => {
+                    error!("Error analyzing file: {:?}", e);
+                }
+            }
+        }
+        SupportedLanguage::Kotlin => {
+            let analyzer = parser_core::kotlin::analyzer::KotlinAnalyzer::new();
+            match analyzer.analyze(&parse_result) {
+                Ok(_analysis_result) => {
+                    // println!("Analysis result: {:?}", analysis_result);
+                }
+                Err(e) => {
+                    error!("Error analyzing file: {:?}", e);
+                }
+            }
+        }
+        SupportedLanguage::CSharp => {
+            let analyzer = parser_core::csharp::analyzer::CSharpAnalyzer::new();
+            match analyzer.analyze(&parse_result) {
+                Ok(_analysis_result) => {
+                    // println!("Analysis result: {:?}", analysis_result);
+                }
+                Err(e) => {
+                    error!("Error analyzing file: {:?}", e);
+                }
+            }
+        }
+        SupportedLanguage::Rust => {
+            let analyzer = parser_core::rust::analyzer::RustAnalyzer::new();
+            match analyzer.analyze(&matches, &parse_result) {
+                Ok(_analysis_result) => {
+                    // println!("Analysis result: {:?}", analysis_result);
+                }
+                Err(e) => {
+                    error!("Error analyzing file: {:?}", e);
+                }
+            }
+        }
         SupportedLanguage::TypeScript => {
-            Box::new(parser_core::typescript::analyzer::TypeScriptAnalyzer::new())
+            let analyzer = parser_core::typescript::analyzer::TypeScriptAnalyzer::new();
+            match analyzer.analyze(&parse_result) {
+                Ok(_analysis_result) => {
+                    // println!("Analysis result: {:?}", analysis_result);
+                }
+                Err(e) => {
+                    error!("Error analyzing file: {:?}", e);
+                }
+            }
         }
     }
 }

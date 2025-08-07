@@ -1,7 +1,5 @@
-use crate::analyzer::{AnalysisResult, Analyzer, GenericAnalyzer};
+use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::parser::ParseResult;
-use crate::parser::SupportedLanguage;
-use crate::rules::MatchWithNodes;
 use crate::typescript::ast::parse_ast;
 use crate::typescript::definitions::find_definitions;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
@@ -21,21 +19,6 @@ impl TypeScriptAnalyzer {
             definitions,
             imports: imports.into_vec(),
         })
-    }
-}
-
-impl GenericAnalyzer for TypeScriptAnalyzer {
-    fn analyze_code(
-        &self,
-        _matches: &[MatchWithNodes],
-        parser_result: &ParseResult,
-    ) -> crate::Result<Box<dyn std::any::Any>> {
-        let result = self.analyze(parser_result)?;
-        Ok(Box::new(result))
-    }
-
-    fn language(&self) -> SupportedLanguage {
-        SupportedLanguage::TypeScript
     }
 }
 

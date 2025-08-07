@@ -1,5 +1,5 @@
 use crate::ParseResult;
-use crate::analyzer::{AnalysisResult, Analyzer, GenericAnalyzer};
+use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::parser::SupportedLanguage;
 use crate::rules::MatchWithNodes;
 use crate::rust::definitions::extract_definitions_from_map;
@@ -26,21 +26,6 @@ impl RustAnalyzer {
         // Imports are now discovered during FQN traversal, no need for rule-based extraction
 
         Ok(RustAnalysisResult::new(definitions, imports))
-    }
-}
-
-impl GenericAnalyzer for RustAnalyzer {
-    fn analyze_code(
-        &self,
-        matches: &[MatchWithNodes],
-        parser_result: &ParseResult,
-    ) -> crate::Result<Box<dyn std::any::Any>> {
-        let result = self.analyze(matches, parser_result)?;
-        Ok(Box::new(result))
-    }
-
-    fn language(&self) -> SupportedLanguage {
-        SupportedLanguage::Rust
     }
 }
 

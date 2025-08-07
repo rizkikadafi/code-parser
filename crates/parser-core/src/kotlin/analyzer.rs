@@ -1,6 +1,5 @@
 use crate::{
     AnalysisResult, Analyzer, ParseResult, Result,
-    analyzer::GenericAnalyzer,
     kotlin::{
         ast::{extract_ast_information, kotlin_fqn_to_string},
         types::{KotlinDefinitionType, KotlinFqn, KotlinImportType},
@@ -23,21 +22,6 @@ impl KotlinAnalyzer {
 impl KotlinAnalyzerResult {
     pub fn kotlin_definition_fqn_strings(&self) -> Vec<String> {
         self.definition_fqn_strings(kotlin_fqn_to_string)
-    }
-}
-
-impl GenericAnalyzer for KotlinAnalyzer {
-    fn analyze_code(
-        &self,
-        _matches: &[MatchWithNodes],
-        parser_result: &ParseResult,
-    ) -> crate::Result<Box<dyn std::any::Any>> {
-        let result = self.analyze(parser_result)?;
-        Ok(Box::new(result))
-    }
-
-    fn language(&self) -> SupportedLanguage {
-        SupportedLanguage::Kotlin
     }
 }
 
