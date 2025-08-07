@@ -1,6 +1,6 @@
 use smallvec::SmallVec;
 
-use crate::{fqn::FQNPart, imports::ImportedSymbolInfo};
+use crate::{definitions::DefinitionInfo, fqn::FQNPart, imports::ImportedSymbolInfo};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CSharpFqnPartType {
@@ -29,8 +29,6 @@ pub type CSharpFqnPart = FQNPart<CSharpFqnPartType>;
 
 pub type CSharpFqn = SmallVec<[CSharpFqnPart; 16]>;
 
-pub type CSharpDefinitions = Vec<CSharpFqn>;
-
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CSharpImportType {
     Default,      // using System;
@@ -55,3 +53,55 @@ impl crate::imports::ImportTypeInfo for CSharpImportType {
 }
 
 pub type CSharpImportedSymbols = Vec<ImportedSymbolInfo<CSharpImportType, CSharpFqn>>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum CSharpDefinitionType {
+    Class,
+    InstanceMethod,
+    StaticMethod,
+    ExtensionMethod,
+    Property,
+    Constructor,
+    Finalizer,
+    Interface,
+    Enum,
+    Struct,
+    Record,
+    Delegate,
+    Lambda,
+    Operator,
+    Field,
+    AnonymousType,
+    Indexer,
+    Event,
+}
+
+impl CSharpDefinitionType {
+    pub fn from_fqn_part_type(part_type: &CSharpFqnPartType) -> Option<Self> {
+        match part_type {
+            CSharpFqnPartType::Class => Some(Self::Class),
+            CSharpFqnPartType::InstanceMethod => Some(Self::InstanceMethod),
+            CSharpFqnPartType::StaticMethod => Some(Self::StaticMethod),
+            CSharpFqnPartType::ExtensionMethod => Some(Self::ExtensionMethod),
+            CSharpFqnPartType::Property => Some(Self::Property),
+            CSharpFqnPartType::Constructor => Some(Self::Constructor),
+            CSharpFqnPartType::Finalizer => Some(Self::Finalizer),
+            CSharpFqnPartType::Interface => Some(Self::Interface),
+            CSharpFqnPartType::Enum => Some(Self::Enum),
+            CSharpFqnPartType::Struct => Some(Self::Struct),
+            CSharpFqnPartType::Record => Some(Self::Record),
+            CSharpFqnPartType::Delegate => Some(Self::Delegate),
+            CSharpFqnPartType::Lambda => Some(Self::Lambda),
+            CSharpFqnPartType::Operator => Some(Self::Operator),
+            CSharpFqnPartType::Field => Some(Self::Field),
+            CSharpFqnPartType::AnonymousType => Some(Self::AnonymousType),
+            CSharpFqnPartType::Indexer => Some(Self::Indexer),
+            CSharpFqnPartType::Event => Some(Self::Event),
+            CSharpFqnPartType::Namespace => None,
+        }
+    }
+}
+
+pub type CSharpDefinitionInfo = DefinitionInfo<CSharpDefinitionType, CSharpFqn>;
+
+pub type CSharpDefinitions = Vec<CSharpDefinitionInfo>;
