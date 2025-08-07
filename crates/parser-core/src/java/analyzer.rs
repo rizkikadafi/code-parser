@@ -4,6 +4,9 @@ use crate::{
         ast::{extract_ast_information, java_fqn_to_string},
         types::{JavaDefinitionType, JavaFqn, JavaImportType},
     },
+    analyzer::GenericAnalyzer,
+    parser::SupportedLanguage,
+    rules::MatchWithNodes,
 };
 
 pub type JavaAnalyzer = Analyzer<JavaFqn, JavaDefinitionType, JavaImportType>;
@@ -20,6 +23,18 @@ impl JavaAnalyzer {
 impl JavaAnalyzerResult {
     pub fn java_definition_fqn_strings(&self) -> Vec<String> {
         self.definition_fqn_strings(java_fqn_to_string)
+    }
+}
+
+impl GenericAnalyzer for JavaAnalyzer {
+
+    fn analyze_code(&self, _matches: &[MatchWithNodes], parser_result: &ParseResult) -> crate::Result<Box<dyn std::any::Any>> {
+        let result = self.analyze(parser_result)?;
+        Ok(Box::new(result))
+    }
+    
+    fn language(&self) -> SupportedLanguage {
+        SupportedLanguage::Java
     }
 }
 

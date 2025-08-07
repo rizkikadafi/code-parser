@@ -1,10 +1,11 @@
 use crate::ParseResult;
-use crate::analyzer::{AnalysisResult, Analyzer};
+use crate::analyzer::{AnalysisResult, Analyzer, GenericAnalyzer};
 use crate::python::definitions::find_definitions;
 use crate::python::fqn::{build_fqn_index, python_fqn_to_string};
 use crate::python::imports::find_imports;
 use crate::python::types::{PythonDefinitionType, PythonFqn, PythonImportType};
 use crate::rules::MatchWithNodes;
+use crate::parser::SupportedLanguage;
 
 /// Type aliases for Python-specific analyzer and analysis result
 pub type PythonAnalyzer = Analyzer<PythonFqn, PythonDefinitionType, PythonImportType>;
@@ -21,6 +22,17 @@ impl PythonAnalyzer {
         let imports = find_imports(matches, &node_fqn_map);
 
         Ok(PythonAnalysisResult::new(definitions, imports))
+    }
+}
+
+impl GenericAnalyzer for PythonAnalyzer {
+    fn analyze_code(&self, matches: &[MatchWithNodes], parser_result: &ParseResult) -> crate::Result<Box<dyn std::any::Any>> {
+        let result = self.analyze(matches, parser_result)?;
+        Ok(Box::new(result))
+    }
+    
+    fn language(&self) -> SupportedLanguage {
+        SupportedLanguage::Python
     }
 }
 

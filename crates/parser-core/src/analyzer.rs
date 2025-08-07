@@ -6,6 +6,23 @@
 
 use crate::definitions::DefinitionInfo;
 use crate::imports::ImportedSymbolInfo;
+use crate::{ParseResult, Result};
+use crate::rules::MatchWithNodes;
+
+/// Trait for language-specific analyzers that can be used as trait objects
+/// 
+/// This trait allows different language analyzers to be used polymorphically
+/// while still maintaining type safety for their specific analysis results.
+pub trait GenericAnalyzer {
+    /// Analyze code and return a boxed analysis result
+    /// 
+    /// This method takes matches from rule execution and a parse result,
+    /// and returns a boxed analysis result that can be used generically.
+    fn analyze_code(&self, matches: &[MatchWithNodes], parser_result: &ParseResult) -> Result<Box<dyn std::any::Any>>;
+    
+    /// Get the language this analyzer handles
+    fn language(&self) -> crate::parser::SupportedLanguage;
+}
 
 /// Generic analyzer for extracting definitions from source code
 ///

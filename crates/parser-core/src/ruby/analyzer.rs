@@ -1,10 +1,11 @@
 use crate::ParseResult;
-use crate::analyzer::{AnalysisResult, Analyzer};
+use crate::analyzer::{AnalysisResult, Analyzer, GenericAnalyzer};
 use crate::ruby::definitions::extract_definitions_from_map;
 use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
 use crate::ruby::types::RubyFqn;
 use crate::ruby::types::{RubyDefinitionType, RubyImportType};
 use crate::rules::MatchWithNodes;
+use crate::parser::SupportedLanguage;
 
 /// Type alias for Ruby-specific analyzer
 pub type RubyAnalyzer = Analyzer<RubyFqn, RubyDefinitionType, RubyImportType>;
@@ -24,6 +25,17 @@ impl RubyAnalyzer {
         let definitions = extract_definitions_from_map(&definitions_map);
 
         Ok(RubyAnalysisResult::new(definitions, imports))
+    }
+}
+
+impl GenericAnalyzer for RubyAnalyzer {
+    fn analyze_code(&self, matches: &[MatchWithNodes], parser_result: &ParseResult) -> crate::Result<Box<dyn std::any::Any>> {
+        let result = self.analyze(matches, parser_result)?;
+        Ok(Box::new(result))
+    }
+    
+    fn language(&self) -> SupportedLanguage {
+        SupportedLanguage::Ruby
     }
 }
 

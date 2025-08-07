@@ -3,6 +3,9 @@ use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::csharp::definitions::{CSharpDefinitionType, find_definitions};
 use crate::csharp::fqn::build_fqn_index;
 use crate::csharp::types::{CSharpFqn, CSharpImportType};
+use crate::analyzer::GenericAnalyzer;
+use crate::parser::SupportedLanguage;
+use crate::rules::MatchWithNodes;
 
 /// Type alias for CSharp-specific analyzer
 pub type CSharpAnalyzer = Analyzer<CSharpFqn, CSharpDefinitionType, CSharpImportType>;
@@ -17,6 +20,18 @@ impl CSharpAnalyzer {
         let definitions = find_definitions(&fqn_index);
 
         Ok(CSharpAnalysisResult::new(definitions, imports))
+    }
+}
+
+impl GenericAnalyzer for CSharpAnalyzer {
+
+    fn analyze_code(&self, _matches: &[MatchWithNodes], parser_result: &ParseResult) -> crate::Result<Box<dyn std::any::Any>> {
+        let result = self.analyze(parser_result)?;
+        Ok(Box::new(result))
+    }
+    
+    fn language(&self) -> SupportedLanguage {
+        SupportedLanguage::CSharp
     }
 }
 

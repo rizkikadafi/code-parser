@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/parser-core", "crates/chunker", "crates/parser-c-bindings", "crates/xtask"]
+members = ["crates/parser-core", "crates/chunker", "crates/parser-c-bindings", "crates/xtask", "crates/cli"]
 
 [workspace.package]
 version = "0.11.0"

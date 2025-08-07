@@ -1,0 +1,13 @@
+[package]
+name = "cli"
+version = "0.11.0"
+edition = "2024"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+ignore = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+parser-core = { path = "../parser-core" }
+num_cpus = "1.17.0"
