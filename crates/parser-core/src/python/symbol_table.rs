@@ -65,7 +65,7 @@ fn process_node<'a>(
         Borrowed("lambda") => process_lambda_definition(&node, symbol_table, defs_table, imports_table),
 
         // Semi-isolated scopes
-        Borrowed("list_comprehension") | Borrowed("set_comprehension") | Borrowed("dictionary_comprehension") | Borrowed("generator_expression") => todo!(),
+        Borrowed("list_comprehension") | Borrowed("set_comprehension") | Borrowed("dictionary_comprehension") | Borrowed("generator_expression") => process_comprehension(&node, symbol_table, defs_table, imports_table),
 
         // Non-isolated scopes
         Borrowed("if_statement") => process_if_statement(&node, symbol_table, defs_table, imports_table),
@@ -75,6 +75,7 @@ fn process_node<'a>(
         Borrowed("while_statement") => process_while_loop(&node, symbol_table, defs_table, imports_table),
         Borrowed("try_statement") => process_try_statement(&node, symbol_table, defs_table, imports_table),
         Borrowed("match_statement") => todo!(),
+        Borrowed("conditional_expression") => process_conditional_expression(&node, symbol_table, defs_table, imports_table), // x if condition else y
 
         // Import statements
         Borrowed("import_statement") | Borrowed("import_from_statement") | Borrowed("future_import_statement") => process_import_statement(&node, symbol_table, imports_table),
@@ -387,7 +388,7 @@ fn process_for_loop<'a>(
     let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For);
 
     if let Some(left_node) = node.field("left") {
-        let targets = process_for_loop_target(&left_node);
+        let targets = process_for_loop_targets(&left_node);
         process_node(&left_node, symbol_table, defs_table, imports_table);
 
         if let Some(right_node) = node.field("right") {
@@ -412,7 +413,7 @@ fn process_for_loop<'a>(
     symbol_table.add_child(child_symbol_table);
 }
 
-fn process_for_loop_target<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<SymbolChain> {
+fn process_for_loop_targets<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<SymbolChain> {
     let mut symbol_chains = Vec::new();
 
     fn process_recursive<'a>(
@@ -554,6 +555,60 @@ fn process_import_statement<'a>(
             }
             _ => {}
         }
+    }
+}
+
+fn process_conditional_expression<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    let has_walrus_operator = |node: &Node<'a, StrDoc<SupportLang>>| {
+        node.dfs().any(|child| child.kind() == "named_expression")
+    };
+    let left_branch = node.child(0);
+    let right_branch = node.child(2);
+    
+    // We create separate scopes for branches if either has an assignment (via a walrus operator)
+    let needs_branch_scopes = left_branch.as_ref().map_or(false, |n| has_walrus_operator(&n)) 
+        || right_branch.as_ref().map_or(false, |n| has_walrus_operator(&n));
+    
+    if needs_branch_scopes {
+        // Process left branch with its own scope
+        if let Some(left) = left_branch {
+            let mut if_scope = SymbolTable::from_parent(
+                symbol_table, 
+                node_to_range(&left), 
+                ScopeType::If
+            );
+            process_node(&left, &mut if_scope, defs_table, imports_table);
+            symbol_table.add_child(if_scope);
+        }
+        
+        // Process right branch with its own scope
+        if let Some(right) = right_branch {
+            let mut else_scope = SymbolTable::from_parent(
+                symbol_table, 
+                node_to_range(&right), 
+                ScopeType::Else
+            );
+            process_node(&right, &mut else_scope, defs_table, imports_table);
+            symbol_table.add_child(else_scope);
+        }
+    } else {
+        // Process branches without creating new scopes
+        if let Some(left) = left_branch {
+            process_node(&left, symbol_table, defs_table, imports_table);
+        }
+        if let Some(right) = right_branch {
+            process_node(&right, symbol_table, defs_table, imports_table);
+        }
+    }
+    
+    // Always process the condition in the current scope (even if there's a walrus operator)
+    if let Some(condition) = node.child(1) {
+        process_node(&condition, symbol_table, defs_table, imports_table);
     }
 }
 
