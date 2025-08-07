@@ -37,6 +37,7 @@ enum Commands {
 // For help: cargo run --package xtask -- --help
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    tracing_subscriber::fmt::init();
 
     match cli.command {
         Commands::Analyze { directory, threads } => {

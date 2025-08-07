@@ -5,3 +5,4 @@ public
 node_modules
 bindings/go/.idea/
 .idea/
+profile.json.gz
