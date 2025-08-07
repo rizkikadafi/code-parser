@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/parser-core", "crates/chunker", "crates/parser-c-bindings", "crates/xtask"]
+members = ["crates/parser-core", "crates/chunker", "crates/parser-c-bindings", "crates/xtask", "crates/cli"]
 
 [workspace.package]
 version = "0.11.0"
@@ -33,6 +33,7 @@ reqwest = { version = "0.12.22", features = ["json"] }
 tokio = { version = "1.47.1", features = ["rt-multi-thread", "macros"] }
 zip = "4.3.0"
 cbindgen = "0.29.0"
+num_cpus = "1.17.0"
 
 [profile.release]
 lto = "thin"
