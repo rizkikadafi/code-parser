@@ -148,8 +148,8 @@ fn extract_definition_info(
 
     // Try each extractor until we find one that matches
     for extractor in create_definition_extractors() {
-        if let Some(name) = (extractor.extractor)(env) {
-            if let Some(fqn) =
+        if let Some(name) = (extractor.extractor)(env)
+            && let Some(fqn) =
                 find_fqn_for_definition(&extractor.definition_type, env, node_fqn_map)
             {
                 return Some(PythonDefinitionInfo {
@@ -160,7 +160,6 @@ fn extract_definition_info(
                 });
             }
             // If no FQN can be computed, skip this definition (don't index it)
-        }
     }
 
     None

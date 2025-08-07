@@ -54,11 +54,10 @@ fn process_property_declaration_node<'a>(
     current_scope: &mut ScopeStack,
     definitions: &mut KotlinDefinitions,
 ) -> Option<KotlinFqnPart> {
-    if get_child_by_any_kind(&node, LAMBDA_TYPES).is_some() {
-        if let Some(variable_declaration) =
+    if get_child_by_any_kind(&node, LAMBDA_TYPES).is_some()
+        && let Some(variable_declaration) =
             get_child_by_kind(&node, node_types::VARIABLE_DECLARATION)
-        {
-            if let Some(simple_identifier) =
+            && let Some(simple_identifier) =
                 get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
             {
                 return process_simple_node(
@@ -69,21 +68,18 @@ fn process_property_declaration_node<'a>(
                     definitions,
                 );
             }
-        }
-    }
 
     // Ignore properties inside functions, lambdas, and constructors.
-    if let Some(scope) = current_scope.last() {
-        if scope.node_type == KotlinFqnPartType::Function
+    if let Some(scope) = current_scope.last()
+        && (scope.node_type == KotlinFqnPartType::Function
             || scope.node_type == KotlinFqnPartType::Lambda
-            || scope.node_type == KotlinFqnPartType::Constructor
+            || scope.node_type == KotlinFqnPartType::Constructor)
         {
             return None;
         }
-    }
 
-    if let Some(variable_declaration) = get_child_by_kind(&node, node_types::VARIABLE_DECLARATION) {
-        if let Some(simple_identifier) =
+    if let Some(variable_declaration) = get_child_by_kind(&node, node_types::VARIABLE_DECLARATION)
+        && let Some(simple_identifier) =
             get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
         {
             process_simple_node(
@@ -94,7 +90,6 @@ fn process_property_declaration_node<'a>(
                 definitions,
             );
         }
-    }
 
     None
 }
@@ -154,8 +149,8 @@ fn process_class_declaration_node<'a>(
     let mut fqn_parts = current_scope.clone();
     let mut class_type = KotlinFqnPartType::Class;
 
-    if let Some(modifiers) = get_child_by_kind(&node, node_types::MODIFIERS) {
-        if let Some(class_modifier) = get_child_by_kind(&modifiers, node_types::CLASS_MODIFIER) {
+    if let Some(modifiers) = get_child_by_kind(&node, node_types::MODIFIERS)
+        && let Some(class_modifier) = get_child_by_kind(&modifiers, node_types::CLASS_MODIFIER) {
             if class_modifier.text() == "data" {
                 class_type = KotlinFqnPartType::DataClass;
             } else if class_modifier.text() == "value" {
@@ -164,7 +159,6 @@ fn process_class_declaration_node<'a>(
                 class_type = KotlinFqnPartType::AnnotationClass;
             }
         }
-    }
 
     if get_child_by_kind(&node, node_types::ENUM_CLASS_BODY).is_some() {
         class_type = KotlinFqnPartType::Enum;
@@ -270,8 +264,8 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (KotlinDefinitions, KotlinI
     // a stack of fqn parts for the current scope
     let mut current_scope: ScopeStack = smallvec![];
 
-    if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE) {
-        if let Some(package_name) = get_child_by_kind(&package_declaration, node_types::IDENTIFIER)
+    if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE)
+        && let Some(package_name) = get_child_by_kind(&package_declaration, node_types::IDENTIFIER)
         {
             current_scope.push(KotlinFqnPart::new(
                 KotlinFqnPartType::Package,
@@ -279,7 +273,6 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (KotlinDefinitions, KotlinI
                 node_to_range(&package_name),
             ));
         }
-    }
 
     // a stack of nodes to process and their known fqn parts
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = Vec::with_capacity(128);
@@ -298,15 +291,12 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (KotlinDefinitions, KotlinI
             }
 
             // Ignore anything declared declared inside an anonymous function or lambda.
-            if node_kind == node_types::LAMBDA_LITERAL
-                || node_kind == node_types::ANONYMOUS_FUNCTION
-            {
-                if let Some(scope) = current_scope.last() {
-                    if scope.node_type != KotlinFqnPartType::Property {
+            if (node_kind == node_types::LAMBDA_LITERAL
+                || node_kind == node_types::ANONYMOUS_FUNCTION)
+                && let Some(scope) = current_scope.last()
+                    && scope.node_type != KotlinFqnPartType::Property {
                         continue;
                     }
-                }
-            }
 
             let children: Vec<_> = node.children().collect();
 

@@ -114,8 +114,8 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (JavaDefinitions, JavaImpor
     let mut imports: JavaImports = Vec::with_capacity(32);
     let mut current_scope: ScopeStack = smallvec![];
 
-    if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE) {
-        if let Some(package_name) =
+    if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE)
+        && let Some(package_name) =
             get_child_by_kind(&package_declaration, node_types::SCOPED_IDENTIFIER)
         {
             current_scope.push(JavaFqnPart {
@@ -125,7 +125,6 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (JavaDefinitions, JavaImpor
                 metadata: None,
             });
         }
-    }
 
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = Vec::with_capacity(128);
     stack.push(Some(ast.root()));
