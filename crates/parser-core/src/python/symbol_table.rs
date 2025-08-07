@@ -80,7 +80,7 @@ fn process_node<'a>(
 
         // Assignments
         Borrowed("assignment") => todo!(),           // x = y
-        Borrowed("augmented_assignment") => todo!(), // x += y
+        Borrowed("augmented_assignment") => process_augmented_assignment(&node, symbol_table, defs_table, imports_table), // x += y
         Borrowed("type_alias_statement") => process_type_alias_statement(&node, symbol_table, defs_table, imports_table), // type x = tuple[float, float]
         Borrowed("named_expression") => process_named_expression(&node, symbol_table, defs_table, imports_table), // x := y
         Borrowed("with_item") => todo!(), // with x as y
@@ -651,6 +651,29 @@ fn process_import_statement<'a>(
             _ => {}
         }
     }
+}
+
+fn process_augmented_assignment<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    // TODO: Every augmented assignment is really a shorthand for a specific method call:
+    // - x += y -> x.__iadd__(y)
+    // - x *= y -> x.__imul__(y)
+    // - etc.
+    // We should unroll these into their long form and process them like method calls. For now,
+    // though, we are ignoring magic methods.
+   
+    if let Some(left_node) = node.field("left") {
+        if let Some(left) = parse_symbol_chain(&left_node) {
+            let binding = Binding::dead_end(node_to_range(&node));
+            symbol_table.add_binding(left, binding);
+        }
+    }
+
+    process_children(node, symbol_table, defs_table, imports_table);
 }
 
 fn process_type_alias_statement<'a>(
