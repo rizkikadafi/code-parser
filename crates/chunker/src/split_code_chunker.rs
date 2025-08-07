@@ -45,6 +45,7 @@ const LANG_SWIFT: &str = "swift";
 const LANG_TSX: &str = "tsx";
 const LANG_TYPESCRIPT: &str = "typescript";
 const LANG_YAML: &str = "yaml";
+const LANG_HCL: &str = "hcl";
 
 // Helper function to get the const string for a ast_grep_language::SupportLang
 const fn support_lang_to_str(lang: SupportLang) -> &'static str {
@@ -74,6 +75,7 @@ const fn support_lang_to_str(lang: SupportLang) -> &'static str {
         SupportLang::Tsx => LANG_TSX,
         SupportLang::TypeScript => LANG_TYPESCRIPT,
         SupportLang::Yaml => LANG_YAML,
+        SupportLang::Hcl => LANG_HCL,
     }
 }
 
