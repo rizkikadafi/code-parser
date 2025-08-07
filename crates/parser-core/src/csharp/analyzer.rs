@@ -1,10 +1,10 @@
 use crate::ParseResult;
 use crate::analyzer::GenericAnalyzer;
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::parser::SupportedLanguage;
-use crate::rules::MatchWithNodes;
 use crate::csharp::parser::parse_ast;
 use crate::csharp::types::{CSharpDefinitionType, CSharpFqn, CSharpImportType};
+use crate::parser::SupportedLanguage;
+use crate::rules::MatchWithNodes;
 
 /// Type alias for CSharp-specific analyzer
 pub type CSharpAnalyzer = Analyzer<CSharpFqn, CSharpDefinitionType, CSharpImportType>;
