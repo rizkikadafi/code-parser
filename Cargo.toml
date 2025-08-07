@@ -10,7 +10,7 @@ description = "A single, efficient, and extensible static code‑analysis librar
 repository = "https://gitlab.com/gitlab-org/rust/gitlab-code-parser"
 
 [workspace.dependencies]
-ast-grep-core = "0.39.2"
+ast-grep-core = "0.39.3"
 ast-grep-config = "0.39.2"
 ast-grep-language = "0.39.2"
 serde = { version = "1.0.219", features = ["derive"] }
