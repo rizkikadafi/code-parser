@@ -1,6 +1,5 @@
 use std::borrow::Cow::Borrowed;
 use std::collections::HashMap;
-use std::os::unix::process;
 
 use crate::python::types::{
     SymbolChain, Symbol, Binding, BindingType, MethodType, PythonDefinitionInfo,
@@ -18,7 +17,6 @@ pub fn build_symbol_table<'a>(
     definitions: Vec<PythonDefinitionInfo>,
     imported_symbols: Vec<PythonImportedSymbolInfo>,
 ) -> SymbolTable {
-    // TODO: Drop ast-grep. Build DefinitionInfo and ImportedSymbolInfo objects during THIS traversal
     let defs_table = build_definition_lookup_table(definitions);
     let imports_table = build_imported_symbol_lookup_table(imported_symbols);
 
@@ -84,7 +82,7 @@ fn process_node<'a>(
         Borrowed("assignment") => todo!(),           // x = y
         Borrowed("augmented_assignment") => todo!(), // x += y
         Borrowed("type_alias_statement") => todo!(), // type Point = tuple[float, float]
-        Borrowed("named_expression") => todo!(), // x := y
+        Borrowed("named_expression") => process_named_expression(&node, symbol_table, defs_table, imports_table), // x := y
         Borrowed("with_item") => todo!(), // with x as y
 
         // Deletions
@@ -352,9 +350,6 @@ fn process_comprehension<'a>(
         }
     }
 
-    // We don't need to create scopes for if clauses in comprehensions, because if the condition is always False,
-    // then nothing in the comprehension executes. Otherwise, if it's True once, then the comprehension executes.
-    // This is the same as treating the comprehension itself as a conditional scope, which we already do.
     let if_clauses = node.children().filter(|n| n.kind() == "if_clause");
     for if_clause in if_clauses {
         process_node(&if_clause, &mut comprehension_symbol_table, defs_table, imports_table);
@@ -507,8 +502,9 @@ fn process_try_statement<'a>(
 ) {
     // TODO: This treats the entire try block as a conditional scope, and the except blocks as separate
     // conditional scopes. This isn't exactly correct. Technically, *some* of the try block could execute
-    // before an exception is raised, in which case some bindings in the try block would be in effect at the 
-    // same time as bindings made in the except block. For simplicity, we currently assume no overlap.
+    // before an exception is raised, in which case some bindings in the try block would take effect in the
+    // same scope as the bindings made in the except block. For simplicity, we currently assume no overlap,
+    // but we should handle this properly in the future.
 
     // Handle try and else blocks
     if let Some(body) = node.field("body") {
@@ -576,33 +572,6 @@ fn process_try_statement<'a>(
     }
 }
 
-fn process_import_statement<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
-    for child in node.children() {
-        match child.kind() {
-            Borrowed("dotted_name") | Borrowed("aliased_import") => {
-                let range = node_to_range(&child);
-                if let Some(imported_symbol_info) = imports_table.get(&range) {
-                    if let Some(ref identifier) = imported_symbol_info.identifier {
-                        let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
-                        let key = SymbolChain::new(vec![SymbolChainElement::Symbol(Symbol::unresolved(name.clone()))]);
-                        let binding = Binding::new(
-                            Some(PythonTargetResolution::ImportedSymbol(imported_symbol_info.clone())),
-                            range,
-                            BindingType::Assignment,
-                        );
-                        symbol_table.add_binding(key, binding);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
 fn process_conditional_expression<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
@@ -655,6 +624,59 @@ fn process_conditional_expression<'a>(
     if let Some(condition) = node.child(1) {
         process_node(&condition, symbol_table, defs_table, imports_table);
     }
+}
+
+fn process_import_statement<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    for child in node.children() {
+        match child.kind() {
+            Borrowed("dotted_name") | Borrowed("aliased_import") => {
+                let range = node_to_range(&child);
+                if let Some(imported_symbol_info) = imports_table.get(&range) {
+                    if let Some(ref identifier) = imported_symbol_info.identifier {
+                        let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
+                        let key = SymbolChain::new(vec![SymbolChainElement::Symbol(Symbol::unresolved(name.clone()))]);
+                        let binding = Binding::new(
+                            Some(PythonTargetResolution::ImportedSymbol(imported_symbol_info.clone())),
+                            range,
+                            BindingType::Assignment,
+                        );
+                        symbol_table.add_binding(key, binding);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn process_named_expression<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    if let Some(name_node) = node.field("name") {
+        if let Some(name) = parse_symbol_chain(&name_node) {
+            let location = node_to_range(&node);
+            
+            let binding = match node.field("value").and_then(|n| parse_symbol_chain(&n)) {
+                Some(value) => Binding::new(
+                    Some(PythonTargetResolution::PartialResolution(value)),
+                    location,
+                    BindingType::Assignment,
+                ),
+                None => Binding::dead_end(location),
+            };
+            
+            symbol_table.add_binding(name, binding);
+        }
+    }
+    
+    process_children(&node, symbol_table, defs_table, imports_table);
 }
 
 fn process_deletion<'a>(
@@ -757,6 +779,7 @@ fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<MethodTyp
                             // TODO: Confirm that the built-in hasn't been shadowed by a local definition
                             // - Will require resolution, which we technically don't do until *after* the 
                             //   symbol table is built
+                            // - Very unlikely this would happen in the real world, so it's low priority for now
                             let decorator_name = child.text().trim_start_matches("@").to_string();
                             match decorator_name.as_str() {
                                 "classmethod" => return Some(MethodType::Class),
@@ -859,7 +882,7 @@ fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symbol
         Err(()) => None
     }
 }
-// TODO: Check if parse_recursive returns an Err
+// TODO: Check if parse_recursive returns an Err (and just audit this whole function)
 
 fn is_lambda_method<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> bool {
     // TODO: This handles the `x = lambda` case, which is the most common. It does *not* handle 
