@@ -2,7 +2,6 @@ use parser_core::{
     DefinitionLookup,
     kotlin::analyzer::KotlinAnalyzer,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
-    rules::{RuleManager, run_rules},
 };
 
 fn main() {
@@ -399,7 +398,6 @@ suspend fun main() {
 
     // This exercises all components: Rules -> FQN -> Definition Extraction -> Analysis
     let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
-    let rule_manager = RuleManager::new(SupportedLanguage::Kotlin);
     let analyzer = KotlinAnalyzer::new();
 
     let parse_result = parser
@@ -410,24 +408,17 @@ suspend fun main() {
     println!("Code size: {} characters", complex_kotlin_code.len());
     println!("Running 1000 iterations of the full definition extraction pipeline...");
 
-    let matches = run_rules(
-        &parse_result.ast,
-        Some("complex_kotlin_benchmark.kt"),
-        &rule_manager,
-    );
-
-    let analysis_result = analyzer.analyze(&matches, &parse_result).unwrap();
+    let analysis_result = analyzer.analyze(&parse_result).unwrap();
 
     let _definition_count = analysis_result.definitions.len();
     let _counts_by_type = analysis_result.count_definitions_by_type();
-    let _definitions_with_fqn = analysis_result.definitions_with_fqn();
+    let _all_definitions = analysis_result.all_definitions();
     let _fqn_strings = analysis_result.kotlin_definition_fqn_strings();
     let _definition_names = analysis_result.definition_names();
 
     println!(
-        "Completed - Found {} definitions, {} with FQN",
-        analysis_result.definitions.len(),
-        analysis_result.definitions_with_fqn().len()
+        "Completed - Found {} definitions (all have FQNs)",
+        analysis_result.definitions.len()
     );
 
     println!("Flamegraph benchmark completed!");

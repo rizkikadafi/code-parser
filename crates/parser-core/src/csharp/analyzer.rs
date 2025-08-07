@@ -1,25 +1,18 @@
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::csharp::definitions::{CSharpDefinitionType, find_definitions};
-use crate::csharp::fqn::{CSharpFqn, build_fqn_index};
-use crate::rules::MatchWithNodes;
+use crate::csharp::parser::parse_ast;
+use crate::csharp::types::{CSharpDefinitionType, CSharpFqn, CSharpImportType};
 
 /// Type alias for CSharp-specific analyzer
-pub type CSharpAnalyzer = Analyzer<CSharpFqn, CSharpDefinitionType>;
+pub type CSharpAnalyzer = Analyzer<CSharpFqn, CSharpDefinitionType, CSharpImportType>;
 
 /// Type alias for CSharp-specific analysis result
-pub type CSharpAnalysisResult = AnalysisResult<CSharpFqn, CSharpDefinitionType>;
+pub type CSharpAnalysisResult = AnalysisResult<CSharpFqn, CSharpDefinitionType, CSharpImportType>;
 
 impl CSharpAnalyzer {
     /// Analyze CSharp code and extract definitions with FQN computation
-    pub fn analyze(
-        &self,
-        matches: &[MatchWithNodes],
-        parser_result: &ParseResult,
-    ) -> crate::Result<CSharpAnalysisResult> {
-        let fqn_index = build_fqn_index(&parser_result.ast);
-        let definitions = find_definitions(matches, &fqn_index);
-        let imports = Vec::new();
+    pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<CSharpAnalysisResult> {
+        let (definitions, imports) = parse_ast(&parser_result.ast);
 
         Ok(CSharpAnalysisResult::new(definitions, imports))
     }
@@ -28,8 +21,8 @@ impl CSharpAnalyzer {
 #[cfg(test)]
 mod tests {
     use crate::{
-        DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage,
-        csharp::analyzer::CSharpAnalyzer, parser::GenericParser, rules::run_rules,
+        DefinitionLookup, LanguageParser, SupportedLanguage, csharp::analyzer::CSharpAnalyzer,
+        parser::GenericParser,
     };
 
     use super::*;
@@ -43,21 +36,8 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
         let parse_result = parser.parse(&csharp_code, Some(fixture_path)).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::CSharp);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
 
-        let result = analyzer.analyze(&matches, &parse_result).unwrap();
-
-        // Ensure all definitions have an FQN.
-        let definitions_without_fqn: Vec<_> = result
-            .definitions
-            .iter()
-            .filter(|d| d.fqn.is_none())
-            .collect();
-        assert!(
-            definitions_without_fqn.is_empty(),
-            "Found definitions without FQN: {definitions_without_fqn:?}"
-        );
+        let result = analyzer.analyze(&parse_result).unwrap();
 
         println!(
             "ComprehensiveCSharp.cs analyzer counts: {:?}",
@@ -296,21 +276,8 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
         let parse_result = parser.parse(&csharp_code, Some(fixture_path)).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::CSharp);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
 
-        let result = analyzer.analyze(&matches, &parse_result).unwrap();
-
-        // Test that all definitions have an FQN, which is critical for references.
-        let definitions_without_fqn: Vec<_> = result
-            .definitions
-            .iter()
-            .filter(|d| d.fqn.is_none())
-            .collect();
-        assert!(
-            definitions_without_fqn.is_empty(),
-            "Found definitions without FQN: {definitions_without_fqn:?}"
-        );
+        let result = analyzer.analyze(&parse_result).unwrap();
 
         // Test that we can filter definitions by type and they're not empty
         for definition_type in [
@@ -379,12 +346,412 @@ mod tests {
             expected_type,
             defs.iter().map(|d| d.definition_type).collect::<Vec<_>>()
         );
+    }
 
-        for def in matching_defs {
-            assert!(
-                def.fqn.is_some(),
-                "Definition '{name}' ({expected_type:?}) should have an FQN but doesn't: {def:?}"
-            );
+    #[test]
+    fn test_analyzer_with_imports() {
+        let analyzer = CSharpAnalyzer::new();
+        let code = r#"
+using System;
+using Console = System.Console;
+global using System.IO;
+using static System.Math;
+
+namespace TestNamespace {
+    class TestClass {
+        void TestMethod() {}
+    }
+}
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let parse_result = parser.parse(code, None).unwrap();
+
+        let result = analyzer.analyze(&parse_result).unwrap();
+
+        // Verify we have both definitions and imports
+        assert!(!result.definitions.is_empty(), "Should have definitions");
+        assert!(!result.imports.is_empty(), "Should have imports");
+
+        // Verify we have the expected number of imports
+        assert_eq!(result.imports.len(), 4, "Should have 4 imports");
+
+        // Test import types
+        let default_import = result
+            .imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Default && i.import_path == "System");
+        assert!(default_import.is_some(), "Should find default import");
+
+        let alias_import = result
+            .imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Alias);
+        assert!(alias_import.is_some(), "Should find alias import");
+
+        let global_import = result
+            .imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Global);
+        assert!(global_import.is_some(), "Should find global import");
+
+        let static_import = result
+            .imports
+            .iter()
+            .find(|i| i.import_type == CSharpImportType::Static);
+        assert!(static_import.is_some(), "Should find static import");
+
+        // Test that definitions still work
+        let class_def = result.definitions.iter().find(|d| d.name == "TestClass");
+        assert!(class_def.is_some(), "Should find TestClass definition");
+    }
+
+    #[test]
+    fn test_definitions_parsing_comprehensive() {
+        let analyzer = CSharpAnalyzer::new();
+        let code = r#"
+namespace TestNamespace {
+    public interface ITestInterface {
+        void InterfaceMethod();
+    }
+
+    public enum TestEnum {
+        Value1,
+        Value2
+    }
+
+    public struct TestStruct {
+        public int Field;
+        public int Property { get; set; }
+    }
+
+    public record TestRecord(string Name, int Age);
+
+    public class TestClass : ITestInterface {
+        private int _backingField;
+        public event System.Action TestEvent;
+        
+        public int Property { get; set; }
+        public int this[int index] => index;
+        
+        public TestClass() { }
+        ~TestClass() { }
+        
+        public void InterfaceMethod() { }
+        public static void StaticMethod() { }
+        
+        public static TestClass operator+(TestClass a, TestClass b) => new TestClass();
+        
+        public void LambdaExample() {
+            System.Func<int, int> square = x => x * x;
+            var anonymous = new { Name = "Test", Value = 42 };
         }
+    }
+    
+    public static class ExtensionClass {
+        public static void ExtensionMethod(this string str) { }
+    }
+}
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let parse_result = parser.parse(code, None).unwrap();
+
+        let result = analyzer.analyze(&parse_result).unwrap();
+
+        // Verify all definition types are found
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Interface)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Enum)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Struct)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Record)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Class)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Property)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Constructor)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Finalizer)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::InstanceMethod)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::StaticMethod)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Operator)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Indexer)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Event)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Field)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::Lambda)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::AnonymousType)
+                .is_empty()
+        );
+        assert!(
+            !result
+                .definitions_of_type(&CSharpDefinitionType::ExtensionMethod)
+                .is_empty()
+        );
+
+        // Verify specific definitions exist
+        validate_definition_exists(&result, "ITestInterface", CSharpDefinitionType::Interface);
+        validate_definition_exists(&result, "TestEnum", CSharpDefinitionType::Enum);
+        validate_definition_exists(&result, "TestStruct", CSharpDefinitionType::Struct);
+        validate_definition_exists(&result, "TestRecord", CSharpDefinitionType::Record);
+        validate_definition_exists(&result, "TestClass", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "ExtensionClass", CSharpDefinitionType::Class);
+        validate_definition_exists(&result, "Property", CSharpDefinitionType::Property);
+        validate_definition_exists(&result, "TestClass", CSharpDefinitionType::Constructor);
+        validate_definition_exists(&result, "TestClass", CSharpDefinitionType::Finalizer);
+        validate_definition_exists(
+            &result,
+            "InterfaceMethod",
+            CSharpDefinitionType::InstanceMethod,
+        );
+        validate_definition_exists(&result, "StaticMethod", CSharpDefinitionType::StaticMethod);
+        validate_definition_exists(&result, "operator+", CSharpDefinitionType::Operator);
+        validate_definition_exists(&result, "indexer", CSharpDefinitionType::Indexer);
+        validate_definition_exists(&result, "TestEvent", CSharpDefinitionType::Event);
+        validate_definition_exists(&result, "_backingField", CSharpDefinitionType::Field);
+        validate_definition_exists(&result, "square", CSharpDefinitionType::Lambda);
+        validate_definition_exists(&result, "anonymous", CSharpDefinitionType::AnonymousType);
+        validate_definition_exists(
+            &result,
+            "ExtensionMethod",
+            CSharpDefinitionType::ExtensionMethod,
+        );
+    }
+
+    #[test]
+    fn test_imports_parsing_comprehensive() {
+        let analyzer = CSharpAnalyzer::new();
+        let code = r#"
+using System;
+using System.Collections.Generic;
+using Console = System.Console;
+using static System.Math;
+global using System.IO;
+global using System.Text;
+global using Logger = System.Console;
+global using static System.Environment;
+
+namespace TestNamespace {
+    class TestClass { }
+}
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let parse_result = parser.parse(code, None).unwrap();
+
+        let result = analyzer.analyze(&parse_result).unwrap();
+
+        assert_eq!(result.imports.len(), 8, "Should have 8 imports");
+
+        // Test default imports
+        let default_imports: Vec<_> = result
+            .imports
+            .iter()
+            .filter(|i| i.import_type == CSharpImportType::Default)
+            .collect();
+        assert_eq!(default_imports.len(), 2, "Should have 2 default imports");
+        assert!(default_imports.iter().any(|i| i.import_path == "System"));
+        assert!(
+            default_imports
+                .iter()
+                .any(|i| i.import_path == "System.Collections.Generic")
+        );
+
+        // Test alias import
+        let alias_imports: Vec<_> = result
+            .imports
+            .iter()
+            .filter(|i| i.import_type == CSharpImportType::Alias)
+            .collect();
+        assert_eq!(alias_imports.len(), 1, "Should have 1 alias import");
+        let alias_import = &alias_imports[0];
+        assert_eq!(alias_import.import_path, "System.Console");
+        assert_eq!(
+            alias_import
+                .identifier
+                .as_ref()
+                .unwrap()
+                .alias
+                .as_ref()
+                .unwrap(),
+            "Console"
+        );
+
+        // Test static import
+        let static_imports: Vec<_> = result
+            .imports
+            .iter()
+            .filter(|i| i.import_type == CSharpImportType::Static)
+            .collect();
+        assert_eq!(static_imports.len(), 1, "Should have 1 static import");
+        assert_eq!(static_imports[0].import_path, "System.Math");
+
+        // Test global imports
+        let global_imports: Vec<_> = result
+            .imports
+            .iter()
+            .filter(|i| i.import_type == CSharpImportType::Global)
+            .collect();
+        assert_eq!(global_imports.len(), 2, "Should have 2 global imports");
+        assert!(global_imports.iter().any(|i| i.import_path == "System.IO"));
+        assert!(
+            global_imports
+                .iter()
+                .any(|i| i.import_path == "System.Text")
+        );
+
+        // Test global alias import
+        let global_alias_imports: Vec<_> = result
+            .imports
+            .iter()
+            .filter(|i| i.import_type == CSharpImportType::GlobalAlias)
+            .collect();
+        assert_eq!(
+            global_alias_imports.len(),
+            1,
+            "Should have 1 global alias import"
+        );
+        let global_alias = &global_alias_imports[0];
+        assert_eq!(global_alias.import_path, "System.Console");
+        assert_eq!(
+            global_alias
+                .identifier
+                .as_ref()
+                .unwrap()
+                .alias
+                .as_ref()
+                .unwrap(),
+            "Logger"
+        );
+
+        // Test global static import
+        let global_static_imports: Vec<_> = result
+            .imports
+            .iter()
+            .filter(|i| i.import_type == CSharpImportType::GlobalStatic)
+            .collect();
+        assert_eq!(
+            global_static_imports.len(),
+            1,
+            "Should have 1 global static import"
+        );
+        assert_eq!(global_static_imports[0].import_path, "System.Environment");
+    }
+
+    #[test]
+    fn test_fqn_correctness() {
+        let analyzer = CSharpAnalyzer::new();
+        let code = r#"
+namespace OuterNamespace.InnerNamespace {
+    public class OuterClass {
+        public class InnerClass {
+            public void InnerMethod() { }
+        }
+        
+        public void OuterMethod() { }
+    }
+}
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let parse_result = parser.parse(code, None).unwrap();
+
+        let result = analyzer.analyze(&parse_result).unwrap();
+
+        // Find the inner method and verify its FQN
+        let inner_method = result
+            .definitions
+            .iter()
+            .find(|d| d.name == "InnerMethod")
+            .expect("Should find InnerMethod");
+
+        let fqn_parts: Vec<_> = inner_method
+            .fqn
+            .iter()
+            .map(|p| p.node_name.as_str())
+            .collect();
+        assert_eq!(
+            fqn_parts,
+            vec![
+                "OuterNamespace.InnerNamespace",
+                "OuterClass",
+                "InnerClass",
+                "InnerMethod"
+            ]
+        );
+
+        // Find the outer method and verify its FQN
+        let outer_method = result
+            .definitions
+            .iter()
+            .find(|d| d.name == "OuterMethod")
+            .expect("Should find OuterMethod");
+
+        let fqn_parts: Vec<_> = outer_method
+            .fqn
+            .iter()
+            .map(|p| p.node_name.as_str())
+            .collect();
+        assert_eq!(
+            fqn_parts,
+            vec!["OuterNamespace.InnerNamespace", "OuterClass", "OuterMethod"]
+        );
     }
 }

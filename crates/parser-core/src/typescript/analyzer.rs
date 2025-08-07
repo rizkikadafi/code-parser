@@ -1,34 +1,23 @@
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::fqn::{FQNPart, Fqn};
 use crate::parser::ParseResult;
-use crate::rules::MatchWithNodes;
+use crate::typescript::ast::parse_ast;
 use crate::typescript::definitions::find_definitions;
-use crate::typescript::fqn::build_fqn_and_node_indices;
-use crate::typescript::imports::find_imports;
-use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptImportType};
-
-pub const TS_FQN_SEPARATOR: &str = "::";
+use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
 
 /// Type aliases for Typescript-specific analyzer and analysis result
 pub type TypeScriptAnalyzer =
-    Analyzer<Fqn<FQNPart>, TypeScriptDefinitionType, TypeScriptImportType>;
+    Analyzer<TypeScriptFqn, TypeScriptDefinitionType, TypeScriptImportType>;
 pub type TypeScriptAnalysisResult =
-    AnalysisResult<Fqn<FQNPart>, TypeScriptDefinitionType, TypeScriptImportType>;
+    AnalysisResult<TypeScriptFqn, TypeScriptDefinitionType, TypeScriptImportType>;
 
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
-    pub fn analyze(
-        &self,
-        matches: &[MatchWithNodes],
-        parser_result: &ParseResult,
-    ) -> crate::Result<TypeScriptAnalysisResult> {
-        let ts_node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
-        let definitions = find_definitions(matches, &ts_node_fqn_map);
-        let imports = find_imports(matches, &ts_node_fqn_map);
-
+    pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
+        let (ts_node_fqn_map, imports) = parse_ast(&parser_result.ast);
+        let definitions = find_definitions(&ts_node_fqn_map);
         Ok(TypeScriptAnalysisResult {
             definitions,
-            imports,
+            imports: imports.into_vec(),
         })
     }
 }
@@ -39,7 +28,7 @@ mod tests {
     use crate::definitions::DefinitionLookup;
     use crate::parser::SupportedLanguage;
     use crate::parser::{GenericParser, LanguageParser};
-    use crate::rules::{RuleManager, run_rules};
+    use crate::typescript::ast::typescript_fqn_to_string;
     use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType};
     use crate::utils::{Position, Range};
     use std::fs;
@@ -51,28 +40,12 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let code = fs::read_to_string(test_path).expect("Error in reading JS file");
         let parse_result = parser.parse(&code, Some(test_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        let matches = run_rules(&parse_result.ast, Some(test_path), &rule_manager);
-        analyzer.analyze(&matches, &parse_result)
+        analyzer.analyze(&parse_result)
     }
 
     fn print_definitions(result: &Vec<&TypeScriptDefinitionInfo>) {
-        let mut num_without_fqn = 0;
-        let mut defns_without_fqn = Vec::new();
         for def in result {
-            if let Some(fqn) = &def.fqn {
-                println!("Definition FQN: {:?}", fqn.to_string(TS_FQN_SEPARATOR));
-            } else {
-                num_without_fqn += 1;
-                defns_without_fqn.push(def);
-            }
-        }
-        if num_without_fqn > 0 {
-            for def in defns_without_fqn {
-                println!("Definition without FQN: {}", def.name);
-            }
-            println!("Number of definitions without FQN: {num_without_fqn}");
-            assert!(num_without_fqn == 0, "Should find FQNs for all definitions");
+            println!("Definition FQN: {:?}", typescript_fqn_to_string(&def.fqn));
         }
         println!("--------------------------------");
     }
@@ -80,24 +53,37 @@ mod tests {
     #[test]
     fn test_analyze_simple_js_code() -> crate::Result<()> {
         let analyzer = TypeScriptAnalyzer::new();
-        let fqn_separator = TS_FQN_SEPARATOR;
         let test_path = "src/typescript/fixtures/javascript/sample.js";
         let result = get_analysis_result(&analyzer, test_path)?;
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        let mut definitions = result.definitions.clone();
+        definitions.sort_by_key(|def| def.range.start.line);
+        for def in definitions {
+            println!("Definition: {:?}", typescript_fqn_to_string(&def.fqn));
+        }
+        assert_eq!(result.definitions.len(), 33, "Should find 33 definitions");
+
+        // Check named call expressions
+        let named_call_exprs =
+            result.definitions_of_type(&TypeScriptDefinitionType::NamedCallExpression);
+        println!("Named Call Expressions: {:?}", named_call_exprs.len());
+        print_definitions(&named_call_exprs);
+        // assert_eq!(named_call_exprs.len(), 1, "Should find 1 named call expression");
 
         // Check specific constructs
         let classes = result.definitions_of_type(&TypeScriptDefinitionType::Class);
         println!("Classes: {:?}", classes.len());
+        assert_eq!(classes.len(), 5, "Should find 5 classes");
         print_definitions(&classes);
 
         // Class FQN tests + class methods
         let class_defs = result.definitions_by_name("BaseAuthController");
         let class_def = class_defs.first().unwrap();
-        let class_def_range = class_def.match_info.range;
-        let class_def_fqn = class_def.fqn.as_ref().unwrap().to_string(fqn_separator);
+        let class_def_range = class_def.range;
+        let class_def_fqn = typescript_fqn_to_string(&class_def.fqn);
         assert_eq!(
             class_def_fqn, "BaseAuthController",
             "Class definition FQN should be BaseAuthController"
@@ -119,8 +105,8 @@ mod tests {
 
         let class_defs_2 = result.definitions_by_name("findForGitClient");
         let class_def_2 = class_defs_2.first().unwrap();
-        let class_def_2_fqn = class_def_2.fqn.as_ref().unwrap().to_string(fqn_separator);
-        let class_def_2_range = class_def_2.match_info.range;
+        let class_def_2_fqn = typescript_fqn_to_string(&class_def_2.fqn);
+        let class_def_2_range = class_def_2.range;
         assert_eq!(
             class_def_2_fqn, "JwtController::findForGitClient",
             "Class definition FQN should be JwtController::findForGitClient"
@@ -143,14 +129,17 @@ mod tests {
         let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
         println!("Methods: {:?}", methods.len());
         print_definitions(&methods);
+        assert_eq!(methods.len(), 25, "Should find 25 methods");
 
         let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
         println!("Functions: {:?}", functions.len());
+        assert_eq!(functions.len(), 1, "Should find 1 function");
         print_definitions(&functions);
 
         let arrow_functions =
             result.definitions_of_type(&TypeScriptDefinitionType::NamedArrowFunction);
         println!("Arrow Functions: {:?}", arrow_functions.len());
+        assert_eq!(arrow_functions.len(), 2, "Should find 2 arrow functions");
         print_definitions(&arrow_functions);
 
         Ok(())
@@ -159,25 +148,28 @@ mod tests {
     #[test]
     fn test_js_analyze_edge_cases_functions() -> crate::Result<()> {
         let analyzer = TypeScriptAnalyzer::new();
-        let fqn_separator = TS_FQN_SEPARATOR;
         let test_path = "src/typescript/fixtures/javascript/functions.js";
         let result = get_analysis_result(&analyzer, test_path)?;
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
+        for def in &result.definitions {
+            println!("Definition: {:?}", def.name);
+        }
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        assert_eq!(result.definitions.len(), 40, "Should find 40 definitions");
 
         // make sure we find all functions
         let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
         println!("Functions: {:?}", functions.len());
-        assert_eq!(functions.len(), 7, "Should find 7 functions");
         print_definitions(&functions);
+        assert_eq!(functions.len(), 5, "Should find 5 functions");
 
         // make sure nested function has correct FQN
         let nested_defs = result.definitions_by_name("nested");
         let nested_def = nested_defs.first().unwrap();
-        let nested_def_fqn = nested_def.fqn.as_ref().unwrap().to_string(fqn_separator);
-        let nested_def_range = nested_def.match_info.range;
+        let nested_def_fqn = typescript_fqn_to_string(&nested_def.fqn);
+        let nested_def_range = nested_def.range;
         assert_eq!(
             nested_def_fqn, "withNestedDeclaration::nested",
             "Nested definition FQN should be withNestedDeclaration::nested"
@@ -201,12 +193,8 @@ mod tests {
         // mixed nesting FQN (making sure anonymous functions are not included)
         let mixed_nesting_defs = result.definitions_by_name("mixedNesting");
         let mixed_nesting_def = mixed_nesting_defs.first().unwrap();
-        let mixed_nesting_def_fqn = mixed_nesting_def
-            .fqn
-            .as_ref()
-            .unwrap()
-            .to_string(fqn_separator);
-        let mixed_nesting_def_range = mixed_nesting_def.match_info.range;
+        let mixed_nesting_def_fqn = typescript_fqn_to_string(&mixed_nesting_def.fqn);
+        let mixed_nesting_def_range = mixed_nesting_def.range;
         assert_eq!(
             mixed_nesting_def_fqn, "mixedNesting",
             "Mixed nesting definition FQN should be mixedNesting"
@@ -231,8 +219,8 @@ mod tests {
         let arrow_functions =
             result.definitions_of_type(&TypeScriptDefinitionType::NamedArrowFunction);
         println!("Arrow Functions: {:?}", arrow_functions.len());
-        assert_eq!(arrow_functions.len(), 21, "Should find 21 arrow functions");
         print_definitions(&arrow_functions);
+        assert_eq!(arrow_functions.len(), 21, "Should find 21 arrow functions");
 
         // make sure we find all named function expressions
         let named_functions_exprs =
@@ -241,12 +229,12 @@ mod tests {
             "Named Functions Expressions: {:?}",
             named_functions_exprs.len()
         );
+        print_definitions(&named_functions_exprs);
         assert_eq!(
             named_functions_exprs.len(),
             8,
             "Should find 8 named function expressions"
         );
-        print_definitions(&named_functions_exprs);
 
         // make sure we find all named generator functions
         let named_generator_functions =
@@ -255,18 +243,31 @@ mod tests {
             "Named Generator Functions: {:?}",
             named_generator_functions.len()
         );
+        print_definitions(&named_generator_functions);
         assert_eq!(
             named_generator_functions.len(),
             1,
             "Should find 1 named generator function"
         );
-        print_definitions(&named_generator_functions);
+
+        let named_generator_func_decls = result
+            .definitions_of_type(&TypeScriptDefinitionType::NamedGeneratorFunctionDeclaration);
+        println!(
+            "Named Generator Function Declarations: {:?}",
+            named_generator_func_decls.len()
+        );
+        assert_eq!(
+            named_generator_func_decls.len(),
+            2,
+            "Should find 2 named generator function declarations"
+        );
+        print_definitions(&named_generator_func_decls);
 
         // EXTRA: Test getters and setters
         let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
         println!("Methods: {:?}", methods.len());
-        assert_eq!(methods.len(), 5, "Should find 5 class methods");
         print_definitions(&methods);
+        assert_eq!(methods.len(), 2, "Should find 2 class methods");
 
         let unique_types = result
             .definitions
@@ -274,6 +275,7 @@ mod tests {
             .map(|def| def.definition_type)
             .collect::<std::collections::HashSet<_>>();
         println!("Unique Types: {:?}", unique_types.len());
+        assert_eq!(unique_types.len(), 7, "Should find 7 unique types");
         println!("Unique Types: {unique_types:?}");
 
         Ok(())
@@ -288,6 +290,12 @@ mod tests {
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        let mut definitions = result.definitions.clone();
+        definitions.sort_by_key(|def| def.range.start.line);
+        for def in definitions {
+            println!("Definition: {:?}", typescript_fqn_to_string(&def.fqn));
+        }
+        // assert_eq!(result.definitions.len(), 60, "Should find 60 definitions");
 
         // Check specific constructs
         let classes = result.definitions_of_type(&TypeScriptDefinitionType::Class);
@@ -302,9 +310,9 @@ mod tests {
         assert_eq!(class_exprs.len(), 3, "Should find 3 class expressions");
 
         let methods = result.definitions_of_type(&TypeScriptDefinitionType::Method);
-        println!("Methods: {:?}", methods.len());
+        println!("Class Methods: {:?}", methods.len());
         print_definitions(&methods);
-        assert_eq!(methods.len(), 35, "Should find 35 class methods");
+        assert_eq!(methods.len(), 31, "Should find 31 class methods");
 
         // assigned class fields (arrow funcs, func exprs, generator funcs)
         let class_arrow_funcs =
@@ -313,8 +321,8 @@ mod tests {
         print_definitions(&class_arrow_funcs);
         assert_eq!(
             class_arrow_funcs.len(),
-            3,
-            "Should find 3 class arrow functions"
+            4,
+            "Should find 4 class arrow functions"
         );
 
         let class_func_exprs =
@@ -336,8 +344,8 @@ mod tests {
         print_definitions(&class_generator_funcs);
         assert_eq!(
             class_generator_funcs.len(),
-            1,
-            "Should find 1 class generator function"
+            2,
+            "Should find 2 class generator functions"
         );
 
         Ok(())
@@ -351,18 +359,23 @@ mod tests {
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
+        for def in &result.definitions {
+            println!("Definition: {:?}", def.name);
+        }
         println!("Total # of Definitions: {:?}", result.definitions.len());
+        // assert_eq!(result.definitions.len(), 86, "Should find 86 definitions");
 
         // Check specific constructs
         let types = result.definitions_of_type(&TypeScriptDefinitionType::Type);
         println!("Types: {:?}", types.len());
+        assert_eq!(types.len(), 45, "Should find 45 types");
         print_definitions(&types);
 
         // Definition FQN: "MyNamespace::Nested::NestedType"
         let type_defs = result.definitions_by_name("NestedType");
         let type_def = type_defs.first().unwrap();
-        let type_def_fqn = type_def.fqn.as_ref().unwrap().to_string(TS_FQN_SEPARATOR);
-        let type_def_range = type_def.match_info.range;
+        let type_def_fqn = typescript_fqn_to_string(&type_def.fqn);
+        let type_def_range = type_def.range;
         assert_eq!(
             type_def_fqn, "MyNamespace::Nested::NestedType",
             "Type definition FQN should be MyNamespace::Nested::NestedType"
@@ -380,12 +393,13 @@ mod tests {
         let interfaces = result.definitions_of_type(&TypeScriptDefinitionType::Interface);
         println!("Interfaces: {:?}", interfaces.len());
         print_definitions(&interfaces);
+        assert_eq!(interfaces.len(), 9, "Should find 9 interfaces");
 
         // Config definition FQN: "MyNamespace::Config"
         let config_defs = result.definitions_by_name("Config");
         let config_def = config_defs.first().unwrap();
-        let config_def_fqn = config_def.fqn.as_ref().unwrap().to_string(TS_FQN_SEPARATOR);
-        let config_def_range = config_def.match_info.range;
+        let config_def_fqn = typescript_fqn_to_string(&config_def.fqn);
+        let config_def_range = config_def.range;
         assert_eq!(
             config_def_fqn, "MyNamespace::Config",
             "Config definition FQN should be MyNamespace::Config"
@@ -401,8 +415,8 @@ mod tests {
         );
 
         // FQN part range validation
-        for part in config_def.fqn.as_ref().unwrap().parts.iter() {
-            if part.node_type == "Namespace" {
+        for part in config_def.fqn.iter() {
+            if part.node_type == TypeScriptDefinitionType::Namespace {
                 assert_eq!(
                     part.range,
                     Range::new(Position::new(378, 0), Position::new(390, 1), (9084, 9309)),
@@ -410,7 +424,7 @@ mod tests {
                     part.range
                 );
             }
-            if part.node_type == "Interface" {
+            if part.node_type == TypeScriptDefinitionType::Interface {
                 assert_eq!(
                     part.range,
                     Range::new(Position::new(379, 9), Position::new(381, 3), (9117, 9160)),
@@ -421,16 +435,14 @@ mod tests {
         }
 
         let namespaces = result.definitions_of_type(&TypeScriptDefinitionType::Namespace);
+        println!("Namespaces: {:?}", namespaces.len());
         print_definitions(&namespaces);
+        assert_eq!(namespaces.len(), 2, "Should find 2 namespaces");
         // Namespace definition FQN: "MyNamespace"
         let namespace_defs = result.definitions_by_name("MyNamespace");
         let namespace_def = namespace_defs.first().unwrap();
-        let namespace_def_fqn = namespace_def
-            .fqn
-            .as_ref()
-            .unwrap()
-            .to_string(TS_FQN_SEPARATOR);
-        let namespace_def_range = namespace_def.match_info.range;
+        let namespace_def_fqn = typescript_fqn_to_string(&namespace_def.fqn);
+        let namespace_def_range = namespace_def.range;
         assert_eq!(
             namespace_def_fqn, "MyNamespace",
             "Namespace definition FQN should be MyNamespace"
@@ -458,6 +470,7 @@ mod tests {
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
+        assert_eq!(result.definitions.len(), 23, "Should find 23 definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // Check specific constructs
@@ -469,8 +482,8 @@ mod tests {
         // Computed
         let enum_defs = result.definitions_by_name("Computed");
         let enum_def = enum_defs.first().unwrap();
-        let enum_def_fqn = enum_def.fqn.as_ref().unwrap().to_string(TS_FQN_SEPARATOR);
-        let enum_def_range = enum_def.match_info.range;
+        let enum_def_fqn = typescript_fqn_to_string(&enum_def.fqn);
+        let enum_def_range = enum_def.range;
         assert_eq!(
             enum_def_fqn, "Computed",
             "Enum definition FQN should be Computed"

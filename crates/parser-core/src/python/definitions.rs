@@ -149,13 +149,17 @@ fn extract_definition_info(
     // Try each extractor until we find one that matches
     for extractor in create_definition_extractors() {
         if let Some(name) = (extractor.extractor)(env) {
-            let fqn = find_fqn_for_definition(&extractor.definition_type, env, node_fqn_map);
-            return Some(PythonDefinitionInfo {
-                definition_type: extractor.definition_type,
-                name,
-                fqn,
-                match_info: match_item.match_info.clone(),
-            });
+            if let Some(fqn) =
+                find_fqn_for_definition(&extractor.definition_type, env, node_fqn_map)
+            {
+                return Some(PythonDefinitionInfo {
+                    definition_type: extractor.definition_type,
+                    name,
+                    fqn,
+                    range: match_item.match_info.range,
+                });
+            }
+            // If no FQN can be computed, skip this definition (don't index it)
         }
     }
 
@@ -238,11 +242,7 @@ mod definition_tests {
 
         println!("Found {} definitions:", definitions.len());
         for def in &definitions {
-            let fqn_str = def
-                .fqn
-                .as_ref()
-                .map(python_fqn_to_string)
-                .unwrap_or_else(|| "None".to_string());
+            let fqn_str = python_fqn_to_string(&def.fqn);
             println!("  {:?}: {} -> {}", def.definition_type, def.name, fqn_str);
         }
 
@@ -262,10 +262,7 @@ mod definition_tests {
                     panic!("Could not find definition: {expected_name} of type {expected_type:?}")
                 });
 
-            let actual_fqn = matching_def
-                .fqn
-                .as_ref()
-                .unwrap_or_else(|| panic!("Expected FQN for {expected_name}, but found None"));
+            let actual_fqn = &matching_def.fqn;
             let actual_fqn_str = python_fqn_to_string(actual_fqn);
             assert_eq!(
                 actual_fqn_str, expected_fqn,

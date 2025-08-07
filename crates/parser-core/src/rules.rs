@@ -25,6 +25,7 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use serde::{Deserialize, Serialize};
+use tracing::debug;
 
 /// Type alias for variables mapping
 type MetaVarMap = FxHashMap<String, MetaVarNode>;
@@ -194,21 +195,25 @@ impl RuleManager {
     /// Create a new rule manager for a specific programming language
     ///
     /// This loads all available rules for the language and compiles them into
-    /// an efficient scanner. Panics if no rules are available for the language,
-    /// since that would make the manager useless.
+    /// an efficient scanner. If no rules are available for the language,
+    /// the manager will return empty results when executing rules.
     ///
     /// ## Arguments
     /// * `language` - The programming language to load rules for
     ///
-    /// ## Panics
-    /// Panics if no rules are available for the specified language
+    /// ## Behavior
+    /// When no rules are configured for a language, a warning is logged and
+    /// the manager gracefully handles empty rule sets by returning empty results.
     pub fn new(language: SupportedLanguage) -> Self {
         let rules = Self::load_rules_for_language(language);
         if rules.is_empty() {
-            panic!("No rules available for language: {language:?}");
+            debug!(
+                "No rules configured for language: {language:?}. Rule execution will return empty results."
+            );
         }
 
         // Pre-compile rules into a combined scanner for efficiency
+        // CombinedScan can handle empty rule sets gracefully
         let combined_scan = CombinedScan::new(rules.clone());
 
         Self {
@@ -227,13 +232,11 @@ impl RuleManager {
     ) -> Vec<&'static RuleConfig<SupportLang>> {
         match language {
             SupportedLanguage::Ruby => {
-                // Load Ruby-specific rules (class definitions, method definitions, etc.)
-                let ruby_rules = &*crate::ruby::ruby_ast::RULES_CONFIG;
-                ruby_rules.iter().collect()
+                // Ruby definitions are now extracted directly during FQN traversal, no YAML rules needed
+                vec![]
             }
             SupportedLanguage::CSharp => {
-                let csharp_rules = &*crate::csharp::csharp_ast::RULES_CONFIG;
-                csharp_rules.iter().collect()
+                vec![]
             }
             SupportedLanguage::Python => {
                 // Load Python-specific rules (class definitions, function definitions, etc.)
@@ -241,16 +244,17 @@ impl RuleManager {
                 python_rules.iter().collect()
             }
             SupportedLanguage::TypeScript => {
-                let ts_rules = &*crate::typescript::typescript_ast::RULES_CONFIG;
-                ts_rules.iter().collect()
+                vec![]
             }
             SupportedLanguage::Kotlin => {
-                let kotlin_rules = &*crate::kotlin::kotlin_ast::RULES_CONFIG;
-                kotlin_rules.iter().collect()
+                vec![]
             }
             SupportedLanguage::Java => {
-                let java_rules = &*crate::java::java_ast::RULES_CONFIG;
-                java_rules.iter().collect()
+                vec![]
+            }
+            SupportedLanguage::Rust => {
+                let rust_rules = &*crate::rust::rust_ast::RULES_CONFIG;
+                rust_rules.iter().collect()
             }
         }
     }
@@ -580,7 +584,7 @@ mod tests {
     fn test_rule_manager_creation() {
         let manager = RuleManager::new(SupportedLanguage::Ruby);
         assert_eq!(manager.language, SupportedLanguage::Ruby);
-        assert!(!manager.rules().is_empty());
+        assert!(manager.rules().is_empty()); // Ruby no longer uses YAML rules
     }
 
     #[test]
@@ -592,20 +596,13 @@ mod tests {
             .ast_grep(ruby_code);
 
         let matches = run_rules(&ast, Some("test.rb"), &manager);
-        assert!(!matches.is_empty());
+        assert!(matches.is_empty()); // Ruby no longer uses YAML rules
 
         let matches_no_path = run_rules(&ast, None, &manager);
-        assert!(!matches_no_path.is_empty());
+        assert!(matches_no_path.is_empty()); // Ruby no longer uses YAML rules
 
-        for m in &matches {
-            assert_eq!(
-                m.match_info.file,
-                Some("test.rb".to_string().into_boxed_str())
-            );
-        }
-        for m in &matches_no_path {
-            assert_eq!(m.match_info.file, None);
-        }
+        // No matches to check since Ruby no longer uses YAML rules
+        println!("Ruby definitions are extracted during FQN traversal, not through YAML rules");
     }
 
     #[test]
@@ -795,7 +792,7 @@ mod tests {
         let manager = RuleManager::new(SupportedLanguage::Ruby);
 
         assert_eq!(manager.language, SupportedLanguage::Ruby);
-        assert_eq!(manager.rules().len(), 1); // definitions only
+        assert_eq!(manager.rules().len(), 0); // Ruby no longer uses YAML rules - definitions extracted during FQN traversal
 
         let ruby_code = "class Test\n  def hello\n    puts 'world'\n  end\nend";
         let ast = SupportedLanguage::Ruby
@@ -803,19 +800,12 @@ mod tests {
             .ast_grep(ruby_code);
         let matches = manager.execute_rules(&ast, Some("test.rb")).unwrap();
 
-        assert!(!matches.is_empty());
-        println!("Found {} matches", matches.len());
-        for m in &matches {
-            println!(
-                "  Rule: {}, Match: {}",
-                m.match_info.rule_id,
-                m.match_info.matched.trim()
-            );
-        }
+        assert!(matches.is_empty()); // No YAML rules means no matches from rule manager
+        println!("Ruby uses direct AST traversal, no rule matches expected");
 
         // Test rule execution with raw nodes
         let matches_with_nodes = manager.execute_rules(&ast, Some("test.rb")).unwrap();
-        assert!(!matches_with_nodes.is_empty());
+        assert!(matches_with_nodes.is_empty()); // No rules means no matches
 
         for match_with_nodes in &matches_with_nodes {
             let raw_node = &match_with_nodes.raw_node;
@@ -863,7 +853,7 @@ mod tests {
         let manager = RuleManager::new(SupportedLanguage::Ruby);
 
         let rule_ids: Vec<_> = manager.rules().iter().map(|r| &r.id).collect();
-        assert!(rule_ids.contains(&&"ruby-definitions".to_string()));
+        assert!(rule_ids.is_empty()); // Ruby no longer uses YAML rules
     }
 
     #[test]
@@ -876,25 +866,10 @@ mod tests {
             .ast_grep(ruby_code);
 
         let matches_with_nodes = manager.execute_rules(&ast, Some("test.rb")).unwrap();
-        assert!(!matches_with_nodes.is_empty());
+        assert!(matches_with_nodes.is_empty()); // Ruby no longer uses YAML rules
 
-        for match_with_nodes in &matches_with_nodes {
-            for (var_name, env_node) in &match_with_nodes.match_info.meta_var_map {
-                match env_node.capture_type {
-                    CaptureType::Single => {
-                        println!("Single capture '{}': {}", var_name, env_node.text);
-                        assert!(match_with_nodes.env_nodes.contains_key(var_name));
-                    }
-                    CaptureType::Multi => {
-                        println!("Multi capture '{}': {}", var_name, env_node.text);
-                        assert!(match_with_nodes.multi_env_nodes.contains_key(var_name));
-                    }
-                    CaptureType::Transformed => {
-                        println!("Transformed capture '{}': {}", var_name, env_node.text);
-                    }
-                }
-            }
-        }
+        // The test would only be meaningful if we had rules with captures
+        println!("Ruby uses direct AST traversal, no rule captures to test");
     }
 
     #[test]
@@ -1098,5 +1073,35 @@ mod tests {
 
         assert_eq!(match_info.line_span(), 3);
         assert_eq!(match_info.byte_length(), 30);
+    }
+
+    #[test]
+    fn test_empty_rules_yaml_handling() {
+        // Test that load_rules_from_yaml gracefully handles empty/invalid YAML
+        use crate::parser::load_rules_from_yaml;
+
+        // Test with YAML that only has metadata (no rule field)
+        let empty_yaml = r#"
+id: test-empty
+language: ruby
+"#;
+        let rules = load_rules_from_yaml(empty_yaml, SupportedLanguage::Ruby);
+        assert!(
+            rules.is_empty(),
+            "Should return empty rules for YAML without rule field"
+        );
+
+        // Test with completely invalid YAML
+        let invalid_yaml = "not: yaml: content: [unclosed";
+        let rules = load_rules_from_yaml(invalid_yaml, SupportedLanguage::Ruby);
+        assert!(
+            rules.is_empty(),
+            "Should return empty rules for invalid YAML"
+        );
+
+        // Test with empty string
+        let empty_string = "";
+        let rules = load_rules_from_yaml(empty_string, SupportedLanguage::Ruby);
+        assert!(rules.is_empty(), "Should return empty rules for empty YAML");
     }
 }

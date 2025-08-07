@@ -2,14 +2,12 @@ use parser_core::{
     DefinitionLookup,
     csharp::analyzer::CSharpAnalyzer,
     parser::{GenericParser, LanguageParser, SupportedLanguage},
-    rules::{RuleManager, run_rules},
 };
 
 fn main() {
     let complex_csharp_code = include_str!("../../src/csharp/fixtures/ComprehensiveCSharp.cs");
 
     let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
-    let rule_manager = RuleManager::new(SupportedLanguage::CSharp);
     let analyzer = CSharpAnalyzer::new();
 
     let parse_result = parser
@@ -20,23 +18,16 @@ fn main() {
     println!("Code size: {} characters", complex_csharp_code.len());
     println!("Running the full definition extraction pipeline...");
 
-    let matches = run_rules(
-        &parse_result.ast,
-        Some("complex_csharp_benchmark.cs"),
-        &rule_manager,
-    );
-
-    let analysis_result = analyzer.analyze(&matches, &parse_result).unwrap();
+    let analysis_result = analyzer.analyze(&parse_result).unwrap();
 
     let _definition_count = analysis_result.definitions.len();
     let _counts_by_type = analysis_result.count_definitions_by_type();
-    let _definitions_with_fqn = analysis_result.definitions_with_fqn();
+    let _all_definitions = analysis_result.all_definitions();
     let _definition_names = analysis_result.definition_names();
 
     println!(
-        "Completed - Found {} definitions, {} with FQN",
-        analysis_result.definitions.len(),
-        analysis_result.definitions_with_fqn().len()
+        "Completed - Found {} definitions (all have FQNs)",
+        analysis_result.definitions.len()
     );
 
     println!("Flamegraph benchmark completed!");

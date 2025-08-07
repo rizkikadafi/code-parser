@@ -1,26 +1,17 @@
 use crate::{
     AnalysisResult, Analyzer, ParseResult, Result,
     java::{
-        definitions::find_definitions,
-        fqn::{build_fqn_index, java_fqn_to_string},
-        imports::{JavaImportType, find_imports},
-        types::{JavaDefinitionType, JavaFqn},
+        ast::{extract_ast_information, java_fqn_to_string},
+        types::{JavaDefinitionType, JavaFqn, JavaImportType},
     },
-    rules::MatchWithNodes,
 };
 
 pub type JavaAnalyzer = Analyzer<JavaFqn, JavaDefinitionType, JavaImportType>;
 pub type JavaAnalyzerResult = AnalysisResult<JavaFqn, JavaDefinitionType, JavaImportType>;
 
 impl JavaAnalyzer {
-    pub fn analyze(
-        &self,
-        matches: &[MatchWithNodes],
-        parser_result: &ParseResult,
-    ) -> Result<JavaAnalyzerResult> {
-        let node_fqn_map = build_fqn_index(&parser_result.ast);
-        let definitions = find_definitions(matches, &node_fqn_map);
-        let imports = find_imports(matches);
+    pub fn analyze(&self, parser_result: &ParseResult) -> Result<JavaAnalyzerResult> {
+        let (definitions, imports) = extract_ast_information(&parser_result.ast);
 
         Ok(JavaAnalyzerResult::new(definitions, imports))
     }
@@ -35,8 +26,8 @@ impl JavaAnalyzerResult {
 #[cfg(test)]
 mod tests {
     use crate::{
-        DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage, imports::ImportLookup,
-        parser::GenericParser, rules::run_rules,
+        DefinitionLookup, LanguageParser, SupportedLanguage, imports::ImportLookup,
+        parser::GenericParser,
     };
 
     use super::*;
@@ -51,10 +42,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(&java_code, Some(fixture_path)).unwrap();
 
-        let rule_manager = RuleManager::new(SupportedLanguage::Java);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-
-        let result = analyzer.analyze(&matches, &parse_result).unwrap();
+        let result = analyzer.analyze(&parse_result).unwrap();
 
         assert!(
             !result
@@ -131,10 +119,8 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(&java_code, Some(fixture_path)).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Java);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
 
-        let result = analyzer.analyze(&matches, &parse_result).unwrap();
+        let result = analyzer.analyze(&parse_result).unwrap();
 
         println!(
             "ComprehensiveJavaDefinitions.java analyzer counts: {:?}",

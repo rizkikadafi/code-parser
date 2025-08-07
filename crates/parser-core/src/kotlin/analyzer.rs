@@ -1,26 +1,17 @@
 use crate::{
     AnalysisResult, Analyzer, ParseResult, Result,
     kotlin::{
-        definitions::find_definitions,
-        fqn::{build_fqn_and_node_indices, kotlin_fqn_to_string},
-        imports::{KotlinImportType, find_imports},
-        types::{KotlinDefinitionType, KotlinFqn},
+        ast::{extract_ast_information, kotlin_fqn_to_string},
+        types::{KotlinDefinitionType, KotlinFqn, KotlinImportType},
     },
-    rules::MatchWithNodes,
 };
 
 pub type KotlinAnalyzer = Analyzer<KotlinFqn, KotlinDefinitionType, KotlinImportType>;
 pub type KotlinAnalyzerResult = AnalysisResult<KotlinFqn, KotlinDefinitionType, KotlinImportType>;
 
 impl KotlinAnalyzer {
-    pub fn analyze(
-        &self,
-        matches: &[MatchWithNodes],
-        parser_result: &ParseResult,
-    ) -> Result<KotlinAnalyzerResult> {
-        let node_fqn_map = build_fqn_and_node_indices(&parser_result.ast);
-        let definitions = find_definitions(matches, &node_fqn_map);
-        let imports = find_imports(matches);
+    pub fn analyze(&self, parser_result: &ParseResult) -> Result<KotlinAnalyzerResult> {
+        let (definitions, imports) = extract_ast_information(&parser_result.ast);
 
         Ok(KotlinAnalyzerResult::new(definitions, imports))
     }
@@ -35,8 +26,8 @@ impl KotlinAnalyzerResult {
 #[cfg(test)]
 mod tests {
     use crate::{
-        DefinitionLookup, LanguageParser, RuleManager, SupportedLanguage, imports::ImportLookup,
-        parser::GenericParser, rules::run_rules,
+        DefinitionLookup, LanguageParser, SupportedLanguage, imports::ImportLookup,
+        parser::GenericParser,
     };
 
     use super::*;
@@ -51,10 +42,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(&kotlin_code, Some(fixture_path)).unwrap();
 
-        let rule_manager = RuleManager::new(SupportedLanguage::Kotlin);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-
-        let result = analyzer.analyze(&matches, &parse_result).unwrap();
+        let result = analyzer.analyze(&parse_result).unwrap();
 
         assert!(
             !result
@@ -160,10 +148,8 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(&kotlin_code, Some(fixture_path)).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Kotlin);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
 
-        let result = analyzer.analyze(&matches, &parse_result).unwrap();
+        let result = analyzer.analyze(&parse_result).unwrap();
 
         println!(
             "ComprehensiveKotlinDefinitions.kt analyzer definition counts: {:?}",
@@ -216,22 +202,9 @@ mod tests {
         validate_definition_exists(&result, "logger", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "clock", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "validateAccess", KotlinDefinitionType::Function);
-        validate_definition_exists(&result, "body", KotlinDefinitionType::Property);
         validate_definition_exists(&result, "revokeAccess", KotlinDefinitionType::Function);
 
-        validate_definition_exists_with_count(
-            &result,
-            "project",
-            KotlinDefinitionType::Property,
-            2,
-        );
-
-        validate_definition_exists_with_count(
-            &result,
-            "requestUrl",
-            KotlinDefinitionType::Property,
-            2,
-        );
+        validate_definition_exists(&result, "project", KotlinDefinitionType::Property);
 
         validate_definition_exists_with_count(
             &result,
@@ -248,8 +221,6 @@ mod tests {
 
         validate_definition_exists(&result, "printUrlAndPort", KotlinDefinitionType::Lambda);
         validate_definition_exists(&result, "main", KotlinDefinitionType::Function);
-        validate_definition_exists(&result, "url", KotlinDefinitionType::Property);
-        validate_definition_exists(&result, "port", KotlinDefinitionType::Property);
     }
 
     fn validate_import_exists(

@@ -45,4 +45,8 @@ What is the Big(O) complexity of your change?
 
 /label ~"devops::ai-powered" ~"section::dev" ~"gitlab-code-parser" ~"section::data-science"
 
+<!--
+/request_review @jgdoyon1 @michaelangeloio @michaelusa @jshobrook1 @bohdanpk 
+-->
+
 /assign me

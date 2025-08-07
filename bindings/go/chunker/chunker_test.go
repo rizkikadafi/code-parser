@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestChunker(t *testing.T) {
+func TestSizeChunker(t *testing.T) {
 	const SIZE_CHUNKER_TEST_CONTENT = `This is a test content for chunking.
 We will split this content into multiple chunks of a certain size.
 We will use the simple size chunker.
@@ -70,6 +70,11 @@ If the split does not occur at a new line, the simple chunker
 	require.Equal(t, chunk3.EndByte-chunk3.StartByte, chunk3.Length)
 	require.Equal(t, len(chunk3.Content), chunk3.Length)
 
+	// Test line numbers
+	require.Equal(t, 1, chunk1.StartLine)  // First chunk starts at line 1
+	require.Equal(t, 6, chunk2.StartLine)  // Second chunk starts at line 6
+	require.Equal(t, 10, chunk3.StartLine) // Third chunk starts at line 10
+
 	chunker.Clear()
 
 	result = slices.Collect(chunker.Chunks())
@@ -82,4 +87,54 @@ If the split does not occur at a new line, the simple chunker
 
 	result = slices.Collect(chunker.Chunks())
 	require.Len(t, result, 3)
+}
+
+func TestSplitCodeChunkerForPython(t *testing.T) {
+	const PYTHON_TEST_CONTENT = `from pydantic import BaseModel
+
+__all__ = [
+    "Token",
+]
+
+
+class Token(BaseModel):
+    token: str
+    expires_at: int
+
+`
+
+	chunker, err := NewChunkerSplitCode(200)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		chunker.Close()
+	})
+
+	chunker.AddFile("typing.py", PYTHON_TEST_CONTENT)
+
+	err = chunker.ChunkFiles()
+	require.NoError(t, err)
+	result := slices.Collect(chunker.Chunks())
+
+	require.Len(t, result, 1)
+
+	chunk1 := result[0]
+
+	require.Equal(t, PYTHON_TEST_CONTENT, chunk1.Content)
+	require.Equal(t, 0, chunk1.StartByte)
+	require.Equal(t, chunk1.EndByte-chunk1.StartByte, chunk1.Length)
+	require.Equal(t, len(chunk1.Content), chunk1.Length)
+	require.Equal(t, "python", chunk1.Language)
+
+	chunker.Clear()
+
+	result = slices.Collect(chunker.Chunks())
+	require.Empty(t, result)
+
+	chunker.AddFile("typing.py", PYTHON_TEST_CONTENT)
+
+	err = chunker.ChunkFiles()
+	require.NoError(t, err)
+
+	result = slices.Collect(chunker.Chunks())
+	require.Len(t, result, 1)
 }
