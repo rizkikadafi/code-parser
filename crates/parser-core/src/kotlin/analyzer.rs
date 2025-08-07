@@ -4,8 +4,6 @@ use crate::{
         ast::{extract_ast_information, kotlin_fqn_to_string},
         types::{KotlinDefinitionType, KotlinFqn, KotlinImportType},
     },
-    parser::SupportedLanguage,
-    rules::MatchWithNodes,
 };
 
 pub type KotlinAnalyzer = Analyzer<KotlinFqn, KotlinDefinitionType, KotlinImportType>;

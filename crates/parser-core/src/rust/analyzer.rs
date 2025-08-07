@@ -1,6 +1,5 @@
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::parser::SupportedLanguage;
 use crate::rules::MatchWithNodes;
 use crate::rust::definitions::extract_definitions_from_map;
 use crate::rust::fqn::{build_fqn_and_node_indices, rust_fqn_to_string};

@@ -1,6 +1,5 @@
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::parser::SupportedLanguage;
 use crate::ruby::definitions::extract_definitions_from_map;
 use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
 use crate::ruby::types::RubyFqn;

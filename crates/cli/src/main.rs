@@ -151,7 +151,7 @@ fn analyze_file(
     match supported_language {
         SupportedLanguage::Ruby => {
             let analyzer = parser_core::ruby::analyzer::RubyAnalyzer::new();
-            match analyzer.analyze(&matches, &parse_result) {
+            match analyzer.analyze(&matches, parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -162,7 +162,7 @@ fn analyze_file(
         }
         SupportedLanguage::Python => {
             let analyzer = parser_core::python::analyzer::PythonAnalyzer::new();
-            match analyzer.analyze(&matches, &parse_result) {
+            match analyzer.analyze(&matches, parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -173,7 +173,7 @@ fn analyze_file(
         }
         SupportedLanguage::Java => {
             let analyzer = parser_core::java::analyzer::JavaAnalyzer::new();
-            match analyzer.analyze(&parse_result) {
+            match analyzer.analyze(parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -184,7 +184,7 @@ fn analyze_file(
         }
         SupportedLanguage::Kotlin => {
             let analyzer = parser_core::kotlin::analyzer::KotlinAnalyzer::new();
-            match analyzer.analyze(&parse_result) {
+            match analyzer.analyze(parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -195,7 +195,7 @@ fn analyze_file(
         }
         SupportedLanguage::CSharp => {
             let analyzer = parser_core::csharp::analyzer::CSharpAnalyzer::new();
-            match analyzer.analyze(&parse_result) {
+            match analyzer.analyze(parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -206,7 +206,7 @@ fn analyze_file(
         }
         SupportedLanguage::Rust => {
             let analyzer = parser_core::rust::analyzer::RustAnalyzer::new();
-            match analyzer.analyze(&matches, &parse_result) {
+            match analyzer.analyze(&matches, parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -217,7 +217,7 @@ fn analyze_file(
         }
         SupportedLanguage::TypeScript => {
             let analyzer = parser_core::typescript::analyzer::TypeScriptAnalyzer::new();
-            match analyzer.analyze(&parse_result) {
+            match analyzer.analyze(parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
