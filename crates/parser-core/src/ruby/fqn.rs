@@ -160,9 +160,10 @@ fn compute_fqns_and_index_iterative<'a>(
 
         // Update current scope if this node creates a new scope
         if result.creates_scope
-            && let Some(scope_part) = result.new_scope_part {
-                current_scope.push(scope_part);
-            }
+            && let Some(scope_part) = result.new_scope_part
+        {
+            current_scope.push(scope_part);
+        }
     }
 }
 
@@ -225,14 +226,15 @@ fn process_class_module_method_node<'a>(
 
     if node_kind.as_ref() == node_types::SINGLETON_METHOD
         && let Some(object_node) = node.field("object")
-            && object_node.kind() != node_types::SELF {
-                let receiver_part = create_fqn_part(
-                    RubyFqnPartType::Receiver,
-                    object_node.text().into_owned(),
-                    &object_node,
-                );
-                fqn_parts.push(receiver_part);
-            }
+        && object_node.kind() != node_types::SELF
+    {
+        let receiver_part = create_fqn_part(
+            RubyFqnPartType::Receiver,
+            object_node.text().into_owned(),
+            &object_node,
+        );
+        fqn_parts.push(receiver_part);
+    }
 
     let fqn_part = create_fqn_part(fqn_part_type, name.clone(), node);
 
@@ -594,19 +596,20 @@ fn is_lambda_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
 
 fn is_proc_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
     if node.kind() == node_types::CALL
-        && let Some(method_node) = node.field(node_types::METHOD) {
-            // Handle lowercase "proc" kernel method
-            if method_node.text() == "proc" && node.field(node_types::RECEIVER).is_none() {
-                return true;
-            }
-
-            // Handle "Proc.new" class method
-            if let Some(receiver) = node.field(node_types::RECEIVER) {
-                return receiver.kind() == node_types::CONSTANT
-                    && receiver.text() == "Proc"
-                    && method_node.text() == "new";
-            }
+        && let Some(method_node) = node.field(node_types::METHOD)
+    {
+        // Handle lowercase "proc" kernel method
+        if method_node.text() == "proc" && node.field(node_types::RECEIVER).is_none() {
+            return true;
         }
+
+        // Handle "Proc.new" class method
+        if let Some(receiver) = node.field(node_types::RECEIVER) {
+            return receiver.kind() == node_types::CONSTANT
+                && receiver.text() == "Proc"
+                && method_node.text() == "new";
+        }
+    }
     false
 }
 
@@ -614,9 +617,10 @@ fn is_lambda_block(node: &Node<StrDoc<SupportLang>>) -> bool {
     // check if this block's parent is a lambda call
     if let Some(parent) = node.parent()
         && parent.kind() == node_types::CALL
-            && let Some(method_node) = parent.field(node_types::METHOD) {
-                return method_node.text() == "lambda";
-            }
+        && let Some(method_node) = parent.field(node_types::METHOD)
+    {
+        return method_node.text() == "lambda";
+    }
     false
 }
 

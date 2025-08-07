@@ -71,9 +71,10 @@ fn capture_files(directory: &Path) -> Vec<PathBuf> {
             Ok(entry) => {
                 if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
                     && let Some(ext) = entry.path().extension().and_then(|e| e.to_str())
-                        && detect_language_from_extension(ext).is_ok() {
-                            files.push(entry.path().to_path_buf());
-                        }
+                    && detect_language_from_extension(ext).is_ok()
+                {
+                    files.push(entry.path().to_path_buf());
+                }
             }
             Err(e) => {
                 error!("Error walking directory: {}", e);

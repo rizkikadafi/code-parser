@@ -80,20 +80,19 @@ pub fn process_definition_node<'a>(
         TypeScriptDefinitionType::Method => {
             if let Some(name_node) = node.field("name")
                 && let Some(parent) = node.parent()
-                    && let Some(grandparent) = parent.parent() {
-                        // Check if we're inside a class_body -> class_declaration
-                        if parent.kind() == "class_body"
-                            && grandparent.kind() == "class_declaration"
-                        {
-                            return handle_named_definition_node(
-                                &name_node,
-                                &node,
-                                def_type,
-                                current_scope,
-                                node_fqn_map,
-                            );
-                        }
-                    }
+                && let Some(grandparent) = parent.parent()
+            {
+                // Check if we're inside a class_body -> class_declaration
+                if parent.kind() == "class_body" && grandparent.kind() == "class_declaration" {
+                    return handle_named_definition_node(
+                        &name_node,
+                        &node,
+                        def_type,
+                        current_scope,
+                        node_fqn_map,
+                    );
+                }
+            }
         }
 
         // Handle anonymous declarations with a name assignment E.g with `() => {}`

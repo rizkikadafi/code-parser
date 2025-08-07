@@ -57,39 +57,39 @@ fn process_property_declaration_node<'a>(
     if get_child_by_any_kind(&node, LAMBDA_TYPES).is_some()
         && let Some(variable_declaration) =
             get_child_by_kind(&node, node_types::VARIABLE_DECLARATION)
-            && let Some(simple_identifier) =
-                get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
-            {
-                return process_simple_node(
-                    node,
-                    simple_identifier,
-                    KotlinFqnPartType::Lambda,
-                    current_scope,
-                    definitions,
-                );
-            }
+        && let Some(simple_identifier) =
+            get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
+    {
+        return process_simple_node(
+            node,
+            simple_identifier,
+            KotlinFqnPartType::Lambda,
+            current_scope,
+            definitions,
+        );
+    }
 
     // Ignore properties inside functions, lambdas, and constructors.
     if let Some(scope) = current_scope.last()
         && (scope.node_type == KotlinFqnPartType::Function
             || scope.node_type == KotlinFqnPartType::Lambda
             || scope.node_type == KotlinFqnPartType::Constructor)
-        {
-            return None;
-        }
+    {
+        return None;
+    }
 
     if let Some(variable_declaration) = get_child_by_kind(&node, node_types::VARIABLE_DECLARATION)
         && let Some(simple_identifier) =
             get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
-        {
-            process_simple_node(
-                node,
-                simple_identifier,
-                KotlinFqnPartType::Property,
-                current_scope,
-                definitions,
-            );
-        }
+    {
+        process_simple_node(
+            node,
+            simple_identifier,
+            KotlinFqnPartType::Property,
+            current_scope,
+            definitions,
+        );
+    }
 
     None
 }
@@ -150,15 +150,16 @@ fn process_class_declaration_node<'a>(
     let mut class_type = KotlinFqnPartType::Class;
 
     if let Some(modifiers) = get_child_by_kind(&node, node_types::MODIFIERS)
-        && let Some(class_modifier) = get_child_by_kind(&modifiers, node_types::CLASS_MODIFIER) {
-            if class_modifier.text() == "data" {
-                class_type = KotlinFqnPartType::DataClass;
-            } else if class_modifier.text() == "value" {
-                class_type = KotlinFqnPartType::ValueClass;
-            } else if class_modifier.text() == "annotation" {
-                class_type = KotlinFqnPartType::AnnotationClass;
-            }
+        && let Some(class_modifier) = get_child_by_kind(&modifiers, node_types::CLASS_MODIFIER)
+    {
+        if class_modifier.text() == "data" {
+            class_type = KotlinFqnPartType::DataClass;
+        } else if class_modifier.text() == "value" {
+            class_type = KotlinFqnPartType::ValueClass;
+        } else if class_modifier.text() == "annotation" {
+            class_type = KotlinFqnPartType::AnnotationClass;
         }
+    }
 
     if get_child_by_kind(&node, node_types::ENUM_CLASS_BODY).is_some() {
         class_type = KotlinFqnPartType::Enum;
@@ -266,13 +267,13 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (KotlinDefinitions, KotlinI
 
     if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE)
         && let Some(package_name) = get_child_by_kind(&package_declaration, node_types::IDENTIFIER)
-        {
-            current_scope.push(KotlinFqnPart::new(
-                KotlinFqnPartType::Package,
-                package_name.text().to_string(),
-                node_to_range(&package_name),
-            ));
-        }
+    {
+        current_scope.push(KotlinFqnPart::new(
+            KotlinFqnPartType::Package,
+            package_name.text().to_string(),
+            node_to_range(&package_name),
+        ));
+    }
 
     // a stack of nodes to process and their known fqn parts
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = Vec::with_capacity(128);
@@ -294,9 +295,10 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (KotlinDefinitions, KotlinI
             if (node_kind == node_types::LAMBDA_LITERAL
                 || node_kind == node_types::ANONYMOUS_FUNCTION)
                 && let Some(scope) = current_scope.last()
-                    && scope.node_type != KotlinFqnPartType::Property {
-                        continue;
-                    }
+                && scope.node_type != KotlinFqnPartType::Property
+            {
+                continue;
+            }
 
             let children: Vec<_> = node.children().collect();
 
