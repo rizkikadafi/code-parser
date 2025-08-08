@@ -1,11 +1,12 @@
 use crate::typescript::types::{
-    TypeScriptAnnotatedSymbol, TypeScriptReferenceMetadata, TypeScriptSymbolType,
+    HasRange, TypeScriptAnnotatedSymbol, TypeScriptReferenceMetadata, TypeScriptSymbolType,
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpressionSymbolInfo {
     pub range: Range,
     pub name: String,
@@ -44,6 +45,7 @@ impl Default for ExpressionSymbolInfo {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Expression {
     pub range: Range,
     pub string: String,
@@ -53,6 +55,12 @@ pub struct Expression {
 impl Default for Expression {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl HasRange for Expression {
+    fn range(&self) -> Range {
+        self.range
     }
 }
 
@@ -132,9 +140,7 @@ impl Expression {
     ) {
         // For call_expression the callee is under the "function" field
         // For new_expression the callee is under the "constructor" field
-        let func_node = node
-            .field("function")
-            .or_else(|| node.field("constructor"));
+        let func_node = node.field("function").or_else(|| node.field("constructor"));
         if let Some(func_node) = func_node {
             // Check if the function contains a call_expression (chained call)
             let has_chained_call = self.contains_call_expression(&func_node);
@@ -183,7 +189,8 @@ impl Expression {
                     for child in func_node.children() {
                         match child.kind().as_ref() {
                             // Allow new_expression as a valid object for cases like: new MyClass().foo()
-                            "identifier" | "member_expression" | "this" | "super" | "new_expression" => {
+                            "identifier" | "member_expression" | "this" | "super"
+                            | "new_expression" => {
                                 object_node = Some(child);
                             }
                             "property_identifier" => {
@@ -371,9 +378,10 @@ impl Expression {
         if let Some(parent) = node.parent() {
             // For chained calls, the structure is: call_expression -> member_expression -> call_expression
             if parent.kind() == "member_expression"
-                && let Some(grandparent) = parent.parent() {
-                    return grandparent.kind() == "call_expression";
-                }
+                && let Some(grandparent) = parent.parent()
+            {
+                return grandparent.kind() == "call_expression";
+            }
         }
         false
     }
@@ -387,10 +395,6 @@ impl Expression {
             false
         }
     }
-}
-
-fn fold_expressions(expressions: &Vec<Expression>) -> Vec<Expression> {
-    vec![]
 }
 
 #[cfg(test)]

@@ -1,11 +1,11 @@
 use crate::typescript::ast::typescript_fqn_to_string;
 use crate::typescript::references::expression::Expression;
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
+use crate::typescript::references::utils::fold_expressions;
 use crate::typescript::types::TypeScriptSymbol;
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptReferenceInfo,
-    TypeScriptReferenceTarget, TypeScriptSymbolType,
-    TypeScriptTargetResolution,
+    TypeScriptReferenceTarget, TypeScriptSymbolType, TypeScriptTargetResolution,
 };
 use crate::utils::Range;
 
@@ -73,9 +73,7 @@ pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptRefe
         }
     }
 
-    for e in expressions {
-        println!("Expression: {:?}", e.string);
-    }
+    let folded_expressions = fold_expressions::<Expression>(&expressions);
 
     references
 }
@@ -225,11 +223,12 @@ fn basic_resolve(
 ) -> Option<TypeScriptSymbol> {
     let name = &reference.name;
     if let Some(symbols) = symbol_table.get(name)
-        && symbols.len() == 1 {
-            // println!("Found exact match for name: {:?}", name);
-            return Some(symbols[0].clone());
-        }
-        // println!("Multiple symbols found for name: {:?}, symbols: {:?}", name, symbols);
+        && symbols.len() == 1
+    {
+        // println!("Found exact match for name: {:?}", name);
+        return Some(symbols[0].clone());
+    }
+    // println!("Multiple symbols found for name: {:?}, symbols: {:?}", name, symbols);
     None
 }
 

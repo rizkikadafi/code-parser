@@ -1,0 +1,114 @@
+use crate::typescript::references::expression::Expression;
+use crate::typescript::references::lookup::ByteRangeSpatialIndex;
+use crate::typescript::types::HasRange;
+
+pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
+    expressions: &Vec<Expression>,
+) -> Vec<Expression> {
+    let spatial_index =
+        ByteRangeSpatialIndex::new(expressions.iter().map(|e| (e.range, e.clone())).collect());
+
+    // Find all expressions that are not contained within any other expression
+    let mut top_level_expressions = vec![];
+    for e in expressions {
+        let (start_byte, end_byte) = (e.range.byte_offset.0, e.range.byte_offset.1);
+        let containing = spatial_index.find_containing(start_byte as u64, end_byte as u64);
+        if containing.is_none() {
+            top_level_expressions.push(e.clone());
+        }
+    }
+
+    // For each top-level expression, find all contained expressions and merge their symbols
+    let mut folded_expressions = vec![];
+    for top_expr in top_level_expressions {
+        let mut folded_expr = top_expr.clone();
+        let (start_byte, end_byte) = (top_expr.range.byte_offset.0, top_expr.range.byte_offset.1);
+        let contained = spatial_index.find_contained(start_byte as u64, end_byte as u64);
+        
+        // Collect all symbols from contained expressions (including the top-level one)
+        let mut all_symbols = vec![];
+        all_symbols.extend(top_expr.symbols.clone());
+        
+        // Add symbols from all contained expressions
+        for contained_expr in contained {
+            if contained_expr.range != top_expr.range {
+                all_symbols.extend(contained_expr.symbols.clone());
+            }
+        }
+
+        all_symbols.sort_by_key(|s| s.range.byte_offset);
+        folded_expr.symbols = all_symbols;
+        folded_expressions.push(folded_expr);
+    }
+    
+    folded_expressions
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+    use ast_grep_core::{AstGrep, tree_sitter::StrDoc};
+    use ast_grep_language::SupportLang;
+
+    pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<Expression> {
+        let mut expressions = vec![];
+        let mut stack = vec![ast.root()];
+
+        while let Some(node) = stack.pop() {
+            let expression = Expression::from_node(&node);
+            if expression.valid() {
+                expressions.push(expression);
+            }
+            // Add children to stack in reverse order for left-to-right traversal
+            let children: Vec<_> = node.children().collect();
+            for child in children.into_iter().rev() {
+                stack.push(child);
+            }
+        }
+        expressions
+    }
+
+    fn get_expressions(code: &str) -> Vec<Expression> {
+        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
+        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
+        traverse_ast(&parse_result.ast)
+    }
+
+    fn print_expressions(expressions: &Vec<Expression>) {
+        for expression in expressions {
+            println!("Expression: {:?}", expression.string);
+            println!(
+                "Expression range: [sl={}, sc={}, el={}, ec={}]",
+                expression.range.start.line,
+                expression.range.start.column,
+                expression.range.end.line,
+                expression.range.end.column
+            );
+            for symbol in &expression.symbols {
+                println!(
+                    "Symbol type: {:?}, name: {:?}, range[{:?}], metadata: {:?}",
+                    symbol.symbol_type, symbol.name, symbol.range, symbol.metadata
+                );
+            }
+            println!("--------------------------------");
+        }
+    }
+
+    #[test]
+    fn test_fold_expressions() {
+        let code: &'static str = r#"
+          this.processNotification(notification)
+                    .then(() => this.emit('notification:success', notification))
+                    .catch(error => this.emit('notification:failed', notification, error.message));
+        "#;
+        let expressions = get_expressions(code);
+        println!("Original expressions:");
+        print_expressions(&expressions);
+        println!("--------------------------------");
+        println!("Folded expressions:");
+        let folded_expressions = fold_expressions::<Expression>(&expressions);
+        print_expressions(&folded_expressions);
+    }
+}
