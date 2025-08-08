@@ -1,11 +1,11 @@
 use crate::typescript::ast::typescript_fqn_to_string;
-use crate::typescript::references::expression::Expression;
+use crate::typescript::references::types::TypeScriptExpression;
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
 use crate::typescript::references::utils::{expression_index, fold_expressions};
-use crate::typescript::types::TypeScriptSymbol;
-use crate::typescript::types::{
-    TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptReferenceInfo,
-    TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbolType, TypeScriptTargetResolution,
+use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo};
+use crate::typescript::references::types::{
+    TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbol, TypeScriptSymbolType,
+    TypeScriptTargetResolution, TypeScriptReferenceInfo
 };
 use crate::utils::Range;
 
@@ -25,7 +25,7 @@ pub fn iter_ast(ast: &AstGrep<StrDoc<SupportLang>>, mut f: impl FnMut(&Node<StrD
     }
 }
 
-pub fn find_references(expression: &Expression) -> Vec<TypeScriptReferenceInfo> {
+pub fn find_references(expression: &TypeScriptExpression) -> Vec<TypeScriptReferenceInfo> {
     let mut references = vec![];
 
     // TODO: Do we really need this mapping??
@@ -51,7 +51,6 @@ pub fn find_references(expression: &Expression) -> Vec<TypeScriptReferenceInfo> 
             symbol.metadata.clone(),
         ));
     }
-    println!("--------------------------------");
 
     references
 }
@@ -85,12 +84,12 @@ pub fn resolve_references<'a>(
     // Find all expressions in the AST first
     let mut expressions = vec![];
     iter_ast(ast, |node| {
-        let expression = Expression::from_node(&node);
+        let expression = TypeScriptExpression::from_node(&node);
         if expression.valid() {
             expressions.push(expression);
         }
     });
-    let expressions = fold_expressions::<Expression>(&expressions);
+    let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
 
     // Get all references from all expressions
     let mut all_references = vec![];
@@ -101,12 +100,13 @@ pub fn resolve_references<'a>(
             all_references.push(r);
         }
     }
+
     let expression_index = expression_index(&expressions);
     let symbol_table = build_symbol_table(&symbols);
     let _spatial_index = ByteRangeSpatialIndex::new(symbols);
     let mut unresolved_references = vec![];
     let mut resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
-    let partially_resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
+    let mut partially_resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
 
     // Basic resolution phase
     while let Some(r) = all_references.pop() {
@@ -135,14 +135,25 @@ pub fn resolve_references<'a>(
                             r.metadata,
                         ));
                     } else {
-                        let mut targets = symbol_table.get(&r.name).unwrap();
-                        // partially_resolved_references.push(TypeScriptReferenceInfo::new(
-                        //     r.name.clone(),
-                        //     r.range,
-                        //     TypeScriptReferenceTarget::Ambiguous(targets.clone()),
-                        //     r.reference_type,
-                        //     r.metadata,
-                        // ));
+                        let targets = symbol_table.get(&r.name).unwrap();
+                        let (start_byte, end_byte) = (r.range.byte_offset.0 as u64, r.range.byte_offset.1 as u64);
+                        let containing_expression = expression_index.find_containing(start_byte, end_byte);
+                        if let Some(expression) = containing_expression {
+                            partially_resolved_references.push(TypeScriptReferenceInfo::new(
+                                r.name.clone(),
+                                r.range,
+                                TypeScriptReferenceTarget::Ambiguous(targets.iter().filter_map(|s| {
+                                    match s {
+                                        TypeScriptSymbol::Reference(_) => {
+                                            Some(TypeScriptTargetResolution::PartialResolution(expression.clone()))
+                                        }
+                                        _ => None,
+                                    }
+                                }).collect()),
+                                r.reference_type,
+                                r.metadata,
+                            ));
+                        }
                     }
                 }
                 TypeScriptSymbol::Import(imp) => {
@@ -258,19 +269,19 @@ mod tests {
         println!("--------------------------------");
         for r in &references.unresolved {
             println!(
-                "Unresolved reference: NAME({:?})[{}, {}]",
+                "Unresolved reference: NAME({:?})[sl={}, el={}]",
                 r.name, r.range.start.line, r.range.end.line
             );
         }
         for r in &references.partially_resolved {
             println!(
-                "Partially resolved reference: NAME({:?})[{}, {}]",
+                "Partially resolved reference: NAME({:?})[sl={}, el={}]",
                 r.name, r.range.start.line, r.range.end.line
             );
         }
         for r in &references.resolved {
             println!(
-                "Resolved reference: NAME({:?})[{}, {}]",
+                "Resolved reference: NAME({:?})[sl={}, el={}]",
                 r.name, r.range.start.line, r.range.end.line
             );
         }

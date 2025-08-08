@@ -1,78 +1,13 @@
-use crate::typescript::types::{
-    HasRange, TypeScriptAnnotatedSymbol, TypeScriptReferenceMetadata, TypeScriptSymbolType,
+use crate::typescript::references::types::{
+    ExpressionModifiers, ExpressionSymbolInfo, TypeScriptAnnotatedSymbol,
+    TypeScriptExpression, TypeScriptReferenceMetadata, TypeScriptSymbolType,
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExpressionSymbolInfo {
-    pub range: Range,
-    pub name: String,
-    pub symbol_type: TypeScriptSymbolType,
-    pub metadata: Option<TypeScriptReferenceMetadata>,
-}
-
-#[derive(Default, Clone, Copy)]
-pub struct ExpressionModifiers {
-    pub is_await: bool,
-    pub is_super: bool,
-    pub is_this: bool,
-}
-
-impl ExpressionSymbolInfo {
-    pub fn new() -> Self {
-        Self {
-            range: Range::empty(),
-            name: String::new(),
-            symbol_type: TypeScriptSymbolType::Unknown,
-            metadata: None,
-        }
-    }
-
-    pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
-        let mut info = Self::new();
-        info.range = node_to_range(node);
-        info.name = node.text().to_string();
-        info
-    }
-}
-
-impl Default for ExpressionSymbolInfo {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Expression {
-    pub range: Range,
-    pub string: String,
-    pub symbols: Vec<ExpressionSymbolInfo>,
-}
-
-impl Default for Expression {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl HasRange for Expression {
-    fn range(&self) -> Range {
-        self.range
-    }
-}
-
-impl Expression {
-    pub fn new() -> Self {
-        Self {
-            range: Range::empty(),
-            string: String::new(),
-            symbols: vec![],
-        }
-    }
-
+impl TypeScriptExpression {
     pub fn valid(&self) -> bool {
         self.range.byte_offset.0 != 0 && self.range.byte_offset.1 != 0
     }
@@ -403,12 +338,12 @@ mod tests {
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use ast_grep_core::AstGrep;
 
-    pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<Expression> {
+    pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptExpression> {
         let mut expressions = vec![];
         let mut stack = vec![ast.root()];
 
         while let Some(node) = stack.pop() {
-            let expression = Expression::from_node(&node);
+            let expression = TypeScriptExpression::from_node(&node);
             if expression.valid() {
                 expressions.push(expression);
             }
@@ -421,7 +356,7 @@ mod tests {
         expressions
     }
 
-    fn get_expressions(code: &str) -> Vec<Expression> {
+    fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         traverse_ast(&parse_result.ast)

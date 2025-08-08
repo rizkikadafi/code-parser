@@ -1,13 +1,8 @@
 use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
-use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptFqnPart, TypeScriptImportedSymbolInfo};
+use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo};
 use crate::imports::ImportIdentifier;
 use crate::utils::Range;
 use crate::typescript::types::HasRange;
-
-use ast_grep_core::Node;
-use ast_grep_core::tree_sitter::StrDoc;
-use ast_grep_language::SupportLang;
-use smallvec::SmallVec;
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -191,6 +186,12 @@ pub enum TypeScriptSymbol {
     Reference(TypeScriptReferenceInfo),
 }
 
+impl HasRange for TypeScriptSymbol {
+    fn range(&self) -> Range {
+        self.range()
+    }
+}
+
 impl TypeScriptSymbol {
     pub fn name(&self) -> Option<String> {
         match self {
@@ -225,25 +226,3 @@ impl TypeScriptSymbol {
         }
     }
 }
-/// TypeScript node kinds for import-related constructs
-pub mod ts_import_node_types {
-    pub const IMPORT_STATEMENT: &str = "import_statement";
-    pub const IMPORT_CLAUSE: &str = "import_clause";
-    pub const IMPORT_SPECIFIER: &str = "import_specifier";
-    pub const NAMESPACE_IMPORT: &str = "namespace_import";
-    pub const NAMED_IMPORTS: &str = "named_imports";
-    pub const IMPORT_REQUIRE_CLAUSE: &str = "import_require_clause";
-    pub const VARIABLE_DECLARATOR: &str = "variable_declarator";
-    pub const CALL_EXPRESSION: &str = "call_expression";
-    pub const OBJECT_PATTERN: &str = "object_pattern";
-    pub const PAIR_PATTERN: &str = "pair_pattern";
-    pub const SHORTHAND_PROPERTY_IDENTIFIER_PATTERN: &str = "shorthand_property_identifier_pattern";
-    pub const AWAIT_EXPRESSION: &str = "await_expression";
-    pub const IDENTIFIER: &str = "identifier";
-    pub const STRING: &str = "string";
-    pub const ASSIGNMENT_EXPRESSION: &str = "assignment_expression";
-}
-
-pub type TypeScriptScopeStack = SmallVec<[TypeScriptFqnPart; 8]>;
-pub type TypeScriptImportedSymbolInfoVec = SmallVec<[TypeScriptImportedSymbolInfo; 8]>;
-

@@ -1,10 +1,10 @@
-use crate::typescript::references::expression::Expression;
+use crate::typescript::references::types::TypeScriptExpression;
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
 use crate::typescript::types::HasRange;
 
 pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
-    expressions: &Vec<Expression>,
-) -> Vec<Expression> {
+    expressions: &Vec<TypeScriptExpression>,
+) -> Vec<TypeScriptExpression> {
     let spatial_index = expression_index(expressions);
 
     // Find all expressions that are not contained within any other expression
@@ -43,7 +43,7 @@ pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
     folded_expressions
 }
 
-pub fn expression_index(expressions: &Vec<Expression>) -> ByteRangeSpatialIndex<Expression> {
+pub fn expression_index(expressions: &Vec<TypeScriptExpression>) -> ByteRangeSpatialIndex<TypeScriptExpression> {
     ByteRangeSpatialIndex::new(expressions.iter().map(|e| (e.range, e.clone())).collect())
 }
 
@@ -54,12 +54,12 @@ mod tests {
     use ast_grep_core::{AstGrep, tree_sitter::StrDoc};
     use ast_grep_language::SupportLang;
 
-    pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<Expression> {
+    pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptExpression> {
         let mut expressions = vec![];
         let mut stack = vec![ast.root()];
 
         while let Some(node) = stack.pop() {
-            let expression = Expression::from_node(&node);
+            let expression = TypeScriptExpression::from_node(&node);
             if expression.valid() {
                 expressions.push(expression);
             }
@@ -72,13 +72,13 @@ mod tests {
         expressions
     }
 
-    fn get_expressions(code: &str) -> Vec<Expression> {
+    fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         traverse_ast(&parse_result.ast)
     }
 
-    fn print_expressions(expressions: &Vec<Expression>) {
+    fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
         for expression in expressions {
             println!("Expression: {:?}", expression.string);
             println!(
@@ -110,7 +110,7 @@ mod tests {
         print_expressions(&expressions);
         println!("--------------------------------");
         println!("Folded expressions:");
-        let folded_expressions = fold_expressions::<Expression>(&expressions);
+        let folded_expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         print_expressions(&folded_expressions);
     }
 }
