@@ -35,8 +35,8 @@ impl<T: HasRange + Clone + Eq + Send + Sync> ByteRangeSpatialIndex<T> {
                 // 3. The item ends after or at the given end
                 !(item_range.byte_offset.0 == start as usize
                     && item_range.byte_offset.1 == end as usize)
-                && item_range.byte_offset.0 <= start as usize
-                && item_range.byte_offset.1 >= end as usize
+                    && item_range.byte_offset.0 <= start as usize
+                    && item_range.byte_offset.1 >= end as usize
             })
     }
 

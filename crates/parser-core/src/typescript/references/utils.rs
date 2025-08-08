@@ -24,11 +24,11 @@ pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
         let mut folded_expr = top_expr.clone();
         let (start_byte, end_byte) = (top_expr.range.byte_offset.0, top_expr.range.byte_offset.1);
         let contained = spatial_index.find_contained(start_byte as u64, end_byte as u64);
-        
+
         // Collect all symbols from contained expressions (including the top-level one)
         let mut all_symbols = vec![];
         all_symbols.extend(top_expr.symbols.clone());
-        
+
         // Add symbols from all contained expressions
         for contained_expr in contained {
             if contained_expr.range != top_expr.range {
@@ -40,10 +40,9 @@ pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
         folded_expr.symbols = all_symbols;
         folded_expressions.push(folded_expr);
     }
-    
+
     folded_expressions
 }
-
 
 #[cfg(test)]
 mod tests {
