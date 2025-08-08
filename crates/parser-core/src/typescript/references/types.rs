@@ -39,6 +39,10 @@ pub enum TypeScriptSymbolType {
     Namespace,
     /// Argument: `func(arg)`
     Argument,
+    /// Assignment target: `variable` in `variable = value`
+    AssignmentTarget,
+    /// Assignment source: `value` in `variable = value`
+    AssignmentSource,
     /// Definition: `class MyClass`
     Definition,
     /// Import: `import { MyClass } from 'my-module'`
@@ -82,6 +86,13 @@ pub enum TypeScriptReferenceMetadata {
     Type {
         /// Whether this is a type-only reference
         is_type_only: bool,
+    },
+    /// Assignment metadata
+    Assignment {
+        /// The assignment operator (=, +=, -=, etc.)
+        operator: String,
+        /// Whether this assignment is destructured
+        is_destructured: bool,
     },
     /// No additional metadata
     None,

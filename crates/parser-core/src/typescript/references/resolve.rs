@@ -25,6 +25,17 @@ pub fn iter_ast(ast: &AstGrep<StrDoc<SupportLang>>, mut f: impl FnMut(&Node<StrD
     }
 }
 
+// pub fn find_assignments(ast: &AstGrep<StrDoc<SupportLang>>) -> V{
+//     let mut assignments = vec![];
+//     iter_ast(ast, |node| {
+//         let assignment = TypeScriptAssignment::from_node(&node);
+//         if assignment.valid() {
+//             assignments.push(assignment);
+//         }
+//     });
+//     assignments
+// }
+
 pub fn find_references(expression: &TypeScriptExpression) -> Vec<TypeScriptReferenceInfo> {
     let mut references = vec![];
 
@@ -91,19 +102,19 @@ pub fn resolve_references<'a>(
     });
     let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
 
-    // Get all references from all expressions
+    // // Get all references from all expressions
     let mut all_references = vec![];
-    for expression in &expressions {
-        let references = find_references(expression);
-        for r in references {
-            symbols.push((r.range, TypeScriptSymbol::Reference(r.clone())));
-            all_references.push(r);
-        }
-    }
+    // for expression in &expressions {
+    //     let references = find_references(expression);
+    //     for r in references {
+    //         symbols.push((r.range, TypeScriptSymbol::Reference(r.clone())));
+    //         all_references.push(r);
+    //     }
+    // }
 
-    let expression_index = expression_index(&expressions);
+    let expression_scope_index = expression_index(&expressions);
     let symbol_table = build_symbol_table(&symbols);
-    let _spatial_index = ByteRangeSpatialIndex::new(symbols);
+    let symbol_scope_index = ByteRangeSpatialIndex::new(symbols);
     let mut unresolved_references = vec![];
     let mut resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
     let mut partially_resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
@@ -137,7 +148,7 @@ pub fn resolve_references<'a>(
                     } else {
                         let targets = symbol_table.get(&r.name).unwrap();
                         let (start_byte, end_byte) = (r.range.byte_offset.0 as u64, r.range.byte_offset.1 as u64);
-                        let containing_expression = expression_index.find_containing(start_byte, end_byte);
+                        let containing_expression = expression_scope_index.find_containing(start_byte, end_byte);
                         if let Some(expression) = containing_expression {
                             partially_resolved_references.push(TypeScriptReferenceInfo::new(
                                 r.name.clone(),
@@ -180,10 +191,18 @@ pub fn resolve_references<'a>(
                         ));
                     } else {
                         let mut targets = symbol_table.get(&r.name).unwrap();
+                        unresolved_references.push(r.clone());
                         // partially_resolved_references.push(TypeScriptReferenceInfo::new(
                         //     r.name.clone(),
                         //     r.range,
-                        //     TypeScriptReferenceTarget::Ambiguous(targets.clone()),
+                        //     TypeScriptReferenceTarget::Ambiguous(targets.iter().filter_map(|s| {
+                        //         match s {
+                        //             TypeScriptSymbol::Import(_) => {
+                        //                 Some(TypeScriptTargetResolution::ImportedSymbol(s.clone()))
+                        //             }
+                        //             _ => None,
+                        //         }
+                        //     }).collect()),
                         //     r.reference_type,
                         //     r.metadata,
                         // ));
@@ -202,23 +221,15 @@ pub fn resolve_references<'a>(
         }
     }
 
-    // For all partially resolved or ambiguous references, we need to resolve them
-
-    // // After building the spatial index, now we have an implicit scope tree
-    // for r in &references {
-    //     let (start, end) = (r.range.byte_offset.0 as u64, r.range.byte_offset.1 as u64);
-    //     if let Some(target) = spatial_index.find_containing(start, end) {
-    //         println!("Reference in local scope: {:?}", target);
-    //         // get entirely of local scope
-    //         let local_scope = spatial_index.find_contained(start, end);
-    //         for s in local_scope {
-    //             println!("Local scope symbol: {:?}", s);
-    //         }
-    //     } else {
-    //         println!("Reference in GLOBAL scope: {:?}", r.name);
-    //     }
+    // for r in &unresolved_references {
+    //     try_resolve_reference_with_scope(&expression_scope_index, &symbol_scope_index, r);
     //     println!("--------------------------------");
     // }
+
+    for e in &expressions {
+        try_resolve_reference_with_expression(e, &symbol_scope_index);
+        println!("--------------------------------");
+    }
 
     References {
         unresolved: unresolved_references,
@@ -258,6 +269,41 @@ fn basic_resolve(
     }
 }
 
+fn try_resolve_reference_with_scope(
+    expression_index: &ByteRangeSpatialIndex<TypeScriptExpression>,
+    symbol_scope_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+    reference: &TypeScriptReferenceInfo,
+) {
+    println!("Trying to resolve reference with scope: {:?}[sl={}, el={}]", reference.name, reference.range.start.line, reference.range.end.line);
+    let (start_byte, end_byte) = (reference.range.byte_offset.0 as u64, reference.range.byte_offset.1 as u64);
+    let containing_expression = expression_index.find_containing(start_byte, end_byte);
+    if let Some(expression) = containing_expression {
+        let (expr_start_byte, expr_end_byte) = (expression.range.byte_offset.0 as u64, expression.range.byte_offset.1 as u64);
+        println!("Containing expression: {:?}", expression.string);
+        // TODO: If no containing scope found for a reference, we might want to use the scope of the containing expression
+        let containing_scope = symbol_scope_index.find_containing(start_byte, end_byte);
+        if let Some(scope) = containing_scope {
+            println!("Found containing scope: {:?}", scope);
+        } else {
+            println!("No containing scope found");
+        }
+    }
+}
+
+fn try_resolve_reference_with_expression(
+    expression: &TypeScriptExpression,
+    symbol_scope_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+) {
+    let (expr_start_byte, expr_end_byte) = (expression.range.byte_offset.0 as u64, expression.range.byte_offset.1 as u64);
+    let containing_scope = symbol_scope_index.find_containing(expr_start_byte, expr_end_byte);
+    println!("Expression: {:?}", expression.string);
+    if let Some(scope) = containing_scope {
+        println!("Found containing scope: {:?}", scope);
+    } else {
+        println!("No containing scope found");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,20 +315,20 @@ mod tests {
         println!("--------------------------------");
         for r in &references.unresolved {
             println!(
-                "Unresolved reference: NAME({:?})[sl={}, el={}]",
-                r.name, r.range.start.line, r.range.end.line
+                "Unresolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
+                r.name, r.range.start.line, r.range.end.line, r.reference_type
             );
         }
         for r in &references.partially_resolved {
             println!(
-                "Partially resolved reference: NAME({:?})[sl={}, el={}]",
-                r.name, r.range.start.line, r.range.end.line
+                "Partially resolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
+                r.name, r.range.start.line, r.range.end.line, r.reference_type
             );
         }
         for r in &references.resolved {
             println!(
-                "Resolved reference: NAME({:?})[sl={}, el={}]",
-                r.name, r.range.start.line, r.range.end.line
+                "Resolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
+                r.name, r.range.start.line, r.range.end.line, r.reference_type
             );
         }
     }
