@@ -18,3 +18,12 @@ pub(in crate::kotlin) fn get_child_by_any_kind<'a>(
     node.children()
         .find(|child| node_kinds.contains(&child.kind().as_ref()))
 }
+
+pub(in crate::kotlin) fn get_children_by_kind<'a>(
+    node: &AstNode<'a>,
+    node_kind: &str,
+) -> Vec<AstNode<'a>> {
+    node.children()
+        .filter(|child| child.kind().as_ref() == node_kind)
+        .collect()
+}

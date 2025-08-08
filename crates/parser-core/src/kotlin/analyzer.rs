@@ -1,8 +1,8 @@
 use crate::{
     AnalysisResult, Analyzer, ParseResult, Result,
     kotlin::{
-        ast::{extract_ast_information, kotlin_fqn_to_string},
-        types::{KotlinDefinitionType, KotlinFqn, KotlinImportType},
+        ast::{kotlin_fqn_to_string, parse_ast_information},
+        types::{AstParseResult, KotlinDefinitionType, KotlinFqn, KotlinImportType},
     },
 };
 
@@ -11,7 +11,11 @@ pub type KotlinAnalyzerResult = AnalysisResult<KotlinFqn, KotlinDefinitionType, 
 
 impl KotlinAnalyzer {
     pub fn analyze(&self, parser_result: &ParseResult) -> Result<KotlinAnalyzerResult> {
-        let (definitions, imports) = extract_ast_information(&parser_result.ast);
+        let AstParseResult {
+            definitions,
+            imports,
+            ..
+        } = parse_ast_information(&parser_result.ast);
 
         Ok(KotlinAnalyzerResult::new(definitions, imports))
     }
