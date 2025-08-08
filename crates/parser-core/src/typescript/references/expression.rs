@@ -130,7 +130,11 @@ impl Expression {
         modifiers: ExpressionModifiers,
         is_first_call: bool,
     ) {
-        let func_node = node.field("function");
+        // For call_expression the callee is under the "function" field
+        // For new_expression the callee is under the "constructor" field
+        let func_node = node
+            .field("function")
+            .or_else(|| node.field("constructor"));
         if let Some(func_node) = func_node {
             // Check if the function contains a call_expression (chained call)
             let has_chained_call = self.contains_call_expression(&func_node);
@@ -170,7 +174,7 @@ impl Expression {
                     });
                 }
             } else {
-                // This is a member expression without chained calls
+                // Member expression without chained calls
                 if func_node.kind() == "member_expression" {
                     // Extract object and property from member expression
                     let mut object_node = None;
@@ -178,7 +182,8 @@ impl Expression {
 
                     for child in func_node.children() {
                         match child.kind().as_ref() {
-                            "identifier" | "member_expression" | "this" | "super" => {
+                            // Allow new_expression as a valid object for cases like: new MyClass().foo()
+                            "identifier" | "member_expression" | "this" | "super" | "new_expression" => {
                                 object_node = Some(child);
                             }
                             "property_identifier" => {
@@ -188,28 +193,68 @@ impl Expression {
                         }
                     }
 
-                    // Add the object as MethodCallSource
-                    if let Some(object) = object_node {
-                        results.push(ExpressionSymbolInfo {
-                            range: node_to_range(&object),
-                            name: object.text().to_string(),
-                            symbol_type: TypeScriptSymbolType::MethodCallSource,
-                            metadata: Some(TypeScriptReferenceMetadata::Call {
-                                is_async: modifiers.is_await && is_first_call,
-                                is_super: modifiers.is_super,
-                                is_this: modifiers.is_this,
-                                args: vec![],
-                            }),
-                        });
-                    }
+                    // If this node is a call_expression, treat as a regular method call with a source
+                    if node.kind() == "call_expression" {
+                        // Add the object as MethodCallSource
+                        if let Some(object) = object_node {
+                            results.push(ExpressionSymbolInfo {
+                                range: node_to_range(&object),
+                                name: object.text().to_string(),
+                                symbol_type: TypeScriptSymbolType::MethodCallSource,
+                                metadata: Some(TypeScriptReferenceMetadata::Call {
+                                    is_async: modifiers.is_await && is_first_call,
+                                    is_super: modifiers.is_super,
+                                    is_this: modifiers.is_this,
+                                    args: vec![],
+                                }),
+                            });
+                        }
 
-                    // Add the property as MethodCall
-                    if let Some(property) = property_node {
+                        // Add the property as MethodCall
+                        if let Some(property) = property_node {
+                            let args = self.extract_call_arguments(node);
+                            results.push(ExpressionSymbolInfo {
+                                range: node_to_range(&property),
+                                name: property.text().to_string(),
+                                symbol_type: TypeScriptSymbolType::MethodCall,
+                                metadata: Some(TypeScriptReferenceMetadata::Call {
+                                    is_async: modifiers.is_await && is_first_call,
+                                    is_super: modifiers.is_super,
+                                    is_this: modifiers.is_this,
+                                    args,
+                                }),
+                            });
+                        }
+                    } else if node.kind() == "new_expression" {
+                        // For constructor calls like: new Namespace.MyClass()
+                        if let Some(property) = property_node {
+                            let args = self.extract_call_arguments(node);
+                            results.push(ExpressionSymbolInfo {
+                                range: node_to_range(&property),
+                                name: property.text().to_string(),
+                                symbol_type: TypeScriptSymbolType::ConstructorCall,
+                                metadata: Some(TypeScriptReferenceMetadata::Constructor { args }),
+                            });
+                        } else {
+                            // Fallback to entire callee text if property not found
+                            let args = self.extract_call_arguments(node);
+                            results.push(ExpressionSymbolInfo {
+                                range: node_to_range(&func_node),
+                                name: func_node.text().to_string(),
+                                symbol_type: TypeScriptSymbolType::ConstructorCall,
+                                metadata: Some(TypeScriptReferenceMetadata::Constructor { args }),
+                            });
+                        }
+                    }
+                } else {
+                    // Non-member callee
+                    if node.kind() == "call_expression" {
+                        // Simple function call (identifier)
                         let args = self.extract_call_arguments(node);
                         results.push(ExpressionSymbolInfo {
-                            range: node_to_range(&property),
-                            name: property.text().to_string(),
-                            symbol_type: TypeScriptSymbolType::MethodCall,
+                            range: node_to_range(&func_node),
+                            name: func_node.text().to_string(),
+                            symbol_type: TypeScriptSymbolType::Call,
                             metadata: Some(TypeScriptReferenceMetadata::Call {
                                 is_async: modifiers.is_await && is_first_call,
                                 is_super: modifiers.is_super,
@@ -217,21 +262,16 @@ impl Expression {
                                 args,
                             }),
                         });
+                    } else if node.kind() == "new_expression" {
+                        // Simple constructor call: new Identifier()
+                        let args = self.extract_call_arguments(node);
+                        results.push(ExpressionSymbolInfo {
+                            range: node_to_range(&func_node),
+                            name: func_node.text().to_string(),
+                            symbol_type: TypeScriptSymbolType::ConstructorCall,
+                            metadata: Some(TypeScriptReferenceMetadata::Constructor { args }),
+                        });
                     }
-                } else {
-                    // This is a simple function call (identifier), process normally
-                    let args = self.extract_call_arguments(node);
-                    results.push(ExpressionSymbolInfo {
-                        range: node_to_range(&func_node),
-                        name: func_node.text().to_string(),
-                        symbol_type: TypeScriptSymbolType::Call,
-                        metadata: Some(TypeScriptReferenceMetadata::Call {
-                            is_async: modifiers.is_await && is_first_call,
-                            is_super: modifiers.is_super,
-                            is_this: modifiers.is_this,
-                            args,
-                        }),
-                    });
                 }
             }
         }
@@ -347,6 +387,10 @@ impl Expression {
             false
         }
     }
+}
+
+fn fold_expressions(expressions: &Vec<Expression>) -> Vec<Expression> {
+    vec![]
 }
 
 #[cfg(test)]

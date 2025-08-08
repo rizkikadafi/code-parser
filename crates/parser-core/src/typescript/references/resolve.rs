@@ -20,8 +20,6 @@ pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptRefe
     let mut stack = vec![ast.root()];
 
     while let Some(node) = stack.pop() {
-        let node_kind = node.kind();
-        println!("Node kind: {:?}", node_kind);
         let expression = Expression::from_node(&node);
         if expression.valid() {
             expressions.push(expression);
