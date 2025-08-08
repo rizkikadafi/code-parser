@@ -5,75 +5,59 @@ use crate::typescript::references::utils::fold_expressions;
 use crate::typescript::types::TypeScriptSymbol;
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptReferenceInfo,
-    TypeScriptReferenceTarget, TypeScriptSymbolType, TypeScriptTargetResolution,
+    TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbolType, TypeScriptTargetResolution,
 };
 use crate::utils::Range;
 
-use ast_grep_core::AstGrep;
+use ast_grep_core::{AstGrep, Node};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 
-pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptReferenceInfo> {
-    let references = vec![];
-    let mut expressions = vec![];
+pub fn iter_ast(ast: &AstGrep<StrDoc<SupportLang>>, mut f: impl FnMut(&Node<StrDoc<SupportLang>>)) {
     let mut stack = vec![ast.root()];
-
     while let Some(node) = stack.pop() {
-        let expression = Expression::from_node(&node);
-        if expression.valid() {
-            expressions.push(expression);
-            // references.extend(expression.symbols.iter().map(|s| {
-            //     TypeScriptReferenceInfo::new(
-            //         s.name.clone(),
-            //         s.range,
-            //         TypeScriptReferenceTarget::Unresolved(),
-            //         TypeScriptReferenceType::FunctionCall,
-            //         s.metadata.clone(),
-            //     )
-            // }));
-        }
-
-        // // Process current node
-        // match node_kind.as_ref() {
-        //     "call_expression" => {
-        //         // Skip require/import calls - these are handled by import processing
-        //         if !is_require_or_import_call(&node) {
-        //             if let Some(function_name) = extract_function_name(&node) {
-        //                 let range = node_to_range(&node);
-        //                 references.push(TypeScriptReferenceInfo::new(
-        //                     function_name,
-        //                     range,
-        //                     TypeScriptReferenceTarget::Unresolved(),
-        //                     TypeScriptReferenceType::FunctionCall,
-        //                     None,
-        //                 ));
-        //             }
-        //         }
-        //     }
-        //     "new_expression" => {
-        //         if let Some(constructor_name) = extract_constructor_name(&node) {
-        //             let range = node_to_range(&node);
-        //             references.push(TypeScriptReferenceInfo::new(
-        //                 constructor_name,
-        //                 range,
-        //                 TypeScriptReferenceTarget::Unresolved(),
-        //                 TypeScriptReferenceType::ConstructorCall,
-        //                 None,
-        //             ));
-        //         }
-        //     }
-        //     _ => {}
-        // }
-
-        // Add children to stack in reverse order for left-to-right traversal
+        f(&node);
         let children: Vec<_> = node.children().collect();
         for child in children.into_iter().rev() {
             stack.push(child);
         }
     }
+}
 
-    let folded_expressions = fold_expressions::<Expression>(&expressions);
+pub fn find_references(expression: &Expression) -> Vec<TypeScriptReferenceInfo> {
+    let mut references = vec![];
+
+    // TODO: Do we really need this mapping??
+    for symbol in &expression.symbols {
+        // Convert TypeScriptSymbolType to TypeScriptReferenceType
+        let reference_type = match symbol.symbol_type {
+            TypeScriptSymbolType::Call => TypeScriptReferenceType::FunctionCall,
+            TypeScriptSymbolType::MethodCall => TypeScriptReferenceType::MethodCall,
+            TypeScriptSymbolType::ConstructorCall => TypeScriptReferenceType::ConstructorCall,
+            TypeScriptSymbolType::Property => TypeScriptReferenceType::PropertyAccess,
+            TypeScriptSymbolType::Identifier | 
+            TypeScriptSymbolType::MethodCallSource => TypeScriptReferenceType::VariableReference,
+            // Skip these symbol types as they don't represent references
+            TypeScriptSymbolType::Index |
+            TypeScriptSymbolType::Type |
+            TypeScriptSymbolType::Namespace |
+            TypeScriptSymbolType::Argument |
+            TypeScriptSymbolType::Definition |
+            TypeScriptSymbolType::Import |
+            TypeScriptSymbolType::Reference |
+            TypeScriptSymbolType::Unknown => continue,
+        };
+
+        // Create unresolved reference
+        references.push(TypeScriptReferenceInfo::new(
+            symbol.name.clone(),
+            symbol.range,
+            TypeScriptReferenceTarget::Unresolved(),
+            reference_type,
+            symbol.metadata.clone(),
+        ));
+    }
 
     references
 }
@@ -104,10 +88,24 @@ pub fn resolve_references<'a>(
         symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
     }
 
-    let mut all_references = find_references(ast);
-    for r in &all_references {
-        // println!("Reference: {r:?}");
-        symbols.push((r.range, TypeScriptSymbol::Reference(r.clone())));
+    // Find all expressions in the AST first
+    let mut expressions = vec![];
+    iter_ast(ast, |node| {
+        let expression = Expression::from_node(&node);
+        if expression.valid() {
+            expressions.push(expression);
+        }
+    });
+    let expressions = fold_expressions::<Expression>(&expressions);
+
+    // Get all references from all expressions
+    let mut all_references = vec![];
+    for expression in &expressions {
+        let references = find_references(expression);
+        for r in references {
+            symbols.push((r.range, TypeScriptSymbol::Reference(r.clone())));
+            all_references.push(r);
+        }
     }
 
     let symbol_table = build_symbol_table(&symbols);
@@ -367,9 +365,9 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let _references = find_references(&parse_result.ast);
-        for r in _references {
-            println!("Reference: {r:?}");
-        }
+        let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
+        let definitions = find_definitions(&node_fqn_map);
+        let references = resolve_references(&parse_result.ast, &definitions, &imports);
+        print_references(&references);
     }
 }
