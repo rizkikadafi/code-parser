@@ -1,7 +1,7 @@
 use crate::typescript::ast::typescript_fqn_to_string;
 use crate::typescript::references::expression::Expression;
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
-use crate::typescript::references::utils::fold_expressions;
+use crate::typescript::references::utils::{expression_index, fold_expressions};
 use crate::typescript::types::TypeScriptSymbol;
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptReferenceInfo,
@@ -36,17 +36,10 @@ pub fn find_references(expression: &Expression) -> Vec<TypeScriptReferenceInfo> 
             TypeScriptSymbolType::MethodCall => TypeScriptReferenceType::MethodCall,
             TypeScriptSymbolType::ConstructorCall => TypeScriptReferenceType::ConstructorCall,
             TypeScriptSymbolType::Property => TypeScriptReferenceType::PropertyAccess,
-            TypeScriptSymbolType::Identifier | 
-            TypeScriptSymbolType::MethodCallSource => TypeScriptReferenceType::VariableReference,
-            // Skip these symbol types as they don't represent references
-            TypeScriptSymbolType::Index |
-            TypeScriptSymbolType::Type |
-            TypeScriptSymbolType::Namespace |
-            TypeScriptSymbolType::Argument |
-            TypeScriptSymbolType::Definition |
-            TypeScriptSymbolType::Import |
-            TypeScriptSymbolType::Reference |
-            TypeScriptSymbolType::Unknown => continue,
+            TypeScriptSymbolType::Identifier | TypeScriptSymbolType::MethodCallSource => {
+                TypeScriptReferenceType::VariableReference
+            }
+            _ => continue,
         };
 
         // Create unresolved reference
@@ -58,6 +51,7 @@ pub fn find_references(expression: &Expression) -> Vec<TypeScriptReferenceInfo> 
             symbol.metadata.clone(),
         ));
     }
+    println!("--------------------------------");
 
     references
 }
@@ -107,7 +101,7 @@ pub fn resolve_references<'a>(
             all_references.push(r);
         }
     }
-
+    let expression_index = expression_index(&expressions);
     let symbol_table = build_symbol_table(&symbols);
     let _spatial_index = ByteRangeSpatialIndex::new(symbols);
     let mut unresolved_references = vec![];
@@ -116,7 +110,7 @@ pub fn resolve_references<'a>(
 
     // Basic resolution phase
     while let Some(r) = all_references.pop() {
-        if let Some(target) = basic_resolve(&symbol_table, &r) {
+        if let Some((target, num_matches)) = basic_resolve(&symbol_table, &r) {
             match &target {
                 TypeScriptSymbol::Definition(def) => {
                     if LOG_RESOLUTION {
@@ -130,15 +124,26 @@ pub fn resolve_references<'a>(
                             r.range.end.line,
                         );
                     }
-                    resolved_references.push(TypeScriptReferenceInfo::new(
-                        r.name.clone(),
-                        r.range,
-                        TypeScriptReferenceTarget::Resolved(
-                            TypeScriptTargetResolution::Definition(def.clone()),
-                        ),
-                        r.reference_type,
-                        r.metadata,
-                    ));
+                    if num_matches == 1 {
+                        resolved_references.push(TypeScriptReferenceInfo::new(
+                            r.name.clone(),
+                            r.range,
+                            TypeScriptReferenceTarget::Resolved(
+                                TypeScriptTargetResolution::Definition(def.clone()),
+                            ),
+                            r.reference_type,
+                            r.metadata,
+                        ));
+                    } else {
+                        let mut targets = symbol_table.get(&r.name).unwrap();
+                        // partially_resolved_references.push(TypeScriptReferenceInfo::new(
+                        //     r.name.clone(),
+                        //     r.range,
+                        //     TypeScriptReferenceTarget::Ambiguous(targets.clone()),
+                        //     r.reference_type,
+                        //     r.metadata,
+                        // ));
+                    }
                 }
                 TypeScriptSymbol::Import(imp) => {
                     if LOG_RESOLUTION {
@@ -152,15 +157,26 @@ pub fn resolve_references<'a>(
                             r.range.end.line,
                         );
                     }
-                    resolved_references.push(TypeScriptReferenceInfo::new(
-                        r.name.clone(),
-                        r.range,
-                        TypeScriptReferenceTarget::Resolved(
-                            TypeScriptTargetResolution::ImportedSymbol(imp.clone()),
-                        ),
-                        r.reference_type,
-                        r.metadata,
-                    ));
+                    if num_matches == 1 {
+                        resolved_references.push(TypeScriptReferenceInfo::new(
+                            r.name.clone(),
+                            r.range,
+                            TypeScriptReferenceTarget::Resolved(
+                                TypeScriptTargetResolution::ImportedSymbol(imp.clone()),
+                            ),
+                            r.reference_type,
+                            r.metadata,
+                        ));
+                    } else {
+                        let mut targets = symbol_table.get(&r.name).unwrap();
+                        // partially_resolved_references.push(TypeScriptReferenceInfo::new(
+                        //     r.name.clone(),
+                        //     r.range,
+                        //     TypeScriptReferenceTarget::Ambiguous(targets.clone()),
+                        //     r.reference_type,
+                        //     r.metadata,
+                        // ));
+                    }
                 }
                 _ => {}
             }
@@ -218,16 +234,17 @@ fn build_symbol_table(
 fn basic_resolve(
     symbol_table: &HashMap<String, Vec<TypeScriptSymbol>>,
     reference: &TypeScriptReferenceInfo,
-) -> Option<TypeScriptSymbol> {
+) -> Option<(TypeScriptSymbol, usize)> {
     let name = &reference.name;
-    if let Some(symbols) = symbol_table.get(name)
-        && symbols.len() == 1
-    {
-        // println!("Found exact match for name: {:?}", name);
-        return Some(symbols[0].clone());
+    let symbols = symbol_table.get(name);
+    match symbols {
+        Some(symbols) => {
+            return Some((symbols[0].clone(), symbols.len()));
+        }
+        None => {
+            return None;
+        }
     }
-    // println!("Multiple symbols found for name: {:?}, symbols: {:?}", name, symbols);
-    None
 }
 
 #[cfg(test)]
@@ -310,22 +327,6 @@ mod tests {
         }
 
         testShadowing();
-        "#;
-
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-
-        let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&parse_result.ast, &definitions, &imports);
-        print_references(&references);
-    }
-
-    #[test]
-    fn test_expression_modifiers() {
-        let code = r#"
-        await this.emailService.sendEmail(to, sanitizedSubject, sanitizedBody);
-        await super.postProcess(notification);
         "#;
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);

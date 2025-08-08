@@ -5,8 +5,7 @@ use crate::typescript::types::HasRange;
 pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
     expressions: &Vec<Expression>,
 ) -> Vec<Expression> {
-    let spatial_index =
-        ByteRangeSpatialIndex::new(expressions.iter().map(|e| (e.range, e.clone())).collect());
+    let spatial_index = expression_index(expressions);
 
     // Find all expressions that are not contained within any other expression
     let mut top_level_expressions = vec![];
@@ -42,6 +41,10 @@ pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
     }
 
     folded_expressions
+}
+
+pub fn expression_index(expressions: &Vec<Expression>) -> ByteRangeSpatialIndex<Expression> {
+    ByteRangeSpatialIndex::new(expressions.iter().map(|e| (e.range, e.clone())).collect())
 }
 
 #[cfg(test)]
