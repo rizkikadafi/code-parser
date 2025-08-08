@@ -1,12 +1,12 @@
 use crate::typescript::ast::typescript_fqn_to_string;
 use crate::typescript::references::expression::Expression;
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
+use crate::typescript::types::TypeScriptSymbol;
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptReferenceInfo,
-    TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbolType,
+    TypeScriptReferenceTarget, TypeScriptSymbolType,
     TypeScriptTargetResolution,
 };
-use crate::typescript::types::TypeScriptSymbol;
 use crate::utils::Range;
 
 use ast_grep_core::AstGrep;
@@ -15,7 +15,7 @@ use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 
 pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptReferenceInfo> {
-    let mut references = vec![];
+    let references = vec![];
     let mut expressions = vec![];
     let mut stack = vec![ast.root()];
 
@@ -33,9 +33,8 @@ pub fn find_references(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptRefe
             //         TypeScriptReferenceType::FunctionCall,
             //         s.metadata.clone(),
             //     )
-            // }));    
+            // }));
         }
-       
 
         // // Process current node
         // match node_kind.as_ref() {
@@ -227,13 +226,12 @@ fn basic_resolve(
     reference: &TypeScriptReferenceInfo,
 ) -> Option<TypeScriptSymbol> {
     let name = &reference.name;
-    if let Some(symbols) = symbol_table.get(name) {
-        if symbols.len() == 1 {
+    if let Some(symbols) = symbol_table.get(name)
+        && symbols.len() == 1 {
             // println!("Found exact match for name: {:?}", name);
             return Some(symbols[0].clone());
         }
         // println!("Multiple symbols found for name: {:?}, symbols: {:?}", name, symbols);
-    }
     None
 }
 
@@ -241,9 +239,8 @@ fn basic_resolve(
 mod tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::rules::{RuleManager, run_rules};
-    use crate::typescript::definitions::find_definitions;
     use crate::typescript::ast::parse_ast;
+    use crate::typescript::definitions::find_definitions;
 
     fn print_references(references: &References) {
         println!("--------------------------------");
@@ -294,8 +291,6 @@ mod tests {
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
         let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
-        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
         let definitions = find_definitions(&node_fqn_map);
         let references = resolve_references(&parse_result.ast, &definitions, &imports);
         print_references(&references);
@@ -326,8 +321,6 @@ mod tests {
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
         let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
-        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
         let definitions = find_definitions(&node_fqn_map);
         let references = resolve_references(&parse_result.ast, &definitions, &imports);
         print_references(&references);
@@ -344,8 +337,6 @@ mod tests {
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
         let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
-        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
         let definitions = find_definitions(&node_fqn_map);
         let references = resolve_references(&parse_result.ast, &definitions, &imports);
         print_references(&references);
@@ -358,9 +349,6 @@ mod tests {
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
         let (node_fqn_map, imports) = parse_ast(&parse_result.ast);
-        let rule_manager = RuleManager::new(SupportedLanguage::TypeScript);
-        let matches = run_rules(&parse_result.ast, Some("test.ts"), &rule_manager);
-
         let definitions = find_definitions(&node_fqn_map);
         let references = resolve_references(&parse_result.ast, &definitions, &imports);
         print_references(&references);

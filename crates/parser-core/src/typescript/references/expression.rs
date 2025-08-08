@@ -330,25 +330,23 @@ impl Expression {
         // Check if this node is part of a chained call by looking at parent structure
         if let Some(parent) = node.parent() {
             // For chained calls, the structure is: call_expression -> member_expression -> call_expression
-            if parent.kind() == "member_expression" {
-                if let Some(grandparent) = parent.parent() {
+            if parent.kind() == "member_expression"
+                && let Some(grandparent) = parent.parent() {
                     return grandparent.kind() == "call_expression";
                 }
-            }
         }
         false
     }
 
     /// Check if a call expression is a require/import call that should be skipped
     pub fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
-    // Get the function being called (first child)
-    if let Some(function_node) = node.children().next() {
-        matches!(function_node.text().as_ref(), "require" | "import")
-    } else {
-        false
+        // Get the function being called (first child)
+        if let Some(function_node) = node.children().next() {
+            matches!(function_node.text().as_ref(), "require" | "import")
+        } else {
+            false
+        }
     }
-}
-
 }
 
 #[cfg(test)]
@@ -400,6 +398,13 @@ mod tests {
         let expressions = get_expressions(code);
         for expression in expressions {
             println!("Expression: {:?}", expression.string);
+            println!(
+                "Expression range: [sl={}, sc={}, el={}, ec={}]",
+                expression.range.start.line,
+                expression.range.start.column,
+                expression.range.end.line,
+                expression.range.end.column
+            );
             for symbol in expression.symbols {
                 println!(
                     "Symbol type: {:?}, name: {:?}, range[{:?}], metadata: {:?}",
