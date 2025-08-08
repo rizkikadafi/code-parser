@@ -833,7 +833,23 @@ fn parse_expression_node<'a>(
                         return parse_navigation_expression_as_call_target(&target, parse_result);
                     }
                     _ => {
-                        let receiver = parse_expression_node(&target, parse_result)?;
+                        // For direct identifier calls, resolve the identifier to a symbol
+                        // without creating an intermediate identifier reference node.
+                        let receiver = match target.kind().as_ref() {
+                            node_types::SIMPLE_IDENTIFIER | node_types::INTERPOLATED_IDENTIFIER => {
+                                let scope =
+                                    parse_result.symbol_table.get_scope(target.range().start);
+                                parse_result
+                                    .symbol_table
+                                    .deep_lookup(&scope, target.text().as_ref())
+                                    .map(|s| SymbolType::Symbol(s.id))
+                                    .unwrap_or_else(|| {
+                                        SymbolType::Unresolved(target.text().to_string())
+                                    })
+                            }
+                            _ => parse_expression_node(&target, parse_result)?,
+                        };
+
                         let name = format!("__call@<{},{}>", node.range().start, node.range().end);
                         let data = SymbolData::Call { receiver };
                         return Some(create_expression_symbol(parse_result, name, data, node));

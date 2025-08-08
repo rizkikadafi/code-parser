@@ -2,6 +2,7 @@ use crate::{
     AnalysisResult, Analyzer, ParseResult, Result,
     kotlin::{
         ast::{kotlin_fqn_to_string, parse_ast_information},
+        references::resolve_references,
         types::{AstParseResult, KotlinDefinitionType, KotlinFqn, KotlinImportType},
     },
 };
@@ -14,8 +15,12 @@ impl KotlinAnalyzer {
         let AstParseResult {
             definitions,
             imports,
+            references,
+            mut symbol_table,
             ..
         } = parse_ast_information(&parser_result.ast);
+
+        resolve_references(&references, &mut symbol_table);
 
         Ok(KotlinAnalyzerResult::new(definitions, imports))
     }

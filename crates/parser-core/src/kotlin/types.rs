@@ -253,3 +253,4 @@ pub type KotlinTargetResolution =
 pub type KotlinReferenceTarget = ReferenceTarget<KotlinTargetResolution>;
 // The type of a reference.
 pub type KotlinReferenceInfo = ReferenceInfo<KotlinTargetResolution, KotlinReferenceType>;
+pub type KotlinReferences = Vec<KotlinReferenceInfo>;
