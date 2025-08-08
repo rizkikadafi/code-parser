@@ -144,6 +144,7 @@ pub struct TypeScriptExpression {
     pub range: Range,
     pub string: String,
     pub symbols: Vec<ExpressionSymbolInfo>,
+    pub assigment_target_symbols: Vec<ExpressionSymbolInfo>,
 }
 
 impl TypeScriptExpression {
@@ -152,6 +153,7 @@ impl TypeScriptExpression {
             range: Range::empty(),
             string: String::new(),
             symbols: vec![],
+            assigment_target_symbols: vec![],
         }
     }
 }
