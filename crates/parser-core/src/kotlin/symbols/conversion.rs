@@ -14,6 +14,7 @@ pub(in crate::kotlin) fn import_to_symbol(import: &KotlinImportedSymbolInfo) -> 
 
     Symbol::new(
         name.to_string(),
+        import.range,
         Scope::Root,
         symbol_origin,
         SymbolData::None,
@@ -28,6 +29,7 @@ pub(in crate::kotlin) fn definition_to_symbol(
 
     Symbol::new(
         definition.name.clone(),
+        definition.range,
         scope.clone(),
         symbol_origin,
         definition_type_to_symbol(&definition.definition_type),

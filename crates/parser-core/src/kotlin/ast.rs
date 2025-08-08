@@ -175,8 +175,8 @@ fn parse_property_declaration_node<'a>(
                 node_range,
             );
 
-            let extension_type = parse_type_node(node);
-            let property_type = parse_type_node(&variable_declaration);
+            let extension_type = parse_type_from_children(node);
+            let property_type = parse_type_from_children(&variable_declaration);
 
             let parent_scope = parse_result
                 .symbol_table
@@ -258,6 +258,7 @@ fn parse_when_subject_node<'a>(node: &AstNode<'a>, parse_result: &mut AstParseRe
 
     let mut symbol = Symbol::new(
         simple_identifier.text().to_string(),
+        node_range,
         scope.clone(),
         SymbolOrigin::Other,
         SymbolData::Property {
@@ -646,6 +647,8 @@ fn parse_function_value_parameters_node<'a>(
             None => continue,
         };
 
+        let parameter_range = node_to_range(&parameter);
+
         let parameter_type = parse_type_from_children(&parameter);
         let resolve_parameter_type = match parameter_type {
             Some(type_name) => parse_result
@@ -656,8 +659,12 @@ fn parse_function_value_parameters_node<'a>(
             None => continue, // Parameters should always have a type.
         };
 
-        let parameter_symbol =
-            Symbol::parameter(parameter_name, scope.clone(), resolve_parameter_type);
+        let parameter_symbol = Symbol::parameter(
+            parameter_name,
+            parameter_range,
+            scope.clone(),
+            resolve_parameter_type,
+        );
         parse_result.symbol_table.add_symbol(parameter_symbol);
     }
 }
@@ -822,17 +829,21 @@ fn parse_expression_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     parse_result: &mut AstParseResult,
 ) -> Option<SymbolType> {
-    parse_result.visited_nodes.insert(node.node_id());
-
     match node.kind().as_ref() {
         // f(...)
         node_types::CALL_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
             if let Some(target) = node.children().next() {
                 match target.kind().as_ref() {
                     node_types::NAVIGATION_EXPRESSION => {
                         return parse_navigation_expression_as_call_target(&target, parse_result);
                     }
                     _ => {
+                        // Ensure any nested expressions in call arguments are also parsed
+                        for child in node.children().skip(1) {
+                            parse_expression_subtree(&child, parse_result);
+                        }
                         // For direct identifier calls, resolve the identifier to a symbol
                         // without creating an intermediate identifier reference node.
                         let receiver = match target.kind().as_ref() {
@@ -851,7 +862,10 @@ fn parse_expression_node<'a>(
                         };
 
                         let name = format!("__call@<{},{}>", node.range().start, node.range().end);
-                        let data = SymbolData::Call { receiver };
+                        let data = SymbolData::Call {
+                            receiver,
+                            resolved_type: None,
+                        };
                         return Some(create_expression_symbol(parse_result, name, data, node));
                     }
                 }
@@ -860,6 +874,8 @@ fn parse_expression_node<'a>(
         }
         // a.b.c
         node_types::NAVIGATION_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
             let mut children = node.children();
             let first = children.next()?;
             let mut current = parse_expression_node(&first, parse_result)?;
@@ -880,6 +896,7 @@ fn parse_expression_node<'a>(
                             let data = SymbolData::MemberAccess {
                                 receiver: current,
                                 member,
+                                resolved_type: None,
                             };
                             current = create_expression_symbol(parse_result, name, data, &child);
                         }
@@ -897,16 +914,23 @@ fn parse_expression_node<'a>(
         }
         // a[b]
         node_types::INDEXING_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
             if let Some(target) = node.children().next() {
                 let receiver = parse_expression_node(&target, parse_result)?;
                 let name = format!("__index@<{},{}>", node.range().start, node.range().end);
-                let data = SymbolData::Index { receiver };
+                let data = SymbolData::Index {
+                    receiver,
+                    resolved_type: None,
+                };
                 return Some(create_expression_symbol(parse_result, name, data, node));
             }
             None
         }
         // (expr)
         node_types::PARENTHESIZED_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
             if let Some(child) = node.children().next() {
                 return parse_expression_node(&child, parse_result);
             }
@@ -914,6 +938,8 @@ fn parse_expression_node<'a>(
         }
         // a plus b plus c -> a.plus(b).plus(c)
         node_types::INFIX_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
             let mut children = node.children();
             let caller = children.next()?;
             let function = children.next()?; // expected simple_identifier
@@ -932,11 +958,25 @@ fn parse_expression_node<'a>(
                 node.range().start,
                 node.range().end
             );
-            let data = SymbolData::MemberCall { receiver, member };
+            let data = SymbolData::MemberCall {
+                receiver,
+                member,
+                resolved_type: None,
+            };
             Some(create_expression_symbol(parse_result, name, data, node))
+        }
+        node_types::INTERPOLATION_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
+            if let Some(child) = node.children().next() {
+                return parse_expression_node(&child, parse_result);
+            }
+            None
         }
         // base identifier and interpolated identifier
         node_types::SIMPLE_IDENTIFIER | node_types::INTERPOLATED_IDENTIFIER => {
+            parse_result.visited_nodes.insert(node.node_id());
+
             // Try to resolve against current scope, falling back to unresolved
             let scope = parse_result.symbol_table.get_scope(node.range().start);
             let resolved = parse_result
@@ -947,12 +987,26 @@ fn parse_expression_node<'a>(
 
             let data = SymbolData::Identifier {
                 receiver: resolved.clone(),
+                resolved_type: None,
             };
             // Use unique internal name so we don't overwrite real symbols like properties
             let name = format!("__ident@<{},{}>", node.range().start, node.range().end);
             Some(create_expression_symbol(parse_result, name, data, node))
         }
         _ => None,
+    }
+}
+
+fn parse_expression_subtree<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    parse_result: &mut AstParseResult,
+) {
+    for child in node.children() {
+        let parsed = parse_expression_node(&child, parse_result);
+        if parsed.is_none() {
+            // Recurse into wrappers/containers (e.g., value_arguments)
+            parse_expression_subtree(&child, parse_result);
+        }
     }
 }
 
@@ -998,6 +1052,7 @@ fn parse_navigation_expression_as_call_target<'b>(
             let data = SymbolData::MemberCall {
                 receiver: current,
                 member,
+                resolved_type: None,
             };
             current = create_expression_symbol(parse_result, name, data, &ident);
         } else {
@@ -1006,6 +1061,7 @@ fn parse_navigation_expression_as_call_target<'b>(
             let data = SymbolData::MemberAccess {
                 receiver: current,
                 member,
+                resolved_type: None,
             };
             current = create_expression_symbol(parse_result, name, data, &ident);
         }
@@ -1020,8 +1076,9 @@ fn create_expression_symbol(
     data: SymbolData,
     at_node: &Node<StrDoc<SupportLang>>,
 ) -> SymbolType {
-    let scope = parse_result.symbol_table.get_scope(at_node.range().start);
-    let symbol = Symbol::new(name, scope, SymbolOrigin::Other, data);
+    let range = node_to_range(at_node);
+    let scope = parse_result.symbol_table.get_scope(range.byte_offset.0);
+    let symbol = Symbol::new(name, range, scope, SymbolOrigin::Other, data);
     let symbol_id = symbol.id;
 
     parse_result.symbol_table.add_symbol(symbol);
@@ -1152,7 +1209,8 @@ fn parse_node<'a>(
         | node_types::INFIX_EXPRESSION
         | node_types::SIMPLE_IDENTIFIER
         | node_types::NAVIGATION_EXPRESSION
-        | node_types::INTERPOLATED_IDENTIFIER => {
+        | node_types::INTERPOLATED_IDENTIFIER
+        | node_types::INTERPOLATION_EXPRESSION => {
             parse_reference_expression_node(node, parse_result);
             None
         }

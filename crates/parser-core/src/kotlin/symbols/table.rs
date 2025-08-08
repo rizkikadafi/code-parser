@@ -32,6 +32,8 @@ pub(in crate::kotlin) struct KotlinSymbolTable {
     symbols: HashMap<SymbolId, Symbol>,
     // Scope -> symbol_id
     scope_associated_symbol: HashMap<Scope, SymbolId>,
+    // symbol_id -> Scope (reverse mapping of association)
+    symbol_associated_scope: HashMap<SymbolId, Scope>,
 }
 
 impl KotlinSymbolTable {
@@ -40,6 +42,7 @@ impl KotlinSymbolTable {
             scopes: HashMap::from([(Scope::Root, SymbolScope::root())]),
             symbols: HashMap::new(),
             scope_associated_symbol: HashMap::new(),
+            symbol_associated_scope: HashMap::new(),
         }
     }
 
@@ -81,6 +84,14 @@ impl KotlinSymbolTable {
         self.symbols.get(&symbol_id)
     }
 
+    pub fn get_symbol_mut(&mut self, symbol_id: SymbolId) -> Option<&mut Symbol> {
+        self.symbols.get_mut(&symbol_id)
+    }
+
+    pub fn get_scope_associated_symbol(&self, scope: &Scope) -> Option<SymbolId> {
+        self.scope_associated_symbol.get(scope).cloned()
+    }
+
     // Create a new scope.
     pub fn create_scope(
         &mut self,
@@ -96,6 +107,8 @@ impl KotlinSymbolTable {
     }
 
     pub fn associate_symbol_to_scope(&mut self, symbol_id: SymbolId, scope: Scope) {
+        self.symbol_associated_scope
+            .insert(symbol_id, scope.clone());
         self.scope_associated_symbol.insert(scope, symbol_id);
     }
 
@@ -107,6 +120,14 @@ impl KotlinSymbolTable {
             .min_by_key(|(scope, _)| scope.byte_range().1 - scope.byte_range().0)
             .map(|(scope, _)| scope.clone())
             .unwrap_or(Scope::Root)
+    }
+
+    pub fn get_parent_scope(&self, scope: &Scope) -> Option<Scope> {
+        self.scopes.get(scope).and_then(|s| s.parent.clone())
+    }
+
+    pub fn get_associated_scope_of_symbol(&self, symbol_id: SymbolId) -> Option<Scope> {
+        self.symbol_associated_scope.get(&symbol_id).cloned()
     }
 
     // Produce a human-readable dump of all scopes and symbols for debugging/tests

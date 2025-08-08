@@ -1,6 +1,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::kotlin::types::{KotlinDefinitionInfo, KotlinImportedSymbolInfo};
+use crate::{
+    Range,
+    kotlin::types::{KotlinDefinitionInfo, KotlinImportedSymbolInfo},
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in crate::kotlin) enum Scope {
@@ -38,34 +41,45 @@ impl SymbolId {
 pub(in crate::kotlin) struct Symbol {
     pub id: SymbolId,
     pub name: String,
+    pub range: Range,
     pub scope: Scope,
     pub origin: SymbolOrigin,
     pub data: SymbolData,
 }
 
 impl Symbol {
-    pub fn new(name: String, scope: Scope, origin: SymbolOrigin, data: SymbolData) -> Self {
+    pub fn new(
+        name: String,
+        range: Range,
+        scope: Scope,
+        origin: SymbolOrigin,
+        data: SymbolData,
+    ) -> Self {
         Self {
             id: SymbolId::new(),
             name,
+            range,
             scope,
             origin,
             data,
         }
     }
 
-    pub fn parameter(name: String, scope: Scope, parameter_type: SymbolType) -> Self {
+    pub fn parameter(name: String, range: Range, scope: Scope, parameter_type: SymbolType) -> Self {
         Self::new(
             name,
+            range,
             scope,
             SymbolOrigin::Other,
             SymbolData::Parameter { parameter_type },
         )
     }
 
+    // TODO: Appears to be unused.
     pub fn unit() -> Self {
         Self::new(
             "Unit".to_string(),
+            Range::empty(),
             Scope::Root,
             SymbolOrigin::Other,
             SymbolData::None,
@@ -132,6 +146,51 @@ impl Symbol {
             *return_type = new_return_type;
         }
     }
+
+    pub fn set_resolved_type(&mut self, new_resolved_type: SymbolId) {
+        if let SymbolData::Identifier {
+            ref mut resolved_type,
+            ..
+        } = self.data
+        {
+            *resolved_type = Some(new_resolved_type);
+        } else if let SymbolData::Index {
+            ref mut resolved_type,
+            ..
+        } = self.data
+        {
+            *resolved_type = Some(new_resolved_type);
+        } else if let SymbolData::Call {
+            ref mut resolved_type,
+            ..
+        } = self.data
+        {
+            *resolved_type = Some(new_resolved_type);
+        } else if let SymbolData::MemberAccess {
+            ref mut resolved_type,
+            ..
+        } = self.data
+        {
+            *resolved_type = Some(new_resolved_type);
+        } else if let SymbolData::MemberCall {
+            ref mut resolved_type,
+            ..
+        } = self.data
+        {
+            *resolved_type = Some(new_resolved_type);
+        }
+    }
+
+    pub fn is_expression(&self) -> bool {
+        matches!(
+            self.data,
+            SymbolData::Call { .. }
+                | SymbolData::MemberCall { .. }
+                | SymbolData::Index { .. }
+                | SymbolData::Identifier { .. }
+                | SymbolData::MemberAccess { .. }
+        )
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -161,20 +220,25 @@ pub(in crate::kotlin) enum SymbolData {
     },
     Identifier {
         receiver: SymbolType,
+        resolved_type: Option<SymbolId>,
     },
     Index {
         receiver: SymbolType,
+        resolved_type: Option<SymbolId>,
     },
     Call {
         receiver: SymbolType,
+        resolved_type: Option<SymbolId>,
     },
     MemberAccess {
         receiver: SymbolType,
         member: SymbolType,
+        resolved_type: Option<SymbolId>,
     },
     MemberCall {
         receiver: SymbolType,
         member: SymbolType,
+        resolved_type: Option<SymbolId>,
     },
     None,
 }

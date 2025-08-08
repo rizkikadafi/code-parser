@@ -70,6 +70,7 @@ pub(in crate::kotlin) mod node_types {
     pub const FINALLY_BLOCK: &str = "finally_block";
     pub const CONTROL_STRUCTURE_BODY: &str = "control_structure_body";
     pub const INTERPOLATED_IDENTIFIER: &str = "interpolated_identifier";
+    pub const INTERPOLATION_EXPRESSION: &str = "interpolation_expression";
     pub const DISJUNCTION_EXPRESSION: &str = "disjunction_expression";
     pub const CONJUNCTION_EXPRESSION: &str = "conjunction_expression";
     pub const ADDITIVE_EXPRESSION: &str = "additive_expression";
