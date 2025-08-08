@@ -228,22 +228,22 @@ fn extract_mod_declaration_import(
     let mut imports = Vec::new();
 
     // Only handle mod declarations that don't have a body (i.e., mod name;)
-    if node.field("body").is_none() {
-        if let Some(name_field) = node.field("name") {
-            let module_name = name_field.text().to_string();
-            let identifier = ImportIdentifier {
-                name: module_name.clone(),
-                alias: None,
-            };
+    if node.field("body").is_none()
+        && let Some(name_field) = node.field("name")
+    {
+        let module_name = name_field.text().to_string();
+        let identifier = ImportIdentifier {
+            name: module_name.clone(),
+            alias: None,
+        };
 
-            imports.push(create_import_info(
-                RustImportType::ModDeclaration,
-                module_name,
-                Some(identifier),
-                node,
-                current_scope,
-            ));
-        }
+        imports.push(create_import_info(
+            RustImportType::ModDeclaration,
+            module_name,
+            Some(identifier),
+            node,
+            current_scope,
+        ));
     }
 
     imports

@@ -227,23 +227,23 @@ fn extract_imported_symbol_info(
 
     // Try each extractor until we find one that matches
     for extractor in create_imported_symbol_extractors() {
-        if let Some(import_path) = (extractor.import_path)(env) {
-            if let Some(env_node) = (extractor.node)(env) {
-                let range = Range::new(
-                    Position::new(env_node.range.0, env_node.range.1),
-                    Position::new(env_node.range.2, env_node.range.3),
-                    env_node.byte_offset,
-                );
-                let scope = get_import_scope(env, node_fqn_map);
+        if let Some(import_path) = (extractor.import_path)(env)
+            && let Some(env_node) = (extractor.node)(env)
+        {
+            let range = Range::new(
+                Position::new(env_node.range.0, env_node.range.1),
+                Position::new(env_node.range.2, env_node.range.3),
+                env_node.byte_offset,
+            );
+            let scope = get_import_scope(env, node_fqn_map);
 
-                return Some(PythonImportedSymbolInfo {
-                    import_type: extractor.import_type,
-                    import_path,
-                    identifier: (extractor.identifier)(env),
-                    range,
-                    scope,
-                });
-            }
+            return Some(PythonImportedSymbolInfo {
+                import_type: extractor.import_type,
+                import_path,
+                identifier: (extractor.identifier)(env),
+                range,
+                scope,
+            });
         }
     }
 

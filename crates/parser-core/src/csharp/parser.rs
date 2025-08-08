@@ -1,5 +1,6 @@
 use crate::csharp::types::{
-    CSharpDefinitions, CSharpFqnPart, CSharpFqnPartType, CSharpImportType, CSharpImportedSymbols,
+    CSharpDefinitionInfo, CSharpDefinitionType, CSharpDefinitions, CSharpFqnPart,
+    CSharpFqnPartType, CSharpImportType, CSharpImportedSymbols,
 };
 use crate::imports::{ImportIdentifier, ImportedSymbolInfo};
 use crate::utils::node_to_range;
@@ -257,11 +258,9 @@ fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
     node_to_fqn_part(node, kind_str)
 }
 
-pub fn build_fqn_index(
-    ast: &AstGrep<StrDoc<SupportLang>>,
-) -> (CSharpDefinitions, CSharpImportedSymbols) {
-    // a map of ranges to nodes with their fqns
-    let mut definitions = Vec::with_capacity(128);
+pub fn parse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> (CSharpDefinitions, CSharpImportedSymbols) {
+    // a collection of fqn definitions
+    let mut fqn_definitions = Vec::with_capacity(128);
 
     // a collection of imported symbols
     let mut imports = Vec::with_capacity(32);
@@ -277,14 +276,13 @@ pub fn build_fqn_index(
         .root()
         .children()
         .find(|c| c.kind() == "file_scoped_namespace_declaration")
+        && let Some(namespace_name) = file_namespace_node.field("name")
     {
-        if let Some(namespace_name) = file_namespace_node.field("name") {
-            current_scope.push(CSharpFqnPart::new(
-                CSharpFqnPartType::Namespace,
-                namespace_name.text().to_string(),
-                node_to_range(&namespace_name),
-            ));
-        }
+        current_scope.push(CSharpFqnPart::new(
+            CSharpFqnPartType::Namespace,
+            namespace_name.text().to_string(),
+            node_to_range(&namespace_name),
+        ));
     }
 
     stack.push(Some(ast.root()));
@@ -309,8 +307,18 @@ pub fn build_fqn_index(
                 // add all children to the stack in reverse order
                 push_children_reverse(&node, &mut stack);
 
-                // add the fqn to the map
-                definitions.push(current_scope.clone());
+                // Create definition if this is a definition type
+                if let Some(last_fqn_part) = current_scope.last()
+                    && let Some(definition_type) =
+                        CSharpDefinitionType::from_fqn_part_type(&last_fqn_part.node_type)
+                {
+                    fqn_definitions.push(CSharpDefinitionInfo::new(
+                        definition_type,
+                        last_fqn_part.node_name.clone(),
+                        current_scope.clone(),
+                        last_fqn_part.range,
+                    ));
+                }
             } else {
                 // this node kind does not create a scope just add children to the stack in reverse order
                 push_children_reverse(&node, &mut stack);
@@ -320,7 +328,7 @@ pub fn build_fqn_index(
             current_scope.pop();
         }
     }
-    (definitions, imports)
+    (fqn_definitions, imports)
 }
 
 #[cfg(test)]
@@ -340,47 +348,59 @@ mod tests {
     ) {
         let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
         let ast = parser.parse(code, None).unwrap().ast;
-        let (fqn_index, _imports) = build_fqn_index(&ast);
+        let (definitions, _imports) = parse_ast(&ast);
 
         println!("--- Testing for {name} ---");
-        for fqn in &fqn_index {
+        for def in &definitions {
             println!(
-                "Found FQN: {:?}, range: {:?}",
-                fqn.iter().map(|p| &p.node_name).collect::<Vec<_>>(),
-                fqn.last().unwrap().range,
+                "Found definition: {:?}, range: {:?}",
+                def.fqn.iter().map(|p| &p.node_name).collect::<Vec<_>>(),
+                def.range,
             );
         }
 
-        let found_entry = fqn_index.iter().find(|fqn| {
-            if let Some(part) = fqn.last() {
+        let found_definition = definitions.iter().find(|def| {
+            if let Some(part) = def.fqn.last() {
                 part.node_name == name && part.node_type == expected_type
             } else {
                 false
             }
         });
 
-        match found_entry {
-            Some(fqn) => {
-                let last_part = fqn.last().unwrap();
+        match found_definition {
+            Some(def) => {
                 assert_eq!(
-                    last_part.range, expected_range,
-                    "Range mismatch for FQN of '{name}': {fqn:?}"
+                    def.range, expected_range,
+                    "Range mismatch for definition of '{name}': {def:?}"
                 );
             }
             None => {
-                panic!("FQN part with name '{name}' and type {expected_type:?} not found in index.")
+                panic!("Definition with name '{name}' and type {expected_type:?} not found.")
             }
         }
     }
 
     #[test]
     fn test_namespace_fqn() {
-        let code = "namespace My.Test.App { }";
-        assert_fqn_range(
-            code,
-            "My.Test.App",
-            CSharpFqnPartType::Namespace,
-            Range::new(Position::new(0, 0), Position::new(0, 25), (0, 25)),
+        // Note: Namespaces are not included in definitions since they don't have a CSharpDefinitionType
+        // This test verifies that we can still parse and handle namespaces correctly in the FQN structure
+        let code = "namespace My.Test.App { class TestClass { } }";
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let ast = parser.parse(code, None).unwrap().ast;
+        let (definitions, _imports) = parse_ast(&ast);
+
+        // Find the class definition and verify its FQN includes the namespace
+        let class_def = definitions.iter().find(|d| d.name == "TestClass");
+        assert!(class_def.is_some(), "Should find TestClass definition");
+
+        let class_def = class_def.unwrap();
+        let fqn_parts: Vec<_> = class_def.fqn.iter().map(|p| p.node_name.as_str()).collect();
+        assert_eq!(fqn_parts, vec!["My.Test.App", "TestClass"]);
+
+        // Verify the first part is indeed a namespace
+        assert_eq!(
+            class_def.fqn.first().unwrap().node_type,
+            CSharpFqnPartType::Namespace
         );
     }
 
@@ -593,21 +613,18 @@ namespace N {
         "#;
         let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
         let ast = parser.parse(code, None).unwrap().ast;
-        let (fqn_index, _imports) = build_fqn_index(&ast);
+        let (definitions, _imports) = parse_ast(&ast);
 
-        let method_entry = fqn_index
+        let method_entry = definitions
             .iter()
-            .find(|fqn| {
-                if let Some(part) = fqn.last() {
-                    part.node_name == "M"
-                } else {
-                    false
-                }
-            })
+            .find(|def| def.name == "M")
             .expect("Could not find method M");
 
-        let fqn = method_entry;
-        let fqn_parts: Vec<_> = fqn.iter().map(|p| p.node_name.as_str()).collect();
+        let fqn_parts: Vec<_> = method_entry
+            .fqn
+            .iter()
+            .map(|p| p.node_name.as_str())
+            .collect();
         assert_eq!(fqn_parts, vec!["N", "C", "M"]);
     }
 
@@ -622,27 +639,30 @@ class MyClass {
         "#;
         let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
         let ast = parser.parse(code, None).unwrap().ast;
-        let (fqn_index, _imports) = build_fqn_index(&ast);
+        let (definitions, _imports) = parse_ast(&ast);
 
         assert!(
-            !fqn_index.is_empty(),
-            "FQN index should not be empty for the given code"
+            !definitions.is_empty(),
+            "Definitions should not be empty for the given code"
         );
 
-        for fqn in fqn_index.iter() {
-            assert!(!fqn.is_empty(), "FQN should not be empty");
-            let first_part = fqn.first().unwrap();
+        for def in definitions.iter() {
+            assert!(!def.fqn.is_empty(), "FQN should not be empty");
+            let first_part = def.fqn.first().unwrap();
             assert_eq!(first_part.node_name, "MyFileScopedNamespace");
             assert_eq!(first_part.node_type, CSharpFqnPartType::Namespace);
         }
 
-        let method_entry = fqn_index
+        let method_entry = definitions
             .iter()
-            .find(|fqn| fqn.last().is_some_and(|part| part.node_name == "MyMethod"))
+            .find(|def| def.name == "MyMethod")
             .expect("Could not find method MyMethod");
 
-        let fqn = method_entry;
-        let fqn_parts: Vec<_> = fqn.iter().map(|p| p.node_name.as_str()).collect();
+        let fqn_parts: Vec<_> = method_entry
+            .fqn
+            .iter()
+            .map(|p| p.node_name.as_str())
+            .collect();
         assert_eq!(
             fqn_parts,
             vec!["MyFileScopedNamespace", "MyClass", "MyMethod"]
@@ -657,7 +677,7 @@ using Console = System.Console;
 "#;
         let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
         let ast = parser.parse(code, None).unwrap().ast;
-        let (_definitions, imports) = build_fqn_index(&ast);
+        let (_definitions, imports) = parse_ast(&ast);
 
         assert_eq!(imports.len(), 2, "Should find 2 using directives");
 
@@ -691,7 +711,7 @@ using Console = System.Console;
 
         let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
         let ast = parser.parse(&csharp_code, Some(fixture_path)).unwrap().ast;
-        let (_definitions, imports) = build_fqn_index(&ast);
+        let (_definitions, imports) = parse_ast(&ast);
 
         assert!(
             !imports.is_empty(),
@@ -730,5 +750,80 @@ using Console = System.Console;
             global_import.is_some(),
             "Should find at least one global import"
         );
+    }
+
+    #[test]
+    fn test_parse_ast_returns_definitions_directly() {
+        let code = r#"
+namespace TestNamespace {
+    public class TestClass {
+        public void TestMethod() { }
+        public int TestProperty { get; set; }
+    }
+    
+    public interface ITestInterface {
+        void InterfaceMethod();
+    }
+}
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::CSharp);
+        let ast = parser.parse(code, None).unwrap().ast;
+        let (definitions, _imports) = parse_ast(&ast);
+
+        // Verify we get definitions directly
+        assert!(!definitions.is_empty(), "Should have definitions");
+
+        // Check that we have the expected definitions
+        let class_def = definitions.iter().find(|d| d.name == "TestClass");
+        assert!(class_def.is_some(), "Should find TestClass definition");
+        let class_def = class_def.unwrap();
+        assert_eq!(class_def.definition_type, CSharpDefinitionType::Class);
+
+        let method_def = definitions.iter().find(|d| d.name == "TestMethod");
+        assert!(method_def.is_some(), "Should find TestMethod definition");
+        let method_def = method_def.unwrap();
+        assert_eq!(
+            method_def.definition_type,
+            CSharpDefinitionType::InstanceMethod
+        );
+
+        let property_def = definitions.iter().find(|d| d.name == "TestProperty");
+        assert!(
+            property_def.is_some(),
+            "Should find TestProperty definition"
+        );
+        let property_def = property_def.unwrap();
+        assert_eq!(property_def.definition_type, CSharpDefinitionType::Property);
+
+        let interface_def = definitions.iter().find(|d| d.name == "ITestInterface");
+        assert!(
+            interface_def.is_some(),
+            "Should find ITestInterface definition"
+        );
+        let interface_def = interface_def.unwrap();
+        assert_eq!(
+            interface_def.definition_type,
+            CSharpDefinitionType::Interface
+        );
+
+        let interface_method_def = definitions.iter().find(|d| d.name == "InterfaceMethod");
+        assert!(
+            interface_method_def.is_some(),
+            "Should find InterfaceMethod definition"
+        );
+        let interface_method_def = interface_method_def.unwrap();
+        assert_eq!(
+            interface_method_def.definition_type,
+            CSharpDefinitionType::InstanceMethod
+        );
+
+        // Verify FQNs are correct
+        let method_fqn: Vec<_> = method_def
+            .fqn
+            .iter()
+            .map(|p| p.node_name.as_str())
+            .collect();
+        assert_eq!(method_fqn, vec!["TestNamespace", "TestClass", "TestMethod"]);
     }
 }
