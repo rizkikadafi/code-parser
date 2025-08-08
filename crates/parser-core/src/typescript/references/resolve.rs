@@ -1,16 +1,16 @@
 use crate::typescript::ast::typescript_fqn_to_string;
-use crate::typescript::references::types::TypeScriptExpression;
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
+use crate::typescript::references::types::TypeScriptExpression;
+use crate::typescript::references::types::{
+    TypeScriptReferenceInfo, TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbol,
+    TypeScriptSymbolType, TypeScriptTargetResolution,
+};
 use crate::typescript::references::utils::{expression_index, fold_expressions};
 use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo};
-use crate::typescript::references::types::{
-    TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbol, TypeScriptSymbolType,
-    TypeScriptTargetResolution, TypeScriptReferenceInfo
-};
 use crate::utils::Range;
 
-use ast_grep_core::{AstGrep, Node};
 use ast_grep_core::tree_sitter::StrDoc;
+use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 
@@ -95,7 +95,7 @@ pub fn resolve_references<'a>(
     // Find all expressions in the AST first
     let mut expressions = vec![];
     iter_ast(ast, |node| {
-        let expression = TypeScriptExpression::from_node(&node);
+        let expression = TypeScriptExpression::from_node(node);
         if expression.valid() {
             expressions.push(expression);
         }
@@ -147,20 +147,27 @@ pub fn resolve_references<'a>(
                         ));
                     } else {
                         let targets = symbol_table.get(&r.name).unwrap();
-                        let (start_byte, end_byte) = (r.range.byte_offset.0 as u64, r.range.byte_offset.1 as u64);
-                        let containing_expression = expression_scope_index.find_containing(start_byte, end_byte);
+                        let (start_byte, end_byte) =
+                            (r.range.byte_offset.0 as u64, r.range.byte_offset.1 as u64);
+                        let containing_expression =
+                            expression_scope_index.find_containing(start_byte, end_byte);
                         if let Some(expression) = containing_expression {
                             partially_resolved_references.push(TypeScriptReferenceInfo::new(
                                 r.name.clone(),
                                 r.range,
-                                TypeScriptReferenceTarget::Ambiguous(targets.iter().filter_map(|s| {
-                                    match s {
-                                        TypeScriptSymbol::Reference(_) => {
-                                            Some(TypeScriptTargetResolution::PartialResolution(expression.clone()))
-                                        }
-                                        _ => None,
-                                    }
-                                }).collect()),
+                                TypeScriptReferenceTarget::Ambiguous(
+                                    targets
+                                        .iter()
+                                        .filter_map(|s| match s {
+                                            TypeScriptSymbol::Reference(_) => {
+                                                Some(TypeScriptTargetResolution::PartialResolution(
+                                                    expression.clone(),
+                                                ))
+                                            }
+                                            _ => None,
+                                        })
+                                        .collect(),
+                                ),
                                 r.reference_type,
                                 r.metadata,
                             ));
@@ -190,7 +197,7 @@ pub fn resolve_references<'a>(
                             r.metadata,
                         ));
                     } else {
-                        let mut targets = symbol_table.get(&r.name).unwrap();
+                        let _targets = symbol_table.get(&r.name).unwrap();
                         unresolved_references.push(r.clone());
                         // partially_resolved_references.push(TypeScriptReferenceInfo::new(
                         //     r.name.clone(),
@@ -260,12 +267,8 @@ fn basic_resolve(
     let name = &reference.name;
     let symbols = symbol_table.get(name);
     match symbols {
-        Some(symbols) => {
-            return Some((symbols[0].clone(), symbols.len()));
-        }
-        None => {
-            return None;
-        }
+        Some(symbols) => symbols.iter().map(|s| (s.clone(), 1)).next(),
+        _ => None,
     }
 }
 
@@ -274,11 +277,20 @@ fn try_resolve_reference_with_scope(
     symbol_scope_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
     reference: &TypeScriptReferenceInfo,
 ) {
-    println!("Trying to resolve reference with scope: {:?}[sl={}, el={}]", reference.name, reference.range.start.line, reference.range.end.line);
-    let (start_byte, end_byte) = (reference.range.byte_offset.0 as u64, reference.range.byte_offset.1 as u64);
+    println!(
+        "Trying to resolve reference with scope: {:?}[sl={}, el={}]",
+        reference.name, reference.range.start.line, reference.range.end.line
+    );
+    let (start_byte, end_byte) = (
+        reference.range.byte_offset.0 as u64,
+        reference.range.byte_offset.1 as u64,
+    );
     let containing_expression = expression_index.find_containing(start_byte, end_byte);
     if let Some(expression) = containing_expression {
-        let (expr_start_byte, expr_end_byte) = (expression.range.byte_offset.0 as u64, expression.range.byte_offset.1 as u64);
+        let (_expr_start_byte, _expr_end_byte) = (
+            expression.range.byte_offset.0 as u64,
+            expression.range.byte_offset.1 as u64,
+        );
         println!("Containing expression: {:?}", expression.string);
         // TODO: If no containing scope found for a reference, we might want to use the scope of the containing expression
         let containing_scope = symbol_scope_index.find_containing(start_byte, end_byte);
@@ -294,7 +306,10 @@ fn try_resolve_reference_with_expression(
     expression: &TypeScriptExpression,
     symbol_scope_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
 ) {
-    let (expr_start_byte, expr_end_byte) = (expression.range.byte_offset.0 as u64, expression.range.byte_offset.1 as u64);
+    let (expr_start_byte, expr_end_byte) = (
+        expression.range.byte_offset.0 as u64,
+        expression.range.byte_offset.1 as u64,
+    );
     let containing_scope = symbol_scope_index.find_containing(expr_start_byte, expr_end_byte);
     println!("Expression: {:?}", expression.string);
     if let Some(scope) = containing_scope {

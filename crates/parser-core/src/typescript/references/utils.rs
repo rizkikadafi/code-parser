@@ -1,5 +1,5 @@
-use crate::typescript::references::types::TypeScriptExpression;
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
+use crate::typescript::references::types::TypeScriptExpression;
 use crate::typescript::types::HasRange;
 
 pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
@@ -43,7 +43,9 @@ pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
     folded_expressions
 }
 
-pub fn expression_index(expressions: &Vec<TypeScriptExpression>) -> ByteRangeSpatialIndex<TypeScriptExpression> {
+pub fn expression_index(
+    expressions: &[TypeScriptExpression],
+) -> ByteRangeSpatialIndex<TypeScriptExpression> {
     ByteRangeSpatialIndex::new(expressions.iter().map(|e| (e.range, e.clone())).collect())
 }
 

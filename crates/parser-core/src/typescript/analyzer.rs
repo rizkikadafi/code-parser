@@ -2,7 +2,6 @@ use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::parser::ParseResult;
 use crate::typescript::ast::parse_ast;
 use crate::typescript::definitions::find_definitions;
-use crate::typescript::references::resolve::find_references;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
 
 /// Type aliases for Typescript-specific analyzer and analysis result

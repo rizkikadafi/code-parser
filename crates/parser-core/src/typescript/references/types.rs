@@ -1,9 +1,8 @@
-use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
-use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo};
 use crate::imports::ImportIdentifier;
-use crate::utils::Range;
+use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
 use crate::typescript::types::HasRange;
-
+use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo};
+use crate::utils::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TypeScriptReferenceType {
