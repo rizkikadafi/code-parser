@@ -34,6 +34,7 @@ pub(in crate::kotlin) mod node_types {
     pub const VARIABLE_DECLARATION: &str = "variable_declaration";
     pub const SIMPLE_IDENTIFIER: &str = "simple_identifier";
     pub const TYPE_IDENTIFIER: &str = "type_identifier";
+    pub const FUNCTION_TYPE: &str = "function_type";
     pub const IDENTIFIER: &str = "identifier";
     pub const LAMBDA_LITERAL: &str = "lambda_literal";
     pub const CALLABLE_REFERENCE: &str = "callable_reference";

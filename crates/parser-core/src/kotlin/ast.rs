@@ -202,6 +202,23 @@ fn parse_property_declaration_node<'a>(
 
             let mut symbol = definition_to_symbol(&definition, &parent_scope);
 
+            // Only count properties inside functions, lambdas and constructors as definitions.
+            if let Some(scope) = current_scope.last() {
+                if !matches!(
+                    scope.node_type,
+                    KotlinFqnPartType::Function
+                        | KotlinFqnPartType::Lambda
+                        | KotlinFqnPartType::Constructor
+                ) {
+                    parse_result.definitions.push(definition);
+                } else {
+                    // If the property is inside a function, lambda or constructor, it's not a definition we're interested in.
+                    symbol.origin = SymbolOrigin::Other;
+                }
+            } else {
+                parse_result.definitions.push(definition);
+            }
+
             symbol.set_extension_type(extension_type);
             if !matches!(property_type, SymbolType::Unknown) {
                 symbol.set_property_type(property_type);
@@ -219,20 +236,6 @@ fn parse_property_declaration_node<'a>(
             parse_result
                 .symbol_table
                 .associate_symbol_to_scope(symbol.id, scope);
-
-            // Only count properties inside functions, lambdas and constructors as definitions.
-            if let Some(scope) = current_scope.last() {
-                if !matches!(
-                    scope.node_type,
-                    KotlinFqnPartType::Function
-                        | KotlinFqnPartType::Lambda
-                        | KotlinFqnPartType::Constructor
-                ) {
-                    parse_result.definitions.push(definition);
-                }
-            } else {
-                parse_result.definitions.push(definition);
-            }
         }
     }
 
@@ -793,6 +796,10 @@ fn parse_super_types_node<'a>(
 }
 
 fn parse_type_from_children(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
+    if let Some(function_type) = get_child_by_kind(node, node_types::FUNCTION_TYPE) {
+        return Some(function_type.text().to_string()); // FIXME: Properly handle lambda types.
+    }
+
     let type_node = match get_child_by_kind(node, node_types::NULLABLE_TYPE) {
         Some(nullable_type) => nullable_type,
         None => node.clone(),
@@ -1124,6 +1131,53 @@ fn parse_try_expression_node<'a>(
     }
 }
 
+fn parse_for_statement_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    parse_result: &mut AstParseResult,
+) {
+    if let Some(variable_declaration) = get_child_by_kind(node, node_types::VARIABLE_DECLARATION) {
+        let simple_identifier =
+            match get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER) {
+                Some(n) => n,
+                None => return,
+            };
+
+        let node_range = node_to_range(node);
+        let scope = parse_result
+            .symbol_table
+            .get_scope(node_range.byte_offset.0);
+
+        let mut symbol = Symbol::new(
+            simple_identifier.text().to_string(),
+            node_range,
+            scope.clone(),
+            SymbolOrigin::Other,
+            SymbolData::Property {
+                property_type: SymbolType::Unknown,
+                extension_of: None,
+                initializer: None,
+            },
+        );
+
+        let variable_type = match parse_type_from_children(&variable_declaration) {
+            Some(type_name) => parse_result
+                .symbol_table
+                .deep_lookup(&scope, &type_name)
+                .map(|symbol| SymbolType::Symbol(symbol.id))
+                .or(Some(SymbolType::Unresolved(type_name))),
+            None => None,
+        };
+
+        if let Some(variable_type) = variable_type {
+            symbol.set_property_type(variable_type);
+        }
+
+        parse_result.symbol_table.add_symbol(symbol);
+    }
+
+    parse_expression_subtree(node, parse_result);
+}
+
 fn parse_scope_creation_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     parse_result: &mut AstParseResult,
@@ -1201,6 +1255,10 @@ fn parse_node<'a>(
         node_types::WHEN_EXPRESSION // when expression can contain a variable declaration before the when block.
         | node_types::CONTROL_STRUCTURE_BODY => {
             parse_scope_creation_node(node, parse_result);
+            None
+        }
+        node_types::FOR_STATEMENT => {
+            parse_for_statement_node(node, parse_result);
             None
         }
         node_types::CALL_EXPRESSION
