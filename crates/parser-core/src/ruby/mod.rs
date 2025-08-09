@@ -5,3 +5,4 @@ pub mod imports;
 pub mod ruby_ast;
 pub mod types;
 pub mod references;
+pub mod type_inference;

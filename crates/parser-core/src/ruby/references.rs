@@ -4,6 +4,7 @@ use crate::ruby::definitions::RubyDefinitionsMap;
 use crate::ruby::fqn::NodeIndexMap;
 use crate::ruby::imports::RubyImportedSymbolInfo;
 use crate::ruby::types::{node_types, RubyDefinitionType, RubyFqnPart, RubyFqnPartType, RubyNodeFqnMap};
+use crate::ruby::type_inference::infer_receiver_candidate_types;
 use crate::utils::node_to_range;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -117,7 +118,7 @@ fn collect_references(
             }
             node_types::CALL => {
                 if let Some(method_node) = node.field("method") {
-                    let reference = resolve_call_reference(&node, method_node, &current_scope, def_index, import_index);
+                    let reference = resolve_call_reference(&ast.root(), &node, method_node, &current_scope, def_index, import_index);
                     refs.push(reference);
                     
                     // For method chains, also check if this call node itself has a receiver that's a call
@@ -133,7 +134,7 @@ fn collect_references(
             // Heuristic: treat bare identifiers as potential zero-arg calls when not clearly a name/assignment
             node_types::IDENTIFIER => {
                 if is_potential_bare_call(&node) {
-                    let reference = resolve_call_reference(&node, node.clone(), &current_scope, def_index, import_index);
+                    let reference = resolve_call_reference(&ast.root(), &node, node.clone(), &current_scope, def_index, import_index);
                     refs.push(reference);
                 }
             }
@@ -152,6 +153,7 @@ fn collect_references(
 /// Convert a `call` node into a `RubyReferenceInfo` by trying to resolve
 /// its target definitions (or produce a partial expression).
 fn resolve_call_reference(
+    root: &Node<StrDoc<SupportLang>>,
     call_node: &Node<StrDoc<SupportLang>>,
     method_node: Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
@@ -161,7 +163,7 @@ fn resolve_call_reference(
     let name = build_call_name(call_node, &method_node);
     let range = node_to_range(&method_node);
 
-    let targets = resolve_call_targets(call_node, &method_node, current_scope, def_index, import_index);
+    let targets = resolve_call_targets(root, call_node, &method_node, current_scope, def_index, import_index);
 
     let target = match targets.len() {
         0 => ReferenceTarget::Unresolved(),
@@ -208,6 +210,7 @@ fn build_call_name(call_node: &Node<StrDoc<SupportLang>>, method_node: &Node<Str
 /// - For unqualified calls: `Scope::...::method`, walking outward
 /// If nothing matches, return a partial expression
 fn resolve_call_targets(
+    root: &Node<StrDoc<SupportLang>>,
     call_node: &Node<StrDoc<SupportLang>>,
     method_node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
@@ -235,7 +238,29 @@ fn resolve_call_targets(
                 }
             }
         }
-        // Unknown or non-constant receiver -> create partial expression for later resolution
+        // Unknown or non-constant receiver -> attempt variable type inference (Phase A/B)
+        // Compute current class name from scope (last Class part in scope)
+        let current_class_name = current_scope.iter().rev().find_map(|p| {
+            if matches!(p.node_type, RubyFqnPartType::Class) { Some(p.node_name.as_str()) } else { None }
+        });
+
+        let inferred_types = infer_receiver_candidate_types(root, call_node, &receiver, current_class_name);
+        if !inferred_types.is_empty() {
+            // For each inferred type T, try to resolve T#method (instance method)
+            let mut out = SmallVec::<[RubyTargetResolution; 2]>::new();
+            let method_key = method_node.text().into_owned();
+            if let Some(defs) = def_index.get(&(method_key.clone(), RubyDefinitionType::Method)) {
+                for def in defs {
+                    // Find container class name suffix match with any inferred type
+                    if instance_method_container_matches_types(def, &inferred_types) {
+                        out.push(RubyTargetResolution::Definition(def.clone()));
+                    }
+                }
+            }
+            if !out.is_empty() { return out.into_vec(); }
+        }
+
+        // Fallback: create partial expression for later resolution
         let partial_expr = build_partial_expression(call_node, method_node);
         return vec![RubyTargetResolution::PartialResolution(partial_expr)];
     }
@@ -336,6 +361,32 @@ fn singleton_method_matches_constant_chain(
         }
     }
     true
+}
+
+/// Checks whether an instance method definition's container path ends with any of the
+/// inferred receiver types (constant chain text like `A::B::C`).
+fn instance_method_container_matches_types(
+    def: &RubyDefinitionInfo,
+    inferred_types: &[String],
+) -> bool {
+    if def.definition_type != RubyDefinitionType::Method {
+        return false;
+    }
+    if def.fqn.parts.is_empty() { return false; }
+    let container_len = def.fqn.parts.len().saturating_sub(1);
+    if container_len == 0 { return false; }
+    // Build container path as constant-like string: join Class/Module names
+    let mut container_names: SmallVec<[String; 4]> = SmallVec::new();
+    for i in 0..container_len {
+        let part = &def.fqn.parts[i];
+        // Only include Class/Module names into the container string
+        if matches!(part.node_type, RubyFqnPartType::Class | RubyFqnPartType::Module) {
+            container_names.push(part.node_name.clone());
+        }
+    }
+    if container_names.is_empty() { return false; }
+    let container_str = container_names.join("::");
+    inferred_types.iter().any(|t| t == &container_str)
 }
 
 fn definition_is_within_scope_suffix(def: &RubyDefinitionInfo, scope_suffix: &[RubyFqnPart]) -> bool {
@@ -756,7 +807,8 @@ def process_with_worker
 end
 "#;
         test_references_with_code(code, |refs| {
-            assert_reference_unresolved(refs, "worker.perform");
+            // With Phase A/B inference, variable receiver resolves to class instance method
+            assert_reference_resolves_to_fqn(refs, "worker.perform", "Worker::perform");
         });
     }
 
