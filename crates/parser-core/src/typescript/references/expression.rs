@@ -7,9 +7,198 @@ use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 
+pub struct ExpressionSymbolUtils;
+
+impl ExpressionSymbolUtils {
+    #[inline]
+    pub fn contains_call_expression(node: &Node<StrDoc<SupportLang>>) -> bool {
+        for child in node.children() {
+            if child.kind() == "call_expression" {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[inline]
+    pub fn extract_chained_method_info(
+        call_node: &Node<StrDoc<SupportLang>>,
+    ) -> Option<(String, Range, TypeScriptReferenceMetadata)> {
+        // For a chained call, find the property identifier node and extract its name and range
+        let func_node = call_node.field("function")?;
+
+        let mut method_name = None;
+        let mut method_range = None;
+
+        // The function should be a member_expression, find the property identifier
+        for child in func_node.children() {
+            if child.kind() == "property_identifier" {
+                method_name = Some(child.text().to_string());
+                method_range = Some(node_to_range(&child));
+                break;
+            }
+        }
+
+        if let (Some(name), Some(range)) = (method_name, method_range) {
+            // Extract arguments from the call
+            let args = Self::extract_call_arguments(call_node);
+            let metadata = TypeScriptReferenceMetadata::Call {
+                is_async: false, // Will be set at higher level
+                is_super: false, // Will be set at higher level
+                is_this: false,  // Will be set at higher level
+                args,
+            };
+
+            Some((name, range, metadata))
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    pub fn extract_call_arguments(
+        call_node: &Node<StrDoc<SupportLang>>,
+    ) -> Vec<TypeScriptAnnotatedSymbol> {
+        let mut args = Vec::new();
+        if let Some(args_node) = call_node.field("arguments") {
+            for child in args_node.children() {
+                // Skip punctuation like commas and parentheses
+                if !matches!(child.kind().as_ref(), "," | "(" | ")") {
+                    args.push(TypeScriptAnnotatedSymbol::new(
+                        child.text().to_string(),
+                        node_to_range(&child),
+                        TypeScriptSymbolType::Identifier,
+                        None,
+                        None,
+                    ));
+                }
+            }
+        }
+        args
+    }
+
+    #[inline]
+    /// Check if this call expression is nested within a larger call chain
+    pub fn is_nested_in_chain(node: &Node<StrDoc<SupportLang>>) -> bool {
+        // Check if this node is part of a chained call by looking at parent structure
+        if let Some(parent) = node.parent() {
+            // For chained calls, the structure is: call_expression -> member_expression -> call_expression
+            if parent.kind() == "member_expression"
+                && let Some(grandparent) = parent.parent()
+            {
+                return grandparent.kind() == "call_expression";
+            }
+        }
+        false
+    }
+
+    #[inline]
+    /// Check if this call/new expression is part of an assignment or variable declaration
+    pub fn is_part_of_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
+        // Walk up the parent tree to see if we're on the right side of an assignment or variable declaration
+        let mut current = node.parent();
+        while let Some(parent) = current {
+            match parent.kind().as_ref() {
+                "assignment_expression" => {
+                    // Check if our node is on the right side of the assignment
+                    if let Some(right_field) = parent.field("right") {
+                        // Check if our node is a descendant of the right field
+                        return Self::is_node_descendant_of(&right_field, node);
+                    }
+                }
+                "variable_declarator" => {
+                    // Check if our node is in the value (initializer) of the variable declaration
+                    if let Some(value_field) = parent.field("value") {
+                        // Check if our node is a descendant of the value field
+                        return Self::is_node_descendant_of(&value_field, node);
+                    }
+                }
+                _ => {}
+            }
+            current = parent.parent();
+        }
+        false
+    }
+
+    #[inline]
+    /// Helper to check if a node is a descendant of another node
+    pub fn is_node_descendant_of(
+        ancestor: &Node<StrDoc<SupportLang>>,
+        descendant: &Node<StrDoc<SupportLang>>,
+    ) -> bool {
+        // Direct match
+        if ancestor.range() == descendant.range() {
+            return true;
+        }
+
+        for child in ancestor.dfs() {
+            if child.range() == descendant.range() {
+                return true;
+            }
+        }
+
+        false
+    }
+
+    #[inline]
+    /// Check if a call expression is a require/import call that should be skipped
+    pub fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
+        // Get the function being called (first child)
+        if let Some(function_node) = node.children().next() {
+            matches!(function_node.text().as_ref(), "require" | "import")
+        } else {
+            false
+        }
+    }
+}
+
 impl TypeScriptExpression {
     pub fn valid(&self) -> bool {
         self.range.byte_offset.0 != 0 && self.range.byte_offset.1 != 0
+    }
+
+    pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
+        let mut expression = Self::new();
+        match node.kind().as_ref() {
+            "call_expression" | "new_expression" => {
+                if !ExpressionSymbolUtils::is_require_or_import_call(node)
+                    && !ExpressionSymbolUtils::is_nested_in_chain(node)
+                    && !ExpressionSymbolUtils::is_part_of_assignment(node)
+                {
+                    expression.range = node_to_range(node);
+                    expression.string = node.text().to_string();
+                    expression.resolve_symbols(node);
+                }
+            }
+            "assignment_expression" => {
+                expression.range = node_to_range(node);
+                expression.string = node.text().to_string();
+                expression.resolve_assignment_symbols(node);
+            }
+            "variable_declarator" => {
+                // Handle variable declarations like: let x = foo(), const {a, b} = obj
+                if node.field("value").is_some() {
+                    expression.range = node_to_range(node);
+                    expression.string = node.text().to_string();
+                    expression.resolve_variable_declaration_symbols(node);
+                }
+            }
+            _ => {}
+        }
+        // get assignment source symbols, and remove them from the main symbols list
+        expression.assigment_target_symbols = expression
+            .symbols
+            .iter()
+            .filter(|symbol| symbol.symbol_type == TypeScriptSymbolType::AssignmentTarget)
+            .cloned()
+            .collect::<Vec<_>>();
+        expression.symbols.retain(|symbol| {
+            !matches!(
+                symbol.symbol_type,
+                TypeScriptSymbolType::AssignmentTarget | TypeScriptSymbolType::AssignmentSource
+            )
+        });
+        expression
     }
 
     pub fn resolve_modifiers(&self, node: &Node<StrDoc<SupportLang>>) -> ExpressionModifiers {
@@ -78,7 +267,7 @@ impl TypeScriptExpression {
         let func_node = node.field("function").or_else(|| node.field("constructor"));
         if let Some(func_node) = func_node {
             // Check if the function contains a call_expression (chained call)
-            let has_chained_call = self.contains_call_expression(&func_node);
+            let has_chained_call = ExpressionSymbolUtils::contains_call_expression(&func_node);
 
             if has_chained_call {
                 // Find the call_expression inside the member_expression and recurse
@@ -92,7 +281,7 @@ impl TypeScriptExpression {
 
                 // After processing the deeper call, extract the method name and range for this level
                 if let Some((method_name, method_range, mut metadata)) =
-                    self.extract_chained_method_info(node)
+                    ExpressionSymbolUtils::extract_chained_method_info(node)
                 {
                     if let TypeScriptReferenceMetadata::Call {
                         ref mut is_async,
@@ -154,7 +343,7 @@ impl TypeScriptExpression {
 
                         // Add the property as MethodCall
                         if let Some(property) = property_node {
-                            let args = self.extract_call_arguments(node);
+                            let args = ExpressionSymbolUtils::extract_call_arguments(node);
                             results.push(ExpressionSymbolInfo {
                                 range: node_to_range(&property),
                                 name: property.text().to_string(),
@@ -170,7 +359,7 @@ impl TypeScriptExpression {
                     } else if node.kind() == "new_expression" {
                         // For constructor calls like: new Namespace.MyClass()
                         if let Some(property) = property_node {
-                            let args = self.extract_call_arguments(node);
+                            let args = ExpressionSymbolUtils::extract_call_arguments(node);
                             results.push(ExpressionSymbolInfo {
                                 range: node_to_range(&property),
                                 name: property.text().to_string(),
@@ -179,7 +368,7 @@ impl TypeScriptExpression {
                             });
                         } else {
                             // Fallback to entire callee text if property not found
-                            let args = self.extract_call_arguments(node);
+                            let args = ExpressionSymbolUtils::extract_call_arguments(node);
                             results.push(ExpressionSymbolInfo {
                                 range: node_to_range(&func_node),
                                 name: func_node.text().to_string(),
@@ -231,7 +420,7 @@ impl TypeScriptExpression {
                         }
 
                         // Add the entire subscript expression as a call (e.g., "myObj[key]")
-                        let args = self.extract_call_arguments(node);
+                        let args = ExpressionSymbolUtils::extract_call_arguments(node);
                         results.push(ExpressionSymbolInfo {
                             range: node_to_range(&func_node),
                             name: func_node.text().to_string(),
@@ -245,7 +434,7 @@ impl TypeScriptExpression {
                         });
                     } else if node.kind() == "new_expression" {
                         // Constructor call with subscript: new MyClass[key]()
-                        let args = self.extract_call_arguments(node);
+                        let args = ExpressionSymbolUtils::extract_call_arguments(node);
                         results.push(ExpressionSymbolInfo {
                             range: node_to_range(&func_node),
                             name: func_node.text().to_string(),
@@ -257,7 +446,7 @@ impl TypeScriptExpression {
                     // Non-member callee
                     if node.kind() == "call_expression" {
                         // Simple function call (identifier)
-                        let args = self.extract_call_arguments(node);
+                        let args = ExpressionSymbolUtils::extract_call_arguments(node);
                         results.push(ExpressionSymbolInfo {
                             range: node_to_range(&func_node),
                             name: func_node.text().to_string(),
@@ -271,7 +460,7 @@ impl TypeScriptExpression {
                         });
                     } else if node.kind() == "new_expression" {
                         // Simple constructor call: new Identifier()
-                        let args = self.extract_call_arguments(node);
+                        let args = ExpressionSymbolUtils::extract_call_arguments(node);
                         results.push(ExpressionSymbolInfo {
                             range: node_to_range(&func_node),
                             name: func_node.text().to_string(),
@@ -281,188 +470,6 @@ impl TypeScriptExpression {
                     }
                 }
             }
-        }
-    }
-
-    #[inline]
-    fn contains_call_expression(&self, node: &Node<StrDoc<SupportLang>>) -> bool {
-        for child in node.children() {
-            if child.kind() == "call_expression" {
-                return true;
-            }
-        }
-        false
-    }
-
-    #[inline]
-    fn extract_chained_method_info(
-        &self,
-        call_node: &Node<StrDoc<SupportLang>>,
-    ) -> Option<(String, Range, TypeScriptReferenceMetadata)> {
-        // For a chained call, find the property identifier node and extract its name and range
-        let func_node = call_node.field("function")?;
-
-        let mut method_name = None;
-        let mut method_range = None;
-
-        // The function should be a member_expression, find the property identifier
-        for child in func_node.children() {
-            if child.kind() == "property_identifier" {
-                method_name = Some(child.text().to_string());
-                method_range = Some(node_to_range(&child));
-                break;
-            }
-        }
-
-        if let (Some(name), Some(range)) = (method_name, method_range) {
-            // Extract arguments from the call
-            let args = self.extract_call_arguments(call_node);
-            let metadata = TypeScriptReferenceMetadata::Call {
-                is_async: false, // Will be set at higher level
-                is_super: false, // Will be set at higher level
-                is_this: false,  // Will be set at higher level
-                args,
-            };
-
-            Some((name, range, metadata))
-        } else {
-            None
-        }
-    }
-
-    fn extract_call_arguments(
-        &self,
-        call_node: &Node<StrDoc<SupportLang>>,
-    ) -> Vec<TypeScriptAnnotatedSymbol> {
-        let mut args = Vec::new();
-        if let Some(args_node) = call_node.field("arguments") {
-            for child in args_node.children() {
-                // Skip punctuation like commas and parentheses
-                if !matches!(child.kind().as_ref(), "," | "(" | ")") {
-                    args.push(TypeScriptAnnotatedSymbol::new(
-                        child.text().to_string(),
-                        node_to_range(&child),
-                        TypeScriptSymbolType::Identifier,
-                        None,
-                        None,
-                    ));
-                }
-            }
-        }
-        args
-    }
-
-    pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
-        let mut expression = Self::new();
-        match node.kind().as_ref() {
-            "call_expression" | "new_expression" => {
-                if !Self::is_require_or_import_call(node)
-                    && !Self::is_nested_in_chain(node)
-                    && !Self::is_part_of_assignment(node)
-                {
-                    expression.range = node_to_range(node);
-                    expression.string = node.text().to_string();
-                    expression.resolve_symbols(node);
-                }
-            }
-            "assignment_expression" => {
-                expression.range = node_to_range(node);
-                expression.string = node.text().to_string();
-                expression.resolve_assignment_symbols(node);
-            }
-            "variable_declarator" => {
-                // Handle variable declarations like: let x = foo(), const {a, b} = obj
-                if node.field("value").is_some() {
-                    expression.range = node_to_range(node);
-                    expression.string = node.text().to_string();
-                    expression.resolve_variable_declaration_symbols(node);
-                }
-            }
-            _ => {}
-        }
-        // get assignment source symbols, and remove them from the main symbols list
-        expression.assigment_target_symbols = expression
-            .symbols
-            .iter()
-            .filter(|symbol| symbol.symbol_type == TypeScriptSymbolType::AssignmentTarget)
-            .cloned()
-            .collect::<Vec<_>>();
-        expression.symbols.retain(|symbol| {
-            !matches!(
-                symbol.symbol_type,
-                TypeScriptSymbolType::AssignmentTarget | TypeScriptSymbolType::AssignmentSource
-            )
-        });
-        expression
-    }
-
-    /// Check if this call expression is nested within a larger call chain
-    fn is_nested_in_chain(node: &Node<StrDoc<SupportLang>>) -> bool {
-        // Check if this node is part of a chained call by looking at parent structure
-        if let Some(parent) = node.parent() {
-            // For chained calls, the structure is: call_expression -> member_expression -> call_expression
-            if parent.kind() == "member_expression"
-                && let Some(grandparent) = parent.parent()
-            {
-                return grandparent.kind() == "call_expression";
-            }
-        }
-        false
-    }
-
-    /// Check if this call/new expression is part of an assignment or variable declaration
-    fn is_part_of_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
-        // Walk up the parent tree to see if we're on the right side of an assignment or variable declaration
-        let mut current = node.parent();
-        while let Some(parent) = current {
-            match parent.kind().as_ref() {
-                "assignment_expression" => {
-                    // Check if our node is on the right side of the assignment
-                    if let Some(right_field) = parent.field("right") {
-                        // Check if our node is a descendant of the right field
-                        return Self::is_node_descendant_of(&right_field, node);
-                    }
-                }
-                "variable_declarator" => {
-                    // Check if our node is in the value (initializer) of the variable declaration
-                    if let Some(value_field) = parent.field("value") {
-                        // Check if our node is a descendant of the value field
-                        return Self::is_node_descendant_of(&value_field, node);
-                    }
-                }
-                _ => {}
-            }
-            current = parent.parent();
-        }
-        false
-    }
-
-    /// Helper to check if a node is a descendant of another node
-    fn is_node_descendant_of(
-        ancestor: &Node<StrDoc<SupportLang>>,
-        descendant: &Node<StrDoc<SupportLang>>,
-    ) -> bool {
-        // Direct match
-        if ancestor.range() == descendant.range() {
-            return true;
-        }
-
-        // Check all children recursively
-        for child in ancestor.children() {
-            if Self::is_node_descendant_of(&child, descendant) {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Check if a call expression is a require/import call that should be skipped
-    pub fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
-        // Get the function being called (first child)
-        if let Some(function_node) = node.children().next() {
-            matches!(function_node.text().as_ref(), "require" | "import")
-        } else {
-            false
         }
     }
 
@@ -727,7 +734,7 @@ impl TypeScriptExpression {
                 // even though this is part of an assignment
                 let modifiers = self.resolve_modifiers(source_node);
                 self.collect_symbols_recursive(source_node, results, modifiers, true);
-                
+
                 // Also recursively collect from all nested call expressions
                 self.collect_nested_call_expressions(source_node, results);
             }
@@ -761,7 +768,7 @@ impl TypeScriptExpression {
                         }),
                     });
                 }
-                
+
                 // Also recursively collect from nested call expressions
                 self.collect_nested_call_expressions(source_node, results);
             }
@@ -785,7 +792,7 @@ impl TypeScriptExpression {
                         });
                     }
                 }
-                
+
                 // Also recursively collect from nested call expressions
                 self.collect_nested_call_expressions(source_node, results);
             }
@@ -800,23 +807,26 @@ impl TypeScriptExpression {
     ) {
         // Use a stack to avoid recursion depth issues
         let mut stack = vec![node.clone()];
-        
+
         while let Some(current_node) = stack.pop() {
             // Process call expressions that aren't the top-level one we already processed
-            if matches!(current_node.kind().as_ref(), "call_expression" | "new_expression") {
+            if matches!(
+                current_node.kind().as_ref(),
+                "call_expression" | "new_expression"
+            ) {
                 // Skip if this is the same node we started with (already processed above)
                 if current_node.range() != node.range() {
                     // Check if this call should be skipped (require/import, part of assignment, etc.)
-                    if !Self::is_require_or_import_call(&current_node)
-                        && !Self::is_nested_in_chain(&current_node)
-                        && !Self::is_part_of_assignment(&current_node)
+                    if !ExpressionSymbolUtils::is_require_or_import_call(&current_node)
+                        && !ExpressionSymbolUtils::is_nested_in_chain(&current_node)
+                        && !ExpressionSymbolUtils::is_part_of_assignment(&current_node)
                     {
                         let modifiers = self.resolve_modifiers(&current_node);
                         self.collect_symbols_recursive(&current_node, results, modifiers, true);
                     }
                 }
             }
-            
+
             // Add all children to the stack for further processing
             for child in current_node.children() {
                 stack.push(child);
@@ -832,21 +842,26 @@ mod tests {
     use ast_grep_core::AstGrep;
 
     pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptExpression> {
-        let mut expressions = vec![];
-        let mut stack = vec![ast.root()];
+        // let mut expressions = vec![];
+        // let mut stack = vec![ast.root()];
+        ast.root()
+            .dfs()
+            .map(|node| TypeScriptExpression::from_node(&node))
+            .filter(|expression| expression.valid())
+            .collect()
 
-        while let Some(node) = stack.pop() {
-            let expression = TypeScriptExpression::from_node(&node);
-            if expression.valid() {
-                expressions.push(expression);
-            }
-            // Add children to stack in reverse order for left-to-right traversal
-            let children: Vec<_> = node.children().collect();
-            for child in children.into_iter().rev() {
-                stack.push(child);
-            }
-        }
-        expressions
+        // while let Some(node) = stack.pop() {
+        //     let expression = TypeScriptExpression::from_node(&node);
+        //     if expression.valid() {
+        //         expressions.push(expression);
+        //     }
+        //     // Add children to stack in reverse order for left-to-right traversal
+        //     let children: Vec<_> = node.children().collect();
+        //     for child in children.into_iter().rev() {
+        //         stack.push(child);
+        //     }
+        // }
+        // expressions
     }
 
     fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {

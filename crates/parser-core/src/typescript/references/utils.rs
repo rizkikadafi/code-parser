@@ -27,7 +27,7 @@ pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
         // Collect all symbols from contained expressions (including the top-level one)
         let mut all_symbols = vec![];
         let mut all_assignment_target_symbols = vec![];
-        
+
         all_symbols.extend(top_expr.symbols.clone());
         all_assignment_target_symbols.extend(top_expr.assigment_target_symbols.clone());
 
@@ -35,14 +35,15 @@ pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
         for contained_expr in contained {
             if contained_expr.range != top_expr.range {
                 all_symbols.extend(contained_expr.symbols.clone());
-                all_assignment_target_symbols.extend(contained_expr.assigment_target_symbols.clone());
+                all_assignment_target_symbols
+                    .extend(contained_expr.assigment_target_symbols.clone());
             }
         }
 
         // Sort symbols by their byte position to maintain order
         all_symbols.sort_by_key(|s| s.range.byte_offset);
         all_assignment_target_symbols.sort_by_key(|s| s.range.byte_offset);
-        
+
         folded_expr.symbols = all_symbols;
         folded_expr.assigment_target_symbols = all_assignment_target_symbols;
         folded_expressions.push(folded_expr);
@@ -138,18 +139,19 @@ mod tests {
         println!("Alias test - Folded expressions:");
         let folded_expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         print_expressions(&folded_expressions);
-        
+
         // Verify that alias information is preserved
-        let has_alias = folded_expressions.iter()
-            .any(|expr| {
-                expr.assigment_target_symbols.iter().any(|symbol| {
-                    if let Some(TypeScriptReferenceMetadata::Assignment { aliased_from, .. }) = &symbol.metadata {
-                        aliased_from.is_some()
-                    } else {
-                        false
-                    }
-                })
-            });
+        let has_alias = folded_expressions.iter().any(|expr| {
+            expr.assigment_target_symbols.iter().any(|symbol| {
+                if let Some(TypeScriptReferenceMetadata::Assignment { aliased_from, .. }) =
+                    &symbol.metadata
+                {
+                    aliased_from.is_some()
+                } else {
+                    false
+                }
+            })
+        });
         if has_alias {
             println!("✓ Alias information is preserved in folded expressions");
         } else {

@@ -1,8 +1,6 @@
 use crate::typescript::ast::typescript_fqn_to_string;
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
-use crate::typescript::references::types::{
-    TypeScriptExpression, TypeScriptReferenceMetadata,
-};
+use crate::typescript::references::types::{TypeScriptExpression, TypeScriptReferenceMetadata};
 use crate::typescript::references::types::{
     TypeScriptReferenceInfo, TypeScriptReferenceTarget, TypeScriptReferenceType, TypeScriptSymbol,
     TypeScriptSymbolType, TypeScriptTargetResolution,
@@ -168,8 +166,10 @@ pub fn resolve_references<'a>(
             // Scan expressions within the definition scope for assignment targets matching the name
             let mut local_assignment_expr: Option<TypeScriptExpression> = None;
             if let Some(scope_range) = containing_def_scope {
-                let contained_exprs = expression_scope_index
-                    .find_contained(scope_range.byte_offset.0 as u64, scope_range.byte_offset.1 as u64);
+                let contained_exprs = expression_scope_index.find_contained(
+                    scope_range.byte_offset.0 as u64,
+                    scope_range.byte_offset.1 as u64,
+                );
                 for expr in contained_exprs {
                     if expr
                         .assigment_target_symbols
@@ -196,13 +196,19 @@ pub fn resolve_references<'a>(
             } else {
                 // If we have aliasing info nearby, try to resolve using aliased_from
                 if let Some(scope_range) = containing_def_scope {
-                    let contained_exprs = expression_scope_index
-                        .find_contained(scope_range.byte_offset.0 as u64, scope_range.byte_offset.1 as u64);
+                    let contained_exprs = expression_scope_index.find_contained(
+                        scope_range.byte_offset.0 as u64,
+                        scope_range.byte_offset.1 as u64,
+                    );
                     let mut aliased_name: Option<String> = None;
                     'outer: for expr in contained_exprs {
                         for s in &expr.assigment_target_symbols {
                             if s.name == r.name {
-                                if let Some(TypeScriptReferenceMetadata::Assignment { aliased_from, .. }) = &s.metadata {
+                                if let Some(TypeScriptReferenceMetadata::Assignment {
+                                    aliased_from,
+                                    ..
+                                }) = &s.metadata
+                                {
                                     if let Some(orig) = aliased_from {
                                         aliased_name = Some(orig.clone());
                                         break 'outer;
@@ -232,7 +238,9 @@ pub fn resolve_references<'a>(
                                             r.name.clone(),
                                             r.range,
                                             TypeScriptReferenceTarget::Resolved(
-                                                TypeScriptTargetResolution::ImportedSymbol(imp.clone()),
+                                                TypeScriptTargetResolution::ImportedSymbol(
+                                                    imp.clone(),
+                                                ),
                                             ),
                                             r.reference_type,
                                             r.metadata.clone(),
@@ -246,7 +254,10 @@ pub fn resolve_references<'a>(
                     }
                 }
                 // Heuristic: treat dotted or this/super-prefixed names as partial
-                if r.name.contains('.') || r.name.starts_with("this.") || r.name.starts_with("super.") {
+                if r.name.contains('.')
+                    || r.name.starts_with("this.")
+                    || r.name.starts_with("super.")
+                {
                     if let Some(expr) = containing_expression.cloned() {
                         partially_resolved_references.push(TypeScriptReferenceInfo::new(
                             r.name.clone(),
@@ -288,18 +299,15 @@ pub fn resolve_references<'a>(
         }
 
         // Determine containing class name (if any)
-        let containing_class_name: Option<String> = scope_chain
-            .iter()
-            .find_map(|s| match s {
-                TypeScriptSymbol::Definition(def)
-                    if def.definition_type == TypeScriptDefinitionType::Class
-                        || def.definition_type
-                            == TypeScriptDefinitionType::NamedClassExpression =>
-                {
-                    Some(def.name.clone())
-                }
-                _ => None,
-            });
+        let containing_class_name: Option<String> = scope_chain.iter().find_map(|s| match s {
+            TypeScriptSymbol::Definition(def)
+                if def.definition_type == TypeScriptDefinitionType::Class
+                    || def.definition_type == TypeScriptDefinitionType::NamedClassExpression =>
+            {
+                Some(def.name.clone())
+            }
+            _ => None,
+        });
 
         // Try resolution by narrowing with innermost scopes first
         for scope in &scope_chain {
@@ -351,8 +359,7 @@ pub fn resolve_references<'a>(
                         .cloned()
                         .filter(|s| match s {
                             TypeScriptSymbol::Definition(def)
-                                if def.definition_type
-                                    == TypeScriptDefinitionType::Method =>
+                                if def.definition_type == TypeScriptDefinitionType::Method =>
                             {
                                 // Check whether the method's FQN contains the class
                                 def.fqn.iter().any(|part| {
