@@ -1,3 +1,5 @@
+use std::{collections::HashSet, sync::LazyLock};
+
 use crate::typescript::references::types::{
     ExpressionModifiers, ExpressionSymbolInfo, TypeScriptAnnotatedSymbol, TypeScriptExpression,
     TypeScriptReferenceMetadata, TypeScriptSymbolType,
@@ -6,6 +8,19 @@ use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
+
+// CONSTANTS
+static ASSIGNMENT_OPERATORS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    HashSet::from_iter([
+        "=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "&=", "^=", "|=", "&&=", "||=", "??="
+    ].map(|s| s.to_string()))
+});
+
+static DESTRUCTED_DECLARATION_NODES: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    HashSet::from_iter([
+        "object_pattern", "array_pattern"
+    ].map(|s| s.to_string()))
+});
 
 pub struct ExpressionSymbolUtils;
 
@@ -150,6 +165,19 @@ impl ExpressionSymbolUtils {
             false
         }
     }
+
+    #[inline]
+    /// Extract assignment operator from assignment expression
+    pub fn extract_assignment_operator(node: &Node<StrDoc<SupportLang>>) -> String {
+        // Look for the operator in the assignment expression children
+        for child in node.children() {
+            let text = child.text();
+            if ASSIGNMENT_OPERATORS.contains(text.as_ref()) {
+                return text.to_string();
+            }
+        }
+        "=".to_string() // Default to simple assignment
+    }
 }
 
 impl TypeScriptExpression {
@@ -163,42 +191,65 @@ impl TypeScriptExpression {
             "call_expression" | "new_expression" => {
                 if !ExpressionSymbolUtils::is_require_or_import_call(node)
                     && !ExpressionSymbolUtils::is_nested_in_chain(node)
-                    && !ExpressionSymbolUtils::is_part_of_assignment(node)
                 {
                     expression.range = node_to_range(node);
                     expression.string = node.text().to_string();
                     expression.resolve_symbols(node);
-                }
-            }
-            "assignment_expression" => {
-                expression.range = node_to_range(node);
-                expression.string = node.text().to_string();
-                expression.resolve_assignment_symbols(node);
-            }
-            "variable_declarator" => {
-                // Handle variable declarations like: let x = foo(), const {a, b} = obj
-                if node.field("value").is_some() {
-                    expression.range = node_to_range(node);
-                    expression.string = node.text().to_string();
-                    expression.resolve_variable_declaration_symbols(node);
+                    
+                    // Process LHS to find assignment/declaration targets
+                    expression.process_lhs(node);
                 }
             }
             _ => {}
         }
-        // get assignment source symbols, and remove them from the main symbols list
-        expression.assigment_target_symbols = expression
-            .symbols
-            .iter()
-            .filter(|symbol| symbol.symbol_type == TypeScriptSymbolType::AssignmentTarget)
-            .cloned()
-            .collect::<Vec<_>>();
-        expression.symbols.retain(|symbol| {
-            !matches!(
-                symbol.symbol_type,
-                TypeScriptSymbolType::AssignmentTarget | TypeScriptSymbolType::AssignmentSource
-            )
-        });
         expression
+    }
+
+    pub fn process_lhs(&mut self, node: &Node<StrDoc<SupportLang>>) {
+        // Walk back up the tree to find the assignment/declaration
+        // and extract only the target symbols (LHS)
+        let mut current = node.parent();
+        let mut target_symbols = vec![];
+        
+        while let Some(parent) = current {
+            match parent.kind().as_ref() {
+                "assignment_expression" => {
+                    // Check if our node is on the right side of the assignment
+                    if let Some(right_field) = parent.field("right") {
+                        // Check if our node is a descendant of the right field
+                        if ExpressionSymbolUtils::is_node_descendant_of(&right_field, node) {
+                            // Extract only the left side (assignment targets)
+                            if let Some(left_node) = parent.field("left") {
+                                let operator = ExpressionSymbolUtils::extract_assignment_operator(&parent);
+                                Self::extract_assignment_targets(&left_node, &mut target_symbols, &operator);
+                            }
+                            break;
+                        }
+                    }
+                }
+                "variable_declarator" => {
+                    // Check if our node is in the value (initializer) of the variable declaration
+                    if let Some(value_field) = parent.field("value") {
+                        // Check if our node is a descendant of the value field
+                        if ExpressionSymbolUtils::is_node_descendant_of(&value_field, node) {
+                            // Extract only the variable name/pattern (declaration targets)
+                            if let Some(name_node) = parent.field("name") {
+                                Self::extract_declaration_targets(&name_node, &mut target_symbols);
+                            }
+                            break;
+                        }
+                    }
+                }
+                // Stop at certain node types that define scope boundaries
+                "function_declaration" | "method_definition" | "arrow_function" | "function_expression" => {
+                    break;
+                }
+                _ => {}
+            }
+            current = parent.parent();
+        }
+    
+        self.assigment_target_symbols = target_symbols;
     }
 
     pub fn resolve_modifiers(&self, node: &Node<StrDoc<SupportLang>>) -> ExpressionModifiers {
@@ -265,6 +316,7 @@ impl TypeScriptExpression {
         // For call_expression the callee is under the "function" field
         // For new_expression the callee is under the "constructor" field
         let func_node = node.field("function").or_else(|| node.field("constructor"));
+
         if let Some(func_node) = func_node {
             // Check if the function contains a call_expression (chained call)
             let has_chained_call = ExpressionSymbolUtils::contains_call_expression(&func_node);
@@ -473,217 +525,62 @@ impl TypeScriptExpression {
         }
     }
 
-    /// Resolve symbols for assignment expressions
-    pub fn resolve_assignment_symbols(&mut self, node: &Node<StrDoc<SupportLang>>) {
-        let mut results = vec![];
-
-        // Extract the assignment operator
-        let operator = self.extract_assignment_operator(node);
-
-        // Get left side (assignment target) and right side (assignment source)
-        if let Some(left_node) = node.field("left") {
-            // Check if this is a destructured assignment
-            let is_destructured = matches!(
-                left_node.kind().as_ref(),
-                "object_pattern" | "array_pattern"
-            );
-
-            if is_destructured {
-                Self::extract_destructured_assignment_targets(&left_node, &mut results, &operator);
-            } else {
-                // Simple assignment target
-                results.push(ExpressionSymbolInfo {
-                    range: node_to_range(&left_node),
-                    name: left_node.text().to_string(),
-                    symbol_type: TypeScriptSymbolType::AssignmentTarget,
-                    metadata: Some(TypeScriptReferenceMetadata::Assignment {
-                        operator: operator.clone(),
-                        is_destructured: false,
-                        aliased_from: None,
-                    }),
-                });
-            }
-        }
-
-        if let Some(right_node) = node.field("right") {
-            // Parse the right side as a source expression
-            results.push(ExpressionSymbolInfo {
-                range: node_to_range(&right_node),
-                name: right_node.text().to_string(),
-                symbol_type: TypeScriptSymbolType::AssignmentSource,
-                metadata: Some(TypeScriptReferenceMetadata::Assignment {
-                    operator: operator.clone(),
-                    is_destructured: false,
-                    aliased_from: None,
-                }),
-            });
-
-            // If the right side is a complex expression (call, member access, etc.)
-            // we should also collect its symbols for dataflow tracking
-            self.collect_assignment_source_symbols(&right_node, &mut results);
-        }
-
-        self.symbols = results;
-    }
-
-    /// Resolve symbols for variable declarations like let x = foo(), const {a, b} = obj
-    pub fn resolve_variable_declaration_symbols(&mut self, node: &Node<StrDoc<SupportLang>>) {
-        let mut results = vec![];
-
-        // Get the variable name/pattern (left side) and value (right side)
-        if let Some(name_node) = node.field("name") {
-            // Check if this is a destructured declaration
-            let is_destructured = matches!(
-                name_node.kind().as_ref(),
-                "object_pattern" | "array_pattern"
-            );
-
-            if is_destructured {
-                Self::extract_destructured_declaration_targets(&name_node, &mut results);
-            } else {
-                // Simple variable declaration
-                results.push(ExpressionSymbolInfo {
-                    range: node_to_range(&name_node),
-                    name: name_node.text().to_string(),
-                    symbol_type: TypeScriptSymbolType::AssignmentTarget,
-                    metadata: Some(TypeScriptReferenceMetadata::Assignment {
-                        operator: "=".to_string(), // Variable declarations are always assignment-like
-                        is_destructured: false,
-                        aliased_from: None,
-                    }),
-                });
-            }
-        }
-
-        if let Some(value_node) = node.field("value") {
-            // Parse the value side as a source expression
-            results.push(ExpressionSymbolInfo {
-                range: node_to_range(&value_node),
-                name: value_node.text().to_string(),
-                symbol_type: TypeScriptSymbolType::AssignmentSource,
-                metadata: Some(TypeScriptReferenceMetadata::Assignment {
-                    operator: "=".to_string(),
-                    is_destructured: false,
-                    aliased_from: None,
-                }),
-            });
-
-            // If the value is a complex expression (call, member access, etc.)
-            // we should also collect its symbols for dataflow tracking
-            self.collect_assignment_source_symbols(&value_node, &mut results);
-        }
-
-        self.symbols = results;
-    }
-
-    /// Extract targets from destructured variable declarations like const {a, b} = obj or let [x, y] = arr
-    fn extract_destructured_declaration_targets(
-        pattern_node: &Node<StrDoc<SupportLang>>,
-        results: &mut Vec<ExpressionSymbolInfo>,
+    /// Extract assignment targets from the left side of an assignment expression
+    fn extract_assignment_targets(
+        left_node: &Node<StrDoc<SupportLang>>,
+        target_symbols: &mut Vec<ExpressionSymbolInfo>,
+        operator: &str,
     ) {
-        for child in pattern_node.children() {
-            match child.kind().as_ref() {
-                "identifier" => {
-                    results.push(ExpressionSymbolInfo {
-                        range: node_to_range(&child),
-                        name: child.text().to_string(),
-                        symbol_type: TypeScriptSymbolType::AssignmentTarget,
-                        metadata: Some(TypeScriptReferenceMetadata::Assignment {
-                            operator: "=".to_string(),
-                            is_destructured: true,
-                            aliased_from: None,
-                        }),
-                    });
-                }
-                "shorthand_property_identifier_pattern" => {
-                    results.push(ExpressionSymbolInfo {
-                        range: node_to_range(&child),
-                        name: child.text().to_string(),
-                        symbol_type: TypeScriptSymbolType::AssignmentTarget,
-                        metadata: Some(TypeScriptReferenceMetadata::Assignment {
-                            operator: "=".to_string(),
-                            is_destructured: true,
-                            aliased_from: None,
-                        }),
-                    });
-                }
-                "pair_pattern" => {
-                    // For patterns like {key: value} - capture both original property name and alias
-                    if let Some(key_node) = child.field("key")
-                        && let Some(value_node) = child.field("value")
-                        && value_node.kind() == "identifier"
-                    {
-                        results.push(ExpressionSymbolInfo {
-                            range: node_to_range(&value_node),
-                            name: value_node.text().to_string(), // Aliased value, e.g what is being used (e.g. userId)
-                            symbol_type: TypeScriptSymbolType::AssignmentTarget,
-                            metadata: Some(TypeScriptReferenceMetadata::Assignment {
-                                operator: "=".to_string(),
-                                is_destructured: true,
-                                aliased_from: Some(key_node.text().to_string()), // Alias (e.g., "id")
-                            }),
-                        });
-                    }
-                }
-                // Recursively handle nested patterns
-                "object_pattern" | "array_pattern" => {
-                    Self::extract_destructured_declaration_targets(&child, results);
-                }
-                _ => {}
-            }
+        if DESTRUCTED_DECLARATION_NODES.contains(left_node.kind().as_ref()) {
+            Self::extract_destructured_targets(left_node, target_symbols, operator);
+        } else {
+            // Simple assignment target
+            target_symbols.push(ExpressionSymbolInfo {
+                range: node_to_range(left_node),
+                name: left_node.text().to_string(),
+                symbol_type: TypeScriptSymbolType::AssignmentTarget,
+                metadata: Some(TypeScriptReferenceMetadata::Assignment {
+                    operator: operator.to_string(),
+                    is_destructured: false,
+                    aliased_from: None,
+                }),
+            });
         }
     }
 
-    /// Extract assignment operator from assignment expression
-    fn extract_assignment_operator(&self, node: &Node<StrDoc<SupportLang>>) -> String {
-        // Look for the operator in the assignment expression children
-        for child in node.children() {
-            let text = child.text();
-            if matches!(
-                text.as_ref(),
-                "=" | "+="
-                    | "-="
-                    | "*="
-                    | "/="
-                    | "%="
-                    | "**="
-                    | "<<="
-                    | ">>="
-                    | ">>>="
-                    | "&="
-                    | "^="
-                    | "|="
-                    | "&&="
-                    | "||="
-                    | "??="
-            ) {
-                return text.to_string();
-            }
-        }
-        "=".to_string() // Default to simple assignment
-    }
+    /// Extract declaration targets from the name side of a variable declaration
+    fn extract_declaration_targets(
+        name_node: &Node<StrDoc<SupportLang>>,
+        target_symbols: &mut Vec<ExpressionSymbolInfo>,
+    ) {
 
-    /// Extract targets from destructured assignments like {a, b} = obj or [x, y] = arr
-    fn extract_destructured_assignment_targets(
+        if DESTRUCTED_DECLARATION_NODES.contains(name_node.kind().as_ref()) {
+            Self::extract_destructured_targets(name_node, target_symbols, "=");
+        } else {
+            // Simple variable declaration
+            target_symbols.push(ExpressionSymbolInfo {
+                range: node_to_range(name_node),
+                name: name_node.text().to_string(),
+                symbol_type: TypeScriptSymbolType::AssignmentTarget,
+                metadata: Some(TypeScriptReferenceMetadata::Assignment {
+                    operator: "=".to_string(), // Variable declarations are always assignment-like
+                    is_destructured: false,
+                    aliased_from: None,
+                }),
+            });
+        }
+    }
+    
+    /// Extract targets from destructured variable declarations like const {a, b} = obj 
+    /// or destructured assignments like {a, b} = obj or [x, y] = arr
+    fn extract_destructured_targets(
         pattern_node: &Node<StrDoc<SupportLang>>,
         results: &mut Vec<ExpressionSymbolInfo>,
         operator: &str,
     ) {
         for child in pattern_node.children() {
             match child.kind().as_ref() {
-                "identifier" => {
-                    results.push(ExpressionSymbolInfo {
-                        range: node_to_range(&child),
-                        name: child.text().to_string(),
-                        symbol_type: TypeScriptSymbolType::AssignmentTarget,
-                        metadata: Some(TypeScriptReferenceMetadata::Assignment {
-                            operator: operator.to_string(),
-                            is_destructured: true,
-                            aliased_from: None,
-                        }),
-                    });
-                }
-                "shorthand_property_identifier_pattern" => {
+                "identifier" | "shorthand_property_identifier_pattern" => {
                     results.push(ExpressionSymbolInfo {
                         range: node_to_range(&child),
                         name: child.text().to_string(),
@@ -715,124 +612,13 @@ impl TypeScriptExpression {
                 }
                 // Recursively handle nested patterns
                 "object_pattern" | "array_pattern" => {
-                    Self::extract_destructured_assignment_targets(&child, results, operator);
+                    Self::extract_destructured_targets(&child, results, operator);
                 }
                 _ => {}
             }
         }
     }
 
-    /// Collect symbols from the assignment source (right side) for dataflow tracking
-    fn collect_assignment_source_symbols(
-        &self,
-        source_node: &Node<StrDoc<SupportLang>>,
-        results: &mut Vec<ExpressionSymbolInfo>,
-    ) {
-        match source_node.kind().as_ref() {
-            "call_expression" | "new_expression" => {
-                // Use the existing expression parsing logic but force it to run
-                // even though this is part of an assignment
-                let modifiers = self.resolve_modifiers(source_node);
-                self.collect_symbols_recursive(source_node, results, modifiers, true);
-
-                // Also recursively collect from all nested call expressions
-                self.collect_nested_call_expressions(source_node, results);
-            }
-            "await_expression" => {
-                // Handle await expressions by processing the awaited expression
-                // await_expression has no named fields, just children: ["await", expression]
-                let children: Vec<_> = source_node.children().collect();
-                if children.len() > 1 {
-                    // The second child is the expression being awaited
-                    self.collect_assignment_source_symbols(&children[1], results);
-                }
-            }
-            "member_expression" => {
-                // Handle property access like obj.prop
-                if let Some(object) = source_node.field("object") {
-                    results.push(ExpressionSymbolInfo {
-                        range: node_to_range(&object),
-                        name: object.text().to_string(),
-                        symbol_type: TypeScriptSymbolType::Identifier,
-                        metadata: None,
-                    });
-                }
-                if let Some(property) = source_node.field("property") {
-                    results.push(ExpressionSymbolInfo {
-                        range: node_to_range(&property),
-                        name: property.text().to_string(),
-                        symbol_type: TypeScriptSymbolType::Property,
-                        metadata: Some(TypeScriptReferenceMetadata::Property {
-                            is_optional: false,
-                            is_computed: false,
-                        }),
-                    });
-                }
-
-                // Also recursively collect from nested call expressions
-                self.collect_nested_call_expressions(source_node, results);
-            }
-            "identifier" => {
-                results.push(ExpressionSymbolInfo {
-                    range: node_to_range(source_node),
-                    name: source_node.text().to_string(),
-                    symbol_type: TypeScriptSymbolType::Identifier,
-                    metadata: None,
-                });
-            }
-            _ => {
-                // For other complex expressions, recursively collect identifiers
-                for child in source_node.children() {
-                    if child.kind() == "identifier" {
-                        results.push(ExpressionSymbolInfo {
-                            range: node_to_range(&child),
-                            name: child.text().to_string(),
-                            symbol_type: TypeScriptSymbolType::Identifier,
-                            metadata: None,
-                        });
-                    }
-                }
-
-                // Also recursively collect from nested call expressions
-                self.collect_nested_call_expressions(source_node, results);
-            }
-        }
-    }
-
-    /// Recursively find and process all nested call expressions in a tree
-    fn collect_nested_call_expressions(
-        &self,
-        node: &Node<StrDoc<SupportLang>>,
-        results: &mut Vec<ExpressionSymbolInfo>,
-    ) {
-        // Use a stack to avoid recursion depth issues
-        let mut stack = vec![node.clone()];
-
-        while let Some(current_node) = stack.pop() {
-            // Process call expressions that aren't the top-level one we already processed
-            if matches!(
-                current_node.kind().as_ref(),
-                "call_expression" | "new_expression"
-            ) {
-                // Skip if this is the same node we started with (already processed above)
-                if current_node.range() != node.range() {
-                    // Check if this call should be skipped (require/import, part of assignment, etc.)
-                    if !ExpressionSymbolUtils::is_require_or_import_call(&current_node)
-                        && !ExpressionSymbolUtils::is_nested_in_chain(&current_node)
-                        && !ExpressionSymbolUtils::is_part_of_assignment(&current_node)
-                    {
-                        let modifiers = self.resolve_modifiers(&current_node);
-                        self.collect_symbols_recursive(&current_node, results, modifiers, true);
-                    }
-                }
-            }
-
-            // Add all children to the stack for further processing
-            for child in current_node.children() {
-                stack.push(child);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -849,19 +635,6 @@ mod tests {
             .map(|node| TypeScriptExpression::from_node(&node))
             .filter(|expression| expression.valid())
             .collect()
-
-        // while let Some(node) = stack.pop() {
-        //     let expression = TypeScriptExpression::from_node(&node);
-        //     if expression.valid() {
-        //         expressions.push(expression);
-        //     }
-        //     // Add children to stack in reverse order for left-to-right traversal
-        //     let children: Vec<_> = node.children().collect();
-        //     for child in children.into_iter().rev() {
-        //         stack.push(child);
-        //     }
-        // }
-        // expressions
     }
 
     fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
@@ -873,6 +646,7 @@ mod tests {
     fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
         for expression in expressions {
             println!("Expression: {:?}", expression.string);
+            println!("Assignments: {:?}", expression.assigment_target_symbols);
             let assignment_target_names = expression
                 .assigment_target_symbols
                 .iter()
