@@ -936,7 +936,11 @@ fn get_parameter_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String
 }
 
 fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<MethodType> {
-    // Only use this for nodes inside a class
+    // Only use this for nodes confirmed to be methods
+
+    // TODO: We need to check for shadowing of a built-in decorator (e.g. re-assigning `classmethod = foo`)
+    // - Will require resolution of the decorator reference, which isn't the job of the symbol table builder
+    // - Very unlikely that shadowing would happen in the real world, so this is low priority
 
     match node.kind() {
         Borrowed("function_definition") => {
@@ -944,10 +948,6 @@ fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<MethodTyp
                 if parent_node.kind() == "decorated_definition" {
                     for child in parent_node.children() {
                         if child.kind() == "decorator" {
-                            // TODO: Confirm that the built-in hasn't been shadowed by a local definition
-                            // - Will require resolution, which we technically don't do until *after* the 
-                            //   symbol table is built
-                            // - Very unlikely this would happen in the real world, so it's low priority for now
                             let decorator_name = child.text().trim_start_matches("@").to_string();
                             match decorator_name.as_str() {
                                 "classmethod" => return Some(MethodType::Class),
@@ -965,11 +965,28 @@ fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<MethodTyp
             Some(MethodType::Instance)
         }
         Borrowed("lambda") => {
-            // TODO: Handle direct calls of decorators:
-            // - method = classmethod(lambda: ...)
-            // - method = staticmethod(lambda: ...)
-            // - method = property(lambda: ...) # Getter
-            // - method = property(lambda: ..., lambda: ...) # Getter, setter
+            if let Some(parent) = node.parent() {
+                if let Some(grandparent) = parent.parent() {
+                    if grandparent.kind() == "call" {
+                        if let Some(function) = grandparent.field("function") {
+                            if function.kind() == "identifier" {
+                                let function_name = function.text().to_string();
+                                match function_name.as_str() {
+                                    "classmethod" => return Some(MethodType::Class),
+                                    "staticmethod" => return Some(MethodType::Static),
+                                    "property" => return Some(MethodType::Property),
+                                    _ => return None
+                                }
+                            } else {
+                                return None
+                            }
+                        } else {
+                            return None
+                        }
+                    }
+                }
+            }
+
             Some(MethodType::Instance)
         }
         _ => None
@@ -1059,6 +1076,7 @@ fn is_lambda_method<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> bool {
     // - `x, y = lambda, lambda`
     // - `x, y = (lambda), (lambda)`
     // - `x, y = (lambda, lambda)`
+    // - `x = staticmethod(lambda)`
 
     if node.kind() == "lambda" {
         if let Some(parent) = node.parent() {
