@@ -423,8 +423,6 @@ fn process_for_loop<'a>(
     // we mean that if the iterator is empty, the bindings will not execute, and we only know if the 
     // iterator is empty at runtime.
 
-    // TODO: Handle for-else
-
     let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For);
 
     if let Some(left_node) = node.field("left") {
@@ -448,6 +446,13 @@ fn process_for_loop<'a>(
 
     if let Some(body_node) = node.field("body") {
         process_node(&body_node, &mut child_symbol_table, defs_table, imports_table);
+    }
+    
+    // TODO: Else blocks execute only if the loop wasn't broken by a `break` statement. We should
+    // find `break` statements in the loop body and treat all the code underneath the break as 
+    // conditional, and this else block as conditional.
+    if let Some(else_node) = node.field("alternative") {
+        process_children(&else_node, symbol_table, defs_table, imports_table);
     }
 
     symbol_table.add_child(child_symbol_table);
