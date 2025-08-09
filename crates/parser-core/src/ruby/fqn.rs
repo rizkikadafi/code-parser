@@ -1,9 +1,6 @@
 use crate::fqn::Fqn;
 use crate::ruby::definitions::{RubyDefinitionsMap, create_definition_from_fqn};
 use crate::ruby::imports::{RubyImportedSymbolInfo, detect_import_call};
-use crate::ruby::stack_graph::{
-    RubyStackGraph, StackGraphNode, Symbol, NodeId
-};
 use crate::ruby::types::{RubyFqn, RubyFqnPart, RubyFqnPartType, RubyNodeFqnMap, node_types};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
@@ -15,8 +12,6 @@ use std::sync::Arc;
 
 /// Use SmallVec for scope stack since Ruby nesting is typically shallow (usually < 8 levels)
 type ScopeStack = SmallVec<[RubyFqnPart; 8]>;
-
-
 
 /// Efficiently create a mutable copy of the scope stack
 /// Avoids allocation if the scope is empty
@@ -34,8 +29,6 @@ struct StackEntry<'a> {
     scope_depth: usize,
     is_exiting: bool, // is true when we're exiting the node
 }
-
-
 
 /// Index a node by its range for efficient lookup
 fn index_node<'a>(node: Node<'a, StrDoc<SupportLang>>, node_index_map: &mut NodeIndexMap<'a>) {
@@ -172,7 +165,6 @@ fn compute_fqns_and_index_iterative<'a>(
             current_scope.push(scope_part);
         }
     }
-    
 }
 
 /// Process a single node and determine its FQN contribution
@@ -528,245 +520,6 @@ pub fn fqn_from_ruby_string(fqn_str: &str) -> Fqn<String> {
 
 pub type NodeIndexMap<'a> = FxHashMap<Range, Node<'a, StrDoc<SupportLang>>>;
 
-/// Build a stack graph from Ruby AST for name resolution
-/// This builds a proper stack graph with push/pop symbol nodes and scope management
-pub fn build_ruby_stack_graph<'a>(
-    ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> RubyStackGraph {
-    let mut graph = RubyStackGraph::new();
-    let mut scope_stack: SmallVec<[NodeId; 8]> = smallvec![];
-    
-    // Start with file scope
-    let file_scope = graph.add_node(
-        StackGraphNode::Scope { is_exported: true },
-        Some(node_to_range(&ast.root()))
-    );
-    scope_stack.push(file_scope);
-    
-    // Connect root to file scope
-    graph.add_edge(NodeId::root(), file_scope, 0);
-    
-    let root_node = ast.root();
-    build_stack_graph_recursive(&root_node, &mut graph, &mut scope_stack);
-    
-    graph
-}
-
-/// Recursively build stack graph nodes from AST
-fn build_stack_graph_recursive(
-    node: &Node<StrDoc<SupportLang>>,
-    graph: &mut RubyStackGraph,
-    scope_stack: &mut SmallVec<[NodeId; 8]>,
-) {
-    let kind = node.kind();
-    let node_kind = kind.as_ref();
-    
-    // Debug: print all node types we encounter
-    // if node_kind != "program" && node_kind != "body_statement" {
-    //     println!("Processing node: {} with text: {:?}", node_kind, node.text());
-    // }
-    
-    match node_kind {
-        node_types::CLASS | node_types::MODULE => {
-            if let Some(name_node) = node.field("name") {
-                let name = name_node.text().into_owned();
-                
-                // Create scope node for the class/module
-                let scope_node = graph.add_node(
-                    StackGraphNode::Scope { is_exported: true },
-                    Some(node_to_range(node))
-                );
-                
-                // Create definition (pop symbol) node
-                let def_node = graph.add_node(
-                    StackGraphNode::PopSymbol {
-                        symbol: Symbol::new(name.clone()),
-                        is_definition: true,
-                    },
-                    Some(node_to_range(&name_node))
-                );
-                
-                // Connect current scope to definition
-                if let Some(&current_scope) = scope_stack.last() {
-                    graph.add_edge(current_scope, def_node, 0);
-                }
-                
-                // Connect definition to new scope
-                graph.add_edge(def_node, scope_node, 0);
-                
-                // Enter new scope
-                scope_stack.push(scope_node);
-                
-                // Process children
-                for child in node.children() {
-                    build_stack_graph_recursive(&child, graph, scope_stack);
-                }
-                
-                // Exit scope
-                scope_stack.pop();
-            }
-        }
-        node_types::METHOD | node_types::SINGLETON_METHOD => {
-            if let Some(name_node) = node.field("name") {
-                let name = name_node.text().into_owned();
-                
-                // Create scope node for the method
-                let method_scope = graph.add_node(
-                    StackGraphNode::Scope { is_exported: false },
-                    Some(node_to_range(node))
-                );
-                
-                // For singleton methods, create PopScopedSymbol, for regular methods PopSymbol
-                let def_node = if node_kind == node_types::SINGLETON_METHOD {
-                    graph.add_node(
-                        StackGraphNode::PopScopedSymbol {
-                            symbol: Symbol::new(name.clone()),
-                            is_definition: true,
-                        },
-                        Some(node_to_range(&name_node))
-                    )
-                } else {
-                    graph.add_node(
-                        StackGraphNode::PopSymbol {
-                            symbol: Symbol::new(name.clone()),
-                            is_definition: true,
-                        },
-                        Some(node_to_range(&name_node))
-                    )
-                };
-                
-                // Connect current scope to definition
-                if let Some(&current_scope) = scope_stack.last() {
-                    graph.add_edge(current_scope, def_node, 0);
-                }
-                
-                // Connect definition to method scope
-                graph.add_edge(def_node, method_scope, 0);
-                
-                // Enter method scope
-                scope_stack.push(method_scope);
-                
-                // Process children
-                for child in node.children() {
-                    build_stack_graph_recursive(&child, graph, scope_stack);
-                }
-                
-                // Exit scope
-                scope_stack.pop();
-            }
-        }
-        node_types::CALL => {
-            // println!("Processing CALL node: {:?}", node.text());
-            if let Some(method_node) = node.field("method") {
-                // println!("  Method name: {:?}", method_node.text());
-                let method_name = method_node.text().into_owned();
-                
-                // Handle receiver-qualified calls (like User.new)
-                if let Some(receiver) = node.field("receiver") {
-                    match receiver.kind().as_ref() {
-                        node_types::CONSTANT => {
-                            // For constant receivers like User.new, we need to:
-                            // 1. Find the scope of the receiver class
-                            // 2. Look for singleton methods in that scope
-                            let receiver_name = receiver.text().into_owned();
-                            
-                            // For scoped references like User.new, we need to:
-                            // 1. Find the receiver class definition
-                            // 2. Look for the method in that class's scope
-                            
-                            // Create reference to receiver
-                            let receiver_ref = graph.add_node(
-                                StackGraphNode::PushSymbol {
-                                    symbol: Symbol::new(receiver_name),
-                                    is_reference: true,
-                                },
-                                Some(node_to_range(&receiver))
-                            );
-                            
-                            // Create the method reference 
-                            let method_ref = graph.add_node(
-                                StackGraphNode::PushScopedSymbol {
-                                    symbol: Symbol::new(method_name.clone()),
-                                    scope: NodeId::root(), // Placeholder
-                                    is_reference: true,
-                                },
-                                Some(node_to_range(&method_node))
-                            );
-                            
-                            if let Some(&current_scope) = scope_stack.last() {
-                                // Connect from current scope to receiver reference
-                                graph.add_edge(current_scope, receiver_ref, 0);
-                                // Connect receiver to method (will be resolved during path finding)
-                                graph.add_edge(receiver_ref, method_ref, 0);
-                            }
-                        }
-                        _ => {
-                            // For other receivers (variables, etc.), create simple reference
-                            let ref_node = graph.add_node(
-                                StackGraphNode::PushSymbol {
-                                    symbol: Symbol::new(method_name),
-                                    is_reference: true,
-                                },
-                                Some(node_to_range(&method_node))
-                            );
-                            
-                            if let Some(&current_scope) = scope_stack.last() {
-                                graph.add_edge(current_scope, ref_node, 0);
-                            }
-                        }
-                    }
-                } else {
-                    // No receiver - simple method call
-                    let ref_node = graph.add_node(
-                        StackGraphNode::PushSymbol {
-                            symbol: Symbol::new(method_name),
-                            is_reference: true,
-                        },
-                        Some(node_to_range(&method_node))
-                    );
-                    
-                    if let Some(&current_scope) = scope_stack.last() {
-                        graph.add_edge(current_scope, ref_node, 0);
-                    }
-                }
-            }
-            
-            // Process children
-            for child in node.children() {
-                build_stack_graph_recursive(&child, graph, scope_stack);
-            }
-        }
-        node_types::IDENTIFIER => {
-            // Handle simple method calls that appear as identifiers
-            if !is_definition_context(node) {
-                let identifier_name = node.text().into_owned();
-                let ref_node = graph.add_node(
-                    StackGraphNode::PushSymbol {
-                        symbol: Symbol::new(identifier_name),
-                        is_reference: true,
-                    },
-                    Some(node_to_range(node))
-                );
-                
-                if let Some(&current_scope) = scope_stack.last() {
-                    graph.add_edge(current_scope, ref_node, 0);
-                }
-            }
-            
-            // Process children for identifiers
-            for child in node.children() {
-                build_stack_graph_recursive(&child, graph, scope_stack);
-            }
-        }
-        _ => {
-            // Process children for other node types
-            for child in node.children() {
-                build_stack_graph_recursive(&child, graph, scope_stack);
-            }
-        }
-    }
-}
-
 /// FQN indexing and computation functionality for Ruby
 /// This handles the core logic for building FQN maps from AST traversal, including import detection
 /// Returns a tuple of (ruby_node_fqn_map, node_index_map, definitions_map, discovered_imports) where:
@@ -867,25 +620,6 @@ fn is_lambda_block(node: &Node<StrDoc<SupportLang>>) -> bool {
         && let Some(method_node) = parent.field(node_types::METHOD)
     {
         return method_node.text() == "lambda";
-    }
-    false
-}
-
-/// Check if this identifier is part of a definition context (so it shouldn't be treated as a reference)
-fn is_definition_context(node: &Node<StrDoc<SupportLang>>) -> bool {
-    // Check if this identifier is the name field of a definition
-    if let Some(parent) = node.parent() {
-        let kind = parent.kind();
-        let parent_kind = kind.as_ref();
-        match parent_kind {
-            node_types::METHOD | node_types::SINGLETON_METHOD | node_types::CLASS | node_types::MODULE => {
-                // Check if this node is the "name" field
-                if let Some(name_field) = parent.field("name") {
-                    return name_field.range() == node.range();
-                }
-            }
-            _ => {}
-        }
     }
     false
 }
