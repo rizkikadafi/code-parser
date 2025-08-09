@@ -666,7 +666,7 @@ fn process_assignment<'a>(
             Borrowed("assignment") => { // x = y = z = 10
                 // We treat the target of the nested assignment as the value of this assignment
                 if let Some(right_node_target) = right_node.field("left") {
-                    values.extend(process_assignment_targets(&right_node_target, symbol_table, defs_table, imports_table));
+                    values.extend(process_assignment_targets(&right_node_target, symbol_table));
                 }
             }
             Borrowed("expression_list") => { // ... = 10, 20
@@ -676,6 +676,7 @@ fn process_assignment<'a>(
                 }
             }
             // TODO: Handle data structures like lists and tuples
+            // TODO: Handle conditional expressions (you need to make process_assignment_values recursive)
             _ => {
                 let symbol_chain = parse_symbol_chain(&right_node);
                 values.push(symbol_chain);
@@ -686,7 +687,7 @@ fn process_assignment<'a>(
 
     // Process the LHS of the assignment
     if let Some(left_node) = node.field("left") {
-        let targets = process_assignment_targets(&left_node, symbol_table, defs_table, imports_table);
+        let targets = process_assignment_targets(&left_node, symbol_table);
         
         if targets.len() != values.len() {
             for target in targets {
@@ -707,29 +708,27 @@ fn process_assignment<'a>(
                 }
             }
         }
+
+        process_node(&left_node, symbol_table, defs_table, imports_table);
     }
 }
 
 fn process_assignment_targets<'a>(
     node: &Node<'a, StrDoc<SupportLang>>, 
     symbol_table: &mut SymbolTable, 
-    defs_table: &HashMap<Range, PythonDefinitionInfo>, 
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
 ) -> Vec<Option<SymbolChain>> {
     fn process_recursive<'a>(
         node: &Node<'a, StrDoc<SupportLang>>,
         root_node: &Node<'a, StrDoc<SupportLang>>,
         symbol_chains: &mut Vec<Option<SymbolChain>>,
         symbol_table: &mut SymbolTable,
-        defs_table: &HashMap<Range, PythonDefinitionInfo>,
-        imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
         should_append: bool
     ) {
         match node.kind() {
             // x, y = ...
             Borrowed("pattern_list") => {
                 for child in node.children() {
-                    process_recursive(&child, root_node, symbol_chains, symbol_table, defs_table, imports_table, true);
+                    process_recursive(&child, root_node, symbol_chains, symbol_table, true);
                 }
             }
             // *rest = ..., (x, y) = ..., [x, y] = ...
@@ -737,13 +736,14 @@ fn process_assignment_targets<'a>(
                 // TODO: We ignore these assignments, for now, by treating them as dead-end bindings
 
                 for child in node.children() {
-                    process_recursive(&child, root_node, symbol_chains, symbol_table, defs_table, imports_table, false);
+                    process_recursive(&child, root_node, symbol_chains, symbol_table, false);
                 }
+
+                symbol_chains.push(None);
             }
             // Identifiers, attributes, indexes, etc.
             _ => {
                 let symbol_chain = parse_symbol_chain(node);
-                process_node(node, symbol_table, defs_table, imports_table);
                 
                 if should_append {
                     symbol_chains.push(symbol_chain);
@@ -756,7 +756,7 @@ fn process_assignment_targets<'a>(
     }
 
     let mut symbol_chains = Vec::new();
-    process_recursive(node, node, &mut symbol_chains, symbol_table, defs_table, imports_table, true);
+    process_recursive(node, node, &mut symbol_chains, symbol_table, true);
 
     symbol_chains
 
