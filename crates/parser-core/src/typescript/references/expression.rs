@@ -178,6 +178,82 @@ impl ExpressionSymbolUtils {
         }
         "=".to_string() // Default to simple assignment
     }
+
+    /// Iteratively extract property accesses from a member expression chain
+    /// For example, `this.processor.loc` would return:
+    /// - `this` as MethodCallSource  
+    /// - `processor` as Property
+    /// - `loc` as Property
+    pub fn extract_member_chain_symbols(
+        node: &Node<StrDoc<SupportLang>>, 
+        results: &mut Vec<ExpressionSymbolInfo>,
+        modifiers: ExpressionModifiers,
+        is_first_call: bool,
+    ) {
+        // Collect all the parts of the member chain by traversing from right to left
+        let mut chain_parts = Vec::new();
+        let mut current_node = Some(node.clone());
+        
+        // Walk the member expression chain from right to left
+        while let Some(node) = current_node {
+            match node.kind().as_ref() {
+                "member_expression" => {
+                    let mut object_node = None;
+                    let mut property_node = None;
+
+                    // Extract object and property from member expression
+                    for child in node.children() {
+                        match child.kind().as_ref() {
+                            "identifier" | "member_expression" | "this" | "super" | "new_expression" => {
+                                object_node = Some(child);
+                            }
+                            "property_identifier" => {
+                                property_node = Some(child);
+                            }
+                            _ => {}
+                        }
+                    }
+
+                    // Add the property to the chain (if it exists)
+                    if let Some(property) = property_node {
+                        chain_parts.push((property, TypeScriptSymbolType::Property));
+                    }
+
+                    // Continue with the object (left side of the member expression)
+                    current_node = object_node;
+                }
+                "identifier" | "this" | "super" => {
+                    // Base case: add the identifier as the root
+                    chain_parts.push((node, TypeScriptSymbolType::MethodCallSource));
+                    current_node = None;
+                }
+                _ => {
+                    // For other node types, treat as root
+                    chain_parts.push((node, TypeScriptSymbolType::MethodCallSource));
+                    current_node = None;
+                }
+            }
+        }
+
+        // Reverse the chain parts to get the correct order (left to right)
+        chain_parts.reverse();
+
+        // Add all parts to results
+        for (i, (part_node, symbol_type)) in chain_parts.into_iter().enumerate() {
+            let is_root = i == 0;
+            results.push(ExpressionSymbolInfo {
+                range: node_to_range(&part_node),
+                name: part_node.text().to_string(),
+                symbol_type,
+                metadata: Some(TypeScriptReferenceMetadata::Call {
+                    is_async: if is_root { modifiers.is_await && is_first_call } else { false },
+                    is_super: modifiers.is_super,
+                    is_this: modifiers.is_this,
+                    args: vec![],
+                }),
+            });
+        }
+    }
 }
 
 impl TypeScriptExpression {
@@ -378,19 +454,9 @@ impl TypeScriptExpression {
 
                     // If this node is a call_expression, treat as a regular method call with a source
                     if node.kind() == "call_expression" {
-                        // Add the object as MethodCallSource
+                        // Use helper function to recursively extract member chain symbols
                         if let Some(object) = object_node {
-                            results.push(ExpressionSymbolInfo {
-                                range: node_to_range(&object),
-                                name: object.text().to_string(),
-                                symbol_type: TypeScriptSymbolType::MethodCallSource,
-                                metadata: Some(TypeScriptReferenceMetadata::Call {
-                                    is_async: modifiers.is_await && is_first_call,
-                                    is_super: modifiers.is_super,
-                                    is_this: modifiers.is_this,
-                                    args: vec![],
-                                }),
-                            });
+                            ExpressionSymbolUtils::extract_member_chain_symbols(&object, results, modifiers, is_first_call);
                         }
 
                         // Add the property as MethodCall
@@ -456,19 +522,9 @@ impl TypeScriptExpression {
                     }
 
                     if node.kind() == "call_expression" {
-                        // Add the object as MethodCallSource (e.g., "myObj")
+                        // Use helper function to recursively extract member chain symbols
                         if let Some(object_node) = object_node {
-                            results.push(ExpressionSymbolInfo {
-                                range: node_to_range(&object_node),
-                                name: object_node.text().to_string(),
-                                symbol_type: TypeScriptSymbolType::MethodCallSource,
-                                metadata: Some(TypeScriptReferenceMetadata::Call {
-                                    is_async: false,
-                                    is_super: modifiers.is_super,
-                                    is_this: modifiers.is_this,
-                                    args: vec![],
-                                }),
-                            });
+                            ExpressionSymbolUtils::extract_member_chain_symbols(&object_node, results, modifiers, false);
                         }
 
                         // Add the entire subscript expression as a call (e.g., "myObj[key]")
