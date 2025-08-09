@@ -188,6 +188,71 @@ impl TypeScriptExpression {
                             });
                         }
                     }
+                } else if func_node.kind() == "subscript_expression" {
+                    // Handle subscript expressions like myObj[key]()
+                    let mut object_node = None;
+                    let mut index_node = None;
+
+                    for child in func_node.children() {
+                        match child.kind().as_ref() {
+                            "member_expression" | "this" | "super" => {
+                                object_node = Some(child);
+                            }
+                            "identifier" => {
+                                if object_node.is_none() {
+                                    object_node = Some(child);
+                                } else {
+                                    index_node = Some(child);
+                                }
+                            }
+                            _ => {
+                                // For bracket notation, the index might be under different node types
+                                if object_node.is_some() && index_node.is_none() {
+                                    index_node = Some(child);
+                                }
+                            }
+                        }
+                    }
+
+                    if node.kind() == "call_expression" {
+                        // Add the object as MethodCallSource (e.g., "myObj")
+                        if let Some(object_node) = object_node {
+                            results.push(ExpressionSymbolInfo {
+                                range: node_to_range(&object_node),
+                                name: object_node.text().to_string(),
+                                symbol_type: TypeScriptSymbolType::MethodCallSource,
+                                metadata: Some(TypeScriptReferenceMetadata::Call {
+                                    is_async: false,
+                                    is_super: modifiers.is_super,
+                                    is_this: modifiers.is_this,
+                                    args: vec![],
+                                }),
+                            });
+                        }
+
+                        // Add the entire subscript expression as a call (e.g., "myObj[key]")
+                        let args = self.extract_call_arguments(node);
+                        results.push(ExpressionSymbolInfo {
+                            range: node_to_range(&func_node),
+                            name: func_node.text().to_string(),
+                            symbol_type: TypeScriptSymbolType::Call,
+                            metadata: Some(TypeScriptReferenceMetadata::Call {
+                                is_async: modifiers.is_await && is_first_call,
+                                is_super: modifiers.is_super,
+                                is_this: modifiers.is_this,
+                                args,
+                            }),
+                        });
+                    } else if node.kind() == "new_expression" {
+                        // Constructor call with subscript: new MyClass[key]()
+                        let args = self.extract_call_arguments(node);
+                        results.push(ExpressionSymbolInfo {
+                            range: node_to_range(&func_node),
+                            name: func_node.text().to_string(),
+                            symbol_type: TypeScriptSymbolType::ConstructorCall,
+                            metadata: Some(TypeScriptReferenceMetadata::Constructor { args }),
+                        });
+                    }
                 } else {
                     // Non-member callee
                     if node.kind() == "call_expression" {
@@ -427,6 +492,7 @@ impl TypeScriptExpression {
                     metadata: Some(TypeScriptReferenceMetadata::Assignment {
                         operator: operator.clone(),
                         is_destructured: false,
+                        aliased_from: None,
                     }),
                 });
             }
@@ -441,6 +507,7 @@ impl TypeScriptExpression {
                 metadata: Some(TypeScriptReferenceMetadata::Assignment {
                     operator: operator.clone(),
                     is_destructured: false,
+                    aliased_from: None,
                 }),
             });
 
@@ -475,6 +542,7 @@ impl TypeScriptExpression {
                     metadata: Some(TypeScriptReferenceMetadata::Assignment {
                         operator: "=".to_string(), // Variable declarations are always assignment-like
                         is_destructured: false,
+                        aliased_from: None,
                     }),
                 });
             }
@@ -489,6 +557,7 @@ impl TypeScriptExpression {
                 metadata: Some(TypeScriptReferenceMetadata::Assignment {
                     operator: "=".to_string(),
                     is_destructured: false,
+                    aliased_from: None,
                 }),
             });
 
@@ -515,6 +584,7 @@ impl TypeScriptExpression {
                         metadata: Some(TypeScriptReferenceMetadata::Assignment {
                             operator: "=".to_string(),
                             is_destructured: true,
+                            aliased_from: None,
                         }),
                     });
                 }
@@ -526,21 +596,24 @@ impl TypeScriptExpression {
                         metadata: Some(TypeScriptReferenceMetadata::Assignment {
                             operator: "=".to_string(),
                             is_destructured: true,
+                            aliased_from: None,
                         }),
                     });
                 }
                 "pair_pattern" => {
-                    // For patterns like {key: value}
-                    if let Some(value_node) = child.field("value")
+                    // For patterns like {key: value} - capture both original property name and alias
+                    if let Some(key_node) = child.field("key")
+                        && let Some(value_node) = child.field("value")
                         && value_node.kind() == "identifier"
                     {
                         results.push(ExpressionSymbolInfo {
                             range: node_to_range(&value_node),
-                            name: value_node.text().to_string(),
+                            name: value_node.text().to_string(), // Aliased value, e.g what is being used (e.g. userId)
                             symbol_type: TypeScriptSymbolType::AssignmentTarget,
                             metadata: Some(TypeScriptReferenceMetadata::Assignment {
                                 operator: "=".to_string(),
                                 is_destructured: true,
+                                aliased_from: Some(key_node.text().to_string()), // Alias (e.g., "id")
                             }),
                         });
                     }
@@ -599,6 +672,7 @@ impl TypeScriptExpression {
                         metadata: Some(TypeScriptReferenceMetadata::Assignment {
                             operator: operator.to_string(),
                             is_destructured: true,
+                            aliased_from: None,
                         }),
                     });
                 }
@@ -610,21 +684,24 @@ impl TypeScriptExpression {
                         metadata: Some(TypeScriptReferenceMetadata::Assignment {
                             operator: operator.to_string(),
                             is_destructured: true,
+                            aliased_from: None,
                         }),
                     });
                 }
                 "pair_pattern" => {
-                    // For patterns like {key: value}
-                    if let Some(value_node) = child.field("value")
+                    // For patterns like {key: value} - capture both original property name and alias
+                    if let Some(key_node) = child.field("key")
+                        && let Some(value_node) = child.field("value")
                         && value_node.kind() == "identifier"
                     {
                         results.push(ExpressionSymbolInfo {
                             range: node_to_range(&value_node),
-                            name: value_node.text().to_string(),
+                            name: value_node.text().to_string(), // Aliased value, e.g what is being used (e.g. userId)
                             symbol_type: TypeScriptSymbolType::AssignmentTarget,
                             metadata: Some(TypeScriptReferenceMetadata::Assignment {
                                 operator: operator.to_string(),
                                 is_destructured: true,
+                                aliased_from: Some(key_node.text().to_string()), // Alias (e.g., "id")
                             }),
                         });
                     }
@@ -650,6 +727,9 @@ impl TypeScriptExpression {
                 // even though this is part of an assignment
                 let modifiers = self.resolve_modifiers(source_node);
                 self.collect_symbols_recursive(source_node, results, modifiers, true);
+                
+                // Also recursively collect from all nested call expressions
+                self.collect_nested_call_expressions(source_node, results);
             }
             "await_expression" => {
                 // Handle await expressions by processing the awaited expression
@@ -681,6 +761,9 @@ impl TypeScriptExpression {
                         }),
                     });
                 }
+                
+                // Also recursively collect from nested call expressions
+                self.collect_nested_call_expressions(source_node, results);
             }
             "identifier" => {
                 results.push(ExpressionSymbolInfo {
@@ -702,6 +785,41 @@ impl TypeScriptExpression {
                         });
                     }
                 }
+                
+                // Also recursively collect from nested call expressions
+                self.collect_nested_call_expressions(source_node, results);
+            }
+        }
+    }
+
+    /// Recursively find and process all nested call expressions in a tree
+    fn collect_nested_call_expressions(
+        &self,
+        node: &Node<StrDoc<SupportLang>>,
+        results: &mut Vec<ExpressionSymbolInfo>,
+    ) {
+        // Use a stack to avoid recursion depth issues
+        let mut stack = vec![node.clone()];
+        
+        while let Some(current_node) = stack.pop() {
+            // Process call expressions that aren't the top-level one we already processed
+            if matches!(current_node.kind().as_ref(), "call_expression" | "new_expression") {
+                // Skip if this is the same node we started with (already processed above)
+                if current_node.range() != node.range() {
+                    // Check if this call should be skipped (require/import, part of assignment, etc.)
+                    if !Self::is_require_or_import_call(&current_node)
+                        && !Self::is_nested_in_chain(&current_node)
+                        && !Self::is_part_of_assignment(&current_node)
+                    {
+                        let modifiers = self.resolve_modifiers(&current_node);
+                        self.collect_symbols_recursive(&current_node, results, modifiers, true);
+                    }
+                }
+            }
+            
+            // Add all children to the stack for further processing
+            for child in current_node.children() {
+                stack.push(child);
             }
         }
     }
@@ -778,6 +896,8 @@ mod tests {
           this.processNotification(notification)
                     .then(() => this.emit('notification:success', notification))
                     .catch(error => this.emit('notification:failed', notification, error.message));
+
+        let result = myObj[key](arg);
         "#;
         let expressions = get_expressions(code);
         print_expressions(&expressions);

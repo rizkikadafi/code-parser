@@ -76,6 +76,11 @@ pub enum TypeScriptReferenceMetadata {
         /// Whether this is computed access ([])
         is_computed: bool,
     },
+    /// Index metadata
+    Index {
+        /// Whether this is computed access ([])
+        is_computed: bool,
+    },
     /// Constructor call metadata
     Constructor {
         /// Arguments passed to the constructor
@@ -92,6 +97,9 @@ pub enum TypeScriptReferenceMetadata {
         operator: String,
         /// Whether this assignment is destructured
         is_destructured: bool,
+
+        // Alias for the assignment target
+        aliased_from: Option<String>,
     },
     /// No additional metadata
     None,

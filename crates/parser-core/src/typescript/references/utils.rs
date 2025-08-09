@@ -1,5 +1,5 @@
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
-use crate::typescript::references::types::TypeScriptExpression;
+use crate::typescript::references::types::{TypeScriptExpression, TypeScriptReferenceMetadata};
 use crate::typescript::types::HasRange;
 
 pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
@@ -114,6 +114,7 @@ mod tests {
           this.processNotification(notification)
                     .then(() => this.emit('notification:success', notification))
                     .catch(error => this.emit('notification:failed', notification, error.message));
+          
         "#;
         let expressions = get_expressions(code);
         println!("Original expressions:");
@@ -122,5 +123,37 @@ mod tests {
         println!("Folded expressions:");
         let folded_expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         print_expressions(&folded_expressions);
+    }
+
+    #[test]
+    fn test_fold_expressions_with_aliases() {
+        let code: &'static str = r#"
+          const {id: userId, name: userName} = this.service.getData(userId)
+                    .then(data => this.transform(data, userName));
+        "#;
+        let expressions = get_expressions(code);
+        println!("Alias test - Original expressions:");
+        print_expressions(&expressions);
+        println!("--------------------------------");
+        println!("Alias test - Folded expressions:");
+        let folded_expressions = fold_expressions::<TypeScriptExpression>(&expressions);
+        print_expressions(&folded_expressions);
+        
+        // Verify that alias information is preserved
+        let has_alias = folded_expressions.iter()
+            .any(|expr| {
+                expr.assigment_target_symbols.iter().any(|symbol| {
+                    if let Some(TypeScriptReferenceMetadata::Assignment { aliased_from, .. }) = &symbol.metadata {
+                        aliased_from.is_some()
+                    } else {
+                        false
+                    }
+                })
+            });
+        if has_alias {
+            println!("✓ Alias information is preserved in folded expressions");
+        } else {
+            println!("✗ Alias information was not found in folded expressions");
+        }
     }
 }
