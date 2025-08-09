@@ -79,7 +79,7 @@ fn process_node<'a>(
         Borrowed("import_statement") | Borrowed("import_from_statement") | Borrowed("future_import_statement") => process_import_statement(&node, symbol_table, imports_table),
 
         // Assignments
-        Borrowed("assignment") => todo!(),           // x = y
+        Borrowed("assignment") => process_assignment(&node, symbol_table, defs_table, imports_table),           // x = y
         Borrowed("augmented_assignment") => process_augmented_assignment(&node, symbol_table, defs_table, imports_table), // x += y
         Borrowed("type_alias_statement") => process_type_alias_statement(&node, symbol_table, defs_table, imports_table), // type x = tuple[float, float]
         Borrowed("named_expression") => process_named_expression(&node, symbol_table, defs_table, imports_table), // x := y
@@ -653,6 +653,115 @@ fn process_import_statement<'a>(
     }
 }
 
+fn process_assignment<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    // Process the RHS of the assignment
+    let mut values: Vec<Option<SymbolChain>> = Vec::new();
+    if let Some(right_node) = node.field("right") {
+        match right_node.kind() {
+            Borrowed("assignment") => { // x = y = z = 10
+                // We treat the target of the nested assignment as the value of this assignment
+                if let Some(right_node_target) = right_node.field("left") {
+                    values.extend(process_assignment_targets(&right_node_target, symbol_table, defs_table, imports_table));
+                }
+            }
+            Borrowed("expression_list") => { // ... = 10, 20
+                for child in right_node.children() {
+                    let symbol_chain= parse_symbol_chain(&child);
+                    values.push(symbol_chain);
+                }
+            }
+            // TODO: Handle data structures like lists and tuples
+            _ => {
+                let symbol_chain = parse_symbol_chain(&right_node);
+                values.push(symbol_chain);
+            }
+        }
+        process_node(&right_node, symbol_table, defs_table, imports_table);
+    }
+
+    // Process the LHS of the assignment
+    if let Some(left_node) = node.field("left") {
+        let targets = process_assignment_targets(&left_node, symbol_table, defs_table, imports_table);
+        
+        if targets.len() != values.len() {
+            for target in targets {
+                if let Some(target) = target {
+                    let binding = Binding::dead_end(node_to_range(&node));
+                    symbol_table.add_binding(target, binding);
+                }
+            }
+        } else {
+            for (target, value) in targets.into_iter().zip(values) {
+                if let Some(target) = target {
+                    let binding = if let Some(value) = value {
+                        Binding::new(Some(PythonTargetResolution::PartialResolution(value)), node_to_range(node), BindingType::Assignment)
+                    } else {
+                        Binding::dead_end(node_to_range(&node))
+                    };
+                    symbol_table.add_binding(target, binding);
+                }
+            }
+        }
+    }
+}
+
+fn process_assignment_targets<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>, 
+    symbol_table: &mut SymbolTable, 
+    defs_table: &HashMap<Range, PythonDefinitionInfo>, 
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
+) -> Vec<Option<SymbolChain>> {
+    fn process_recursive<'a>(
+        node: &Node<'a, StrDoc<SupportLang>>,
+        root_node: &Node<'a, StrDoc<SupportLang>>,
+        symbol_chains: &mut Vec<Option<SymbolChain>>,
+        symbol_table: &mut SymbolTable,
+        defs_table: &HashMap<Range, PythonDefinitionInfo>,
+        imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+        should_append: bool
+    ) {
+        match node.kind() {
+            // x, y = ...
+            Borrowed("pattern_list") => {
+                for child in node.children() {
+                    process_recursive(&child, root_node, symbol_chains, symbol_table, defs_table, imports_table, true);
+                }
+            }
+            // *rest = ..., (x, y) = ..., [x, y] = ...
+            Borrowed("list_splat_pattern") | Borrowed("tuple_pattern") | Borrowed("list_pattern") => {
+                // TODO: We ignore these assignments, for now, by treating them as dead-end bindings
+
+                for child in node.children() {
+                    process_recursive(&child, root_node, symbol_chains, symbol_table, defs_table, imports_table, false);
+                }
+            }
+            // Identifiers, attributes, indexes, etc.
+            _ => {
+                let symbol_chain = parse_symbol_chain(node);
+                process_node(node, symbol_table, defs_table, imports_table);
+                
+                if should_append {
+                    symbol_chains.push(symbol_chain);
+                } else if let Some(symbol_chain) = symbol_chain {
+                    let binding = Binding::dead_end(node_to_range(&root_node));
+                    symbol_table.add_binding(symbol_chain, binding);
+                }
+            }
+        }
+    }
+
+    let mut symbol_chains = Vec::new();
+    process_recursive(node, node, &mut symbol_chains, symbol_table, defs_table, imports_table, true);
+
+    symbol_chains
+
+}
+
 fn process_augmented_assignment<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
@@ -777,7 +886,7 @@ fn build_definition_lookup_table(
     definitions
         .into_iter()
         .map(|definition| {
-            let range = definition.fqn.as_ref().unwrap().parts.last().unwrap().range;
+            let range = definition.fqn.parts.last().unwrap().range;
             (range, definition)
         })
         .collect()
@@ -822,7 +931,7 @@ fn get_parameter_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String
 }
 
 fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<MethodType> {
-    // NOTE: Assumes that node is already inside a class
+    // Only use this for nodes inside a class
 
     match node.kind() {
         Borrowed("function_definition") => {
