@@ -163,28 +163,35 @@ fn resolve_call_reference(
     let name = build_call_name(call_node, &method_node);
     let range = node_to_range(&method_node);
 
+    let is_multi_part_const = receiver_is_multi_part_constant_chain(call_node);
     let targets = resolve_call_targets(root, call_node, &method_node, current_scope, def_index, import_index);
 
-    let target = match targets.len() {
-        0 => ReferenceTarget::Unresolved(),
-        1 => {
-            let first_target = targets.into_iter().next().unwrap();
-            match first_target {
-                RubyTargetResolution::PartialResolution(_) => ReferenceTarget::Unresolved(),
-                _ => ReferenceTarget::Resolved(first_target),
-            }
-        },
-        _ => {
-            // Filter out partial resolutions when we have multiple targets
-            let resolved_targets: Vec<_> = targets.into_iter()
-                .filter(|t| !matches!(t, RubyTargetResolution::PartialResolution(_)))
-                .collect();
-            match resolved_targets.len() {
-                0 => ReferenceTarget::Unresolved(),
-                1 => ReferenceTarget::Resolved(resolved_targets.into_iter().next().unwrap()),
-                _ => ReferenceTarget::Ambiguous(resolved_targets),
-            }
-        },
+    let target = if is_multi_part_const {
+        // For Module::Class.method style calls, always return Ambiguous so we can
+        // later link to external/Imported definitions. Include partial and any local definitions.
+        ReferenceTarget::Ambiguous(targets)
+    } else {
+        match targets.len() {
+            0 => ReferenceTarget::Unresolved(),
+            1 => {
+                let first_target = targets.into_iter().next().unwrap();
+                match first_target {
+                    RubyTargetResolution::PartialResolution(_) => ReferenceTarget::Unresolved(),
+                    _ => ReferenceTarget::Resolved(first_target),
+                }
+            },
+            _ => {
+                // Filter out partial resolutions when we have multiple targets
+                let resolved_targets: Vec<_> = targets.into_iter()
+                    .filter(|t| !matches!(t, RubyTargetResolution::PartialResolution(_)))
+                    .collect();
+                match resolved_targets.len() {
+                    0 => ReferenceTarget::Unresolved(),
+                    1 => ReferenceTarget::Resolved(resolved_targets.into_iter().next().unwrap()),
+                    _ => ReferenceTarget::Ambiguous(resolved_targets),
+                }
+            },
+        }
     };
 
     ReferenceInfo::new(name, range, target, RubyReferenceType::Call, None::<()>)
@@ -203,6 +210,18 @@ fn build_call_name(call_node: &Node<StrDoc<SupportLang>>, method_node: &Node<Str
     } else {
         method_node.text().into_owned()
     }
+}
+
+fn receiver_is_multi_part_constant_chain(call_node: &Node<StrDoc<SupportLang>>) -> bool {
+    if let Some(receiver) = call_node.field(node_types::RECEIVER) {
+        let text = receiver.text();
+        // Must not contain method dots; only pure constant chain
+        if text.contains("::") && !text.contains('.') {
+            let chain = parse_constant_chain(&text);
+            return is_constant_chain_text(&chain) && chain.len() >= 2;
+        }
+    }
+    false
 }
 
 /// Try to resolve a call by creating candidate FQNs:
@@ -750,7 +769,7 @@ end
 Api::Client.connect
 "#;
         test_references_with_code(code, |refs| {
-            assert_reference_resolves_to_fqn(refs, "Api::Client.connect", "Api::Client::.connect");
+            assert_reference_ambiguous(refs, "Api::Client.connect", 1);
         });
     }
 
@@ -768,7 +787,7 @@ end
 X::Y::Z.execute
 "#;
         test_references_with_code(code, |refs| {
-            assert_reference_resolves_to_fqn(refs, "X::Y::Z.execute", "X::Y::Z::.execute");
+            assert_reference_ambiguous(refs, "X::Y::Z.execute", 1);
         });
     }
 
@@ -902,7 +921,8 @@ def build_complex
 end
 "#;
         test_references_with_code(code, |refs| {
-            assert_reference_resolves_to_fqn(refs, "Tools::Builder.create", "Tools::Builder::.create");
+            assert_reference_ambiguous(refs, "Tools::Builder.create", 1);
+            // Multi-part constant receiver followed by chain should still be unresolved for later links
             assert_reference_unresolved(refs, "Tools::Builder.create.configure");
             assert_reference_unresolved(refs, "Tools::Builder.create.configure.build");
             assert_reference_unresolved(refs, "Tools::Builder.create.configure.build.deploy");
@@ -1085,8 +1105,9 @@ def service_method
 end
 "#;
         test_references_with_code(code, |refs| {
-            assert_reference_resolves_to_fqn(refs, "ActiveRecord::Base.transaction", "ActiveRecord::Base::.transaction");
-            assert_reference_resolves_to_fqn(refs, "ActiveRecord::Base.find", "ActiveRecord::Base::.find");
+            // Treat Module::Class.method as ambiguous to allow later linking to imports
+            assert_reference_ambiguous(refs, "ActiveRecord::Base.transaction", 1);
+            assert_reference_ambiguous(refs, "ActiveRecord::Base.find", 1);
         });
     }
 
@@ -1160,7 +1181,7 @@ def caller_method
 end
 "#;
         test_references_with_code(code, |refs| {
-            assert_reference_resolves_to_fqn(refs, "A::B::C::D.complex_method", "A::B::C::D::.complex_method");
+            assert_reference_ambiguous(refs, "A::B::C::D.complex_method", 1);
         });
     }
 
@@ -1178,7 +1199,7 @@ def complex_chain_example
 end
 "#;
         test_references_with_code(code, |refs| {
-            // First call should resolve
+            // Class receiver with single-part constant should resolve (not treated as import-like)
             assert_reference_resolves_to_fqn(refs, "Factory.create", "Factory::.create");
             
             // Subsequent calls in the chain should be unresolved
