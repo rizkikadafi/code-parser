@@ -179,10 +179,11 @@ impl ExpressionSymbolUtils {
         "=".to_string() // Default to simple assignment
     }
 
-    /// Iteratively extract property accesses from a member expression chain
-    /// For example, `this.processor.loc` would return:
+    /// Iteratively extract property accesses and indexing from a member/subscript expression chain
+    /// For example, `this.processor[key].loc` would return:
     /// - `this` as MethodCallSource  
     /// - `processor` as Property
+    /// - `key` as Index 
     /// - `loc` as Property
     pub fn extract_member_chain_symbols(
         node: &Node<StrDoc<SupportLang>>, 
@@ -194,7 +195,7 @@ impl ExpressionSymbolUtils {
         let mut chain_parts = Vec::new();
         let mut current_node = Some(node.clone());
         
-        // Walk the member expression chain from right to left
+        // Walk the member/subscript expression chain from right to left
         while let Some(node) = current_node {
             match node.kind().as_ref() {
                 "member_expression" => {
@@ -204,7 +205,7 @@ impl ExpressionSymbolUtils {
                     // Extract object and property from member expression
                     for child in node.children() {
                         match child.kind().as_ref() {
-                            "identifier" | "member_expression" | "this" | "super" | "new_expression" => {
+                            "identifier" | "member_expression" | "subscript_expression" | "this" | "super" | "new_expression" => {
                                 object_node = Some(child);
                             }
                             "property_identifier" => {
@@ -220,6 +221,40 @@ impl ExpressionSymbolUtils {
                     }
 
                     // Continue with the object (left side of the member expression)
+                    current_node = object_node;
+                }
+                "subscript_expression" => {
+                    let mut object_node = None;
+                    let mut index_node = None;
+
+                    // Extract object and index from subscript expression
+                    for child in node.children() {
+                        match child.kind().as_ref() {
+                            "member_expression" | "subscript_expression" | "this" | "super" => {
+                                object_node = Some(child);
+                            }
+                            "identifier" => {
+                                if object_node.is_none() {
+                                    object_node = Some(child);
+                                } else {
+                                    index_node = Some(child);
+                                }
+                            }
+                            _ => {
+                                // For bracket notation, the index might be under different node types
+                                if object_node.is_some() && index_node.is_none() {
+                                    index_node = Some(child);
+                                }
+                            }
+                        }
+                    }
+
+                    // Add the index to the chain (if it exists)
+                    if let Some(index) = index_node {
+                        chain_parts.push((index, TypeScriptSymbolType::Index));
+                    }
+
+                    // Continue with the object (left side of the subscript expression)
                     current_node = object_node;
                 }
                 "identifier" | "this" | "super" => {
@@ -241,16 +276,27 @@ impl ExpressionSymbolUtils {
         // Add all parts to results
         for (i, (part_node, symbol_type)) in chain_parts.into_iter().enumerate() {
             let is_root = i == 0;
+            let metadata = match symbol_type {
+                TypeScriptSymbolType::Index => {
+                    Some(TypeScriptReferenceMetadata::Index {
+                        is_computed: true, // Bracket notation is always computed
+                    })
+                }
+                _ => {
+                    Some(TypeScriptReferenceMetadata::Call {
+                        is_async: if is_root { modifiers.is_await && is_first_call } else { false },
+                        is_super: modifiers.is_super,
+                        is_this: modifiers.is_this,
+                        args: vec![],
+                    })
+                }
+            };
+
             results.push(ExpressionSymbolInfo {
                 range: node_to_range(&part_node),
                 name: part_node.text().to_string(),
                 symbol_type,
-                metadata: Some(TypeScriptReferenceMetadata::Call {
-                    is_async: if is_root { modifiers.is_await && is_first_call } else { false },
-                    is_super: modifiers.is_super,
-                    is_this: modifiers.is_this,
-                    args: vec![],
-                }),
+                metadata,
             });
         }
     }
@@ -441,7 +487,8 @@ impl TypeScriptExpression {
                     for child in func_node.children() {
                         match child.kind().as_ref() {
                             // Allow new_expression as a valid object for cases like: new MyClass().foo()
-                            "identifier" | "member_expression" | "this" | "super"
+                            // Allow subscript_expression for cases like: myObj[key].foo()
+                            "identifier" | "member_expression" | "subscript_expression" | "this" | "super"
                             | "new_expression" => {
                                 object_node = Some(child);
                             }
@@ -497,37 +544,12 @@ impl TypeScriptExpression {
                     }
                 } else if func_node.kind() == "subscript_expression" {
                     // Handle subscript expressions like myObj[key]()
-                    let mut object_node = None;
-                    let mut index_node = None;
-
-                    for child in func_node.children() {
-                        match child.kind().as_ref() {
-                            "member_expression" | "this" | "super" => {
-                                object_node = Some(child);
-                            }
-                            "identifier" => {
-                                if object_node.is_none() {
-                                    object_node = Some(child);
-                                } else {
-                                    index_node = Some(child);
-                                }
-                            }
-                            _ => {
-                                // For bracket notation, the index might be under different node types
-                                if object_node.is_some() && index_node.is_none() {
-                                    index_node = Some(child);
-                                }
-                            }
-                        }
-                    }
-
                     if node.kind() == "call_expression" {
-                        // Use helper function to recursively extract member chain symbols
-                        if let Some(object_node) = object_node {
-                            ExpressionSymbolUtils::extract_member_chain_symbols(&object_node, results, modifiers, false);
-                        }
+                        // Use helper function to extract all member chain symbols including indexing
+                        ExpressionSymbolUtils::extract_member_chain_symbols(&func_node, results, modifiers, is_first_call);
 
-                        // Add the entire subscript expression as a call (e.g., "myObj[key]")
+                        // For subscript calls like myObj[key](), add the call with the entire expression
+                        // This represents calling a function that is accessed via bracket notation
                         let args = ExpressionSymbolUtils::extract_call_arguments(node);
                         results.push(ExpressionSymbolInfo {
                             range: node_to_range(&func_node),
@@ -726,6 +748,7 @@ mod tests {
                     .catch(error => this.emit('notification:failed', notification, error.message));
 
         let result = myObj[key](arg);
+        let result = myObj[key].foo(arg);
         "#;
         let expressions = get_expressions(code);
         print_expressions(&expressions);
