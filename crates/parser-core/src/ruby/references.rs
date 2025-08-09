@@ -563,6 +563,148 @@ A::B.greet
             _ => panic!("expected resolved singleton method for nested constant receiver"),
         }
     }
+
+    #[test]
+    fn resolves_rails_like_before_action_on_base() {
+        let code = r#"
+module ActionController
+  class Base
+    def self.before_action; end
+  end
+end
+
+class ApplicationController < ActionController::Base
+end
+
+class UsersController < ApplicationController
+  def show
+    ActionController::Base.before_action
+  end
+end
+"#;
+        let (ast, node_fqn_map, node_index_map, defs, imports) = build_inputs(code);
+        let refs = find_references_from_fqn(&ast, &node_fqn_map, &node_index_map, &defs, &imports);
+        let call = refs
+            .iter()
+            .find(|r| r.name == "ActionController::Base.before_action")
+            .expect("call present");
+        match &call.target {
+            ReferenceTarget::Resolved(TargetResolution::Definition(def)) => {
+                assert_eq!(def.name, "before_action");
+                assert_eq!(def.definition_type, RubyDefinitionType::SingletonMethod);
+            }
+            _ => panic!("expected resolved singleton method for rails-like before_action"),
+        }
+    }
+
+    #[test]
+    fn unresolved_constant_instance_method_call() {
+        let code = r#"
+class Service
+  def process; end
+end
+
+MY_SERVICE = Service.new
+
+def perform
+  MY_SERVICE.process
+end
+"#;
+        let (ast, node_fqn_map, node_index_map, defs, imports) = build_inputs(code);
+        let refs = find_references_from_fqn(&ast, &node_fqn_map, &node_index_map, &defs, &imports);
+        let call = refs.iter().find(|r| r.name == "MY_SERVICE.process").expect("call present");
+        match &call.target {
+            ReferenceTarget::Unresolved() => {}
+            _ => panic!("expected unresolved for instance method on constant instance"),
+        }
+    }
+
+    #[test]
+    fn unresolved_chained_identifier_calls() {
+        let code = r#"
+class C
+  def foo; end
+  def bar; end
+  def baz; end
+end
+
+def use(c)
+  c.foo.bar.baz
+end
+"#;
+        let (ast, node_fqn_map, node_index_map, defs, imports) = build_inputs(code);
+        let refs = find_references_from_fqn(&ast, &node_fqn_map, &node_index_map, &defs, &imports);
+        // Ensure chained calls on identifier receivers are not resolved
+        assert!(refs.iter().any(|r| r.name == "c.foo"));
+        assert!(refs.iter().any(|r| r.name == "c.foo.bar"));
+        assert!(refs.iter().any(|r| r.name == "c.foo.bar.baz"));
+        for r in refs.iter().filter(|r| r.name == "c.foo" || r.name == "c.foo.bar" || r.name == "c.foo.bar.baz") {
+            match r.target {
+                ReferenceTarget::Unresolved() => {}
+                _ => panic!("expected unresolved for chained identifier calls"),
+            }
+        }
+    }
+
+    #[test]
+    fn resolves_active_record_like_transaction_on_base() {
+        let code = r#"
+module ActiveRecord
+  class Base
+    def self.transaction; end
+  end
+end
+
+def do_work
+  ActiveRecord::Base.transaction
+end
+"#;
+        let (ast, node_fqn_map, node_index_map, defs, imports) = build_inputs(code);
+        let refs = find_references_from_fqn(&ast, &node_fqn_map, &node_index_map, &defs, &imports);
+        let call = refs
+            .iter()
+            .find(|r| r.name == "ActiveRecord::Base.transaction")
+            .expect("call present");
+        match &call.target {
+            ReferenceTarget::Resolved(TargetResolution::Definition(def)) => {
+                assert_eq!(def.name, "transaction");
+                assert_eq!(def.definition_type, RubyDefinitionType::SingletonMethod);
+            }
+            _ => panic!("expected resolved singleton method for ActiveRecord::Base.transaction"),
+        }
+    }
+
+    #[test]
+    fn resolves_class_method_then_chain_unresolved() {
+        let code = r#"
+module S
+  class Util
+    def self.greet; end
+  end
+end
+
+def exec
+  S::Util.greet.upcase
+end
+"#;
+        let (ast, node_fqn_map, node_index_map, defs, imports) = build_inputs(code);
+        let refs = find_references_from_fqn(&ast, &node_fqn_map, &node_index_map, &defs, &imports);
+        // First call resolves
+        let first = refs.iter().find(|r| r.name == "S::Util.greet").expect("first call present");
+        match &first.target {
+            ReferenceTarget::Resolved(TargetResolution::Definition(def)) => {
+                assert_eq!(def.name, "greet");
+                assert_eq!(def.definition_type, RubyDefinitionType::SingletonMethod);
+            }
+            _ => panic!("expected resolved singleton method for S::Util.greet"),
+        }
+        // Chained call is unresolved (receiver is result of previous call)
+        let chained = refs.iter().find(|r| r.name == "S::Util.greet.upcase").expect("chained call present");
+        match &chained.target {
+            ReferenceTarget::Unresolved() => {}
+            _ => panic!("expected unresolved for chained call after class method"),
+        }
+    }
 }
 
 
