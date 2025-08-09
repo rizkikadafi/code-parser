@@ -4,3 +4,4 @@ pub mod fqn;
 pub mod imports;
 pub mod ruby_ast;
 pub mod types;
+pub mod references;
