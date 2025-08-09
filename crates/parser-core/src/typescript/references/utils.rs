@@ -1,5 +1,5 @@
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
-use crate::typescript::references::types::{TypeScriptExpression, TypeScriptReferenceMetadata};
+use crate::typescript::references::types::TypeScriptExpression;
 use crate::typescript::types::HasRange;
 
 pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
@@ -62,6 +62,7 @@ pub fn expression_index(
 mod tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+    use crate::typescript::references::types::TypeScriptReferenceMetadata;
     use ast_grep_core::{AstGrep, tree_sitter::StrDoc};
     use ast_grep_language::SupportLang;
 

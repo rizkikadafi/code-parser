@@ -11,15 +11,17 @@ use ast_grep_language::SupportLang;
 
 // CONSTANTS
 static ASSIGNMENT_OPERATORS: LazyLock<HashSet<String>> = LazyLock::new(|| {
-    HashSet::from_iter([
-        "=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "&=", "^=", "|=", "&&=", "||=", "??="
-    ].map(|s| s.to_string()))
+    HashSet::from_iter(
+        [
+            "=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "&=", "^=", "|=",
+            "&&=", "||=", "??=",
+        ]
+        .map(|s| s.to_string()),
+    )
 });
 
 static DESTRUCTED_DECLARATION_NODES: LazyLock<HashSet<String>> = LazyLock::new(|| {
-    HashSet::from_iter([
-        "object_pattern", "array_pattern"
-    ].map(|s| s.to_string()))
+    HashSet::from_iter(["object_pattern", "array_pattern"].map(|s| s.to_string()))
 });
 
 pub struct ExpressionSymbolUtils;
@@ -183,10 +185,10 @@ impl ExpressionSymbolUtils {
     /// For example, `this.processor[key].loc` would return:
     /// - `this` as MethodCallSource  
     /// - `processor` as Property
-    /// - `key` as Index 
+    /// - `key` as Index
     /// - `loc` as Property
     pub fn extract_member_chain_symbols(
-        node: &Node<StrDoc<SupportLang>>, 
+        node: &Node<StrDoc<SupportLang>>,
         results: &mut Vec<ExpressionSymbolInfo>,
         modifiers: ExpressionModifiers,
         is_first_call: bool,
@@ -194,7 +196,7 @@ impl ExpressionSymbolUtils {
         // Collect all the parts of the member chain by traversing from right to left
         let mut chain_parts = Vec::new();
         let mut current_node = Some(node.clone());
-        
+
         // Walk the member/subscript expression chain from right to left
         while let Some(node) = current_node {
             match node.kind().as_ref() {
@@ -205,7 +207,12 @@ impl ExpressionSymbolUtils {
                     // Extract object and property from member expression
                     for child in node.children() {
                         match child.kind().as_ref() {
-                            "identifier" | "member_expression" | "subscript_expression" | "this" | "super" | "new_expression" => {
+                            "identifier"
+                            | "member_expression"
+                            | "subscript_expression"
+                            | "this"
+                            | "super"
+                            | "new_expression" => {
                                 object_node = Some(child);
                             }
                             "property_identifier" => {
@@ -282,14 +289,16 @@ impl ExpressionSymbolUtils {
                         is_computed: true, // Bracket notation is always computed
                     })
                 }
-                _ => {
-                    Some(TypeScriptReferenceMetadata::Call {
-                        is_async: if is_root { modifiers.is_await && is_first_call } else { false },
-                        is_super: modifiers.is_super,
-                        is_this: modifiers.is_this,
-                        args: vec![],
-                    })
-                }
+                _ => Some(TypeScriptReferenceMetadata::Call {
+                    is_async: if is_root {
+                        modifiers.is_await && is_first_call
+                    } else {
+                        false
+                    },
+                    is_super: modifiers.is_super,
+                    is_this: modifiers.is_this,
+                    args: vec![],
+                }),
             };
 
             results.push(ExpressionSymbolInfo {
@@ -317,7 +326,7 @@ impl TypeScriptExpression {
                     expression.range = node_to_range(node);
                     expression.string = node.text().to_string();
                     expression.resolve_symbols(node);
-                    
+
                     // Process LHS to find assignment/declaration targets
                     expression.process_lhs(node);
                 }
@@ -332,7 +341,7 @@ impl TypeScriptExpression {
         // and extract only the target symbols (LHS)
         let mut current = node.parent();
         let mut target_symbols = vec![];
-        
+
         while let Some(parent) = current {
             match parent.kind().as_ref() {
                 "assignment_expression" => {
@@ -342,7 +351,8 @@ impl TypeScriptExpression {
                         if ExpressionSymbolUtils::is_node_descendant_of(&right_field, node) {
                             // Extract only the left side (assignment targets)
                             if let Some(left_node) = parent.field("left") {
-                                let operator = ExpressionSymbolUtils::extract_assignment_operator(&parent);
+                                let operator =
+                                    ExpressionSymbolUtils::extract_assignment_operator(&parent);
                                 Self::extract_targets(&left_node, &mut target_symbols, &operator);
                             }
                             break;
@@ -363,14 +373,17 @@ impl TypeScriptExpression {
                     }
                 }
                 // Stop at certain node types that define scope boundaries
-                "function_declaration" | "method_definition" | "arrow_function" | "function_expression" => {
+                "function_declaration"
+                | "method_definition"
+                | "arrow_function"
+                | "function_expression" => {
                     break;
                 }
                 _ => {}
             }
             current = parent.parent();
         }
-    
+
         self.assigment_target_symbols = target_symbols;
     }
 
@@ -424,12 +437,11 @@ impl TypeScriptExpression {
         let mut results = vec![];
         // Resolve modifiers once at the top level
         let modifiers = self.resolve_modifiers(node);
-        self.collect_symbols_recursive(node, &mut results, modifiers, true);
+        Self::collect_symbols_recursive(node, &mut results, modifiers, true);
         self.symbols = results;
     }
 
     fn collect_symbols_recursive(
-        &self,
         node: &Node<StrDoc<SupportLang>>,
         results: &mut Vec<ExpressionSymbolInfo>,
         modifiers: ExpressionModifiers,
@@ -448,7 +460,7 @@ impl TypeScriptExpression {
                 for child in func_node.children() {
                     if child.kind() == "call_expression" {
                         // Pass is_first_call=true for the deeper call, false for this level
-                        self.collect_symbols_recursive(&child, results, modifiers, true);
+                        Self::collect_symbols_recursive(&child, results, modifiers, true);
                         break;
                     }
                 }
@@ -488,7 +500,11 @@ impl TypeScriptExpression {
                         match child.kind().as_ref() {
                             // Allow new_expression as a valid object for cases like: new MyClass().foo()
                             // Allow subscript_expression for cases like: myObj[key].foo()
-                            "identifier" | "member_expression" | "subscript_expression" | "this" | "super"
+                            "identifier"
+                            | "member_expression"
+                            | "subscript_expression"
+                            | "this"
+                            | "super"
                             | "new_expression" => {
                                 object_node = Some(child);
                             }
@@ -503,7 +519,12 @@ impl TypeScriptExpression {
                     if node.kind() == "call_expression" {
                         // Use helper function to recursively extract member chain symbols
                         if let Some(object) = object_node {
-                            ExpressionSymbolUtils::extract_member_chain_symbols(&object, results, modifiers, is_first_call);
+                            ExpressionSymbolUtils::extract_member_chain_symbols(
+                                &object,
+                                results,
+                                modifiers,
+                                is_first_call,
+                            );
                         }
 
                         // Add the property as MethodCall
@@ -546,7 +567,12 @@ impl TypeScriptExpression {
                     // Handle subscript expressions like myObj[key]()
                     if node.kind() == "call_expression" {
                         // Use helper function to extract all member chain symbols including indexing
-                        ExpressionSymbolUtils::extract_member_chain_symbols(&func_node, results, modifiers, is_first_call);
+                        ExpressionSymbolUtils::extract_member_chain_symbols(
+                            &func_node,
+                            results,
+                            modifiers,
+                            is_first_call,
+                        );
 
                         // For subscript calls like myObj[key](), add the call with the entire expression
                         // This represents calling a function that is accessed via bracket notation
@@ -603,8 +629,8 @@ impl TypeScriptExpression {
         }
     }
 
-    /// LHS PROCESSING
-    
+    // LHS PROCESSING
+
     /// Extract assignment or declaration targets from a node (both simple and destructured)
     fn extract_targets(
         node: &Node<StrDoc<SupportLang>>,
@@ -627,8 +653,8 @@ impl TypeScriptExpression {
             });
         }
     }
-    
-    /// Extract targets from destructured variable declarations like const {a, b} = obj 
+
+    /// Extract targets from destructured variable declarations like const {a, b} = obj
     /// or destructured assignments like {a, b} = obj or [x, y] = arr
     #[inline]
     fn extract_destructured_targets(
@@ -679,7 +705,6 @@ impl TypeScriptExpression {
             }
         }
     }
-
 }
 
 #[cfg(test)]

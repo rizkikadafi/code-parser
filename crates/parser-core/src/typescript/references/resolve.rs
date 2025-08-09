@@ -139,11 +139,11 @@ pub fn resolve_references<'a>(
         // Collect candidate symbols by name using first matching key
         let mut candidates: Vec<TypeScriptSymbol> = vec![];
         for key in &lookup_keys {
-            if let Some(list) = symbol_table.get(key) {
-                if !list.is_empty() {
-                    candidates = list.clone();
-                    break;
-                }
+            if let Some(list) = symbol_table.get(key)
+                && !list.is_empty()
+            {
+                candidates = list.clone();
+                break;
             }
         }
 
@@ -203,73 +203,67 @@ pub fn resolve_references<'a>(
                     let mut aliased_name: Option<String> = None;
                     'outer: for expr in contained_exprs {
                         for s in &expr.assigment_target_symbols {
-                            if s.name == r.name {
-                                if let Some(TypeScriptReferenceMetadata::Assignment {
+                            if s.name == r.name
+                                && let Some(TypeScriptReferenceMetadata::Assignment {
                                     aliased_from,
                                     ..
                                 }) = &s.metadata
-                                {
-                                    if let Some(orig) = aliased_from {
-                                        aliased_name = Some(orig.clone());
-                                        break 'outer;
-                                    }
-                                }
+                                && let Some(orig) = aliased_from
+                            {
+                                aliased_name = Some(orig.clone());
+                                break 'outer;
                             }
                         }
                     }
-                    if let Some(alias_to) = aliased_name {
-                        if let Some(list) = symbol_table.get(&alias_to) {
-                            if list.len() == 1 {
-                                match list[0].clone() {
-                                    TypeScriptSymbol::Definition(def) => {
-                                        resolved_references.push(TypeScriptReferenceInfo::new(
-                                            r.name.clone(),
-                                            r.range,
-                                            TypeScriptReferenceTarget::Resolved(
-                                                TypeScriptTargetResolution::Definition(def.clone()),
-                                            ),
-                                            r.reference_type,
-                                            r.metadata.clone(),
-                                        ));
-                                        continue;
-                                    }
-                                    TypeScriptSymbol::Import(imp) => {
-                                        resolved_references.push(TypeScriptReferenceInfo::new(
-                                            r.name.clone(),
-                                            r.range,
-                                            TypeScriptReferenceTarget::Resolved(
-                                                TypeScriptTargetResolution::ImportedSymbol(
-                                                    imp.clone(),
-                                                ),
-                                            ),
-                                            r.reference_type,
-                                            r.metadata.clone(),
-                                        ));
-                                        continue;
-                                    }
-                                    _ => {}
-                                }
+                    if let Some(alias_to) = aliased_name
+                        && let Some(list) = symbol_table.get(&alias_to)
+                        && list.len() == 1
+                    {
+                        match list[0].clone() {
+                            TypeScriptSymbol::Definition(def) => {
+                                resolved_references.push(TypeScriptReferenceInfo::new(
+                                    r.name.clone(),
+                                    r.range,
+                                    TypeScriptReferenceTarget::Resolved(
+                                        TypeScriptTargetResolution::Definition(def.clone()),
+                                    ),
+                                    r.reference_type,
+                                    r.metadata.clone(),
+                                ));
+                                continue;
                             }
+                            TypeScriptSymbol::Import(imp) => {
+                                resolved_references.push(TypeScriptReferenceInfo::new(
+                                    r.name.clone(),
+                                    r.range,
+                                    TypeScriptReferenceTarget::Resolved(
+                                        TypeScriptTargetResolution::ImportedSymbol(imp.clone()),
+                                    ),
+                                    r.reference_type,
+                                    r.metadata.clone(),
+                                ));
+                                continue;
+                            }
+                            _ => {}
                         }
                     }
                 }
                 // Heuristic: treat dotted or this/super-prefixed names as partial
-                if r.name.contains('.')
+                if (r.name.contains('.')
                     || r.name.starts_with("this.")
-                    || r.name.starts_with("super.")
+                    || r.name.starts_with("super."))
+                    && let Some(expr) = containing_expression.cloned()
                 {
-                    if let Some(expr) = containing_expression.cloned() {
-                        partially_resolved_references.push(TypeScriptReferenceInfo::new(
-                            r.name.clone(),
-                            r.range,
-                            TypeScriptReferenceTarget::Ambiguous(vec![
-                                TypeScriptTargetResolution::PartialResolution(expr),
-                            ]),
-                            r.reference_type,
-                            r.metadata,
-                        ));
-                        continue;
-                    }
+                    partially_resolved_references.push(TypeScriptReferenceInfo::new(
+                        r.name.clone(),
+                        r.range,
+                        TypeScriptReferenceTarget::Ambiguous(vec![
+                            TypeScriptTargetResolution::PartialResolution(expr),
+                        ]),
+                        r.reference_type,
+                        r.metadata,
+                    ));
+                    continue;
                 }
 
                 if LOG_RESOLUTION {
@@ -318,11 +312,11 @@ pub fn resolve_references<'a>(
             // Keep symbols fully contained in the current scope
             let narrowed: Vec<TypeScriptSymbol> = remaining
                 .iter()
-                .cloned()
-                .filter(|s| {
+                .filter(|&s| {
                     let r = s.range();
                     r.byte_offset.0 >= scope_start && r.byte_offset.1 <= scope_end
                 })
+                .cloned()
                 .collect();
 
             if !narrowed.is_empty() {
@@ -338,8 +332,7 @@ pub fn resolve_references<'a>(
             TypeScriptReferenceType::ConstructorCall => {
                 let class_defs: Vec<TypeScriptSymbol> = remaining
                     .iter()
-                    .cloned()
-                    .filter(|s| match s {
+                    .filter(|&s| match s {
                         TypeScriptSymbol::Definition(def) => {
                             def.definition_type == TypeScriptDefinitionType::Class
                                 || def.definition_type
@@ -347,6 +340,7 @@ pub fn resolve_references<'a>(
                         }
                         _ => false,
                     })
+                    .cloned()
                     .collect();
                 if !class_defs.is_empty() {
                     specialized = class_defs;
@@ -356,8 +350,7 @@ pub fn resolve_references<'a>(
                 if let Some(class_name) = &containing_class_name {
                     let method_in_class: Vec<TypeScriptSymbol> = remaining
                         .iter()
-                        .cloned()
-                        .filter(|s| match s {
+                        .filter(|&s| match s {
                             TypeScriptSymbol::Definition(def)
                                 if def.definition_type == TypeScriptDefinitionType::Method =>
                             {
@@ -369,6 +362,7 @@ pub fn resolve_references<'a>(
                             }
                             _ => false,
                         })
+                        .cloned()
                         .collect();
                     if !method_in_class.is_empty() {
                         specialized = method_in_class;
@@ -379,21 +373,20 @@ pub fn resolve_references<'a>(
         }
 
         // If this is a property access with computed indexing, prefer partial (no strong target)
-        if let Some(TypeScriptReferenceMetadata::Property { is_computed, .. }) = &r.metadata {
-            if *is_computed {
-                if let Some(expr) = containing_expression.cloned() {
-                    partially_resolved_references.push(TypeScriptReferenceInfo::new(
-                        r.name.clone(),
-                        r.range,
-                        TypeScriptReferenceTarget::Ambiguous(vec![
-                            TypeScriptTargetResolution::PartialResolution(expr),
-                        ]),
-                        r.reference_type,
-                        r.metadata.clone(),
-                    ));
-                    continue;
-                }
-            }
+        if let Some(TypeScriptReferenceMetadata::Property { is_computed, .. }) = &r.metadata
+            && *is_computed
+            && let Some(expr) = containing_expression.cloned()
+        {
+            partially_resolved_references.push(TypeScriptReferenceInfo::new(
+                r.name.clone(),
+                r.range,
+                TypeScriptReferenceTarget::Ambiguous(vec![
+                    TypeScriptTargetResolution::PartialResolution(expr),
+                ]),
+                r.reference_type,
+                r.metadata.clone(),
+            ));
+            continue;
         }
 
         // If we have exactly one candidate, resolve
@@ -440,15 +433,15 @@ pub fn resolve_references<'a>(
             // Nothing narrowed down by scope; try imports if there is exactly one
             let import_only: Vec<TypeScriptSymbol> = remaining
                 .iter()
+                .filter(|&s| matches!(s, TypeScriptSymbol::Import(_)))
                 .cloned()
-                .filter(|s| matches!(s, TypeScriptSymbol::Import(_)))
                 .collect();
-            if import_only.len() == 1 {
-                if let TypeScriptSymbol::Import(imp) = import_only.into_iter().next().unwrap() {
-                    resolved_target = Some(TypeScriptReferenceTarget::Resolved(
-                        TypeScriptTargetResolution::ImportedSymbol(imp.clone()),
-                    ));
-                }
+            if import_only.len() == 1
+                && let TypeScriptSymbol::Import(imp) = import_only.into_iter().next().unwrap()
+            {
+                resolved_target = Some(TypeScriptReferenceTarget::Resolved(
+                    TypeScriptTargetResolution::ImportedSymbol(imp.clone()),
+                ));
             }
         }
 
