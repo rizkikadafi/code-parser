@@ -133,30 +133,16 @@ fn compute_fqns_and_index_iterative<'a>(
         // Index all nodes by range for efficient lookup
         index_node(node.clone(), node_index_map);
 
-        // Optionally capture callsites in a single pass
-        if let Some(calls) = captured_calls.as_deref_mut() {
-            match node.kind().as_ref() {
-                node_types::CALL => {
-                    if let Some(method_node) = node.field("method") {
-                        calls.push(RubyCallsiteCapture {
-                            call_node: node.clone(),
-                            method_node,
-                            scope_snapshot: current_scope.clone(),
-                        });
-                    }
+        // Optionally capture callsites in a single pass (CALL nodes only)
+        if let Some(calls) = captured_calls.as_deref_mut()
+            && node.kind().as_ref() == node_types::CALL
+                && let Some(method_node) = node.field("method") {
+                    calls.push(RubyCallsiteCapture {
+                        call_node: node.clone(),
+                        method_node,
+                        scope_snapshot: current_scope.clone(),
+                    });
                 }
-                node_types::IDENTIFIER => {
-                    if is_potential_bare_call(&node) {
-                        calls.push(RubyCallsiteCapture {
-                            call_node: node.clone(),
-                            method_node: node.clone(),
-                            scope_snapshot: current_scope.clone(),
-                        });
-                    }
-                }
-                _ => {}
-            }
-        }
 
         // Process the node and determine if it creates a new scope
         let result = process_node(
@@ -193,10 +179,9 @@ fn compute_fqns_and_index_iterative<'a>(
 
         // Update current scope if this node creates a new scope
         if result.creates_scope
-            && let Some(scope_part) = result.new_scope_part
-        {
-            current_scope.push(scope_part);
-        }
+            && let Some(scope_part) = result.new_scope_part {
+                current_scope.push(scope_part);
+            }
     }
 }
 
@@ -497,19 +482,7 @@ fn process_block_node<'a>(
     FQNResult::no_scope()
 }
 
-fn is_potential_bare_call(node: &Node<StrDoc<SupportLang>>) -> bool {
-    if node.kind().as_ref() != node_types::IDENTIFIER {
-        return false;
-    }
-    if let Some(parent) = node.parent() {
-        let parent_kind = parent.kind();
-        let pk = parent_kind.as_ref();
-        if pk == node_types::METHOD || pk == node_types::ASSIGNMENT || pk == node_types::CONSTANT {
-            return false;
-        }
-    }
-    true
-}
+// Bare-call detection moved to references phase; no longer needed here
 
 /// Ruby-specific helper functions for FQN operations
 /// Returns the FQN as a string, joined by '::' (Ruby-specific)

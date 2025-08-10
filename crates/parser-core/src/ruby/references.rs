@@ -3,7 +3,7 @@ use crate::ruby::definitions::RubyDefinitionInfo;
 use crate::ruby::definitions::RubyDefinitionsMap;
 use crate::ruby::fqn::{NodeIndexMap, RubyCallsiteCapture, build_fqn_indices_and_callsites};
 use crate::ruby::imports::RubyImportedSymbolInfo;
-use crate::ruby::type_inference::infer_receiver_candidate_types;
+use crate::ruby::type_inference::{InferenceCaches, infer_receiver_candidate_types_with_caches};
 use crate::ruby::types::{
     RubyDefinitionType, RubyFqnPart, RubyFqnPartType, RubyNodeFqnMap, node_types,
 };
@@ -64,7 +64,7 @@ type ScopeStack = SmallVec<[RubyFqnPart; 8]>;
 /// 4) If resolution fails, produce a PartialResolution expression for later stitching.
 /// Single-pass reference resolution using captured callsites from FQN traversal
 pub fn resolve_references_from_callsites<'a>(
-    _ast: &AstGrep<StrDoc<SupportLang>>,
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
     definitions_map: &RubyDefinitionsMap,
     imports: &[RubyImportedSymbolInfo],
     callsites: &[RubyCallsiteCapture<'a>],
@@ -73,17 +73,35 @@ pub fn resolve_references_from_callsites<'a>(
     let definitions: Vec<RubyDefinitionInfo> = definitions_map.values().cloned().collect();
     let def_index = build_definition_index(&definitions);
     let import_index = build_import_index(imports);
-    let mut refs = Vec::with_capacity(callsites.len());
-    for cap in callsites {
+    // Augment with per-method bare-identifier callsites
+    let mut all_callsites: Vec<RubyCallsiteCapture<'a>> = Vec::with_capacity(callsites.len());
+    // Manually copy callsites because RubyCallsiteCapture is not Clone
+    for c in callsites.iter() {
+        all_callsites.push(RubyCallsiteCapture {
+            call_node: c.call_node.clone(),
+            method_node: c.method_node.clone(),
+            scope_snapshot: c.scope_snapshot.clone(),
+        });
+    }
+    let bare_calls = collect_bare_identifier_callsites(ast);
+    all_callsites.extend(bare_calls);
+
+    let mut refs = Vec::with_capacity(all_callsites.len());
+
+    // Shared inference caches across callsites
+    let mut inference_caches: InferenceCaches<'a> = InferenceCaches::default();
+
+    for cap in &all_callsites {
         let current_class_node =
             find_current_class_node_from_scope(&cap.scope_snapshot, node_index_map);
-        let reference = resolve_call_reference(
+        let reference = resolve_call_reference_cached(
             &cap.call_node,
             cap.method_node.clone(),
             &cap.scope_snapshot,
             &def_index,
             &import_index,
             current_class_node.as_ref(),
+            &mut inference_caches,
         );
         refs.push(reference);
     }
@@ -123,25 +141,27 @@ fn find_current_class_node_from_scope<'a>(
 
 /// Convert a `call` node into a `RubyReferenceInfo` by trying to resolve
 /// its target definitions (or produce a partial expression).
-fn resolve_call_reference(
-    call_node: &Node<StrDoc<SupportLang>>,
+fn resolve_call_reference_cached<'a>(
+    call_node: &Node<'a, StrDoc<SupportLang>>,
     method_node: Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     def_index: &DefinitionIndex,
     import_index: &ImportIndex,
-    current_class_node: Option<&Node<StrDoc<SupportLang>>>,
+    current_class_node: Option<&Node<'a, StrDoc<SupportLang>>>,
+    inference_caches: &mut InferenceCaches<'a>,
 ) -> RubyReferenceInfo {
     let name = build_call_name(call_node, &method_node);
     let range = node_to_range(&method_node);
 
     let is_multi_part_const = receiver_is_multi_part_constant_chain(call_node);
-    let targets = resolve_call_targets(
+    let targets = resolve_call_targets_cached(
         call_node,
         &method_node,
         current_scope,
         def_index,
         import_index,
         current_class_node,
+        inference_caches,
     );
 
     let target = if is_multi_part_const {
@@ -173,7 +193,14 @@ fn resolve_call_reference(
         }
     };
 
-    ReferenceInfo::new(name, range, target, RubyReferenceType::Call, None::<()>)
+    ReferenceInfo::new(
+        name,
+        range,
+        target,
+        RubyReferenceType::Call,
+        None::<()>,
+        None::<crate::fqn::Fqn<String>>,
+    )
 }
 
 /// Build a display name for a call expression:
@@ -210,13 +237,14 @@ fn receiver_is_multi_part_constant_chain(call_node: &Node<StrDoc<SupportLang>>) 
 /// - For constant receivers: `Receiver::.method`
 /// - For unqualified calls: `Scope::...::method`, walking outward
 /// If nothing matches, return a partial expression
-fn resolve_call_targets(
-    call_node: &Node<StrDoc<SupportLang>>,
+fn resolve_call_targets_cached<'a>(
+    call_node: &Node<'a, StrDoc<SupportLang>>,
     method_node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     def_index: &DefinitionIndex,
     _import_index: &ImportIndex,
-    current_class_node: Option<&Node<StrDoc<SupportLang>>>,
+    current_class_node: Option<&Node<'a, StrDoc<SupportLang>>>,
+    inference_caches: &mut InferenceCaches<'a>,
 ) -> Vec<RubyTargetResolution> {
     let _method_name = method_node.text();
 
@@ -242,8 +270,12 @@ fn resolve_call_targets(
             }
         }
         // Unknown or non-constant receiver -> attempt variable type inference (Phase A/B)
-        let inferred_types =
-            infer_receiver_candidate_types(call_node, &receiver, current_class_node);
+        let inferred_types = infer_receiver_candidate_types_with_caches(
+            call_node,
+            &receiver,
+            current_class_node,
+            inference_caches,
+        );
         if !inferred_types.is_empty() {
             // For each inferred type T, try to resolve T#method (instance method)
             let mut out = SmallVec::<[RubyTargetResolution; 2]>::new();
@@ -317,6 +349,87 @@ fn resolve_call_targets(
     // Unresolved: create partial expression for potential later resolution
     let partial_expr = build_partial_expression(call_node, method_node);
     vec![RubyTargetResolution::PartialResolution(partial_expr)]
+}
+
+/// Walk the AST once, maintaining a scope stack, and collect identifier nodes that
+/// look like bare method calls. This restores bare-call coverage without capturing
+/// identifiers in the FQN traversal.
+fn collect_bare_identifier_callsites<'a>(
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
+) -> Vec<RubyCallsiteCapture<'a>> {
+    let root = ast.root();
+    let mut out: Vec<RubyCallsiteCapture<'a>> = Vec::new();
+    let mut scope: ScopeStack = SmallVec::new();
+    let mut stack: SmallVec<[StackEntry<'a>; 64]> = SmallVec::new();
+    stack.push(StackEntry {
+        node: root,
+        scope_depth: 0,
+        is_exiting: false,
+    });
+
+    while let Some(entry) = stack.pop() {
+        let StackEntry {
+            node,
+            scope_depth,
+            is_exiting,
+        } = entry;
+
+        if is_exiting {
+            scope.truncate(scope_depth);
+            continue;
+        }
+
+        match node.kind().as_ref() {
+            node_types::CLASS
+            | node_types::MODULE
+            | node_types::METHOD
+            | node_types::SINGLETON_METHOD => {
+                if let Some(name_node) = node.field("name") {
+                    let part_type = match node.kind().as_ref() {
+                        node_types::CLASS => RubyFqnPartType::Class,
+                        node_types::MODULE => RubyFqnPartType::Module,
+                        node_types::METHOD => RubyFqnPartType::Method,
+                        node_types::SINGLETON_METHOD => RubyFqnPartType::SingletonMethod,
+                        _ => RubyFqnPartType::Unknown,
+                    };
+                    let part = RubyFqnPart::new(
+                        part_type,
+                        name_node.text().into_owned(),
+                        node_to_range(&node),
+                    );
+                    // push exit first
+                    stack.push(StackEntry {
+                        node: node.clone(),
+                        scope_depth: scope.len(),
+                        is_exiting: true,
+                    });
+                    scope.push(part);
+                }
+            }
+            node_types::IDENTIFIER => {
+                if is_potential_bare_call(&node) {
+                    out.push(RubyCallsiteCapture {
+                        call_node: node.clone(),
+                        method_node: node.clone(),
+                        scope_snapshot: scope.clone(),
+                    });
+                }
+            }
+            _ => {}
+        }
+
+        // traverse children
+        let children: Vec<_> = node.children().collect();
+        for child in children.into_iter().rev() {
+            stack.push(StackEntry {
+                node: child,
+                scope_depth: scope.len(),
+                is_exiting: false,
+            });
+        }
+    }
+
+    out
 }
 
 /// Parses a CONSTANT receiver into a chain of constant identifiers split by '::'.
@@ -693,17 +806,14 @@ mod tests {
     fn format_references_for_debug(refs: &[RubyReferenceInfo]) -> String {
         let mut output = String::new();
         for (i, r) in refs.iter().enumerate() {
+            let status = match &r.target {
+                ReferenceTarget::Resolved(_) => "Resolved".to_string(),
+                ReferenceTarget::Ambiguous(v) => format!("Ambiguous({})", v.len()),
+                ReferenceTarget::Unresolved() => "Unresolved".to_string(),
+            };
             output.push_str(&format!(
-                "  [{}] '{}' at line {}, column {} -> {:?}\n",
-                i,
-                r.name,
-                r.range.start.line,
-                r.range.start.column,
-                match &r.target {
-                    ReferenceTarget::Resolved(_) => "Resolved",
-                    ReferenceTarget::Ambiguous(v) => &format!("Ambiguous({})", v.len()),
-                    ReferenceTarget::Unresolved() => "Unresolved",
-                }
+                "  [{}] '{}' at line {}, column {} -> {}\n",
+                i, r.name, r.range.start.line, r.range.start.column, status
             ));
         }
         output
