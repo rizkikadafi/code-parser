@@ -1,6 +1,6 @@
 //! Generic structures for representing references across languages
 
-use crate::utils::Range;
+use crate::{fqn::Fqn, utils::Range};
 
 #[derive(Debug, Clone)]
 pub enum ReferenceTarget<TargetResolutionType> {
@@ -65,7 +65,8 @@ pub enum TargetResolution<DefinitionInfoType, ImportedSymbolInfoType, PartialRes
 /// type PythonReferenceInfo = ReferenceInfo<PythonTargetResolution, PythonReferenceType>;
 /// ```
 #[derive(Debug, Clone)]
-pub struct ReferenceInfo<TargetResolutionType, ReferenceType, Metadata = ()> {
+pub struct ReferenceInfo<TargetResolutionType, ReferenceType, Metadata = (), FqnType = Fqn<String>>
+{
     // Name of the reference (e.g. "foo.bar" in `foo.bar()`)
     pub name: String,
     // Location of the reference
@@ -76,10 +77,12 @@ pub struct ReferenceInfo<TargetResolutionType, ReferenceType, Metadata = ()> {
     pub reference_type: ReferenceType,
     // Language-specific metadata (e.g. argument types)
     pub metadata: Option<Metadata>,
+    // The scope of the reference
+    pub scope: Option<FqnType>,
 }
 
-impl<TargetResolutionType, ReferenceType, Metadata>
-    ReferenceInfo<TargetResolutionType, ReferenceType, Metadata>
+impl<TargetResolutionType, ReferenceType, Metadata, FqnType>
+    ReferenceInfo<TargetResolutionType, ReferenceType, Metadata, FqnType>
 {
     pub fn new(
         name: String,
@@ -87,6 +90,7 @@ impl<TargetResolutionType, ReferenceType, Metadata>
         target: ReferenceTarget<TargetResolutionType>,
         reference_type: ReferenceType,
         metadata: Option<Metadata>,
+        scope: Option<FqnType>,
     ) -> Self {
         Self {
             name,
@@ -94,6 +98,7 @@ impl<TargetResolutionType, ReferenceType, Metadata>
             target,
             reference_type,
             metadata,
+            scope,
         }
     }
 }
