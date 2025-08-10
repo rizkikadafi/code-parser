@@ -5,6 +5,7 @@ use parser_core::{
     ruby::analyzer::RubyAnalyzer,
     rules::{RuleManager, run_rules},
 };
+use ruby_prism::parse;
 use std::hint::black_box;
 
 fn bench_e2e(c: &mut Criterion) {
@@ -310,16 +311,13 @@ fn bench_different_complexity(c: &mut Criterion, code_samples: &Vec<(&str, &str)
             b.iter_batched(
                 || {
                     // Setup: fresh instances for each iteration
-                    let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-                    let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
                     let analyzer = RubyAnalyzer::new();
-                    (parser, rule_manager, analyzer)
+                    (analyzer)
                 },
-                |(parser, rule_manager, analyzer)| {
+                |(analyzer)| {
                     // Full e2e workflow: Parse -> Rules -> Analysis -> Definition Extraction
-                    let parse_result = parser.parse(black_box(code), Some("test.rb")).unwrap();
-                    let matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-                    let analysis_result = analyzer.analyze(&matches, &parse_result).unwrap();
+                    let parse_result = parse(black_box(code).as_bytes());
+                    let analysis_result = analyzer.analyze_with_prism(code, &parse_result).unwrap();
 
                     black_box((
                         analysis_result.definitions.len(),
