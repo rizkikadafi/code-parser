@@ -1,0 +1,217 @@
+use std::borrow::Cow::Borrowed;
+use std::collections::HashMap;
+
+use crate::python::types::{
+    SymbolChain, Symbol, MethodType, PythonDefinitionInfo,
+    PythonImportedSymbolInfo, SymbolChainElement, Connector
+};
+use crate::utils::Range;
+use ast_grep_core::tree_sitter::StrDoc;
+use ast_grep_core::Node;
+use ast_grep_language::SupportLang;
+
+pub fn build_definition_lookup_table(
+    definitions: Vec<PythonDefinitionInfo>,
+) -> HashMap<Range, PythonDefinitionInfo> {
+    definitions
+        .into_iter()
+        .map(|definition| {
+            let range = definition.fqn.parts.last().unwrap().range;
+            (range, definition)
+        })
+        .collect()
+}
+
+pub fn build_imported_symbol_lookup_table(
+    imported_symbols: Vec<PythonImportedSymbolInfo>,
+) -> HashMap<Range, PythonImportedSymbolInfo> {
+    imported_symbols
+        .into_iter()
+        .map(|symbol| {
+            let range = symbol.range.clone();
+            (range, symbol)
+        })
+        .collect()
+}
+
+pub fn get_parameter_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String> {
+    match node.kind() {
+        // def foo(x)
+        Borrowed("identifier") => Some(node.text().to_string()),
+        // def foo(x=10), def foo(*args), def foo(**kwargs)
+        Borrowed("default_parameter")
+        | Borrowed("list_splat_pattern")
+        | Borrowed("dictionary_splat_pattern") => {
+            if let Some(identifier_node) = node.field("identifier") {
+                Some(identifier_node.text().to_string())
+            } else {
+                None
+            }
+        }
+        // def foo(x: int), def foo(x: int = 10), def foo(*args: int), def foo(**kwargs: Any)
+        Borrowed("typed_parameter") | Borrowed("typed_default_parameter") => {
+            if let Some(child) = node.child(0) {
+                get_parameter_name(&child)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<MethodType> {
+    // Only use this for nodes confirmed to be methods
+
+    // TODO: We need to check for shadowing of a built-in decorator (e.g. re-assigning `classmethod = foo`)
+    // - Will require resolution of the decorator reference, which isn't the job of the symbol table builder
+    // - Very unlikely that shadowing would happen in the real world, so this is low priority
+
+    match node.kind() {
+        Borrowed("function_definition") => {
+            if let Some(parent_node) = node.parent() {
+                if parent_node.kind() == "decorated_definition" {
+                    for child in parent_node.children() {
+                        if child.kind() == "decorator" {
+                            let decorator_name = child.text().trim_start_matches("@").to_string();
+                            match decorator_name.as_str() {
+                                "classmethod" => return Some(MethodType::Class),
+                                "property" => return Some(MethodType::Property),
+                                "staticmethod" => return Some(MethodType::Static),
+                                _ => continue
+                            }
+                        }
+                    }
+
+                    return Some(MethodType::Instance);
+                }
+            }
+
+            Some(MethodType::Instance)
+        }
+        Borrowed("lambda") => {
+            if let Some(parent) = node.parent() {
+                if let Some(grandparent) = parent.parent() {
+                    if grandparent.kind() == "call" {
+                        if let Some(function) = grandparent.field("function") {
+                            if function.kind() == "identifier" {
+                                let function_name = function.text().to_string();
+                                match function_name.as_str() {
+                                    "classmethod" => return Some(MethodType::Class),
+                                    "staticmethod" => return Some(MethodType::Static),
+                                    "property" => return Some(MethodType::Property),
+                                    _ => return None
+                                }
+                            } else {
+                                return None
+                            }
+                        } else {
+                            return None
+                        }
+                    }
+                }
+            }
+
+            Some(MethodType::Instance)
+        }
+        _ => None
+    }
+}
+
+pub fn get_containing_class_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String> {
+    let mut current = Some(node.clone());
+    
+    while let Some(node) = current {
+        if node.kind() == "class_definition" {
+            if let Some(name_node) = node.field("name") {
+                return Some(name_node.text().to_string());
+            }
+        }
+        current = node.parent();
+    }
+
+    None
+}
+
+pub fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<SymbolChain> {
+    let mut symbol_chain = Vec::new();
+    
+    fn parse_recursive<'a>(
+        node: &Node<'a, StrDoc<SupportLang>>, 
+        symbol_chain: &mut Vec<SymbolChainElement>
+    ) -> Result<(), ()> {
+        // We are ignoring nodes that can be represented as function calls. For example, binary
+        // operations like x + y are really dunder method calls, i.e. x.__add__(y). We will handle
+        // this in the future.
+
+        match node.kind() {
+            Borrowed("identifier") => {
+                symbol_chain.push(SymbolChainElement::Symbol(Symbol::unresolved(node.text().to_string())));
+                Ok(())
+            }
+            Borrowed("attribute") => {
+                if let Some(object) = node.field("object") {
+                    parse_recursive(&object, symbol_chain)?;
+                    if let Some(attribute) = node.field("attribute") {
+                        symbol_chain.push(SymbolChainElement::Connector(Connector::Attribute));
+                        parse_recursive(&attribute, symbol_chain)?;
+                    }
+                }
+                Ok(())
+            }
+            Borrowed("call") => {
+                if let Some(function) = node.field("function") {
+                    let _ = parse_recursive(&function, symbol_chain)?;
+                    symbol_chain.push(SymbolChainElement::Connector(Connector::Call));
+                }
+                Ok(())
+            }
+            Borrowed("subscript") => {
+                if let Some(value) = node.field("value") {
+                    parse_recursive(&value, symbol_chain)?;
+                    symbol_chain.push(SymbolChainElement::Connector(Connector::Index));
+                }
+                Ok(())
+            }
+            Borrowed("parenthesized_expression") => {
+                for (index, child) in node.children().enumerate() {
+                    if index >= 1 {
+                        return Err(())
+                    }
+
+                    parse_recursive(&child, symbol_chain);
+                }
+                Ok(())
+            }
+            _ => Err(())
+        }
+    }
+    
+    match parse_recursive(node, &mut symbol_chain) {
+        Ok(()) => Some(SymbolChain::new(symbol_chain)),
+        Err(()) => None
+    }
+}
+// TODO (P1): Check if parse_recursive returns an Err (and just audit this whole function)
+
+pub fn is_lambda_method<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> bool {
+    // TODO (P1): This handles the `x = lambda` case, which is the most common. It does *not* handle 
+    // the following cases:
+    // - `x = (lambda)`
+    // - `x, y = lambda, lambda`
+    // - `x, y = (lambda), (lambda)`
+    // - `x, y = (lambda, lambda)`
+    // - `x = staticmethod(lambda)`
+
+    if node.kind() == "lambda" {
+        if let Some(parent) = node.parent() {
+            if parent.kind() == "assignment" {
+                if let Some(left) = parent.field("left") {
+                    return left.kind() == "identifier";
+                }
+            }
+        }
+    }
+
+    false
+}

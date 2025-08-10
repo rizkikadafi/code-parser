@@ -5,6 +5,7 @@ use crate::python::types::{
     SymbolChain, Symbol, Binding, BindingType, MethodType, PythonDefinitionInfo,
     PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, SymbolTable, SymbolChainElement, Connector
 };
+use crate::python::symbol_table::utils::*;
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -72,7 +73,7 @@ fn process_node<'a>(
         Borrowed("for_statement") => process_for_loop(&node, symbol_table, defs_table, imports_table),
         Borrowed("while_statement") => process_while_loop(&node, symbol_table, defs_table, imports_table),
         Borrowed("try_statement") => process_try_statement(&node, symbol_table, defs_table, imports_table),
-        Borrowed("match_statement") => todo!(),
+        Borrowed("match_statement") => todo!(), // TODO (P1)
         Borrowed("conditional_expression") => process_conditional_expression(&node, symbol_table, defs_table, imports_table), // x if condition else y
 
         // Import statements
@@ -125,7 +126,7 @@ fn process_class_definition<'a>(
     }
 
     // Process the class scope
-    // TODO: Some child assignments need to be propagated up to the parent table (e.g. class MyClass: attr = 0 -> MyClass.attr in parent scope)
+    // TODO (P1): Some child assignments need to be propagated up to the parent table (e.g. class MyClass: attr = 0 -> MyClass.attr in parent scope)
     process_children(&node, &mut child_symbol_table, defs_table, imports_table);
 
     // Add the processed child table to the parent's children
@@ -674,7 +675,7 @@ fn process_assignment<'a>(
                     values.extend(process_assignment_targets(&right_node_target, symbol_table));
                 }
             }
-            // TODO: Handle walrus operator (x = (y := ...))
+            // TODO (P1): Handle walrus operator (x = (y := ...))
             Borrowed("expression_list") => { // ... = 10, 20
                 for child in right_node.children() {
                     let symbol_chain= parse_symbol_chain(&child);
@@ -682,7 +683,7 @@ fn process_assignment<'a>(
                 }
             }
             // TODO: Handle data structures like lists and tuples
-            // TODO: Handle conditional expressions (you need to make process_assignment_values recursive)
+            // TODO (P1): Handle conditional expressions (you need to make process_assignment_values recursive)
             _ => {
                 let symbol_chain = parse_symbol_chain(&right_node);
                 values.push(symbol_chain);
@@ -919,212 +920,4 @@ fn process_deletion<'a>(
     }
 
     process_children(node, symbol_table, defs_table, imports_table);
-}
-
-/// Utilities
-
-fn build_definition_lookup_table(
-    definitions: Vec<PythonDefinitionInfo>,
-) -> HashMap<Range, PythonDefinitionInfo> {
-    definitions
-        .into_iter()
-        .map(|definition| {
-            let range = definition.fqn.parts.last().unwrap().range;
-            (range, definition)
-        })
-        .collect()
-}
-
-fn build_imported_symbol_lookup_table(
-    imported_symbols: Vec<PythonImportedSymbolInfo>,
-) -> HashMap<Range, PythonImportedSymbolInfo> {
-    imported_symbols
-        .into_iter()
-        .map(|symbol| {
-            let range = symbol.range.clone();
-            (range, symbol)
-        })
-        .collect()
-}
-
-fn get_parameter_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String> {
-    match node.kind() {
-        // def foo(x)
-        Borrowed("identifier") => Some(node.text().to_string()),
-        // def foo(x=10), def foo(*args), def foo(**kwargs)
-        Borrowed("default_parameter")
-        | Borrowed("list_splat_pattern")
-        | Borrowed("dictionary_splat_pattern") => {
-            if let Some(identifier_node) = node.field("identifier") {
-                Some(identifier_node.text().to_string())
-            } else {
-                None
-            }
-        }
-        // def foo(x: int), def foo(x: int = 10), def foo(*args: int), def foo(**kwargs: Any)
-        Borrowed("typed_parameter") | Borrowed("typed_default_parameter") => {
-            if let Some(child) = node.child(0) {
-                get_parameter_name(&child)
-            } else {
-                None
-            }
-        }
-        _ => None,
-    }
-}
-
-fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<MethodType> {
-    // Only use this for nodes confirmed to be methods
-
-    // TODO: We need to check for shadowing of a built-in decorator (e.g. re-assigning `classmethod = foo`)
-    // - Will require resolution of the decorator reference, which isn't the job of the symbol table builder
-    // - Very unlikely that shadowing would happen in the real world, so this is low priority
-
-    match node.kind() {
-        Borrowed("function_definition") => {
-            if let Some(parent_node) = node.parent() {
-                if parent_node.kind() == "decorated_definition" {
-                    for child in parent_node.children() {
-                        if child.kind() == "decorator" {
-                            let decorator_name = child.text().trim_start_matches("@").to_string();
-                            match decorator_name.as_str() {
-                                "classmethod" => return Some(MethodType::Class),
-                                "property" => return Some(MethodType::Property),
-                                "staticmethod" => return Some(MethodType::Static),
-                                _ => continue
-                            }
-                        }
-                    }
-
-                    return Some(MethodType::Instance);
-                }
-            }
-
-            Some(MethodType::Instance)
-        }
-        Borrowed("lambda") => {
-            if let Some(parent) = node.parent() {
-                if let Some(grandparent) = parent.parent() {
-                    if grandparent.kind() == "call" {
-                        if let Some(function) = grandparent.field("function") {
-                            if function.kind() == "identifier" {
-                                let function_name = function.text().to_string();
-                                match function_name.as_str() {
-                                    "classmethod" => return Some(MethodType::Class),
-                                    "staticmethod" => return Some(MethodType::Static),
-                                    "property" => return Some(MethodType::Property),
-                                    _ => return None
-                                }
-                            } else {
-                                return None
-                            }
-                        } else {
-                            return None
-                        }
-                    }
-                }
-            }
-
-            Some(MethodType::Instance)
-        }
-        _ => None
-    }
-}
-
-fn get_containing_class_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String> {
-    let mut current = Some(node.clone());
-    
-    while let Some(node) = current {
-        if node.kind() == "class_definition" {
-            if let Some(name_node) = node.field("name") {
-                return Some(name_node.text().to_string());
-            }
-        }
-        current = node.parent();
-    }
-
-    None
-}
-
-fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<SymbolChain> {
-    let mut symbol_chain = Vec::new();
-    
-    fn parse_recursive<'a>(
-        node: &Node<'a, StrDoc<SupportLang>>, 
-        symbol_chain: &mut Vec<SymbolChainElement>
-    ) -> Result<(), ()> {
-        // We are ignoring nodes that can be represented as function calls. For example, binary
-        // operations like x + y are really dunder method calls, i.e. x.__add__(y). We will handle
-        // this in the future.
-
-        match node.kind() {
-            Borrowed("identifier") => {
-                symbol_chain.push(SymbolChainElement::Symbol(Symbol::unresolved(node.text().to_string())));
-                Ok(())
-            }
-            Borrowed("attribute") => {
-                if let Some(object) = node.field("object") {
-                    parse_recursive(&object, symbol_chain)?;
-                    if let Some(attribute) = node.field("attribute") {
-                        symbol_chain.push(SymbolChainElement::Connector(Connector::Attribute));
-                        parse_recursive(&attribute, symbol_chain)?;
-                    }
-                }
-                Ok(())
-            }
-            Borrowed("call") => {
-                if let Some(function) = node.field("function") {
-                    let _ = parse_recursive(&function, symbol_chain)?;
-                    symbol_chain.push(SymbolChainElement::Connector(Connector::Call));
-                }
-                Ok(())
-            }
-            Borrowed("subscript") => {
-                if let Some(value) = node.field("value") {
-                    parse_recursive(&value, symbol_chain)?;
-                    symbol_chain.push(SymbolChainElement::Connector(Connector::Index));
-                }
-                Ok(())
-            }
-            Borrowed("parenthesized_expression") => {
-                for (index, child) in node.children().enumerate() {
-                    if index >= 1 {
-                        return Err(())
-                    }
-
-                    parse_recursive(&child, symbol_chain);
-                }
-                Ok(())
-            }
-            _ => Err(())
-        }
-    }
-    
-    match parse_recursive(node, &mut symbol_chain) {
-        Ok(()) => Some(SymbolChain::new(symbol_chain)),
-        Err(()) => None
-    }
-}
-// TODO: Check if parse_recursive returns an Err (and just audit this whole function)
-
-fn is_lambda_method<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> bool {
-    // TODO: This handles the `x = lambda` case, which is the most common. It does *not* handle 
-    // the following cases:
-    // - `x = (lambda)`
-    // - `x, y = lambda, lambda`
-    // - `x, y = (lambda), (lambda)`
-    // - `x, y = (lambda, lambda)`
-    // - `x = staticmethod(lambda)`
-
-    if node.kind() == "lambda" {
-        if let Some(parent) = node.parent() {
-            if parent.kind() == "assignment" {
-                if let Some(left) = parent.field("left") {
-                    return left.kind() == "identifier";
-                }
-            }
-        }
-    }
-
-    false
 }
