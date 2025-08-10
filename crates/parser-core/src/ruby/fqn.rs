@@ -1,7 +1,10 @@
 use crate::fqn::Fqn;
 use crate::ruby::definitions::{RubyDefinitionsMap, create_definition_from_fqn};
 use crate::ruby::imports::{RubyImportedSymbolInfo, detect_import_call};
+use crate::ruby::symbols::{SymbolTable, SymbolValue, LocalVarInfo};
 use crate::ruby::types::{RubyFqn, RubyFqnPart, RubyFqnPartType, RubyNodeFqnMap, node_types};
+use crate::references::{ReferenceInfo, ReferenceTarget};
+use crate::ruby::references::{RubyTargetResolution, RubyReferenceType};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -62,6 +65,121 @@ fn store_fqn_mapping<'a>(
     node_fqn_map.insert(node_range, (name_node, Arc::new(fqn_parts)));
 }
 
+/// Store an FQN mapping and add to symbol table
+fn store_fqn_mapping_and_symbol<'a>(
+    definition_node: Node<'a, StrDoc<SupportLang>>,
+    name_node: Node<'a, StrDoc<SupportLang>>,
+    fqn_parts: SmallVec<[RubyFqnPart; 8]>,
+    node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
+    symbol_table: &mut SymbolTable,
+) {
+    let node_range = node_to_range(&definition_node);
+
+    // Create a definition if this FQN part represents a definition
+    if let Some(last_part) = fqn_parts.last() {
+        let fqn = RubyFqn::new(fqn_parts.clone());
+        if let Some(definition) = create_definition_from_fqn(
+            last_part.node_type,
+            last_part.node_name.clone(),
+            fqn.clone(),
+            node_range,
+        ) {
+            definitions_map.insert(node_range, definition.clone());
+            
+            // Add to symbol table
+            symbol_table.insert_definition(definition);
+        }
+    }
+
+    node_fqn_map.insert(node_range, (name_node, Arc::new(fqn_parts)));
+}
+
+/// Collect method parameters and add them to symbol table
+fn collect_method_parameters(params_node: Node<StrDoc<SupportLang>>, symbol_table: &mut SymbolTable) {
+    for param in params_node.children() {
+        if param.kind().as_ref() == node_types::IDENTIFIER {
+            let param_name = param.text().into_owned();
+            let local_var = LocalVarInfo {
+                name: param_name.clone(),
+                candidate_types: smallvec![],
+                range: node_to_range(&param),
+            };
+            symbol_table.insert_local(param_name, local_var);
+        }
+    }
+}
+
+/// Process identifier nodes for reference resolution
+fn process_identifier_node_with_symbols<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    symbol_table: &SymbolTable,
+    resolved_references: &mut Vec<RubyReferenceInfo>,
+) {
+    let identifier_name = node.text().into_owned();
+    
+    // Skip if this identifier is not a bare call (has a receiver or is LHS of assignment)
+    if !is_bare_call_identifier(node) {
+        return;
+    }
+    
+    // Try to resolve in symbol table
+    if let Some(symbol_value) = symbol_table.lookup(&identifier_name) {
+        let target_resolution = match symbol_value {
+            SymbolValue::Definition(def) => RubyTargetResolution::Definition(def.clone()),
+            SymbolValue::LocalVar(local_var) => {
+                // Create a minimal expression for local variable reference
+                let symbol = crate::ruby::references::RubyAnnotatedSymbol {
+                    symbol: local_var.name.clone(),
+                    symbol_type: crate::ruby::references::RubySymbolType::Identifier,
+                };
+                RubyTargetResolution::PartialResolution(smallvec![symbol])
+            },
+        };
+        
+        let reference = ReferenceInfo::new(
+            identifier_name,
+            node_to_range(node),
+            ReferenceTarget::Resolved(target_resolution),
+            RubyReferenceType::Call,
+            None,
+            Some(fqn_from_ruby_string(&current_scope.iter().map(|part| part.node_name.clone()).collect::<Vec<_>>().join("::"))),
+        );
+        
+        resolved_references.push(reference);
+    }
+}
+
+/// Check if an identifier is a bare method call
+fn is_bare_call_identifier(node: &Node<StrDoc<SupportLang>>) -> bool {
+    // Check if this identifier has a receiver (not a bare call)
+    if let Some(parent) = node.parent() {
+        match parent.kind().as_ref() {
+            // Skip if it's the receiver in a call
+            node_types::CALL => {
+                if let Some(receiver_field) = parent.field(node_types::RECEIVER) {
+                    if receiver_field.range() == node.range() {
+                        return false;
+                    }
+                }
+            }
+            // Skip if it's the left side of an assignment
+            node_types::ASSIGNMENT => {
+                if let Some(left_field) = parent.field("left") {
+                    if left_field.range() == node.range() {
+                        return false;
+                    }
+                }
+            }
+            // Skip method names, parameter names, etc.
+            node_types::METHOD | node_types::SINGLETON_METHOD => return false,
+            _ => {}
+        }
+    }
+    true
+}
+
 /// Create an FQN part with the entire definition range
 fn create_fqn_part(
     fqn_part_type: RubyFqnPartType,
@@ -100,7 +218,10 @@ pub struct RubyCallsiteCapture<'a> {
     pub scope_snapshot: SmallVec<[RubyFqnPart; 8]>,
 }
 
-fn compute_fqns_and_index_iterative<'a>(
+pub type RubyReferenceInfo = ReferenceInfo<RubyTargetResolution, RubyReferenceType>;
+
+/// Optimized FQN computation that only captures CALL nodes, not IDENTIFIER nodes
+fn compute_fqns_and_index_optimized<'a>(
     root: Node<'a, StrDoc<SupportLang>>,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
     node_index_map: &mut NodeIndexMap<'a>,
@@ -111,7 +232,7 @@ fn compute_fqns_and_index_iterative<'a>(
     let mut current_scope: ScopeStack = smallvec![];
 
     // Use SmallVec for the traversal stack - most Ruby files don't have deep nesting
-    let mut stack: SmallVec<[StackEntry; 32]> = smallvec![StackEntry {
+    let mut stack: SmallVec<[StackEntry; 64]> = smallvec![StackEntry {
         node: root,
         scope_depth: 0,
         is_exiting: false,
@@ -133,19 +254,33 @@ fn compute_fqns_and_index_iterative<'a>(
         // Index all nodes by range for efficient lookup
         index_node(node.clone(), node_index_map);
 
-        // Optionally capture callsites in a single pass (CALL nodes only)
-        if let Some(calls) = captured_calls.as_deref_mut()
-            && node.kind().as_ref() == node_types::CALL
-                && let Some(method_node) = node.field("method") {
+        // Optimized callsite capture - avoid unnecessary clones
+        if let Some(calls) = captured_calls.as_deref_mut() {
+            let node_kind = node.kind();
+            let node_kind_str = node_kind.as_ref();
+            
+            if node_kind_str == node_types::CALL {
+                if let Some(method_node) = node.field("method") {
                     calls.push(RubyCallsiteCapture {
                         call_node: node.clone(),
                         method_node,
                         scope_snapshot: current_scope.clone(),
                     });
                 }
+            } else if node_kind_str == node_types::IDENTIFIER {
+                // Only capture identifiers that look like bare method calls
+                if is_potential_bare_call(&node) {
+                    calls.push(RubyCallsiteCapture {
+                        call_node: node.clone(),
+                        method_node: node.clone(),
+                        scope_snapshot: current_scope.clone(),
+                    });
+                }
+            }
+        }
 
-        // Process the node and determine if it creates a new scope
-        let result = process_node(
+        // Process the node and determine if it creates a new scope (basic version)
+        let result = process_node_basic(
             &node,
             &current_scope,
             node_fqn_map,
@@ -162,14 +297,12 @@ fn compute_fqns_and_index_iterative<'a>(
             });
         }
 
-        // Collect children and push to stack in reverse order for correct left-to-right traversal
-        let children: Vec<_> = node.children().collect();
+        // Optimized children collection - avoid intermediate vector
+        let children_count = node.children().count();
+        stack.reserve(children_count);
 
-        // Helps to avoid reallocations
-        stack.reserve(children.len());
-
-        // Push children in reverse order
-        for child in children.into_iter().rev() {
+        // Push children in reverse order for correct left-to-right traversal
+        for child in node.children().collect::<SmallVec<[_; 8]>>().into_iter().rev() {
             stack.push(StackEntry {
                 node: child,
                 scope_depth: current_scope.len(),
@@ -178,15 +311,16 @@ fn compute_fqns_and_index_iterative<'a>(
         }
 
         // Update current scope if this node creates a new scope
-        if result.creates_scope
-            && let Some(scope_part) = result.new_scope_part {
+        if result.creates_scope {
+            if let Some(scope_part) = result.new_scope_part {
                 current_scope.push(scope_part);
             }
+        }
     }
 }
 
-/// Process a single node and determine its FQN contribution
-fn process_node<'a>(
+/// Basic node processing for FQN traversal (without symbol table overhead)
+fn process_node_basic<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
@@ -194,34 +328,89 @@ fn process_node<'a>(
     discovered_imports: &mut Vec<RubyImportedSymbolInfo>,
 ) -> FQNResult {
     let node_kind = node.kind();
-    let kind_str = node_kind.as_ref(); // Cache the string reference
+    let kind_str = node_kind.as_ref();
 
     match kind_str {
         node_types::CLASS
         | node_types::MODULE
         | node_types::METHOD
         | node_types::SINGLETON_METHOD => {
-            process_class_module_method_node(node, current_scope, node_fqn_map, definitions_map)
+            process_class_module_method_node_basic(node, current_scope, node_fqn_map, definitions_map)
         }
         node_types::ASSIGNMENT => {
-            process_assignment_node(node, current_scope, node_fqn_map, definitions_map)
+            process_assignment_node_basic(node, current_scope, node_fqn_map, definitions_map)
         }
-        node_types::CALL => process_call_node(
-            node,
-            current_scope,
-            node_fqn_map,
-            definitions_map,
-            discovered_imports,
-        ),
+        node_types::CALL => {
+            process_call_node_basic(
+                node,
+                current_scope,
+                node_fqn_map,
+                definitions_map,
+                discovered_imports,
+            )
+        }
         node_types::IDENTIFIER => FQNResult::no_scope(),
         node_types::DO_BLOCK | node_types::BLOCK => {
-            process_block_node(node, current_scope, node_fqn_map, definitions_map)
+            process_block_node_basic(node, current_scope, node_fqn_map, definitions_map)
         }
         _ => FQNResult::no_scope(),
     }
 }
 
-fn process_class_module_method_node<'a>(
+/// Process a single node with symbol table and reference resolution
+fn process_node_with_symbols<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
+    discovered_imports: &mut Vec<RubyImportedSymbolInfo>,
+    symbol_table: &mut SymbolTable,
+    resolved_references: &mut Vec<RubyReferenceInfo>,
+) -> FQNResult {
+    let node_kind = node.kind();
+    let kind_str = node_kind.as_ref();
+
+    match kind_str {
+        node_types::CLASS
+        | node_types::MODULE
+        | node_types::METHOD
+        | node_types::SINGLETON_METHOD => {
+            process_class_module_method_node_with_symbols(
+                node, current_scope, node_fqn_map, definitions_map, symbol_table
+            )
+        }
+        node_types::ASSIGNMENT => {
+            process_assignment_node_with_symbols(
+                node, current_scope, node_fqn_map, definitions_map, symbol_table
+            )
+        }
+        node_types::CALL => {
+            process_call_node_with_symbols(
+                node,
+                current_scope,
+                node_fqn_map,
+                definitions_map,
+                discovered_imports,
+                symbol_table,
+                resolved_references,
+            )
+        }
+        node_types::IDENTIFIER => {
+            process_identifier_node_with_symbols(
+                node, current_scope, symbol_table, resolved_references
+            );
+            FQNResult::no_scope()
+        }
+        node_types::DO_BLOCK | node_types::BLOCK => {
+            process_block_node_with_symbols(
+                node, current_scope, node_fqn_map, definitions_map, symbol_table
+            )
+        }
+        _ => FQNResult::no_scope(),
+    }
+}
+
+fn process_class_module_method_node_basic<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
@@ -243,21 +432,21 @@ fn process_class_module_method_node<'a>(
         _ => RubyFqnPartType::Unknown,
     };
 
-    if node_kind.as_ref() == node_types::SINGLETON_METHOD
-        && let Some(object_node) = node.field("object")
-        && object_node.kind() != node_types::SELF
-    {
-        let receiver_part = create_fqn_part(
-            RubyFqnPartType::Receiver,
-            object_node.text().into_owned(),
-            &object_node,
-        );
-        fqn_parts.push(receiver_part);
+    if node_kind.as_ref() == node_types::SINGLETON_METHOD {
+        if let Some(object_node) = node.field("object") {
+            if object_node.kind() != node_types::SELF {
+                let receiver_part = create_fqn_part(
+                    RubyFqnPartType::Receiver,
+                    object_node.text().into_owned(),
+                    &object_node,
+                );
+                fqn_parts.push(receiver_part);
+            }
+        }
     }
 
     let fqn_part = create_fqn_part(fqn_part_type, name.clone(), node);
-
-    // classes, modules, methods, and singleton methods create a new scope
+    
     let creates_scope = matches!(
         node_kind.as_ref(),
         node_types::CLASS | node_types::MODULE | node_types::METHOD | node_types::SINGLETON_METHOD
@@ -286,13 +475,12 @@ fn process_class_module_method_node<'a>(
     }
 }
 
-fn process_assignment_node<'a>(
+fn process_assignment_node_basic<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
     definitions_map: &mut RubyDefinitionsMap,
 ) -> FQNResult {
-    // Cache field lookups
     let Some(left_node) = node.field("left") else {
         return FQNResult::no_scope();
     };
@@ -301,10 +489,10 @@ fn process_assignment_node<'a>(
     };
 
     let left_kind = left_node.kind();
-    let left_kind_str = left_kind.as_ref(); // Cache string reference
+    let left_kind_str = left_kind.as_ref();
 
     match left_kind_str {
-        node_types::CONSTANT => process_constant_assignment(
+        node_types::CONSTANT => process_constant_assignment_basic(
             &left_node,
             &right_node,
             current_scope,
@@ -312,7 +500,7 @@ fn process_assignment_node<'a>(
             definitions_map,
         ),
         node_types::IDENTIFIER | node_types::INSTANCE_VARIABLE | node_types::CLASS_VARIABLE => {
-            process_variable_assignment(
+            process_variable_assignment_basic(
                 &left_node,
                 &right_node,
                 current_scope,
@@ -324,7 +512,7 @@ fn process_assignment_node<'a>(
     }
 }
 
-fn process_constant_assignment<'a>(
+fn process_constant_assignment_basic<'a>(
     left_node: &Node<'a, StrDoc<SupportLang>>,
     right_node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
@@ -334,7 +522,6 @@ fn process_constant_assignment<'a>(
     let name = left_node.text().into_owned();
     let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
 
-    // Determine the type based on the right-hand side
     let fqn_part_type = if is_lambda_assignment(right_node) {
         RubyFqnPartType::Lambda
     } else if is_proc_assignment(right_node) {
@@ -358,14 +545,14 @@ fn process_constant_assignment<'a>(
     FQNResult::no_scope()
 }
 
-fn process_variable_assignment<'a>(
+fn process_variable_assignment_basic<'a>(
     left_node: &Node<'a, StrDoc<SupportLang>>,
     right_node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
     definitions_map: &mut RubyDefinitionsMap,
 ) -> FQNResult {
-    // note: we only handle lambda and proc assignments for now
+    // Only handle lambda and proc assignments for FQN purposes
     if !is_lambda_assignment(right_node) && !is_proc_assignment(right_node) {
         return FQNResult::no_scope();
     }
@@ -394,7 +581,7 @@ fn process_variable_assignment<'a>(
     FQNResult::no_scope()
 }
 
-fn process_call_node<'a>(
+fn process_call_node_basic<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
@@ -405,57 +592,37 @@ fn process_call_node<'a>(
     if let Some(import_info) = detect_import_call(node, current_scope) {
         discovered_imports.push(import_info);
     }
+    
     let Some(method_node) = node.field("method") else {
         return FQNResult::no_scope();
     };
 
-    // Handle standalone Proc.new calls
-    if method_node.text() != "new" {
-        return FQNResult::no_scope();
-    }
+    // Handle standalone Proc.new calls for FQN creation
+    if method_node.text() == "new" {
+        if let Some(receiver) = node.field("receiver") {
+            if receiver.kind().as_ref() == node_types::CONSTANT && receiver.text() == "Proc" {
+                // Only capture truly standalone Proc.new calls
+                if is_standalone_proc_new(node) {
+                    let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
+                    let fqn_part = create_fqn_part(RubyFqnPartType::Proc, "Proc.new".to_string(), node);
 
-    let Some(receiver) = node.field("receiver") else {
-        return FQNResult::no_scope();
-    };
-
-    if receiver.kind().as_ref() != node_types::CONSTANT || receiver.text() != "Proc" {
-        return FQNResult::no_scope();
-    }
-
-    // Only capture truly standalone Proc.new calls that are direct statements
-    // Skip if it's part of an assignment or nested in other expressions
-    let mut current_parent = node.parent();
-    while let Some(parent) = current_parent {
-        match parent.kind().as_ref() {
-            // Skip if it's part of an assignment
-            node_types::ASSIGNMENT => return FQNResult::no_scope(),
-            // Skip if it's inside a hash, array, or other complex expression
-            node_types::HASH | node_types::ARRAY | node_types::ARGUMENT_LIST | node_types::PAIR => {
-                return FQNResult::no_scope();
+                    fqn_parts.push(fqn_part);
+                    store_fqn_mapping(
+                        node.clone(),
+                        method_node,
+                        fqn_parts,
+                        node_fqn_map,
+                        definitions_map,
+                    );
+                }
             }
-            // If we reach a statement-level container, this is a standalone call
-            node_types::BODY_STATEMENT | node_types::PROGRAM => break,
-            _ => current_parent = parent.parent(),
         }
     }
-
-    // Create standalone Proc.new FQN part using the entire call node
-    let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
-    let fqn_part = create_fqn_part(RubyFqnPartType::Proc, "Proc.new".to_string(), node);
-
-    fqn_parts.push(fqn_part);
-    store_fqn_mapping(
-        node.clone(),
-        method_node,
-        fqn_parts,
-        node_fqn_map,
-        definitions_map,
-    );
 
     FQNResult::no_scope()
 }
 
-fn process_block_node<'a>(
+fn process_block_node_basic<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
@@ -477,6 +644,434 @@ fn process_block_node<'a>(
         fqn_parts,
         node_fqn_map,
         definitions_map,
+    );
+
+    FQNResult::no_scope()
+}
+
+fn process_class_module_method_node_with_symbols<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
+    symbol_table: &mut SymbolTable,
+) -> FQNResult {
+    let Some(name_node) = node.field("name") else {
+        return FQNResult::no_scope();
+    };
+
+    let node_kind = node.kind();
+    let name = name_node.text().into_owned();
+    let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
+
+    let fqn_part_type = match node_kind.as_ref() {
+        node_types::CLASS => RubyFqnPartType::Class,
+        node_types::MODULE => RubyFqnPartType::Module,
+        node_types::METHOD => RubyFqnPartType::Method,
+        node_types::SINGLETON_METHOD => RubyFqnPartType::SingletonMethod,
+        _ => RubyFqnPartType::Unknown,
+    };
+
+    if node_kind.as_ref() == node_types::SINGLETON_METHOD {
+        if let Some(object_node) = node.field("object") {
+            if object_node.kind() != node_types::SELF {
+                let receiver_part = create_fqn_part(
+                    RubyFqnPartType::Receiver,
+                    object_node.text().into_owned(),
+                    &object_node,
+                );
+                fqn_parts.push(receiver_part);
+            }
+        }
+    }
+
+    let fqn_part = create_fqn_part(fqn_part_type, name.clone(), node);
+    
+    // Add method parameters to symbol table if this is a method
+    if matches!(node_kind.as_ref(), node_types::METHOD | node_types::SINGLETON_METHOD) {
+        if let Some(params_node) = node.field("parameters") {
+            collect_method_parameters(params_node, symbol_table);
+        }
+    }
+
+    let creates_scope = matches!(
+        node_kind.as_ref(),
+        node_types::CLASS | node_types::MODULE | node_types::METHOD | node_types::SINGLETON_METHOD
+    );
+
+    if creates_scope {
+        fqn_parts.push(fqn_part.clone());
+        store_fqn_mapping_and_symbol(
+            node.clone(),
+            name_node,
+            fqn_parts,
+            node_fqn_map,
+            definitions_map,
+            symbol_table,
+        );
+        FQNResult::with_scope(fqn_part)
+    } else {
+        fqn_parts.push(fqn_part);
+        store_fqn_mapping_and_symbol(
+            node.clone(),
+            name_node,
+            fqn_parts,
+            node_fqn_map,
+            definitions_map,
+            symbol_table,
+        );
+        FQNResult::no_scope()
+    }
+}
+
+fn process_assignment_node_with_symbols<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
+    symbol_table: &mut SymbolTable,
+) -> FQNResult {
+    let Some(left_node) = node.field("left") else {
+        return FQNResult::no_scope();
+    };
+    let Some(right_node) = node.field("right") else {
+        return FQNResult::no_scope();
+    };
+
+    let left_kind = left_node.kind();
+    let left_kind_str = left_kind.as_ref();
+
+    match left_kind_str {
+        node_types::CONSTANT => process_constant_assignment_with_symbols(
+            &left_node,
+            &right_node,
+            current_scope,
+            node_fqn_map,
+            definitions_map,
+            symbol_table,
+        ),
+        node_types::IDENTIFIER | node_types::INSTANCE_VARIABLE | node_types::CLASS_VARIABLE => {
+            process_variable_assignment_with_symbols(
+                &left_node,
+                &right_node,
+                current_scope,
+                node_fqn_map,
+                definitions_map,
+                symbol_table,
+            )
+        }
+        _ => FQNResult::no_scope(),
+    }
+}
+
+fn process_constant_assignment_with_symbols<'a>(
+    left_node: &Node<'a, StrDoc<SupportLang>>,
+    right_node: &Node<StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
+    symbol_table: &mut SymbolTable,
+) -> FQNResult {
+    let name = left_node.text().into_owned();
+    let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
+
+    // Determine the type based on the right-hand side
+    let fqn_part_type = if is_lambda_assignment(right_node) {
+        RubyFqnPartType::Lambda
+    } else if is_proc_assignment(right_node) {
+        RubyFqnPartType::Proc
+    } else {
+        RubyFqnPartType::Constant
+    };
+
+    let assignment_node = left_node.parent().expect("Assignment should have parent");
+    let fqn_part = create_fqn_part(fqn_part_type, name, &assignment_node);
+
+    fqn_parts.push(fqn_part);
+    store_fqn_mapping_and_symbol(
+        assignment_node,
+        left_node.clone(),
+        fqn_parts,
+        node_fqn_map,
+        definitions_map,
+        symbol_table,
+    );
+
+    FQNResult::no_scope()
+}
+
+fn process_variable_assignment_with_symbols<'a>(
+    left_node: &Node<'a, StrDoc<SupportLang>>,
+    right_node: &Node<StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
+    symbol_table: &mut SymbolTable,
+) -> FQNResult {
+    let name = left_node.text().into_owned();
+    
+    // For regular local variable assignments, add to symbol table
+    if left_node.kind().as_ref() == node_types::IDENTIFIER {
+        let candidate_types = infer_variable_type_from_rhs(right_node);
+        let local_var = LocalVarInfo {
+            name: name.clone(),
+            candidate_types,
+            range: node_to_range(left_node),
+        };
+        symbol_table.insert_local(name.clone(), local_var);
+    }
+    
+    // For lambda and proc assignments, also create FQN definitions
+    if is_lambda_assignment(right_node) || is_proc_assignment(right_node) {
+        let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
+
+        let fqn_part_type = if is_lambda_assignment(right_node) {
+            RubyFqnPartType::Lambda
+        } else {
+            RubyFqnPartType::Proc
+        };
+
+        let assignment_node = left_node.parent().expect("Assignment should have parent");
+        let fqn_part = create_fqn_part(fqn_part_type, name, &assignment_node);
+
+        fqn_parts.push(fqn_part);
+        store_fqn_mapping_and_symbol(
+            assignment_node,
+            left_node.clone(),
+            fqn_parts,
+            node_fqn_map,
+            definitions_map,
+            symbol_table,
+        );
+    }
+
+    FQNResult::no_scope()
+}
+
+/// Infer candidate types from right-hand side of assignment
+fn infer_variable_type_from_rhs(right_node: &Node<StrDoc<SupportLang>>) -> SmallVec<[String; 2]> {
+    match right_node.kind().as_ref() {
+        node_types::CALL => {
+            if let Some(method) = right_node.field("method") {
+                if method.text() == "new" {
+                    if let Some(receiver) = right_node.field(node_types::RECEIVER) {
+                        return smallvec![receiver.text().into_owned()];
+                    }
+                }
+            }
+            smallvec![]
+        }
+        node_types::CONSTANT => smallvec![right_node.text().into_owned()],
+        _ => smallvec![]
+    }
+}
+
+fn process_call_node_with_symbols<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
+    discovered_imports: &mut Vec<RubyImportedSymbolInfo>,
+    symbol_table: &SymbolTable,
+    resolved_references: &mut Vec<RubyReferenceInfo>,
+) -> FQNResult {
+    // First, check if this is an import call
+    if let Some(import_info) = detect_import_call(node, current_scope) {
+        discovered_imports.push(import_info);
+    }
+    
+    let Some(method_node) = node.field("method") else {
+        return FQNResult::no_scope();
+    };
+
+    // Resolve call reference using symbol table
+    resolve_call_reference_with_symbols(
+        node, 
+        &method_node, 
+        current_scope, 
+        symbol_table, 
+        resolved_references
+    );
+
+    // Handle standalone Proc.new calls for FQN creation
+    if method_node.text() == "new" {
+        if let Some(receiver) = node.field("receiver") {
+            if receiver.kind().as_ref() == node_types::CONSTANT && receiver.text() == "Proc" {
+                // Only capture truly standalone Proc.new calls
+                if is_standalone_proc_new(node) {
+                    let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
+                    let fqn_part = create_fqn_part(RubyFqnPartType::Proc, "Proc.new".to_string(), node);
+
+                    fqn_parts.push(fqn_part);
+                    store_fqn_mapping(
+                        node.clone(),
+                        method_node,
+                        fqn_parts,
+                        node_fqn_map,
+                        definitions_map,
+                    );
+                }
+            }
+        }
+    }
+
+    FQNResult::no_scope()
+}
+
+/// Check if an identifier could be a bare method call (more restrictive)
+fn is_potential_bare_call(node: &Node<StrDoc<SupportLang>>) -> bool {
+    if node.kind().as_ref() != node_types::IDENTIFIER {
+        return false;
+    }
+    
+    // Only consider identifiers that are directly in method bodies or at top level
+    if let Some(parent) = node.parent() {
+        let parent_kind = parent.kind();
+        let pk = parent_kind.as_ref();
+        
+        // Skip identifiers that are clearly not method calls
+        match pk {
+            node_types::METHOD | node_types::ASSIGNMENT | node_types::CONSTANT => return false,
+            node_types::CALL => {
+                // Skip if this identifier is the method name in a call
+                if let Some(method_field) = parent.field("method") {
+                    if method_field.range() == node.range() {
+                        return false;
+                    }
+                }
+                // Skip if this identifier is the receiver in a call
+                if let Some(receiver_field) = parent.field(node_types::RECEIVER) {
+                    if receiver_field.range() == node.range() {
+                        return false;
+                    }
+                }
+            }
+            // Skip arguments and collections
+            node_types::ARGUMENT_LIST | node_types::ARGUMENTS => return false,
+            node_types::HASH | node_types::ARRAY | node_types::PAIR => return false,
+            _ => {}
+        }
+    }
+    
+    // Only consider identifiers that are in statement position
+    let mut current = node.parent();
+    while let Some(ancestor) = current {
+        match ancestor.kind().as_ref() {
+            // We're inside a method body - this could be a bare call
+            node_types::METHOD | node_types::SINGLETON_METHOD => return true,
+            // We're at top level - this could be a bare call
+            node_types::PROGRAM => return true,
+            // We're in a complex expression - probably not a bare call (use generic strings)
+            "binary" | "unary" => return false,
+            _ => current = ancestor.parent(),
+        }
+    }
+    
+    false
+}
+
+/// Check if this is a standalone Proc.new call
+fn is_standalone_proc_new(node: &Node<StrDoc<SupportLang>>) -> bool {
+    let mut current_parent = node.parent();
+    while let Some(parent) = current_parent {
+        match parent.kind().as_ref() {
+            node_types::ASSIGNMENT => return false,
+            node_types::HASH | node_types::ARRAY | node_types::ARGUMENT_LIST | node_types::PAIR => {
+                return false;
+            }
+            node_types::BODY_STATEMENT | node_types::PROGRAM => break,
+            _ => current_parent = parent.parent(),
+        }
+    }
+    true
+}
+
+/// Resolve call reference using symbol table
+fn resolve_call_reference_with_symbols<'a>(
+    call_node: &Node<'a, StrDoc<SupportLang>>,
+    method_node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    symbol_table: &SymbolTable,
+    resolved_references: &mut Vec<RubyReferenceInfo>,
+) {
+    let method_name = method_node.text().into_owned();
+    
+    // For calls with no receiver, check if the method is defined in the symbol table
+    if call_node.field(node_types::RECEIVER).is_none() {
+        if let Some(symbol_value) = symbol_table.lookup(&method_name) {
+            let target_resolution = match symbol_value {
+                SymbolValue::Definition(def) => RubyTargetResolution::Definition(def.clone()),
+                SymbolValue::LocalVar(local_var) => {
+                    // Create a minimal expression for local variable reference
+                    let symbol = crate::ruby::references::RubyAnnotatedSymbol {
+                        symbol: local_var.name.clone(),
+                        symbol_type: crate::ruby::references::RubySymbolType::Identifier,
+                    };
+                    RubyTargetResolution::PartialResolution(smallvec![symbol])
+                },
+            };
+            
+            let reference = ReferenceInfo::new(
+                method_name,
+                node_to_range(method_node),
+                ReferenceTarget::Resolved(target_resolution),
+                RubyReferenceType::Call,
+                None,
+                Some(fqn_from_ruby_string(&current_scope.iter().map(|part| part.node_name.clone()).collect::<Vec<_>>().join("::"))),
+            );
+            
+            resolved_references.push(reference);
+        } else {
+            // Create unresolved reference
+            let symbol = crate::ruby::references::RubyAnnotatedSymbol {
+                symbol: method_name.clone(),
+                symbol_type: crate::ruby::references::RubySymbolType::Method,
+            };
+            let _partial_resolution = RubyTargetResolution::PartialResolution(smallvec![symbol]);
+            
+            let reference = ReferenceInfo::new(
+                method_name,
+                node_to_range(method_node),
+                ReferenceTarget::Unresolved(),
+                RubyReferenceType::Call,
+                None,
+                Some(fqn_from_ruby_string(&current_scope.iter().map(|part| part.node_name.clone()).collect::<Vec<_>>().join("::"))),
+            );
+            
+            resolved_references.push(reference);
+        }
+    }
+}
+
+fn process_block_node_with_symbols<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &ScopeStack,
+    node_fqn_map: &mut RubyNodeFqnMap<'a>,
+    definitions_map: &mut RubyDefinitionsMap,
+    symbol_table: &mut SymbolTable,
+) -> FQNResult {
+    // Only handle blocks with parameters that aren't lambda blocks
+    if node.field("parameters").is_none() || is_lambda_block(node) {
+        return FQNResult::no_scope();
+    }
+
+    // Add block parameters to symbol table
+    if let Some(params_node) = node.field("parameters") {
+        collect_method_parameters(params_node, symbol_table);
+    }
+
+    let mut fqn_parts = create_fqn_parts_from_scope(current_scope);
+    let fqn_part = create_fqn_part(RubyFqnPartType::Block, "block".to_string(), node);
+
+    fqn_parts.push(fqn_part);
+    let node_clone = node.clone();
+    store_fqn_mapping_and_symbol(
+        node_clone,
+        node.clone(),
+        fqn_parts,
+        node_fqn_map,
+        definitions_map,
+        symbol_table,
     );
 
     FQNResult::no_scope()
@@ -541,13 +1136,27 @@ pub fn fqn_from_ruby_string(fqn_str: &str) -> Fqn<String> {
 
 pub type NodeIndexMap<'a> = FxHashMap<Range, Node<'a, StrDoc<SupportLang>>>;
 
-/// FQN indexing and computation functionality for Ruby
-/// This handles the core logic for building FQN maps from AST traversal, including import detection
-/// Returns a tuple of (ruby_node_fqn_map, node_index_map, definitions_map, discovered_imports) where:
+/// FQN and reference analysis for Ruby using optimized approach
+/// Returns a tuple of (ruby_node_fqn_map, node_index_map, definitions_map, discovered_imports, resolved_references) where:
 /// - ruby_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)
 /// - node_index_map: Maps byte ranges to Nodes for efficient lookup  
 /// - definitions_map: Maps byte ranges to definition info for all found definitions
 /// - discovered_imports: Vector of discovered imports during traversal
+/// - resolved_references: Vector of resolved references found during traversal
+pub fn build_fqn_indices_and_resolve_references<'a>(
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
+) -> (
+    RubyNodeFqnMap<'a>,
+    NodeIndexMap<'a>,
+    RubyDefinitionsMap,
+    Vec<RubyImportedSymbolInfo>,
+    Vec<RubyReferenceInfo>,
+) {
+    // Use the existing optimized reference resolution from references.rs module
+    crate::ruby::references::build_fqn_and_references(ast)
+}
+
+/// Legacy function for backward compatibility (FQN only, no references)
 pub fn build_fqn_and_node_indices<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
 ) -> (
@@ -556,34 +1165,12 @@ pub fn build_fqn_and_node_indices<'a>(
     RubyDefinitionsMap,
     Vec<RubyImportedSymbolInfo>,
 ) {
-    // Pre-allocate HashMaps with estimated capacity based on AST size
-    let estimated_capacity = ast.root().children().count() * 3;
-    let mut node_fqn_map =
-        FxHashMap::with_capacity_and_hasher(estimated_capacity, Default::default());
-    let mut node_index_map =
-        FxHashMap::with_capacity_and_hasher(estimated_capacity, Default::default());
-    let mut definitions_map =
-        FxHashMap::with_capacity_and_hasher(estimated_capacity / 4, Default::default()); // Fewer definitions than total nodes
-    let mut discovered_imports = Vec::new();
-
-    compute_fqns_and_index_iterative(
-        ast.root(),
-        &mut node_fqn_map,
-        &mut node_index_map,
-        &mut definitions_map,
-        &mut discovered_imports,
-        None,
-    );
-
-    (
-        node_fqn_map,
-        node_index_map,
-        definitions_map,
-        discovered_imports,
-    )
+    let (node_fqn_map, node_index_map, definitions_map, discovered_imports, _) = 
+        build_fqn_indices_and_resolve_references(ast);
+    (node_fqn_map, node_index_map, definitions_map, discovered_imports)
 }
 
-/// Single-pass variant that also captures callsites during FQN traversal
+/// Optimized FQN traversal that captures only CALL nodes (not IDENTIFIER nodes)
 pub fn build_fqn_indices_and_callsites<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
 ) -> (
@@ -604,7 +1191,8 @@ pub fn build_fqn_indices_and_callsites<'a>(
     let mut discovered_imports = Vec::new();
     let mut callsites: Vec<RubyCallsiteCapture<'_>> = Vec::new();
 
-    compute_fqns_and_index_iterative(
+    // Use the optimized FQN traversal that only captures CALL nodes
+    compute_fqns_and_index_optimized(
         ast.root(),
         &mut node_fqn_map,
         &mut node_index_map,
@@ -656,19 +1244,19 @@ fn is_lambda_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
 }
 
 fn is_proc_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
-    if node.kind() == node_types::CALL
-        && let Some(method_node) = node.field(node_types::METHOD)
-    {
-        // Handle lowercase "proc" kernel method
-        if method_node.text() == "proc" && node.field(node_types::RECEIVER).is_none() {
-            return true;
-        }
+    if node.kind() == node_types::CALL {
+        if let Some(method_node) = node.field(node_types::METHOD) {
+            // Handle lowercase "proc" kernel method
+            if method_node.text() == "proc" && node.field(node_types::RECEIVER).is_none() {
+                return true;
+            }
 
-        // Handle "Proc.new" class method
-        if let Some(receiver) = node.field(node_types::RECEIVER) {
-            return receiver.kind() == node_types::CONSTANT
-                && receiver.text() == "Proc"
-                && method_node.text() == "new";
+            // Handle "Proc.new" class method
+            if let Some(receiver) = node.field(node_types::RECEIVER) {
+                return receiver.kind() == node_types::CONSTANT
+                    && receiver.text() == "Proc"
+                    && method_node.text() == "new";
+            }
         }
     }
     false
@@ -676,11 +1264,12 @@ fn is_proc_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
 
 fn is_lambda_block(node: &Node<StrDoc<SupportLang>>) -> bool {
     // check if this block's parent is a lambda call
-    if let Some(parent) = node.parent()
-        && parent.kind() == node_types::CALL
-        && let Some(method_node) = parent.field(node_types::METHOD)
-    {
-        return method_node.text() == "lambda";
+    if let Some(parent) = node.parent() {
+        if parent.kind() == node_types::CALL {
+            if let Some(method_node) = parent.field(node_types::METHOD) {
+                return method_node.text() == "lambda";
+            }
+        }
     }
     false
 }

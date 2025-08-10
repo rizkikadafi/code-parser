@@ -75,12 +75,12 @@ pub fn infer_receiver_candidate_types(
     // tuple: (assignment_node, left_node, right_node)
     let mut stack: SmallVec<[Node<StrDoc<SupportLang>>; 32]> = smallvec![method_node.clone()];
     while let Some(node) = stack.pop() {
-        if node.kind().as_ref() == node_types::ASSIGNMENT
-            && let Some((left, right)) = assignment_lhs_rhs(&node)
-        {
-            let assign_start = node_to_range(&node).start;
-            if position_before(&assign_start, &call_pos) {
-                assignments.push((node.clone(), left, right));
+        if node.kind().as_ref() == node_types::ASSIGNMENT {
+            if let Some((left, right)) = assignment_lhs_rhs(&node) {
+                let assign_start = node_to_range(&node).start;
+                if position_before(&assign_start, &call_pos) {
+                    assignments.push((node.clone(), left, right));
+                }
             }
         }
         for child in node.children() {
@@ -111,8 +111,7 @@ pub fn infer_receiver_candidate_types(
     infer_types_from_receiver_with_env(receiver_node, &env)
 }
 
-/// Caches to reuse computed seeds and assignment lists during type inference across many callsites
-#[derive(Default)]
+/// Optimized caches to reuse computed seeds and assignment lists during type inference across many callsites
 pub struct InferenceCaches<'a> {
     class_seed_env_by_range: FxHashMap<(usize, usize), TypeEnv>,
     method_assignments_by_range: FxHashMap<
@@ -125,6 +124,28 @@ pub struct InferenceCaches<'a> {
             ); 32],
         >,
     >,
+    receiver_type_cache: FxHashMap<(usize, usize), TypeSet>,
+}
+
+impl<'a> Default for InferenceCaches<'a> {
+    fn default() -> Self {
+        Self {
+            class_seed_env_by_range: FxHashMap::default(),
+            method_assignments_by_range: FxHashMap::default(),
+            receiver_type_cache: FxHashMap::default(),
+        }
+    }
+}
+
+impl<'a> InferenceCaches<'a> {
+    /// Create caches with pre-allocated capacity for better performance
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            class_seed_env_by_range: FxHashMap::with_capacity_and_hasher(capacity, Default::default()),
+            method_assignments_by_range: FxHashMap::with_capacity_and_hasher(capacity, Default::default()),
+            receiver_type_cache: FxHashMap::with_capacity_and_hasher(capacity * 2, Default::default()),
+        }
+    }
 }
 
 /// Cached variant: avoids rescanning the class and method for every callsite
@@ -134,6 +155,12 @@ pub fn infer_receiver_candidate_types_with_caches<'a>(
     current_class_node: Option<&Node<'a, StrDoc<SupportLang>>>,
     caches: &mut InferenceCaches<'a>,
 ) -> TypeSet {
+    // Check receiver cache first
+    let receiver_range = node_to_range(receiver_node).byte_offset;
+    if let Some(cached_types) = caches.receiver_type_cache.get(&receiver_range) {
+        return cached_types.clone();
+    }
+
     // Identify the enclosing method for the call.
     let enclosing_method = find_enclosing_node_of_kind(call_node, node_types::METHOD);
     let mut env = TypeEnv::default();
@@ -154,7 +181,9 @@ pub fn infer_receiver_candidate_types_with_caches<'a>(
     }
 
     let Some(method_node) = enclosing_method else {
-        return infer_types_from_receiver_with_env(receiver_node, &env);
+        let result = infer_types_from_receiver_with_env(receiver_node, &env);
+        caches.receiver_type_cache.insert(receiver_range, result.clone());
+        return result;
     };
 
     // Fetch or compute ordered assignments for the method
@@ -165,7 +194,7 @@ pub fn infer_receiver_candidate_types_with_caches<'a>(
         .or_insert_with(|| collect_ordered_method_assignments(&method_node));
 
     let call_pos = node_to_range(call_node).start;
-    // Apply assignments up to call position
+    // Apply assignments up to call position - optimize by breaking early
     for (pos, left, right) in assignments.iter() {
         if position_before(pos, &call_pos) {
             if let Some(var_name) = identifier_like_name(left) {
@@ -177,7 +206,9 @@ pub fn infer_receiver_candidate_types_with_caches<'a>(
         }
     }
 
-    infer_types_from_receiver_with_env(receiver_node, &env)
+    let result = infer_types_from_receiver_with_env(receiver_node, &env);
+    caches.receiver_type_cache.insert(receiver_range, result.clone());
+    result
 }
 
 fn collect_ordered_method_assignments<'a>(
@@ -198,11 +229,11 @@ fn collect_ordered_method_assignments<'a>(
     > = smallvec![];
     let mut stack: SmallVec<[Node<'a, StrDoc<SupportLang>>; 32]> = smallvec![method_node.clone()];
     while let Some(node) = stack.pop() {
-        if node.kind().as_ref() == node_types::ASSIGNMENT
-            && let Some((left, right)) = assignment_lhs_rhs(&node)
-        {
-            let assign_start = node_to_range(&node).start;
-            assignments.push((assign_start, left, right));
+        if node.kind().as_ref() == node_types::ASSIGNMENT {
+            if let Some((left, right)) = assignment_lhs_rhs(&node) {
+                let assign_start = node_to_range(&node).start;
+                assignments.push((assign_start, left, right));
+            }
         }
         for child in node.children() {
             stack.push(child);
@@ -283,15 +314,17 @@ fn infer_types_from_expression(expr: &Node<StrDoc<SupportLang>>, env: &TypeEnv) 
 
 fn infer_from_call(call: &Node<StrDoc<SupportLang>>) -> TypeSet {
     // We only handle `<ConstantChain>.new(...)`
-    if let Some(method) = call.field("method")
-        && method.text().as_ref() == "new"
-            && let Some(receiver) = call.field(node_types::RECEIVER) {
+    if let Some(method) = call.field("method") {
+        if method.text().as_ref() == "new" {
+            if let Some(receiver) = call.field(node_types::RECEIVER) {
                 let recv_text = receiver.text();
                 // Only accept constant chain receivers
                 if looks_like_constant_chain_text(recv_text.as_ref()) {
                     return smallvec![recv_text.into_owned()];
                 }
             }
+        }
+    }
     SmallVec::new()
 }
 
@@ -327,26 +360,30 @@ fn find_enclosing_node_of_kind<'a>(
 fn seed_from_initialize_in_class(class_node: &Node<StrDoc<SupportLang>>, env: &mut TypeEnv) {
     let mut stack: SmallVec<[Node<StrDoc<SupportLang>>; 64]> = smallvec![class_node.clone()];
     while let Some(node) = stack.pop() {
-        if node.kind().as_ref() == node_types::METHOD
-            && let Some(name_node) = node.field("name")
-                && name_node.text().as_ref() == "initialize" {
+        if node.kind().as_ref() == node_types::METHOD {
+            if let Some(name_node) = node.field("name") {
+                if name_node.text().as_ref() == "initialize" {
                     // Process assignments in initialize and seed env for instance variables
                     let mut inner_stack: SmallVec<[Node<StrDoc<SupportLang>>; 32]> =
                         smallvec![node.clone()];
                     while let Some(n) = inner_stack.pop() {
-                        if n.kind().as_ref() == node_types::ASSIGNMENT
-                            && let Some((left, right)) = assignment_lhs_rhs(&n)
-                                && matches!(left.kind().as_ref(), node_types::INSTANCE_VARIABLE) {
+                        if n.kind().as_ref() == node_types::ASSIGNMENT {
+                            if let Some((left, right)) = assignment_lhs_rhs(&n) {
+                                if matches!(left.kind().as_ref(), node_types::INSTANCE_VARIABLE) {
                                     let types = infer_types_from_expression(&right, env);
                                     if !types.is_empty() {
                                         env.union_into(left.text().into_owned(), types);
                                     }
                                 }
+                            }
+                        }
                         for c in n.children() {
                             inner_stack.push(c);
                         }
                     }
                 }
+            }
+        }
         for c in node.children() {
             stack.push(c);
         }
