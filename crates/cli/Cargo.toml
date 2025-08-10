@@ -14,3 +14,4 @@ num_cpus = { workspace = true }
 ast-grep-core = { workspace = true }
 ast-grep-config = { workspace = true }
 ast-grep-language = { workspace = true }
+mimalloc = { workspace = true }
