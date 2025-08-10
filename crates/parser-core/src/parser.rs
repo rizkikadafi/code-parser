@@ -85,7 +85,8 @@ macro_rules! define_languages {
         /// # Example
         /// ```
         /// use parser_core::parser::SupportedLanguage;
-        /// let lang = SupportedLanguage::from_str("python").unwrap();
+        /// use parser_core::parser::supported_language_from_str;
+        /// let lang = supported_language_from_str("python").unwrap();
         /// assert_eq!(lang, SupportedLanguage::Python);
         /// ```
         pub fn supported_language_from_str(language_str: &str) -> Result<SupportedLanguage> {
