@@ -83,7 +83,7 @@ fn process_node<'a>(
         Borrowed("augmented_assignment") => process_augmented_assignment(&node, symbol_table, defs_table, imports_table), // x += y
         Borrowed("type_alias_statement") => process_type_alias_statement(&node, symbol_table, defs_table, imports_table), // type x = tuple[float, float]
         Borrowed("named_expression") => process_named_expression(&node, symbol_table, defs_table, imports_table), // x := y
-        Borrowed("with_item") => todo!(), // with x as y
+        Borrowed("with_item") => process_with_item(node, symbol_table, defs_table, imports_table), // with x as y
 
         // Deletions
         Borrowed("delete_statement") => process_deletion(&node, symbol_table, defs_table, imports_table), // del x
@@ -438,7 +438,7 @@ fn process_for_loop<'a>(
                 
                 // We are marking the loop targets as dead ends for simplicity. In reality,
                 // `for target in stuff` -> `target = stuff.__iter__().__next__()`, but we are
-                // ignoring magic methods for now
+                // ignoring dunder methods for now
             }
             process_node(&right_node, symbol_table, defs_table, imports_table);
         }
@@ -674,6 +674,7 @@ fn process_assignment<'a>(
                     values.extend(process_assignment_targets(&right_node_target, symbol_table));
                 }
             }
+            // TODO: Handle walrus operator (x = (y := ...))
             Borrowed("expression_list") => { // ... = 10, 20
                 for child in right_node.children() {
                     let symbol_chain= parse_symbol_chain(&child);
@@ -773,12 +774,12 @@ fn process_augmented_assignment<'a>(
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
-    // TODO: Every augmented assignment is really a shorthand for a specific method call:
+    // TODO: Every augmented assignment is really a shorthand for a dunder method call:
     // - x += y -> x.__iadd__(y)
     // - x *= y -> x.__imul__(y)
     // - etc.
     // We should unroll these into their long form and process them like method calls. For now,
-    // though, we are ignoring magic methods.
+    // though, we are ignoring dunder methods.
    
     if let Some(left_node) = node.field("left") {
         if let Some(left) = parse_symbol_chain(&left_node) {
@@ -845,6 +846,43 @@ fn process_named_expression<'a>(
     }
     
     process_children(&node, symbol_table, defs_table, imports_table);
+}
+
+fn process_with_item<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+    if let Some(as_pattern_node) = node.field("value") && as_pattern_node.kind() == "as_pattern" {
+        if let Some(alias_node) = as_pattern_node.field("alias") {
+            let targets = process_assignment_targets(&alias_node, symbol_table);
+            if targets.len() > 1 { // Shouldn't be possible (e.g. `with expr as x, y`), mark targets as dead-ends
+                for target in targets {
+                    if let Some(target) = target {
+                        let binding = Binding::dead_end(node_to_range(&as_pattern_node));
+                        symbol_table.add_binding(target, binding);
+                    }
+                }
+            } else if let Some(target) = targets.first() {
+                if let Some(target) = target {
+                    if let Some(value_node) = as_pattern_node.child(0) && value_node.kind() != "as_pattern_target" {
+                        let binding = if let Some(value) = parse_symbol_chain(&value_node) {
+                            Binding::new(Some(PythonTargetResolution::PartialResolution(value)), node_to_range(&as_pattern_node), BindingType::Assignment)
+                        } else { // Value couldn't be parsed, target is a dead-end
+                            Binding::dead_end(node_to_range(&as_pattern_node))
+                        };
+                        symbol_table.add_binding(target.clone(), binding);
+                    } else { // No value, target is a dead-end
+                        let binding = Binding::dead_end(node_to_range(&as_pattern_node));
+                        symbol_table.add_binding(target.clone(), binding);
+                    }
+                }
+            }
+        }
+    }
+
+    process_children(node, symbol_table, defs_table, imports_table);
 }
 
 fn process_deletion<'a>(
@@ -1016,7 +1054,7 @@ fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symbol
         symbol_chain: &mut Vec<SymbolChainElement>
     ) -> Result<(), ()> {
         // We are ignoring nodes that can be represented as function calls. For example, binary
-        // operations like x + y are really magic method calls, i.e. x.__add__(y). We will handle
+        // operations like x + y are really dunder method calls, i.e. x.__add__(y). We will handle
         // this in the future.
 
         match node.kind() {
@@ -1036,7 +1074,7 @@ fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symbol
             }
             Borrowed("call") => {
                 if let Some(function) = node.field("function") {
-                    let result = parse_recursive(&function, symbol_chain)?;
+                    let _ = parse_recursive(&function, symbol_chain)?;
                     symbol_chain.push(SymbolChainElement::Connector(Connector::Call));
                 }
                 Ok(())
