@@ -14,7 +14,7 @@ impl CSharpAnalyzer {
     pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<CSharpAnalysisResult> {
         let (definitions, imports) = parse_ast(&parser_result.ast);
 
-        Ok(CSharpAnalysisResult::new(definitions, imports))
+        Ok(CSharpAnalysisResult::new(definitions, imports, vec![]))
     }
 }
 

@@ -18,6 +18,7 @@ impl TypeScriptAnalyzer {
         Ok(TypeScriptAnalysisResult {
             definitions,
             imports: imports.into_vec(),
+            references: vec![],
         })
     }
 }
