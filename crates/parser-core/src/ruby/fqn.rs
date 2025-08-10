@@ -93,12 +93,20 @@ impl FQNResult {
     }
 }
 
+/// Captured callsite during FQN traversal to enable single-pass reference resolution
+pub struct RubyCallsiteCapture<'a> {
+    pub call_node: Node<'a, StrDoc<SupportLang>>,
+    pub method_node: Node<'a, StrDoc<SupportLang>>,
+    pub scope_snapshot: SmallVec<[RubyFqnPart; 8]>,
+}
+
 fn compute_fqns_and_index_iterative<'a>(
     root: Node<'a, StrDoc<SupportLang>>,
     node_fqn_map: &mut RubyNodeFqnMap<'a>,
     node_index_map: &mut NodeIndexMap<'a>,
     definitions_map: &mut RubyDefinitionsMap,
     discovered_imports: &mut Vec<RubyImportedSymbolInfo>,
+    mut captured_calls: Option<&mut Vec<RubyCallsiteCapture<'a>>>,
 ) {
     let mut current_scope: ScopeStack = smallvec![];
 
@@ -124,6 +132,31 @@ fn compute_fqns_and_index_iterative<'a>(
 
         // Index all nodes by range for efficient lookup
         index_node(node.clone(), node_index_map);
+
+        // Optionally capture callsites in a single pass
+        if let Some(calls) = captured_calls.as_deref_mut() {
+            match node.kind().as_ref() {
+                node_types::CALL => {
+                    if let Some(method_node) = node.field("method") {
+                        calls.push(RubyCallsiteCapture {
+                            call_node: node.clone(),
+                            method_node,
+                            scope_snapshot: current_scope.clone(),
+                        });
+                    }
+                }
+                node_types::IDENTIFIER => {
+                    if is_potential_bare_call(&node) {
+                        calls.push(RubyCallsiteCapture {
+                            call_node: node.clone(),
+                            method_node: node.clone(),
+                            scope_snapshot: current_scope.clone(),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
 
         // Process the node and determine if it creates a new scope
         let result = process_node(
@@ -195,6 +228,7 @@ fn process_node<'a>(
             definitions_map,
             discovered_imports,
         ),
+        node_types::IDENTIFIER => FQNResult::no_scope(),
         node_types::DO_BLOCK | node_types::BLOCK => {
             process_block_node(node, current_scope, node_fqn_map, definitions_map)
         }
@@ -463,6 +497,20 @@ fn process_block_node<'a>(
     FQNResult::no_scope()
 }
 
+fn is_potential_bare_call(node: &Node<StrDoc<SupportLang>>) -> bool {
+    if node.kind().as_ref() != node_types::IDENTIFIER {
+        return false;
+    }
+    if let Some(parent) = node.parent() {
+        let parent_kind = parent.kind();
+        let pk = parent_kind.as_ref();
+        if pk == node_types::METHOD || pk == node_types::ASSIGNMENT || pk == node_types::CONSTANT {
+            return false;
+        }
+    }
+    true
+}
+
 /// Ruby-specific helper functions for FQN operations
 /// Returns the FQN as a string, joined by '::' (Ruby-specific)
 pub fn ruby_fqn_to_string(fqn: &RubyFqn) -> String {
@@ -551,6 +599,7 @@ pub fn build_fqn_and_node_indices<'a>(
         &mut node_index_map,
         &mut definitions_map,
         &mut discovered_imports,
+        None,
     );
 
     (
@@ -558,6 +607,45 @@ pub fn build_fqn_and_node_indices<'a>(
         node_index_map,
         definitions_map,
         discovered_imports,
+    )
+}
+
+/// Single-pass variant that also captures callsites during FQN traversal
+pub fn build_fqn_indices_and_callsites<'a>(
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
+) -> (
+    RubyNodeFqnMap<'a>,
+    NodeIndexMap<'a>,
+    RubyDefinitionsMap,
+    Vec<RubyImportedSymbolInfo>,
+    Vec<RubyCallsiteCapture<'a>>,
+) {
+    // Pre-allocate HashMaps with estimated capacity based on AST size
+    let estimated_capacity = ast.root().children().count() * 3;
+    let mut node_fqn_map =
+        FxHashMap::with_capacity_and_hasher(estimated_capacity, Default::default());
+    let mut node_index_map =
+        FxHashMap::with_capacity_and_hasher(estimated_capacity, Default::default());
+    let mut definitions_map =
+        FxHashMap::with_capacity_and_hasher(estimated_capacity / 4, Default::default());
+    let mut discovered_imports = Vec::new();
+    let mut callsites: Vec<RubyCallsiteCapture<'_>> = Vec::new();
+
+    compute_fqns_and_index_iterative(
+        ast.root(),
+        &mut node_fqn_map,
+        &mut node_index_map,
+        &mut definitions_map,
+        &mut discovered_imports,
+        Some(&mut callsites),
+    );
+
+    (
+        node_fqn_map,
+        node_index_map,
+        definitions_map,
+        discovered_imports,
+        callsites,
     )
 }
 

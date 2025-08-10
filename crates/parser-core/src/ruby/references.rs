@@ -1,16 +1,18 @@
 use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
 use crate::ruby::definitions::RubyDefinitionInfo;
 use crate::ruby::definitions::RubyDefinitionsMap;
-use crate::ruby::fqn::NodeIndexMap;
+use crate::ruby::fqn::{NodeIndexMap, RubyCallsiteCapture, build_fqn_indices_and_callsites};
 use crate::ruby::imports::RubyImportedSymbolInfo;
-use crate::ruby::types::{node_types, RubyDefinitionType, RubyFqnPart, RubyFqnPartType, RubyNodeFqnMap};
 use crate::ruby::type_inference::infer_receiver_candidate_types;
+use crate::ruby::types::{
+    RubyDefinitionType, RubyFqnPart, RubyFqnPartType, RubyNodeFqnMap, node_types,
+};
 use crate::utils::node_to_range;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
-use smallvec::{smallvec, SmallVec};
+use smallvec::SmallVec;
 
 /// Type of reference we emit for Ruby
 ///
@@ -60,111 +62,87 @@ type ScopeStack = SmallVec<[RubyFqnPart; 8]>;
 /// 2) At each call node, try to resolve by building candidate FQNs from the innermost scope outward.
 /// 3) If the receiver is a Constant, resolve as a singleton method on that constant.
 /// 4) If resolution fails, produce a PartialResolution expression for later stitching.
-pub fn find_references_from_fqn<'a>(
-    ast: &AstGrep<StrDoc<SupportLang>>,
-    _node_fqn_map: &RubyNodeFqnMap<'a>,
-    _node_index_map: &NodeIndexMap<'a>,
+/// Single-pass reference resolution using captured callsites from FQN traversal
+pub fn resolve_references_from_callsites<'a>(
+    _ast: &AstGrep<StrDoc<SupportLang>>,
     definitions_map: &RubyDefinitionsMap,
     imports: &[RubyImportedSymbolInfo],
+    callsites: &[RubyCallsiteCapture<'a>],
+    node_index_map: &NodeIndexMap<'a>,
 ) -> Vec<RubyReferenceInfo> {
     let definitions: Vec<RubyDefinitionInfo> = definitions_map.values().cloned().collect();
     let def_index = build_definition_index(&definitions);
     let import_index = build_import_index(imports);
-    collect_references(ast, &def_index, &import_index)
+    let mut refs = Vec::with_capacity(callsites.len());
+    for cap in callsites {
+        let current_class_node =
+            find_current_class_node_from_scope(&cap.scope_snapshot, node_index_map);
+        let reference = resolve_call_reference(
+            &cap.call_node,
+            cap.method_node.clone(),
+            &cap.scope_snapshot,
+            &def_index,
+            &import_index,
+            current_class_node.as_ref(),
+        );
+        refs.push(reference);
+    }
+    refs
 }
 
-/// Walk the AST once, maintaining a scope stack based on the same rules as FQN building.
-/// When a `call` node is encountered, emit a reference by attempting to resolve it against
-/// the in-memory definition index. If we cannot resolve, emit a partial expression.
-fn collect_references(
-    ast: &AstGrep<StrDoc<SupportLang>>,
-    def_index: &DefinitionIndex,
-    import_index: &ImportIndex,
-) -> Vec<RubyReferenceInfo> {
-    let mut current_scope: ScopeStack = smallvec![];
-    let mut stack: SmallVec<[StackEntry; 32]> = smallvec![StackEntry {
-        node: ast.root(),
-        scope_depth: 0,
-        is_exiting: false,
-    }];
-    let mut refs: Vec<RubyReferenceInfo> = Vec::new();
+/// Convenience: build FQN indices and references in a single AST pass
+pub fn build_fqn_and_references<'a>(
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
+) -> (
+    RubyNodeFqnMap<'a>,
+    NodeIndexMap<'a>,
+    RubyDefinitionsMap,
+    Vec<RubyImportedSymbolInfo>,
+    Vec<RubyReferenceInfo>,
+) {
+    let (node_fqn_map, node_index_map, defs, imports, callsites) =
+        build_fqn_indices_and_callsites(ast);
+    let references =
+        resolve_references_from_callsites(ast, &defs, &imports, &callsites, &node_index_map);
+    (node_fqn_map, node_index_map, defs, imports, references)
+}
 
-    while let Some(entry) = stack.pop() {
-        let StackEntry {
-            node,
-            scope_depth,
-            is_exiting,
-        } = entry;
-
-        if is_exiting {
-            current_scope.truncate(scope_depth);
-            continue;
+fn find_current_class_node_from_scope<'a>(
+    scope: &ScopeStack,
+    node_index_map: &NodeIndexMap<'a>,
+) -> Option<Node<'a, StrDoc<SupportLang>>> {
+    let class_range = scope.iter().rev().find_map(|p| {
+        if matches!(p.node_type, RubyFqnPartType::Class) {
+            Some(p.range)
+        } else {
+            None
         }
-
-        match node.kind().as_ref() {
-            node_types::CLASS | node_types::MODULE | node_types::METHOD | node_types::SINGLETON_METHOD => {
-                if let Some(name_node) = node.field("name") {
-                    let part_type = match node.kind().as_ref() {
-                        node_types::CLASS => RubyFqnPartType::Class,
-                        node_types::MODULE => RubyFqnPartType::Module,
-                        node_types::METHOD => RubyFqnPartType::Method,
-                        node_types::SINGLETON_METHOD => RubyFqnPartType::SingletonMethod,
-                        _ => RubyFqnPartType::Unknown,
-                    };
-                    let fqn_part = RubyFqnPart::new(part_type, name_node.text().into_owned(), node_to_range(&node));
-                    stack.push(StackEntry { node: node.clone(), scope_depth: current_scope.len(), is_exiting: true });
-                    current_scope.push(fqn_part);
-                }
-            }
-            node_types::CALL => {
-                if let Some(method_node) = node.field("method") {
-                    let reference = resolve_call_reference(&ast.root(), &node, method_node, &current_scope, def_index, import_index);
-                    refs.push(reference);
-                    
-                    // For method chains, also check if this call node itself has a receiver that's a call
-                    // This helps capture longer chains like obj.foo.bar.baz where each segment should be a reference
-                    if let Some(receiver) = node.field(node_types::RECEIVER) {
-                        if receiver.kind().as_ref() == node_types::CALL {
-                            // The receiver is also a call - it will be processed when we reach it in the traversal
-                            // but we might want to capture the relationship here in the future for better chain analysis
-                        }
-                    }
-                }
-            }
-            // Heuristic: treat bare identifiers as potential zero-arg calls when not clearly a name/assignment
-            node_types::IDENTIFIER => {
-                if is_potential_bare_call(&node) {
-                    let reference = resolve_call_reference(&ast.root(), &node, node.clone(), &current_scope, def_index, import_index);
-                    refs.push(reference);
-                }
-            }
-            _ => {}
-        }
-
-        let children: Vec<_> = node.children().collect();
-        for child in children.into_iter().rev() {
-            stack.push(StackEntry { node: child, scope_depth: current_scope.len(), is_exiting: false });
-        }
-    }
-
-    refs
+    })?;
+    node_index_map.get(&class_range).cloned()
 }
 
 /// Convert a `call` node into a `RubyReferenceInfo` by trying to resolve
 /// its target definitions (or produce a partial expression).
 fn resolve_call_reference(
-    root: &Node<StrDoc<SupportLang>>,
     call_node: &Node<StrDoc<SupportLang>>,
     method_node: Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     def_index: &DefinitionIndex,
     import_index: &ImportIndex,
+    current_class_node: Option<&Node<StrDoc<SupportLang>>>,
 ) -> RubyReferenceInfo {
     let name = build_call_name(call_node, &method_node);
     let range = node_to_range(&method_node);
 
     let is_multi_part_const = receiver_is_multi_part_constant_chain(call_node);
-    let targets = resolve_call_targets(root, call_node, &method_node, current_scope, def_index, import_index);
+    let targets = resolve_call_targets(
+        call_node,
+        &method_node,
+        current_scope,
+        def_index,
+        import_index,
+        current_class_node,
+    );
 
     let target = if is_multi_part_const {
         // For Module::Class.method style calls, always return Ambiguous so we can
@@ -179,10 +157,11 @@ fn resolve_call_reference(
                     RubyTargetResolution::PartialResolution(_) => ReferenceTarget::Unresolved(),
                     _ => ReferenceTarget::Resolved(first_target),
                 }
-            },
+            }
             _ => {
                 // Filter out partial resolutions when we have multiple targets
-                let resolved_targets: Vec<_> = targets.into_iter()
+                let resolved_targets: Vec<_> = targets
+                    .into_iter()
                     .filter(|t| !matches!(t, RubyTargetResolution::PartialResolution(_)))
                     .collect();
                 match resolved_targets.len() {
@@ -190,7 +169,7 @@ fn resolve_call_reference(
                     1 => ReferenceTarget::Resolved(resolved_targets.into_iter().next().unwrap()),
                     _ => ReferenceTarget::Ambiguous(resolved_targets),
                 }
-            },
+            }
         }
     };
 
@@ -200,7 +179,10 @@ fn resolve_call_reference(
 /// Build a display name for a call expression:
 /// - `receiver.method` when a receiver exists
 /// - `method` when there is no receiver
-fn build_call_name(call_node: &Node<StrDoc<SupportLang>>, method_node: &Node<StrDoc<SupportLang>>) -> String {
+fn build_call_name(
+    call_node: &Node<StrDoc<SupportLang>>,
+    method_node: &Node<StrDoc<SupportLang>>,
+) -> String {
     if let Some(receiver) = call_node.field(node_types::RECEIVER) {
         let mut s = String::with_capacity(receiver.text().len() + 1 + method_node.text().len());
         s.push_str(&receiver.text());
@@ -229,12 +211,12 @@ fn receiver_is_multi_part_constant_chain(call_node: &Node<StrDoc<SupportLang>>) 
 /// - For unqualified calls: `Scope::...::method`, walking outward
 /// If nothing matches, return a partial expression
 fn resolve_call_targets(
-    root: &Node<StrDoc<SupportLang>>,
     call_node: &Node<StrDoc<SupportLang>>,
     method_node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
     def_index: &DefinitionIndex,
     _import_index: &ImportIndex,
+    current_class_node: Option<&Node<StrDoc<SupportLang>>>,
 ) -> Vec<RubyTargetResolution> {
     let _method_name = method_node.text();
 
@@ -246,7 +228,9 @@ fn resolve_call_targets(
         if looks_like_constant_chain {
             let mut out = SmallVec::<[RubyTargetResolution; 2]>::new();
             let method_key = method_node.text().into_owned();
-            if let Some(defs) = def_index.get(&(method_key.clone(), RubyDefinitionType::SingletonMethod)) {
+            if let Some(defs) =
+                def_index.get(&(method_key.clone(), RubyDefinitionType::SingletonMethod))
+            {
                 for def in defs {
                     if singleton_method_matches_constant_chain(def, &receiver_chain) {
                         out.push(RubyTargetResolution::Definition(def.clone()));
@@ -258,12 +242,8 @@ fn resolve_call_targets(
             }
         }
         // Unknown or non-constant receiver -> attempt variable type inference (Phase A/B)
-        // Compute current class name from scope (last Class part in scope)
-        let current_class_name = current_scope.iter().rev().find_map(|p| {
-            if matches!(p.node_type, RubyFqnPartType::Class) { Some(p.node_name.as_str()) } else { None }
-        });
-
-        let inferred_types = infer_receiver_candidate_types(root, call_node, &receiver, current_class_name);
+        let inferred_types =
+            infer_receiver_candidate_types(call_node, &receiver, current_class_node);
         if !inferred_types.is_empty() {
             // For each inferred type T, try to resolve T#method (instance method)
             let mut out = SmallVec::<[RubyTargetResolution; 2]>::new();
@@ -276,7 +256,9 @@ fn resolve_call_targets(
                     }
                 }
             }
-            if !out.is_empty() { return out.into_vec(); }
+            if !out.is_empty() {
+                return out.into_vec();
+            }
         }
 
         // Fallback: create partial expression for later resolution
@@ -317,7 +299,9 @@ fn resolve_call_targets(
     // Singleton within nearest scope
     let mut depth = current_scope.len();
     while depth > 0 {
-        if let Some(defs) = def_index.get(&(method_key_name.clone(), RubyDefinitionType::SingletonMethod)) {
+        if let Some(defs) =
+            def_index.get(&(method_key_name.clone(), RubyDefinitionType::SingletonMethod))
+        {
             for d in defs {
                 if definition_is_within_scope_suffix(d, &current_scope[..depth]) {
                     out.push(RubyTargetResolution::Definition(d.clone()));
@@ -351,7 +335,12 @@ fn is_constant_chain_text(chain: &[String]) -> bool {
         return false;
     }
     // Ruby constants begin with uppercase; allow nested chains of such identifiers
-    chain.iter().all(|seg| seg.chars().next().map(|c| c.is_ascii_uppercase()).unwrap_or(false))
+    chain.iter().all(|seg| {
+        seg.chars()
+            .next()
+            .map(|c| c.is_ascii_uppercase())
+            .unwrap_or(false)
+    })
 }
 
 /// Checks whether a singleton method definition's container path ends with the qualified
@@ -391,24 +380,36 @@ fn instance_method_container_matches_types(
     if def.definition_type != RubyDefinitionType::Method {
         return false;
     }
-    if def.fqn.parts.is_empty() { return false; }
+    if def.fqn.parts.is_empty() {
+        return false;
+    }
     let container_len = def.fqn.parts.len().saturating_sub(1);
-    if container_len == 0 { return false; }
+    if container_len == 0 {
+        return false;
+    }
     // Build container path as constant-like string: join Class/Module names
     let mut container_names: SmallVec<[String; 4]> = SmallVec::new();
     for i in 0..container_len {
         let part = &def.fqn.parts[i];
         // Only include Class/Module names into the container string
-        if matches!(part.node_type, RubyFqnPartType::Class | RubyFqnPartType::Module) {
+        if matches!(
+            part.node_type,
+            RubyFqnPartType::Class | RubyFqnPartType::Module
+        ) {
             container_names.push(part.node_name.clone());
         }
     }
-    if container_names.is_empty() { return false; }
+    if container_names.is_empty() {
+        return false;
+    }
     let container_str = container_names.join("::");
     inferred_types.iter().any(|t| t == &container_str)
 }
 
-fn definition_is_within_scope_suffix(def: &RubyDefinitionInfo, scope_suffix: &[RubyFqnPart]) -> bool {
+fn definition_is_within_scope_suffix(
+    def: &RubyDefinitionInfo,
+    scope_suffix: &[RubyFqnPart],
+) -> bool {
     // Compare container parts (exclude leaf)
     if def.fqn.parts.is_empty() || scope_suffix.is_empty() {
         return false;
@@ -450,18 +451,18 @@ fn build_partial_expression(
     method_node: &Node<StrDoc<SupportLang>>,
 ) -> RubyExpression {
     let mut expr: RubyExpression = SmallVec::new();
-    
+
     if let Some(receiver) = call_node.field(node_types::RECEIVER) {
         let receiver_text = receiver.text();
-        
+
         // Handle complex receiver chains like A::B::C by decomposing them
         if receiver_text.contains("::") {
             let parts = parse_constant_chain(&receiver_text);
             for part in parts {
                 // All parts of a :: chain are constants in Ruby
-                expr.push(RubyAnnotatedSymbol { 
-                    symbol: part, 
-                    symbol_type: RubySymbolType::Constant 
+                expr.push(RubyAnnotatedSymbol {
+                    symbol: part,
+                    symbol_type: RubySymbolType::Constant,
                 });
             }
         } else {
@@ -471,19 +472,19 @@ fn build_partial_expression(
             } else {
                 RubySymbolType::Identifier
             };
-            expr.push(RubyAnnotatedSymbol { 
-                symbol: receiver_text.into_owned(), 
-                symbol_type 
+            expr.push(RubyAnnotatedSymbol {
+                symbol: receiver_text.into_owned(),
+                symbol_type,
             });
         }
     }
-    
+
     // Add the method being called
-    expr.push(RubyAnnotatedSymbol { 
-        symbol: method_node.text().into_owned(), 
-        symbol_type: RubySymbolType::Method 
+    expr.push(RubyAnnotatedSymbol {
+        symbol: method_node.text().into_owned(),
+        symbol_type: RubySymbolType::Method,
     });
-    
+
     expr
 }
 
@@ -502,21 +503,27 @@ type ImportIndex = FxHashMap<String, SmallVec<[RubyImportedSymbolInfo; 2]>>;
 /// This lets us quickly map a candidate FQN like `A::B::m` to all
 /// matching definition infos (possibly more than one when redefined).
 fn build_definition_index(defs: &[RubyDefinitionInfo]) -> DefinitionIndex {
-    let mut map: DefinitionIndex = FxHashMap::with_capacity_and_hasher(defs.len().saturating_mul(2), Default::default());
+    let mut map: DefinitionIndex =
+        FxHashMap::with_capacity_and_hasher(defs.len().saturating_mul(2), Default::default());
     for def in defs {
-        map.entry((def.name.clone(), def.definition_type)).or_default().push(def.clone());
+        map.entry((def.name.clone(), def.definition_type))
+            .or_default()
+            .push(def.clone());
     }
     map
 }
 
 fn build_import_index(imports: &[RubyImportedSymbolInfo]) -> ImportIndex {
-    let mut map: ImportIndex = FxHashMap::with_capacity_and_hasher(imports.len().saturating_mul(2), Default::default());
+    let mut map: ImportIndex =
+        FxHashMap::with_capacity_and_hasher(imports.len().saturating_mul(2), Default::default());
     for imp in imports {
         // Use either explicit identifier name or import_path as lookup keys
         if let Some(id) = &imp.identifier {
             map.entry(id.name.clone()).or_default().push(imp.clone());
         }
-        map.entry(imp.import_path.clone()).or_default().push(imp.clone());
+        map.entry(imp.import_path.clone())
+            .or_default()
+            .push(imp.clone());
     }
     map
 }
@@ -579,67 +586,106 @@ mod tests {
 
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
+    use crate::ruby::fqn::ruby_fqn_to_string;
 
-    fn test_references_with_code<F>(code: &str, test_fn: F) 
-    where 
-        F: FnOnce(&[RubyReferenceInfo])
+    fn test_references_with_code<F>(code: &str, test_fn: F)
+    where
+        F: FnOnce(&[RubyReferenceInfo]),
     {
         let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
         let ast = parser.parse_ast(code).unwrap();
-        let (node_fqn_map, node_index_map, defs, imports) = build_fqn_and_node_indices(&ast);
-        let refs = find_references_from_fqn(&ast, &node_fqn_map, &node_index_map, &defs, &imports);
+        let (_node_fqn_map, _node_index_map, _defs, _imports, refs) =
+            build_fqn_and_references(&ast);
         test_fn(&refs);
     }
 
     /// Helper to find a reference by name and assert its resolution
-    fn assert_reference_resolves_to_fqn(refs: &[RubyReferenceInfo], reference_name: &str, expected_fqn: &str) {
-        let reference = refs.iter()
+    fn assert_reference_resolves_to_fqn(
+        refs: &[RubyReferenceInfo],
+        reference_name: &str,
+        expected_fqn: &str,
+    ) {
+        let reference = refs
+            .iter()
             .find(|r| r.name == reference_name)
-            .unwrap_or_else(|| panic!("Reference '{}' not found. Available references:\n{}", 
-                reference_name, format_references_for_debug(refs)));
-        
+            .unwrap_or_else(|| {
+                panic!(
+                    "Reference '{}' not found. Available references:\n{}",
+                    reference_name,
+                    format_references_for_debug(refs)
+                )
+            });
+
         match &reference.target {
             ReferenceTarget::Resolved(TargetResolution::Definition(def)) => {
                 let actual_fqn = ruby_fqn_to_string(&def.fqn);
-                assert_eq!(actual_fqn, expected_fqn, 
-                    "Reference '{}' resolved to '{}' but expected '{}'", 
-                    reference_name, actual_fqn, expected_fqn);
+                assert_eq!(
+                    actual_fqn, expected_fqn,
+                    "Reference '{}' resolved to '{}' but expected '{}'",
+                    reference_name, actual_fqn, expected_fqn
+                );
             }
-            _ => panic!("Reference '{}' should resolve to FQN '{}' but got: {:?}", 
-                reference_name, expected_fqn, reference.target),
+            _ => panic!(
+                "Reference '{}' should resolve to FQN '{}' but got: {:?}",
+                reference_name, expected_fqn, reference.target
+            ),
         }
     }
 
     /// Helper to assert a reference is unresolved
     fn assert_reference_unresolved(refs: &[RubyReferenceInfo], reference_name: &str) {
-        let reference = refs.iter()
+        let reference = refs
+            .iter()
             .find(|r| r.name == reference_name)
-            .unwrap_or_else(|| panic!("Reference '{}' not found. Available references:\n{}", 
-                reference_name, format_references_for_debug(refs)));
-        
+            .unwrap_or_else(|| {
+                panic!(
+                    "Reference '{}' not found. Available references:\n{}",
+                    reference_name,
+                    format_references_for_debug(refs)
+                )
+            });
+
         match &reference.target {
-            ReferenceTarget::Unresolved() => {},
-            _ => panic!("Reference '{}' should be unresolved but got: {:?}", 
-                reference_name, reference.target),
+            ReferenceTarget::Unresolved() => {}
+            _ => panic!(
+                "Reference '{}' should be unresolved but got: {:?}",
+                reference_name, reference.target
+            ),
         }
     }
 
     /// Helper to assert a reference is ambiguous
-    fn assert_reference_ambiguous(refs: &[RubyReferenceInfo], reference_name: &str, expected_count: usize) {
-        let reference = refs.iter()
+    fn assert_reference_ambiguous(
+        refs: &[RubyReferenceInfo],
+        reference_name: &str,
+        expected_count: usize,
+    ) {
+        let reference = refs
+            .iter()
             .find(|r| r.name == reference_name)
-            .unwrap_or_else(|| panic!("Reference '{}' not found. Available references:\n{}", 
-                reference_name, format_references_for_debug(refs)));
-        
+            .unwrap_or_else(|| {
+                panic!(
+                    "Reference '{}' not found. Available references:\n{}",
+                    reference_name,
+                    format_references_for_debug(refs)
+                )
+            });
+
         match &reference.target {
             ReferenceTarget::Ambiguous(targets) => {
-                assert_eq!(targets.len(), expected_count,
-                    "Reference '{}' should be ambiguous with {} targets but got {}", 
-                    reference_name, expected_count, targets.len());
-            },
-            _ => panic!("Reference '{}' should be ambiguous but got: {:?}", 
-                reference_name, reference.target),
+                assert_eq!(
+                    targets.len(),
+                    expected_count,
+                    "Reference '{}' should be ambiguous with {} targets but got {}",
+                    reference_name,
+                    expected_count,
+                    targets.len()
+                );
+            }
+            _ => panic!(
+                "Reference '{}' should be ambiguous but got: {:?}",
+                reference_name, reference.target
+            ),
         }
     }
 
@@ -647,13 +693,18 @@ mod tests {
     fn format_references_for_debug(refs: &[RubyReferenceInfo]) -> String {
         let mut output = String::new();
         for (i, r) in refs.iter().enumerate() {
-            output.push_str(&format!("  [{}] '{}' at line {}, column {} -> {:?}\n", 
-                i, r.name, r.range.start.line, r.range.start.column, 
+            output.push_str(&format!(
+                "  [{}] '{}' at line {}, column {} -> {:?}\n",
+                i,
+                r.name,
+                r.range.start.line,
+                r.range.start.column,
                 match &r.target {
                     ReferenceTarget::Resolved(_) => "Resolved",
                     ReferenceTarget::Ambiguous(v) => &format!("Ambiguous({})", v.len()),
                     ReferenceTarget::Unresolved() => "Unresolved",
-                }));
+                }
+            ));
         }
         output
     }
@@ -1085,7 +1136,11 @@ end
             // Actually, the resolver is finding the method because it's walking up the scope
             // The call to 'before_action' inside UsersController::setup is found in ApplicationController
             // This is because both classes are at the same top-level scope, so the resolver finds it
-            assert_reference_resolves_to_fqn(refs, "before_action", "ApplicationController::.before_action");
+            assert_reference_resolves_to_fqn(
+                refs,
+                "before_action",
+                "ApplicationController::.before_action",
+            );
         });
     }
 
@@ -1149,15 +1204,21 @@ end
             assert_reference_unresolved(refs, "obj.unknown_method");
             assert_reference_unresolved(refs, "variable.another_method");
             assert_reference_unresolved(refs, "@instance_var.method_call");
-            
+
             // Verify we have captured comprehensive references (params + calls + methods)
-            assert!(refs.len() >= 6, "Should capture method params, full calls, and individual method names");
-            
+            assert!(
+                refs.len() >= 6,
+                "Should capture method params, full calls, and individual method names"
+            );
+
             // All captured references should be unresolved since there are no matching definitions
             for reference in refs {
                 match &reference.target {
-                    ReferenceTarget::Unresolved() => {}, // Expected
-                    other => panic!("Reference '{}' should be unresolved but got: {:?}", reference.name, other),
+                    ReferenceTarget::Unresolved() => {} // Expected
+                    other => panic!(
+                        "Reference '{}' should be unresolved but got: {:?}",
+                        reference.name, other
+                    ),
                 }
             }
         });
@@ -1201,15 +1262,15 @@ end
         test_references_with_code(code, |refs| {
             // Class receiver with single-part constant should resolve (not treated as import-like)
             assert_reference_resolves_to_fqn(refs, "Factory.create", "Factory::.create");
-            
+
             // Subsequent calls in the chain should be unresolved
             assert_reference_unresolved(refs, "Factory.create.configure");
             assert_reference_unresolved(refs, "Factory.create.configure.build");
-            
-            // Variable receiver chains should all be unresolved  
+
+            // Variable receiver chains should all be unresolved
             assert_reference_unresolved(refs, "variable.method");
             assert_reference_unresolved(refs, "variable.method.chain");
-            
+
             // Constant receiver without matching definition should be unresolved
             assert_reference_unresolved(refs, "CONSTANT.static_method");
             assert_reference_unresolved(refs, "CONSTANT.static_method.instance_method");
@@ -1245,5 +1306,3 @@ end
         });
     }
 }
-
-
