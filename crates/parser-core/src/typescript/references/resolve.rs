@@ -62,6 +62,7 @@ pub fn find_references(expression: &TypeScriptExpression) -> Vec<TypeScriptRefer
             TypeScriptReferenceTarget::Unresolved(),
             reference_type,
             symbol.metadata.clone(),
+            None,
         ));
     }
 
@@ -191,6 +192,7 @@ pub fn resolve_references<'a>(
                     ]),
                     r.reference_type,
                     r.metadata,
+                    r.scope,
                 ));
                 continue;
             } else {
@@ -229,6 +231,7 @@ pub fn resolve_references<'a>(
                                     ),
                                     r.reference_type,
                                     r.metadata.clone(),
+                                    r.scope,
                                 ));
                                 continue;
                             }
@@ -241,6 +244,7 @@ pub fn resolve_references<'a>(
                                     ),
                                     r.reference_type,
                                     r.metadata.clone(),
+                                    r.scope,
                                 ));
                                 continue;
                             }
@@ -262,6 +266,7 @@ pub fn resolve_references<'a>(
                         ]),
                         r.reference_type,
                         r.metadata,
+                        r.scope,
                     ));
                     continue;
                 }
@@ -385,6 +390,7 @@ pub fn resolve_references<'a>(
                 ]),
                 r.reference_type,
                 r.metadata.clone(),
+                r.scope,
             ));
             continue;
         }
@@ -453,6 +459,7 @@ pub fn resolve_references<'a>(
                 target,
                 r.reference_type,
                 r.metadata,
+                r.scope,
             ));
         } else {
             // Prefer partial resolution when we have surrounding expression context
@@ -465,6 +472,7 @@ pub fn resolve_references<'a>(
                     ]),
                     r.reference_type,
                     r.metadata,
+                    r.scope,
                 ));
             } else {
                 unresolved_references.push(r);
