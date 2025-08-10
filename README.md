@@ -75,6 +75,11 @@ cargo run --release --package cli -- analyze --directory ../gdk/gitlab --threads
 ```
 Please note that the `threads` parameter is optional, and it will default to the number of cpus that your machine has if you don't include it.
 
+**Per-language benching**
+```sh
+cargo run --release --package cli -- analyze --directory ../gdk/gitlab --languages "javascript,typescript" --threads 16
+```
+
 **Local profiling for macOS**
 
 ```sh
