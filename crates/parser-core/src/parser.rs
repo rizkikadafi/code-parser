@@ -65,6 +65,39 @@ macro_rules! define_languages {
             )+
             map
         });
+
+        static LANGUAGE_NAME_MAP: Lazy<FxHashMap<&'static str, SupportedLanguage>> = Lazy::new(|| {
+            let mut map = FxHashMap::default();
+            $(
+                $(
+                    map.insert($lang_name, SupportedLanguage::$variant);
+                )+
+            )+
+            map
+        });
+
+
+        /// Parse language from its string representation
+        ///
+        /// # Arguments
+        /// * `language_str` - The language name (e.g., "python", "ruby", "typescript", "javascript")
+        ///
+        /// # Example
+        /// ```
+        /// use parser_core::parser::SupportedLanguage;
+        /// let lang = SupportedLanguage::from_str("python").unwrap();
+        /// assert_eq!(lang, SupportedLanguage::Python);
+        /// ```
+        pub fn supported_language_from_str(language_str: &str) -> Result<SupportedLanguage> {
+            LANGUAGE_NAME_MAP
+                .get(language_str.to_lowercase().trim())
+                .copied()
+                .ok_or_else(|| Error::UnsupportedLanguage(format!(
+                    "Unsupported language: {}",
+                    language_str
+                )))
+        }
+
         /// Detect language from a pre-computed file extension
         ///
         /// # Arguments
@@ -524,5 +557,52 @@ language: Ruby
         assert!(extensions.contains(&"cs"));
         assert!(extensions.contains(&"java"));
         assert!(extensions.contains(&"rs"));
+    }
+
+    #[test]
+    fn test_from_str() {
+        // Test all supported languages
+        assert_eq!(
+            supported_language_from_str("ruby").unwrap(),
+            SupportedLanguage::Ruby
+        );
+        assert_eq!(
+            supported_language_from_str("python").unwrap(),
+            SupportedLanguage::Python
+        );
+        assert_eq!(
+            supported_language_from_str("typescript").unwrap(),
+            SupportedLanguage::TypeScript
+        );
+        assert_eq!(
+            supported_language_from_str("javascript").unwrap(),
+            SupportedLanguage::TypeScript
+        );
+        assert_eq!(
+            supported_language_from_str("kotlin").unwrap(),
+            SupportedLanguage::Kotlin
+        );
+        assert_eq!(
+            supported_language_from_str("csharp").unwrap(),
+            SupportedLanguage::CSharp
+        );
+        assert_eq!(
+            supported_language_from_str("java").unwrap(),
+            SupportedLanguage::Java
+        );
+        assert_eq!(
+            supported_language_from_str("rust").unwrap(),
+            SupportedLanguage::Rust
+        );
+
+        // Test case insensitivity
+        assert_eq!(
+            supported_language_from_str("Ruby").unwrap(),
+            SupportedLanguage::Ruby
+        );
+
+        // Test error case
+        assert!(supported_language_from_str("unknown").is_err());
+        assert!(supported_language_from_str("").is_err());
     }
 }

@@ -1,7 +1,7 @@
 use clap::Parser;
 use ignore::WalkBuilder;
 use parser_core::parser::{
-    GenericParser, LanguageParser, ParseResult, SupportedLanguage, detect_language_from_extension,
+    GenericParser, LanguageParser, ParseResult, SupportedLanguage, detect_language_from_extension, supported_language_from_str
 };
 use parser_core::rules::{MatchWithNodes, RuleManager};
 use std::collections::{HashMap, HashSet};
@@ -29,8 +29,8 @@ enum Commands {
         #[clap(long, default_value_t = *DEFAULT_THREADS)]
         threads: usize,
 
-        #[clap(long)]
-        extensions: Vec<String>,
+        #[clap(long, default_value = "")]
+        languages: String,
     },
 }
 
@@ -45,30 +45,33 @@ fn main() -> anyhow::Result<()> {
         Commands::Analyze {
             directory,
             threads,
-            extensions,
+            languages,
         } => {
             info!("Analyzing files in {:?}", directory);
             info!("Threads: {:?}", threads);
-            if !extensions.is_empty() {
-                info!("Extensions: {:?}", extensions);
-            } else {
-                info!("No extensions provided, will analyze all files");
-            }
-            analyze_files(&directory, threads, extensions);
+
+            analyze_files(&directory, threads, &languages);
         }
     }
 
     Ok(())
 }
 
-fn capture_files(directory: &Path, extensions: &[String]) -> Vec<PathBuf> {
+fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    // Filter out empty strings and convert to set
-    let exts_set: HashSet<_> = extensions
-        .iter()
+    // Split comma-separated languages and filter out empty strings
+    let languages_set: HashSet<SupportedLanguage> = languages
+        .split(',')
+        .map(|s| s.trim())
         .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
+        .map(|s| supported_language_from_str(s).unwrap())
         .collect();
+
+    if !languages.is_empty() {
+        info!("Languages: {:?}", languages_set);
+    } else {
+        info!("No languages provided, will analyze all files");
+    }
 
     let walker = WalkBuilder::new(directory)
         .require_git(false)
@@ -77,11 +80,15 @@ fn capture_files(directory: &Path, extensions: &[String]) -> Vec<PathBuf> {
             // For files, only include those with extensions that could be parsed
             if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
                 if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
-                    if !exts_set.is_empty() {
-                        return exts_set.contains(ext);
-                    } else {
-                        return detect_language_from_extension(ext).is_ok();
+                    let language = detect_language_from_extension(ext);
+                    if language.is_ok() {
+                        if !languages_set.is_empty() {
+                            return languages_set.contains(&language.unwrap());
+                        } else {
+                            return true;
+                        }
                     }
+                    return false;
                 }
                 return false;
             }
@@ -105,8 +112,8 @@ fn capture_files(directory: &Path, extensions: &[String]) -> Vec<PathBuf> {
     files
 }
 
-fn analyze_files(directory: &Path, threads: usize, extensions: Vec<String>) {
-    let files = capture_files(directory, &extensions);
+fn analyze_files(directory: &Path, threads: usize, languages: &str) {
+    let files = capture_files(directory, languages);
 
     if files.is_empty() {
         info!("No files found to analyze");
