@@ -2,9 +2,10 @@ use clap::Parser;
 use ignore::WalkBuilder;
 use parser_core::parser::{
     GenericParser, LanguageParser, ParseResult, SupportedLanguage, detect_language_from_extension,
+    supported_language_from_str,
 };
 use parser_core::rules::{MatchWithNodes, RuleManager};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::thread;
@@ -28,6 +29,9 @@ enum Commands {
 
         #[clap(long, default_value_t = *DEFAULT_THREADS)]
         threads: usize,
+
+        #[clap(long, default_value = "")]
+        languages: String,
     },
 }
 
@@ -39,25 +43,53 @@ fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
 
     match cli.command {
-        Commands::Analyze { directory, threads } => {
-            analyze_files(&directory, threads);
+        Commands::Analyze {
+            directory,
+            threads,
+            languages,
+        } => {
+            info!("Analyzing files in {:?}", directory);
+            info!("Threads: {:?}", threads);
+
+            analyze_files(&directory, threads, &languages);
         }
     }
 
     Ok(())
 }
 
-fn capture_files(directory: &Path) -> Vec<PathBuf> {
+fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
     let mut files = Vec::new();
+    // Split comma-separated languages and filter out empty strings
+    let languages_set: HashSet<SupportedLanguage> = languages
+        .split(',')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| supported_language_from_str(s).unwrap())
+        .collect();
+
+    if !languages.is_empty() {
+        info!("Languages: {:?}", languages_set);
+    } else {
+        info!("No languages provided, will analyze all files");
+    }
 
     let walker = WalkBuilder::new(directory)
         .require_git(false)
         // Maximum exclusions - skip everything we don't need
-        .filter_entry(|entry| {
+        .filter_entry(move |entry| {
             // For files, only include those with extensions that could be parsed
             if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
                 if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
-                    return detect_language_from_extension(ext).is_ok();
+                    let language = detect_language_from_extension(ext);
+                    if let Ok(language) = language {
+                        if !languages_set.is_empty() {
+                            return languages_set.contains(&language);
+                        } else {
+                            return true;
+                        }
+                    }
+                    return false;
                 }
                 return false;
             }
@@ -68,10 +100,7 @@ fn capture_files(directory: &Path) -> Vec<PathBuf> {
     for result in walker {
         match result {
             Ok(entry) => {
-                if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
-                    && let Some(ext) = entry.path().extension().and_then(|e| e.to_str())
-                    && detect_language_from_extension(ext).is_ok()
-                {
+                if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
                     files.push(entry.path().to_path_buf());
                 }
             }
@@ -84,8 +113,8 @@ fn capture_files(directory: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn analyze_files(directory: &Path, threads: usize) {
-    let files = capture_files(directory);
+fn analyze_files(directory: &Path, threads: usize, languages: &str) {
+    let files = capture_files(directory, languages);
 
     if files.is_empty() {
         info!("No files found to analyze");
@@ -122,6 +151,7 @@ fn analyze_files(directory: &Path, threads: usize) {
 
 fn analyze_file_chunk(files: Vec<PathBuf>) {
     let mut parsers: HashMap<SupportedLanguage, GenericParser> = HashMap::new();
+    let analyzers = Analyzers::new();
 
     for file in files {
         let file_path = file.to_str().unwrap();
@@ -139,7 +169,7 @@ fn analyze_file_chunk(files: Vec<PathBuf>) {
         let matches = rule_manager
             .execute_rules(&parse_result.ast, Some(file_path))
             .unwrap();
-        analyze_file(matches, &parse_result, language);
+        analyze_file(matches, &parse_result, language, &analyzers);
     }
 }
 
@@ -147,11 +177,11 @@ fn analyze_file(
     matches: Vec<MatchWithNodes>,
     parse_result: &ParseResult,
     supported_language: SupportedLanguage,
+    analyzers: &Analyzers,
 ) {
     match supported_language {
         SupportedLanguage::Ruby => {
-            let analyzer = parser_core::ruby::analyzer::RubyAnalyzer::new();
-            match analyzer.analyze(&matches, parse_result) {
+            match analyzers.ruby.analyze(&matches, parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -161,8 +191,7 @@ fn analyze_file(
             }
         }
         SupportedLanguage::Python => {
-            let analyzer = parser_core::python::analyzer::PythonAnalyzer::new();
-            match analyzer.analyze(&matches, parse_result) {
+            match analyzers.python.analyze(&matches, parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -172,8 +201,7 @@ fn analyze_file(
             }
         }
         SupportedLanguage::Java => {
-            let analyzer = parser_core::java::analyzer::JavaAnalyzer::new();
-            match analyzer.analyze(parse_result) {
+            match analyzers.java.analyze(parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -183,8 +211,7 @@ fn analyze_file(
             }
         }
         SupportedLanguage::Kotlin => {
-            let analyzer = parser_core::kotlin::analyzer::KotlinAnalyzer::new();
-            match analyzer.analyze(parse_result) {
+            match analyzers.kotlin.analyze(parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -194,8 +221,7 @@ fn analyze_file(
             }
         }
         SupportedLanguage::CSharp => {
-            let analyzer = parser_core::csharp::analyzer::CSharpAnalyzer::new();
-            match analyzer.analyze(parse_result) {
+            match analyzers.csharp.analyze(parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -205,8 +231,7 @@ fn analyze_file(
             }
         }
         SupportedLanguage::Rust => {
-            let analyzer = parser_core::rust::analyzer::RustAnalyzer::new();
-            match analyzer.analyze(&matches, parse_result) {
+            match analyzers.rust.analyze(&matches, parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -216,8 +241,7 @@ fn analyze_file(
             }
         }
         SupportedLanguage::TypeScript => {
-            let analyzer = parser_core::typescript::analyzer::TypeScriptAnalyzer::new();
-            match analyzer.analyze(parse_result) {
+            match analyzers.typescript.analyze(parse_result) {
                 Ok(_analysis_result) => {
                     // println!("Analysis result: {:?}", analysis_result);
                 }
@@ -225,6 +249,36 @@ fn analyze_file(
                     error!("Error analyzing file: {:?}", e);
                 }
             }
+        }
+    }
+}
+
+pub struct Analyzers {
+    pub ruby: parser_core::ruby::analyzer::RubyAnalyzer,
+    pub python: parser_core::python::analyzer::PythonAnalyzer,
+    pub java: parser_core::java::analyzer::JavaAnalyzer,
+    pub kotlin: parser_core::kotlin::analyzer::KotlinAnalyzer,
+    pub csharp: parser_core::csharp::analyzer::CSharpAnalyzer,
+    pub rust: parser_core::rust::analyzer::RustAnalyzer,
+    pub typescript: parser_core::typescript::analyzer::TypeScriptAnalyzer,
+}
+
+impl Default for Analyzers {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Analyzers {
+    pub fn new() -> Self {
+        Self {
+            ruby: parser_core::ruby::analyzer::RubyAnalyzer::new(),
+            python: parser_core::python::analyzer::PythonAnalyzer::new(),
+            java: parser_core::java::analyzer::JavaAnalyzer::new(),
+            kotlin: parser_core::kotlin::analyzer::KotlinAnalyzer::new(),
+            csharp: parser_core::csharp::analyzer::CSharpAnalyzer::new(),
+            rust: parser_core::rust::analyzer::RustAnalyzer::new(),
+            typescript: parser_core::typescript::analyzer::TypeScriptAnalyzer::new(),
         }
     }
 }
