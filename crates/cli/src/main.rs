@@ -1,7 +1,8 @@
 use clap::Parser;
 use ignore::WalkBuilder;
 use parser_core::parser::{
-    GenericParser, LanguageParser, ParseResult, SupportedLanguage, detect_language_from_extension, supported_language_from_str
+    GenericParser, LanguageParser, ParseResult, SupportedLanguage, detect_language_from_extension,
+    supported_language_from_str,
 };
 use parser_core::rules::{MatchWithNodes, RuleManager};
 use std::collections::{HashMap, HashSet};
@@ -81,9 +82,9 @@ fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
             if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
                 if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
                     let language = detect_language_from_extension(ext);
-                    if language.is_ok() {
+                    if let Ok(language) = language {
                         if !languages_set.is_empty() {
-                            return languages_set.contains(&language.unwrap());
+                            return languages_set.contains(&language);
                         } else {
                             return true;
                         }
