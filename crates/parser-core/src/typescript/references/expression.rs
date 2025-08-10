@@ -181,7 +181,10 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     /// Extract parameter names from a parameters node
-    fn extract_parameters_from_node(params_node: &Node<StrDoc<SupportLang>>, parameters: &mut Vec<String>) {
+    fn extract_parameters_from_node(
+        params_node: &Node<StrDoc<SupportLang>>,
+        parameters: &mut Vec<String>,
+    ) {
         for child in params_node.children() {
             match child.kind().as_ref() {
                 "identifier" => {
@@ -189,10 +192,10 @@ impl ExpressionSymbolUtils {
                 }
                 "required_parameter" | "optional_parameter" => {
                     // For TypeScript parameters with types
-                    if let Some(pattern) = child.field("pattern") {
-                        if pattern.kind() == "identifier" {
-                            parameters.push(pattern.text().to_string());
-                        }
+                    if let Some(pattern) = child.field("pattern")
+                        && pattern.kind() == "identifier"
+                    {
+                        parameters.push(pattern.text().to_string());
                     }
                 }
                 "formal_parameters" => {

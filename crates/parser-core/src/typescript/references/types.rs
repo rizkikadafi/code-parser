@@ -1,4 +1,3 @@
-use crate::imports::ImportIdentifier;
 use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
 use crate::typescript::types::HasRange;
 use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo};
