@@ -13,7 +13,7 @@ impl KotlinAnalyzer {
     pub fn analyze(&self, parser_result: &ParseResult) -> Result<KotlinAnalyzerResult> {
         let (definitions, imports) = extract_ast_information(&parser_result.ast);
 
-        Ok(KotlinAnalyzerResult::new(definitions, imports))
+        Ok(KotlinAnalyzerResult::new(definitions, imports, vec![]))
     }
 }
 
