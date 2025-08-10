@@ -81,17 +81,138 @@ impl ExpressionSymbolUtils {
             for child in args_node.children() {
                 // Skip punctuation like commas and parentheses
                 if !matches!(child.kind().as_ref(), "," | "(" | ")") {
+                    let (symbol_type, metadata) = Self::analyze_argument_node(&child);
                     args.push(TypeScriptAnnotatedSymbol::new(
                         child.text().to_string(),
                         node_to_range(&child),
-                        TypeScriptSymbolType::Identifier,
+                        symbol_type,
                         None,
-                        None,
+                        metadata,
                     ));
                 }
             }
         }
         args
+    }
+
+    #[inline]
+    /// Analyze an argument node to determine if it's a callback function and extract metadata
+    pub fn analyze_argument_node(
+        node: &Node<StrDoc<SupportLang>>,
+    ) -> (TypeScriptSymbolType, Option<TypeScriptReferenceMetadata>) {
+        match node.kind().as_ref() {
+            "arrow_function" => {
+                let (parameters, is_async, body) = Self::extract_function_details(node);
+                (
+                    TypeScriptSymbolType::ArrowFunctionCallback,
+                    Some(TypeScriptReferenceMetadata::Callback {
+                        parameters,
+                        is_async,
+                        body,
+                    }),
+                )
+            }
+            "function_expression" => {
+                let (parameters, is_async, body) = Self::extract_function_details(node);
+                let symbol_type = if Self::has_function_name(node) {
+                    TypeScriptSymbolType::FunctionExpressionCallback
+                } else {
+                    TypeScriptSymbolType::AnonymousFunctionCallback
+                };
+                (
+                    symbol_type,
+                    Some(TypeScriptReferenceMetadata::Callback {
+                        parameters,
+                        is_async,
+                        body,
+                    }),
+                )
+            }
+            "function" => {
+                let (parameters, is_async, body) = Self::extract_function_details(node);
+                (
+                    TypeScriptSymbolType::AnonymousFunctionCallback,
+                    Some(TypeScriptReferenceMetadata::Callback {
+                        parameters,
+                        is_async,
+                        body,
+                    }),
+                )
+            }
+            _ => {
+                // Regular argument (identifier, literal, etc.)
+                (TypeScriptSymbolType::Identifier, None)
+            }
+        }
+    }
+
+    #[inline]
+    /// Extract function details (parameters, async status, body) from a function node
+    fn extract_function_details(
+        node: &Node<StrDoc<SupportLang>>,
+    ) -> (Vec<String>, bool, Option<String>) {
+        let mut parameters = Vec::new();
+        let mut is_async = false;
+        let mut body = None;
+
+        // Check if function is async
+        if let Some(parent) = node.parent() {
+            // Check if parent contains async keyword
+            for sibling in parent.children() {
+                if sibling.kind() == "async" {
+                    is_async = true;
+                    break;
+                }
+            }
+        }
+
+        // Extract parameters
+        if let Some(params_node) = node.field("parameters").or_else(|| node.field("parameter")) {
+            Self::extract_parameters_from_node(&params_node, &mut parameters);
+        }
+
+        // Extract function body
+        if let Some(body_node) = node.field("body") {
+            body = Some(body_node.text().to_string());
+        }
+
+        (parameters, is_async, body)
+    }
+
+    #[inline]
+    /// Extract parameter names from a parameters node
+    fn extract_parameters_from_node(params_node: &Node<StrDoc<SupportLang>>, parameters: &mut Vec<String>) {
+        for child in params_node.children() {
+            match child.kind().as_ref() {
+                "identifier" => {
+                    parameters.push(child.text().to_string());
+                }
+                "required_parameter" | "optional_parameter" => {
+                    // For TypeScript parameters with types
+                    if let Some(pattern) = child.field("pattern") {
+                        if pattern.kind() == "identifier" {
+                            parameters.push(pattern.text().to_string());
+                        }
+                    }
+                }
+                "formal_parameters" => {
+                    // Nested formal parameters (for cases like (a, b) => ...)
+                    Self::extract_parameters_from_node(&child, parameters);
+                }
+                _ => {
+                    // Handle other parameter patterns like destructuring
+                    if !matches!(child.kind().as_ref(), "," | "(" | ")") {
+                        parameters.push(child.text().to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    #[inline]
+    /// Check if a function expression has a name
+    fn has_function_name(node: &Node<StrDoc<SupportLang>>) -> bool {
+        node.field("name").is_some()
     }
 
     #[inline]

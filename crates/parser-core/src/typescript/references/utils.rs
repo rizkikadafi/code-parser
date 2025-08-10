@@ -168,4 +168,45 @@ mod tests {
         let folded_expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         print_expressions(&folded_expressions);
     }
+
+    #[test]
+    fn test_complex_expressions_with_folding_and_references() {
+        let code = r#"
+        // Arrow function callbacks
+        setTimeout(() => console.log('done'), 1000);
+        promise.then(result => result.data);
+        numbers.map(num => num * 2);
+        
+        // Function expression callbacks
+        array.forEach(function(item) {
+            console.log(item);
+        });
+        
+        // Named function expression callbacks
+        button.addEventListener('click', function onClick(event) {
+            event.preventDefault();
+        });
+        
+        // Async arrow function callbacks
+        asyncOperation(async (data) => {
+            await processData(data);
+        });
+        
+        // Promise constructor with callback
+        new Promise(resolve => setTimeout(resolve, 100));
+        new Promise((resolve, reject) => {
+            if (Math.random() > 0.5) {
+                resolve('success');
+            } else {
+                reject('error');
+            }
+        });
+        
+        // Mixed arguments (callbacks and regular)
+        higherOrder('regularArg', (x) => x + 1, 42);
+        "#;
+        let expressions = get_expressions(code);
+        let folded_expressions = fold_expressions::<TypeScriptExpression>(&expressions);
+        print_expressions(&folded_expressions);
+    }
 }

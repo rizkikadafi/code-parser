@@ -46,6 +46,12 @@ pub enum TypeScriptSymbolType {
     Import,
     /// Reference: `MyClass`
     Reference,
+    /// Arrow function callback: `(param) => {...}`
+    ArrowFunctionCallback,
+    /// Function expression callback: `function(param) {...}`
+    FunctionExpressionCallback,
+    /// Anonymous function callback: function without name
+    AnonymousFunctionCallback,
     /// Unknown: `Unknown`
     Unknown,
 }
@@ -98,6 +104,15 @@ pub enum TypeScriptReferenceMetadata {
 
         // Alias for the assignment target
         aliased_from: Option<String>,
+    },
+    /// Callback function metadata
+    Callback {
+        /// Parameter names in the callback function
+        parameters: Vec<String>,
+        /// Whether this callback is async
+        is_async: bool,
+        /// The function body text (if available)
+        body: Option<String>,
     },
     /// No additional metadata
     None,
