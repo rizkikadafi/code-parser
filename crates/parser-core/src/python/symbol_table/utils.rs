@@ -133,7 +133,8 @@ pub fn get_containing_class_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Op
     None
 }
 
-pub fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<SymbolChain> {
+// TODO: Update to return ParsedExpression type
+pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<SymbolChain> {
     let mut symbol_chain = Vec::new();
     
     fn parse_recursive<'a>(
@@ -219,4 +220,18 @@ pub fn is_lambda_method<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> bool {
     }
 
     false
+}
+
+pub fn is_named_lambda(node: &Node<StrDoc<SupportLang>>) -> bool {
+    match node.kind() {
+        Borrowed("parenthesized_expression") => {
+            if let Some(child) = node.child(0) {
+                is_named_lambda(&child)
+            } else {
+                false
+            }
+        },
+        Borrowed("lambda") => true,
+        _ => false
+    }
 }

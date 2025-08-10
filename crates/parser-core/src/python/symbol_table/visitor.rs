@@ -3,7 +3,8 @@ use std::collections::HashMap;
 
 use crate::python::types::{
     SymbolChain, Symbol, Binding, BindingType, MethodType, PythonDefinitionInfo,
-    PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, SymbolTable, SymbolChainElement, Connector
+    PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, SymbolTable, SymbolChainElement, Connector,
+    ParsedExpression
 };
 use crate::python::symbol_table::utils::*;
 use crate::utils::{Range, node_to_range};
@@ -126,7 +127,6 @@ fn process_class_definition<'a>(
     }
 
     // Process the class scope
-    // TODO (P1): Some child assignments need to be propagated up to the parent table (e.g. class MyClass: attr = 0 -> MyClass.attr in parent scope)
     process_children(&node, &mut child_symbol_table, defs_table, imports_table);
 
     // Add the processed child table to the parent's children
@@ -536,11 +536,11 @@ fn process_try_statement<'a>(
                 let as_pattern_nodes = child.children().filter(|n| n.kind() == "as_pattern");
                 for as_pattern_node in as_pattern_nodes { // Should never be more than one as pattern
                     if let Some(alias) = as_pattern_node.field("alias") {
-                        if let Some(alias) = parse_symbol_chain(&alias) {
+                        if let Some(alias) = parse_expression(&alias) {
                             match child.kind() {
                                 Borrowed("except_clause") => {
                                     if let Some(value_node) = as_pattern_node.child(0) && value_node.kind() != "as_pattern_target" {
-                                        let value = if let Some(mut value_chain) = parse_symbol_chain(&value_node) {
+                                        let value = if let Some(mut value_chain) = parse_expression(&value_node) {
                                             value_chain.symbols.push(SymbolChainElement::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
                                             Some(PythonTargetResolution::PartialResolution(value_chain))
                                         } else {
@@ -665,28 +665,48 @@ fn process_assignment<'a>(
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
+    // TODO (P1): Some child assignments need to be propagated up to the parent table (e.g. class MyClass: attr = 0 -> MyClass.attr in parent scope)
+
     // Process the RHS of the assignment
-    let mut values: Vec<Option<SymbolChain>> = Vec::new();
+    let mut values: Vec<ParsedExpression> = Vec::new();
     if let Some(right_node) = node.field("right") {
         match right_node.kind() {
             Borrowed("assignment") => { // x = y = z = 10
                 // We treat the target of the nested assignment as the value of this assignment
                 if let Some(right_node_target) = right_node.field("left") {
-                    values.extend(process_assignment_targets(&right_node_target, symbol_table));
+                    let symbol_chains = process_assignment_targets(&right_node_target, symbol_table);
+                    for symbol_chain in symbol_chains {
+                        if let Some(symbol_chain) = symbol_chain {
+                            values.push(ParsedExpression::SymbolChain(symbol_chain));
+                        } else {
+                            values.push(ParsedExpression::DeadEnd());
+                        }
+                    }
                 }
             }
-            // TODO (P1): Handle walrus operator (x = (y := ...))
             Borrowed("expression_list") => { // ... = 10, 20
                 for child in right_node.children() {
-                    let symbol_chain= parse_symbol_chain(&child);
+                    let symbol_chain= if let Some(parse_result) = parse_expression(&child) {
+                        ParsedExpression::SymbolChain(parse_result)
+                    } else {
+                        ParsedExpression::DeadEnd()
+                    };
                     values.push(symbol_chain);
                 }
             }
             // TODO: Handle data structures like lists and tuples
             // TODO (P1): Handle conditional expressions (you need to make process_assignment_values recursive)
             _ => {
-                let symbol_chain = parse_symbol_chain(&right_node);
-                values.push(symbol_chain);
+                if is_named_lambda(&right_node) {
+                    values.push(ParsedExpression::Lambda());
+                } else {
+                    let symbol_chain = if let Some(parse_result) = parse_expression(&right_node) {
+                        ParsedExpression::SymbolChain(parse_result)
+                    } else {
+                        ParsedExpression::DeadEnd()
+                    };
+                    values.push(symbol_chain);
+                }
             }
         }
         process_node(&right_node, symbol_table, defs_table, imports_table);
@@ -706,10 +726,29 @@ fn process_assignment<'a>(
         } else {
             for (target, value) in targets.into_iter().zip(values) {
                 if let Some(target) = target {
-                    let binding = if let Some(value) = value {
-                        Binding::new(Some(PythonTargetResolution::PartialResolution(value)), node_to_range(node), BindingType::Assignment)
-                    } else {
-                        Binding::dead_end(node_to_range(&node))
+                    let binding = match value {
+                        ParsedExpression::SymbolChain(symbol_chain) => {
+                            Binding::new(
+                                Some(PythonTargetResolution::PartialResolution(symbol_chain)), 
+                                node_to_range(node),
+                                BindingType::Assignment
+                            )
+                        }
+                        ParsedExpression::Lambda() => {
+                            let name_range = node_to_range(&left_node);
+                            if let Some(definition_info) = defs_table.get(&name_range) {
+                                Binding::new(
+                                    Some(PythonTargetResolution::Definition(definition_info.clone())),
+                                    node_to_range(node),
+                                    BindingType::Assignment
+                                )
+                            } else {
+                                Binding::dead_end(node_to_range(node))
+                            }
+                        }
+                        ParsedExpression::DeadEnd() => {
+                            Binding::dead_end(node_to_range(node))
+                        }
                     };
                     symbol_table.add_binding(target, binding);
                 }
@@ -750,7 +789,7 @@ fn process_assignment_targets<'a>(
             }
             // Identifiers, attributes, indexes, etc.
             _ => {
-                let symbol_chain = parse_symbol_chain(node);
+                let symbol_chain = parse_expression(node);
                 
                 if should_append {
                     symbol_chains.push(symbol_chain);
@@ -783,7 +822,7 @@ fn process_augmented_assignment<'a>(
     // though, we are ignoring dunder methods.
    
     if let Some(left_node) = node.field("left") {
-        if let Some(left) = parse_symbol_chain(&left_node) {
+        if let Some(left) = parse_expression(&left_node) {
             let binding = Binding::dead_end(node_to_range(&node));
             symbol_table.add_binding(left, binding);
         }
@@ -802,12 +841,12 @@ fn process_type_alias_statement<'a>(
     if let Some(left_node) = node.child(0) {
         if let Some(child_node) = left_node.child(0) {
             let identifier = match child_node.kind() {
-                Borrowed("identifier") => parse_symbol_chain(&child_node),
+                Borrowed("identifier") => parse_expression(&child_node),
                 Borrowed("generic_type") => {
                     child_node
                         .child(0)
                         .filter(|n| n.kind() == "identifier")
-                        .and_then(|n| parse_symbol_chain(&n))
+                        .and_then(|n| parse_expression(&n))
                 }
                 _ => None,
             };
@@ -830,10 +869,10 @@ fn process_named_expression<'a>(
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     if let Some(name_node) = node.field("name") {
-        if let Some(name) = parse_symbol_chain(&name_node) {
+        if let Some(name) = parse_expression(&name_node) {
             let location = node_to_range(&node);
             
-            let binding = match node.field("value").and_then(|n| parse_symbol_chain(&n)) {
+            let binding = match node.field("value").and_then(|n| parse_expression(&n)) {
                 Some(value) => Binding::new(
                     Some(PythonTargetResolution::PartialResolution(value)),
                     location,
@@ -868,7 +907,7 @@ fn process_with_item<'a>(
             } else if let Some(target) = targets.first() {
                 if let Some(target) = target {
                     if let Some(value_node) = as_pattern_node.child(0) && value_node.kind() != "as_pattern_target" {
-                        let binding = if let Some(value) = parse_symbol_chain(&value_node) {
+                        let binding = if let Some(value) = parse_expression(&value_node) {
                             Binding::new(Some(PythonTargetResolution::PartialResolution(value)), node_to_range(&as_pattern_node), BindingType::Assignment)
                         } else { // Value couldn't be parsed, target is a dead-end
                             Binding::dead_end(node_to_range(&as_pattern_node))
@@ -903,7 +942,7 @@ fn process_deletion<'a>(
                     process_recursive(&child, targets);
                 }
             }
-            _ => if let Some(target) = parse_symbol_chain(&node) {
+            _ => if let Some(target) = parse_expression(&node) {
                 targets.push(target);
             }
         }
