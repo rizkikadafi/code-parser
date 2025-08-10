@@ -145,11 +145,11 @@ pub fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Sy
         // this in the future.
 
         match node.kind() {
-            Borrowed("identifier") => {
+            Borrowed("identifier") => { // x
                 symbol_chain.push(SymbolChainElement::Symbol(Symbol::unresolved(node.text().to_string())));
                 Ok(())
             }
-            Borrowed("attribute") => {
+            Borrowed("attribute") => { // x.y
                 if let Some(object) = node.field("object") {
                     parse_recursive(&object, symbol_chain)?;
                     if let Some(attribute) = node.field("attribute") {
@@ -159,27 +159,33 @@ pub fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Sy
                 }
                 Ok(())
             }
-            Borrowed("call") => {
+            Borrowed("call") => { // x()
                 if let Some(function) = node.field("function") {
-                    let _ = parse_recursive(&function, symbol_chain)?;
+                    parse_recursive(&function, symbol_chain)?;
                     symbol_chain.push(SymbolChainElement::Connector(Connector::Call));
                 }
                 Ok(())
             }
-            Borrowed("subscript") => {
+            Borrowed("subscript") => { // x[y]
                 if let Some(value) = node.field("value") {
                     parse_recursive(&value, symbol_chain)?;
                     symbol_chain.push(SymbolChainElement::Connector(Connector::Index));
                 }
                 Ok(())
             }
-            Borrowed("parenthesized_expression") => {
+            Borrowed("parenthesized_expression") => { // (x).y
                 for (index, child) in node.children().enumerate() {
                     if index >= 1 {
                         return Err(())
                     }
 
-                    parse_recursive(&child, symbol_chain);
+                    parse_recursive(&child, symbol_chain)?;
+                }
+                Ok(())
+            }
+            Borrowed("named_expression") => { // (x := foo()).y
+                if let Some(target) = node.field("name") {
+                    parse_recursive(&target, symbol_chain)?;
                 }
                 Ok(())
             }
@@ -192,7 +198,6 @@ pub fn parse_symbol_chain<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Sy
         Err(()) => None
     }
 }
-// TODO (P1): Check if parse_recursive returns an Err (and just audit this whole function)
 
 pub fn is_lambda_method<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> bool {
     // TODO (P1): This handles the `x = lambda` case, which is the most common. It does *not* handle 
