@@ -20,7 +20,7 @@ impl PythonAnalyzer {
         let definitions = find_definitions(matches, &node_fqn_map);
         let imports = find_imports(matches, &node_fqn_map);
 
-        Ok(PythonAnalysisResult::new(definitions, imports))
+        Ok(PythonAnalysisResult::new(definitions, imports, vec![]))
     }
 }
 
