@@ -14,7 +14,7 @@ use smallvec::{SmallVec, smallvec};
 use std::sync::Arc;
 
 /// Use SmallVec for scope stack since Ruby nesting is typically shallow (usually < 8 levels)
-type ScopeStack = SmallVec<[RubyFqnPart; 8]>;
+use crate::ruby::types::ScopeStack;
 
 /// Efficiently create a mutable copy of the scope stack
 /// Avoids allocation if the scope is empty
@@ -49,9 +49,11 @@ fn store_fqn_mapping<'a>(
 ) {
     let node_range = node_to_range(&definition_node);
 
-    // Create a definition if this FQN part represents a definition
-    if let Some(last_part) = fqn_parts.last() {
-        let fqn = RubyFqn::new(fqn_parts.clone());
+    // Share a single Arc for FQN parts between map and definition
+    let parts_arc = Arc::new(fqn_parts);
+
+    if let Some(last_part) = parts_arc.last() {
+        let fqn = RubyFqn::from_parts_arc(Arc::clone(&parts_arc));
         if let Some(definition) = create_definition_from_fqn(
             last_part.node_type,
             last_part.node_name.clone(),
@@ -62,7 +64,7 @@ fn store_fqn_mapping<'a>(
         }
     }
 
-    node_fqn_map.insert(node_range, (name_node, Arc::new(fqn_parts)));
+    node_fqn_map.insert(node_range, (name_node, parts_arc));
 }
 
 /// Store an FQN mapping and add to symbol table
@@ -76,23 +78,24 @@ fn store_fqn_mapping_and_symbol<'a>(
 ) {
     let node_range = node_to_range(&definition_node);
 
-    // Create a definition if this FQN part represents a definition
-    if let Some(last_part) = fqn_parts.last() {
-        let fqn = RubyFqn::new(fqn_parts.clone());
+    // Share a single Arc for FQN parts between map and definition
+    let parts_arc = Arc::new(fqn_parts);
+    if let Some(last_part) = parts_arc.last() {
+        let fqn = RubyFqn::from_parts_arc(Arc::clone(&parts_arc));
         if let Some(definition) = create_definition_from_fqn(
             last_part.node_type,
             last_part.node_name.clone(),
-            fqn.clone(),
+            fqn,
             node_range,
         ) {
             definitions_map.insert(node_range, definition.clone());
-            
+
             // Add to symbol table
             symbol_table.insert_definition(definition);
         }
     }
 
-    node_fqn_map.insert(node_range, (name_node, Arc::new(fqn_parts)));
+    node_fqn_map.insert(node_range, (name_node, parts_arc));
 }
 
 /// Collect method parameters and add them to symbol table
@@ -218,7 +221,8 @@ pub struct RubyCallsiteCapture<'a> {
     pub scope_snapshot: SmallVec<[RubyFqnPart; 8]>,
 }
 
-pub type RubyReferenceInfo = ReferenceInfo<RubyTargetResolution, RubyReferenceType>;
+// Use the canonical alias from references.rs; do not redefine here to avoid duplication
+pub use crate::ruby::references::RubyReferenceInfo;
 
 /// Optimized FQN computation that only captures CALL nodes, not IDENTIFIER nodes
 fn compute_fqns_and_index_optimized<'a>(
@@ -251,14 +255,16 @@ fn compute_fqns_and_index_optimized<'a>(
             continue;
         }
 
-        // Index all nodes by range for efficient lookup
-        index_node(node.clone(), node_index_map);
+        // Index only nodes we may query later for class context lookups
+        let node_kind = node.kind();
+        let node_kind_str = node_kind.as_ref();
+        if node_kind_str == node_types::CLASS {
+            index_node(node.clone(), node_index_map);
+        }
 
         // Optimized callsite capture - avoid unnecessary clones
         if let Some(calls) = captured_calls.as_deref_mut() {
-            let node_kind = node.kind();
-            let node_kind_str = node_kind.as_ref();
-            
+            // node_kind_str already computed above
             if node_kind_str == node_types::CALL {
                 if let Some(method_node) = node.field("method") {
                     calls.push(RubyCallsiteCapture {
@@ -919,56 +925,8 @@ fn process_call_node_with_symbols<'a>(
 }
 
 /// Check if an identifier could be a bare method call (more restrictive)
-fn is_potential_bare_call(node: &Node<StrDoc<SupportLang>>) -> bool {
-    if node.kind().as_ref() != node_types::IDENTIFIER {
-        return false;
-    }
-    
-    // Only consider identifiers that are directly in method bodies or at top level
-    if let Some(parent) = node.parent() {
-        let parent_kind = parent.kind();
-        let pk = parent_kind.as_ref();
-        
-        // Skip identifiers that are clearly not method calls
-        match pk {
-            node_types::METHOD | node_types::ASSIGNMENT | node_types::CONSTANT => return false,
-            node_types::CALL => {
-                // Skip if this identifier is the method name in a call
-                if let Some(method_field) = parent.field("method") {
-                    if method_field.range() == node.range() {
-                        return false;
-                    }
-                }
-                // Skip if this identifier is the receiver in a call
-                if let Some(receiver_field) = parent.field(node_types::RECEIVER) {
-                    if receiver_field.range() == node.range() {
-                        return false;
-                    }
-                }
-            }
-            // Skip arguments and collections
-            node_types::ARGUMENT_LIST | node_types::ARGUMENTS => return false,
-            node_types::HASH | node_types::ARRAY | node_types::PAIR => return false,
-            _ => {}
-        }
-    }
-    
-    // Only consider identifiers that are in statement position
-    let mut current = node.parent();
-    while let Some(ancestor) = current {
-        match ancestor.kind().as_ref() {
-            // We're inside a method body - this could be a bare call
-            node_types::METHOD | node_types::SINGLETON_METHOD => return true,
-            // We're at top level - this could be a bare call
-            node_types::PROGRAM => return true,
-            // We're in a complex expression - probably not a bare call (use generic strings)
-            "binary" | "unary" => return false,
-            _ => current = ancestor.parent(),
-        }
-    }
-    
-    false
-}
+// Use the canonical bare-call helper from references.rs
+use crate::ruby::references::is_potential_bare_call;
 
 /// Check if this is a standalone Proc.new call
 fn is_standalone_proc_new(node: &Node<StrDoc<SupportLang>>) -> bool {
@@ -1212,14 +1170,6 @@ pub fn build_fqn_indices_and_callsites<'a>(
 
 /// Utility function to find FQN for a node by looking up its name node in the FQN map
 /// This combines the lookup logic that was previously split across multiple functions
-pub fn find_fqn_for_node<'a>(range: Range, node_fqn_map: &RubyNodeFqnMap<'a>) -> Option<RubyFqn> {
-    node_fqn_map
-        .get(&range)
-        .map(|(_name_node, fqn_parts_arc)| RubyFqn {
-            parts: Arc::clone(fqn_parts_arc),
-        })
-}
-
 pub fn find_ruby_fqn_for_node<'a>(
     range: Range,
     ruby_node_fqn_map: &RubyNodeFqnMap<'a>,

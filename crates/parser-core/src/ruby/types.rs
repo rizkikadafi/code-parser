@@ -215,6 +215,10 @@ impl RubyFqn {
         }
     }
 
+    pub fn from_parts_arc(parts: Arc<SmallVec<[RubyFqnPart; 8]>>) -> Self {
+        Self { parts }
+    }
+
     pub fn len(&self) -> usize {
         self.parts.len()
     }
@@ -223,6 +227,9 @@ impl RubyFqn {
         self.parts.is_empty()
     }
 }
+
+/// Shared scope stack type used while traversing Ruby AST for FQNs/references
+pub type ScopeStack = SmallVec<[RubyFqnPart; 8]>;
 
 /// Maps node ranges to their corresponding AST nodes and FQN parts
 pub type RubyNodeFqnMap<'a> = FxHashMap<

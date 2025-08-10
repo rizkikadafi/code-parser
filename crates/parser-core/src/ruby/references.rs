@@ -44,7 +44,7 @@ pub type RubyTargetResolution =
 
 pub type RubyReferenceInfo = ReferenceInfo<RubyTargetResolution, RubyReferenceType>;
 
-type ScopeStack = SmallVec<[RubyFqnPart; 8]>;
+use crate::ruby::types::ScopeStack;
 
 /// Resolve single-file Ruby references using precomputed FQN information
 ///
@@ -548,7 +548,7 @@ fn definition_is_within_scope_suffix(
     true
 }
 
-fn is_potential_bare_call(node: &Node<StrDoc<SupportLang>>) -> bool {
+pub(crate) fn is_potential_bare_call(node: &Node<StrDoc<SupportLang>>) -> bool {
     if node.kind().as_ref() != node_types::IDENTIFIER {
         return false;
     }
