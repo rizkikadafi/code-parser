@@ -64,7 +64,8 @@ fn main() -> anyhow::Result<()> {
 fn capture_files(directory: &Path, extensions: &[String]) -> Vec<PathBuf> {
     let mut files = Vec::new();
     // Filter out empty strings and convert to set
-    let exts_set: HashSet<_> = extensions.iter()
+    let exts_set: HashSet<_> = extensions
+        .iter()
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
         .collect();
@@ -252,6 +253,12 @@ pub struct Analyzers {
     pub csharp: parser_core::csharp::analyzer::CSharpAnalyzer,
     pub rust: parser_core::rust::analyzer::RustAnalyzer,
     pub typescript: parser_core::typescript::analyzer::TypeScriptAnalyzer,
+}
+
+impl Default for Analyzers {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Analyzers {
