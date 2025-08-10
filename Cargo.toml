@@ -36,5 +36,6 @@ cbindgen = "0.29.0"
 num_cpus = "1.17.0"
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 opt-level = 3
+codegen-units = 1
