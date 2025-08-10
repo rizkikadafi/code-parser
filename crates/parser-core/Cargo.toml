@@ -21,6 +21,7 @@ rustc-hash = { workspace = true }
 smallvec = { workspace = true }
 rust-lapper = { workspace = true }
 mimalloc = { workspace = true }
+ruby-prism = "1.4.0"
 
 [dev-dependencies]
 criterion = { workspace = true }
