@@ -132,6 +132,7 @@ mod tests {
         let code: &'static str = r#"
           const {id: userId, name: userName} = this.service.getData(userId)
                     .then(data => this.transform(data, userName));
+          const {id: userId, name: userName} = this.service.getData(userId).transform();
         "#;
         let expressions = get_expressions(code);
         println!("Alias test - Original expressions:");
@@ -158,5 +159,13 @@ mod tests {
         } else {
             println!("✗ Alias information was not found in folded expressions");
         }
+    }
+
+    #[test]
+    fn test_complex_expressions_with_folding() {
+        let code = include_str!("../fixtures/typescript/references/complex.ts");
+        let expressions = get_expressions(code);
+        let folded_expressions = fold_expressions::<TypeScriptExpression>(&expressions);
+        print_expressions(&folded_expressions);
     }
 }

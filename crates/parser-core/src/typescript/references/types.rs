@@ -40,8 +40,6 @@ pub enum TypeScriptSymbolType {
     Argument,
     /// Assignment target: `variable` in `variable = value`
     AssignmentTarget,
-    /// Assignment source: `value` in `variable = value`
-    AssignmentSource,
     /// Definition: `class MyClass`
     Definition,
     /// Import: `import { MyClass } from 'my-module'`

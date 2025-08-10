@@ -822,4 +822,11 @@ mod tests {
         let expressions = get_expressions(code);
         print_expressions(&expressions);
     }
+
+    #[test]
+    fn test_complex_expressions() {
+        let code = include_str!("../fixtures/typescript/references/complex.ts");
+        let expressions = get_expressions(code);
+        print_expressions(&expressions);
+    }
 }
