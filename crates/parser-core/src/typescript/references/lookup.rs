@@ -56,4 +56,3 @@ impl<T: HasRange + Clone + Eq + Send + Sync> ByteRangeSpatialIndex<T> {
 
 // Your main spatial data structure
 // pub type SpatialIndex = HashMap<String, ByteRangeSpatialIndex>; // path -> spatial index
-

@@ -210,4 +210,3 @@ pub type TypeScriptTargetResolution =
 pub type TypeScriptReferenceTarget = ReferenceTarget<TypeScriptTargetResolution>;
 pub type TypeScriptReferenceInfo =
     ReferenceInfo<TypeScriptTargetResolution, TypeScriptReferenceType, TypeScriptReferenceMetadata>;
-
