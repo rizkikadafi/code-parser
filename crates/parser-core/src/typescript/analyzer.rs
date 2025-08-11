@@ -8,8 +8,12 @@ use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScri
 /// Type aliases for Typescript-specific analyzer and analysis result
 pub type TypeScriptAnalyzer =
     Analyzer<TypeScriptFqn, TypeScriptDefinitionType, TypeScriptImportType>;
-pub type TypeScriptAnalysisResult =
-    AnalysisResult<TypeScriptFqn, TypeScriptDefinitionType, TypeScriptImportType, TypeScriptReferenceInfo>;
+pub type TypeScriptAnalysisResult = AnalysisResult<
+    TypeScriptFqn,
+    TypeScriptDefinitionType,
+    TypeScriptImportType,
+    TypeScriptReferenceInfo,
+>;
 
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
