@@ -2,12 +2,12 @@ use std::borrow::Cow::Borrowed;
 use std::collections::HashMap;
 
 use crate::python::types::{
-    SymbolChain, Symbol, MethodType, PythonDefinitionInfo,
-    PythonImportedSymbolInfo, Identifier, Connector
+    Connector, Identifier, MethodType, PythonDefinitionInfo, PythonImportedSymbolInfo, Symbol,
+    SymbolChain,
 };
 use crate::utils::Range;
-use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::Node;
+use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 
 pub fn build_definition_lookup_table(
@@ -78,7 +78,7 @@ pub fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Metho
                                 "classmethod" => return Some(MethodType::Class),
                                 "property" => return Some(MethodType::Property),
                                 "staticmethod" => return Some(MethodType::Static),
-                                _ => continue
+                                _ => continue,
                             }
                         }
                     }
@@ -100,13 +100,13 @@ pub fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Metho
                                     "classmethod" => return Some(MethodType::Class),
                                     "staticmethod" => return Some(MethodType::Static),
                                     "property" => return Some(MethodType::Property),
-                                    _ => return None
+                                    _ => return None,
                                 }
                             } else {
-                                return None
+                                return None;
                             }
                         } else {
-                            return None
+                            return None;
                         }
                     }
                 }
@@ -114,13 +114,13 @@ pub fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Metho
 
             Some(MethodType::Instance)
         }
-        _ => None
+        _ => None,
     }
 }
 
 pub fn get_containing_class_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String> {
     let mut current = Some(node.clone());
-    
+
     while let Some(node) = current {
         if node.kind() == "class_definition" {
             if let Some(name_node) = node.field("name") {
@@ -136,21 +136,25 @@ pub fn get_containing_class_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Op
 // TODO: Update to return ParsedExpression type
 pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<SymbolChain> {
     let mut symbol_chain = Vec::new();
-    
+
     fn parse_recursive<'a>(
-        node: &Node<'a, StrDoc<SupportLang>>, 
-        symbol_chain: &mut Vec<Symbol>
+        node: &Node<'a, StrDoc<SupportLang>>,
+        symbol_chain: &mut Vec<Symbol>,
     ) -> Result<(), ()> {
         // We are ignoring nodes that can be represented as function calls. For example, binary
         // operations like x + y are really dunder method calls, i.e. x.__add__(y). We will handle
         // this in the future.
 
         match node.kind() {
-            Borrowed("identifier") => { // x
-                symbol_chain.push(Symbol::Identifier(Identifier::unresolved(node.text().to_string())));
+            Borrowed("identifier") => {
+                // x
+                symbol_chain.push(Symbol::Identifier(Identifier::unresolved(
+                    node.text().to_string(),
+                )));
                 Ok(())
             }
-            Borrowed("attribute") => { // x.y
+            Borrowed("attribute") => {
+                // x.y
                 if let Some(object) = node.field("object") {
                     parse_recursive(&object, symbol_chain)?;
                     if let Some(attribute) = node.field("attribute") {
@@ -160,48 +164,52 @@ pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symb
                 }
                 Ok(())
             }
-            Borrowed("call") => { // x()
+            Borrowed("call") => {
+                // x()
                 if let Some(function) = node.field("function") {
                     parse_recursive(&function, symbol_chain)?;
                     symbol_chain.push(Symbol::Connector(Connector::Call));
                 }
                 Ok(())
             }
-            Borrowed("subscript") => { // x[y]
+            Borrowed("subscript") => {
+                // x[y]
                 if let Some(value) = node.field("value") {
                     parse_recursive(&value, symbol_chain)?;
                     symbol_chain.push(Symbol::Connector(Connector::Index));
                 }
                 Ok(())
             }
-            Borrowed("parenthesized_expression") => { // (x).y
+            Borrowed("parenthesized_expression") => {
+                // (x).y
                 for (index, child) in node.children().enumerate() {
                     if index >= 1 {
-                        return Err(())
+                        return Err(());
                     }
 
                     parse_recursive(&child, symbol_chain)?;
                 }
                 Ok(())
             }
-            Borrowed("named_expression") => { // (x := foo()).y
+            Borrowed("named_expression") => {
+                // (x := foo()).y
                 if let Some(target) = node.field("name") {
                     parse_recursive(&target, symbol_chain)?;
                 }
                 Ok(())
             }
-            _ => Err(())
+            _ => Err(()),
         }
     }
-    
+
     match parse_recursive(node, &mut symbol_chain) {
         Ok(()) => Some(SymbolChain::new(symbol_chain)),
-        Err(()) => None
+        Err(()) => None,
     }
 }
 
 pub fn is_lambda_method<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> bool {
-    // TODO (P1): This handles the `x = lambda` case, which is the most common. It does *not* handle 
+    // TODO (P1): This handles the `x = lambda` case, which is the most common. It does *not* handle
     // the following cases:
     // - `x = (lambda)`
     // - `x, y = lambda, lambda`
@@ -230,8 +238,8 @@ pub fn is_named_lambda(node: &Node<StrDoc<SupportLang>>) -> bool {
             } else {
                 false
             }
-        },
+        }
         Borrowed("lambda") => true,
-        _ => false
+        _ => false,
     }
 }

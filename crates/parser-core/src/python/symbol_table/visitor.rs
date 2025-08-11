@@ -1,12 +1,12 @@
 use std::borrow::Cow::Borrowed;
 use std::collections::HashMap;
 
-use crate::python::types::{
-    SymbolChain, Symbol, Binding, BindingType, MethodType, PythonDefinitionInfo,
-    PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, SymbolTable, Identifier, Connector,
-    ParsedExpression
-};
 use crate::python::symbol_table::utils::*;
+use crate::python::types::{
+    Binding, BindingType, Connector, Identifier, MethodType, ParsedExpression,
+    PythonDefinitionInfo, PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, Symbol,
+    SymbolChain, SymbolTable,
+};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -55,6 +55,13 @@ fn process_node<'a>(
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     match node.kind() {
+        // Import statements
+        Borrowed("import_statement")
+        | Borrowed("import_from_statement")
+        | Borrowed("future_import_statement") => {
+            process_import_statement(&node, symbol_table, imports_table)
+        }
+
         // Isolated scopes
         Borrowed("class_definition") => {
             process_class_definition(&node, symbol_table, defs_table, imports_table)
@@ -62,33 +69,63 @@ fn process_node<'a>(
         Borrowed("function_definition") => {
             process_function_definition(&node, symbol_table, defs_table, imports_table)
         }
-        Borrowed("lambda") => process_lambda_definition(&node, symbol_table, defs_table, imports_table),
+        Borrowed("lambda") => {
+            process_lambda_definition(&node, symbol_table, defs_table, imports_table)
+        }
 
         // Semi-isolated scopes
-        Borrowed("list_comprehension") | Borrowed("set_comprehension") | Borrowed("dictionary_comprehension") | Borrowed("generator_expression") => process_comprehension(&node, symbol_table, defs_table, imports_table),
+        Borrowed("list_comprehension")
+        | Borrowed("set_comprehension")
+        | Borrowed("dictionary_comprehension")
+        | Borrowed("generator_expression") => {
+            process_comprehension(&node, symbol_table, defs_table, imports_table)
+        }
 
         // Non-isolated scopes
-        Borrowed("if_statement") => process_if_statement(&node, symbol_table, defs_table, imports_table),
-        Borrowed("elif_clause") => process_elif_clause(&node, symbol_table, defs_table, imports_table),
-        Borrowed("else_clause") => process_else_clause(&node, symbol_table, defs_table, imports_table),
-        Borrowed("for_statement") => process_for_loop(&node, symbol_table, defs_table, imports_table),
-        Borrowed("while_statement") => process_while_loop(&node, symbol_table, defs_table, imports_table),
-        Borrowed("try_statement") => process_try_statement(&node, symbol_table, defs_table, imports_table),
-        Borrowed("match_statement") => todo!(), // TODO (P1)
-        Borrowed("conditional_expression") => process_conditional_expression(&node, symbol_table, defs_table, imports_table), // x if condition else y
-
-        // Import statements
-        Borrowed("import_statement") | Borrowed("import_from_statement") | Borrowed("future_import_statement") => process_import_statement(&node, symbol_table, imports_table),
+        Borrowed("if_statement") => {
+            process_if_statement(&node, symbol_table, defs_table, imports_table)
+        }
+        Borrowed("elif_clause") => {
+            process_elif_clause(&node, symbol_table, defs_table, imports_table)
+        }
+        Borrowed("else_clause") => {
+            process_else_clause(&node, symbol_table, defs_table, imports_table)
+        }
+        Borrowed("for_statement") => {
+            process_for_loop(&node, symbol_table, defs_table, imports_table)
+        }
+        Borrowed("while_statement") => {
+            process_while_loop(&node, symbol_table, defs_table, imports_table)
+        }
+        Borrowed("try_statement") => {
+            process_try_statement(&node, symbol_table, defs_table, imports_table)
+        }
+        Borrowed("match_statement") => {
+            process_match_statement(&node, symbol_table, defs_table, imports_table)
+        }
+        Borrowed("conditional_expression") => {
+            process_conditional_expression(&node, symbol_table, defs_table, imports_table)
+        } // x if condition else y
 
         // Assignments
-        Borrowed("assignment") => process_assignment(&node, symbol_table, defs_table, imports_table),           // x = y
-        Borrowed("augmented_assignment") => process_augmented_assignment(&node, symbol_table, defs_table, imports_table), // x += y
-        Borrowed("type_alias_statement") => process_type_alias_statement(&node, symbol_table, defs_table, imports_table), // type x = tuple[float, float]
-        Borrowed("named_expression") => process_named_expression(&node, symbol_table, defs_table, imports_table), // x := y
+        Borrowed("assignment") => {
+            process_assignment(&node, symbol_table, defs_table, imports_table)
+        } // x = y
+        Borrowed("augmented_assignment") => {
+            process_augmented_assignment(&node, symbol_table, defs_table, imports_table)
+        } // x += y
+        Borrowed("type_alias_statement") => {
+            process_type_alias_statement(&node, symbol_table, defs_table, imports_table)
+        } // type x = tuple[float, float]
+        Borrowed("named_expression") => {
+            process_named_expression(&node, symbol_table, defs_table, imports_table)
+        } // x := y
         Borrowed("with_item") => process_with_item(node, symbol_table, defs_table, imports_table), // with x as y
 
         // Deletions
-        Borrowed("delete_statement") => process_deletion(&node, symbol_table, defs_table, imports_table), // del x
+        Borrowed("delete_statement") => {
+            process_deletion(&node, symbol_table, defs_table, imports_table)
+        } // del x
 
         _ => process_children(node, symbol_table, defs_table, imports_table),
     }
@@ -101,7 +138,8 @@ fn process_class_definition<'a>(
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     // Create symbol table for the class scope
-    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Class);
+    let mut child_symbol_table =
+        SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Class);
 
     if let Some(name_node) = node.field("name") {
         let name = name_node.text().to_string();
@@ -140,7 +178,8 @@ fn process_function_definition<'a>(
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     // Create symbol table for the function scope
-    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Function);
+    let mut child_symbol_table =
+        SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Function);
 
     if let Some(name_node) = node.field("name") {
         let name = name_node.text().to_string();
@@ -172,16 +211,16 @@ fn process_function_definition<'a>(
                     let key = SymbolChain::new(vec![
                         Symbol::Identifier(Identifier::unresolved(class_name.clone())),
                         Symbol::Connector(Connector::Attribute),
-                        Symbol::Identifier(Identifier::unresolved(name.clone()))
+                        Symbol::Identifier(Identifier::unresolved(name.clone())),
                     ]);
                     parent_table.add_binding(key, definition_binding.clone());
                 }
             }
         } else {
             // Add function definition binding to the symbol table
-            let key = SymbolChain::new(vec![
-                Symbol::Identifier(Identifier::unresolved(name.clone()))
-            ]);
+            let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
+                name.clone(),
+            ))]);
             symbol_table.add_binding(key, definition_binding);
         }
     }
@@ -212,7 +251,8 @@ fn process_lambda_definition<'a>(
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     // Create symbol table for the lambda scope
-    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Lambda);
+    let mut child_symbol_table =
+        SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Lambda);
 
     // Process the lambda parameters
     process_parameters(&node, &mut child_symbol_table, &defs_table, &imports_table);
@@ -263,9 +303,9 @@ fn process_parameters<'a>(
                         match get_method_type(node) {
                             Some(MethodType::Instance) | Some(MethodType::Property) => {
                                 // Add 'self' binding to the function symbol table
-                                let key = SymbolChain::new(vec![
-                                    Symbol::Identifier(Identifier::unresolved(parameter_name.clone()))
-                                ]);
+                                let key = SymbolChain::new(vec![Symbol::Identifier(
+                                    Identifier::unresolved(parameter_name.clone()),
+                                )]);
                                 let value = Binding::new(
                                     Some(PythonTargetResolution::PartialResolution(
                                         SymbolChain::new(vec![Symbol::Receiver()]),
@@ -278,14 +318,14 @@ fn process_parameters<'a>(
                             Some(MethodType::Class) => {
                                 // Add 'cls' binding to the function symbol table
                                 if let Some(class_name) = get_containing_class_name(node) {
-                                    let key = SymbolChain::new(vec![
-                                        Symbol::Identifier(Identifier::unresolved(parameter_name.clone()))
-                                    ]);
+                                    let key = SymbolChain::new(vec![Symbol::Identifier(
+                                        Identifier::unresolved(parameter_name.clone()),
+                                    )]);
                                     let value = Binding::new(
                                         Some(PythonTargetResolution::PartialResolution(
-                                            SymbolChain::new(vec![
-                                                Symbol::Identifier(Identifier::unresolved(class_name.clone()))
-                                            ]),
+                                            SymbolChain::new(vec![Symbol::Identifier(
+                                                Identifier::unresolved(class_name.clone()),
+                                            )]),
                                         )),
                                         range,
                                         BindingType::Assignment,
@@ -302,9 +342,9 @@ fn process_parameters<'a>(
 
                 // We bind all other parameters to "dead ends" because we cannot
                 // resolve them further without inspecting specific function calls
-                let key = SymbolChain::new(vec![
-                    Symbol::Identifier(Identifier::unresolved(parameter_name))
-                ]);
+                let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
+                    parameter_name,
+                ))]);
                 let value = Binding::dead_end(range);
                 symbol_table.add_binding(key, value);
             }
@@ -323,9 +363,10 @@ fn process_comprehension<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
-    let mut comprehension_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Comprehension);
+    let mut comprehension_symbol_table =
+        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Comprehension);
 
     let for_in_clauses = node.children().filter(|n| n.kind() == "for_in_clause");
     for for_in_clause in for_in_clauses {
@@ -333,31 +374,51 @@ fn process_comprehension<'a>(
         // process_for_loop for more information)
         if let Some(left_node) = for_in_clause.field("left") {
             let targets = process_for_loop_targets(&left_node);
-            process_node(&left_node, &mut comprehension_symbol_table, defs_table, imports_table);
+            process_node(
+                &left_node,
+                &mut comprehension_symbol_table,
+                defs_table,
+                imports_table,
+            );
 
             if let Some(right_node) = node.field("right") {
                 for target in targets {
                     // TODO: Technically, this binding cannot be accessed outside the comprehension scope. But other bindings
                     // in this scope (i.e. via the walrus operator) CAN be accessed. By default, during reference resolution,
-                    // we treat all bindings in the comprehension scope as accessible. But we should change this so that for-in 
+                    // we treat all bindings in the comprehension scope as accessible. But we should change this so that for-in
                     // targets are INACCESSIBLE.
 
                     let location = node_to_range(&right_node);
                     let binding = Binding::dead_end(location);
                     comprehension_symbol_table.add_binding(target, binding);
                 }
-                process_node(&right_node, &mut comprehension_symbol_table, defs_table, imports_table);
+                process_node(
+                    &right_node,
+                    &mut comprehension_symbol_table,
+                    defs_table,
+                    imports_table,
+                );
             }
         }
     }
 
     let if_clauses = node.children().filter(|n| n.kind() == "if_clause");
     for if_clause in if_clauses {
-        process_node(&if_clause, &mut comprehension_symbol_table, defs_table, imports_table);
+        process_node(
+            &if_clause,
+            &mut comprehension_symbol_table,
+            defs_table,
+            imports_table,
+        );
     }
 
     if let Some(body) = node.field("body") {
-        process_node(&body, &mut comprehension_symbol_table, defs_table, imports_table);
+        process_node(
+            &body,
+            &mut comprehension_symbol_table,
+            defs_table,
+            imports_table,
+        );
     }
 }
 
@@ -365,14 +426,15 @@ fn process_if_statement<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     if let Some(condition) = node.field("condition") {
         process_node(&condition, symbol_table, defs_table, imports_table);
     }
-    
+
     if let Some(block) = node.field("consequence") {
-        let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
+        let mut child_symbol_table =
+            SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
         process_node(&block, &mut child_symbol_table, defs_table, imports_table);
         symbol_table.add_child(child_symbol_table);
     }
@@ -386,14 +448,15 @@ fn process_elif_clause<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     if let Some(condition) = node.field("condition") {
         process_node(&condition, symbol_table, defs_table, imports_table);
     }
 
     if let Some(block) = node.field("consequence") {
-        let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Elif);
+        let mut child_symbol_table =
+            SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Elif);
         process_node(&block, &mut child_symbol_table, defs_table, imports_table);
         symbol_table.add_child(child_symbol_table);
     }
@@ -403,10 +466,11 @@ fn process_else_clause<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     if let Some(block) = node.field("body") {
-        let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Else);
+        let mut child_symbol_table =
+            SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Else);
         process_node(&block, &mut child_symbol_table, defs_table, imports_table);
         symbol_table.add_child(child_symbol_table);
     }
@@ -416,15 +480,16 @@ fn process_for_loop<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     // For loops aren't isolating scopes, meaning names defined in the scope can be accessed
     // by the parent scope. We treat loops as their own scopes because the bindings are *conditional,*
     // and we need a way to distinguish between ambiguous bindings and definite bindings. By conditional,
-    // we mean that if the iterator is empty, the bindings will not execute, and we only know if the 
+    // we mean that if the iterator is empty, the bindings will not execute, and we only know if the
     // iterator is empty at runtime.
 
-    let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For);
+    let mut child_symbol_table =
+        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For);
 
     if let Some(left_node) = node.field("left") {
         let targets = process_for_loop_targets(&left_node);
@@ -436,7 +501,7 @@ fn process_for_loop<'a>(
                 let location = node_to_range(&right_node);
                 let binding = Binding::dead_end(location);
                 child_symbol_table.add_binding(target, binding);
-                
+
                 // We are marking the loop targets as dead ends for simplicity. In reality,
                 // `for target in stuff` -> `target = stuff.__iter__().__next__()`, but we are
                 // ignoring dunder methods for now
@@ -446,11 +511,16 @@ fn process_for_loop<'a>(
     }
 
     if let Some(body_node) = node.field("body") {
-        process_node(&body_node, &mut child_symbol_table, defs_table, imports_table);
+        process_node(
+            &body_node,
+            &mut child_symbol_table,
+            defs_table,
+            imports_table,
+        );
     }
-    
+
     // TODO: Else blocks execute only if the loop wasn't broken by a `break` statement. We should
-    // find `break` statements in the loop body and treat all the code underneath the break as 
+    // find `break` statements in the loop body and treat all the code underneath the break as
     // conditional, and this else block as conditional.
     if let Some(else_node) = node.field("alternative") {
         process_children(&else_node, symbol_table, defs_table, imports_table);
@@ -464,13 +534,18 @@ fn process_for_loop_targets<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<Sym
 
     fn process_recursive<'a>(
         node: &Node<'a, StrDoc<SupportLang>>,
-        symbol_chains: &mut Vec<SymbolChain>
+        symbol_chains: &mut Vec<SymbolChain>,
     ) {
         match node.kind() {
-            Borrowed("identifier") => symbol_chains.push(SymbolChain::new(vec![
-                    Symbol::Identifier(Identifier::unresolved(node.text().to_string()))
-                ])),
-            Borrowed("pattern_list") | Borrowed("list_pattern") | Borrowed("list_splat_pattern") | Borrowed("tuple_pattern") => {
+            Borrowed("identifier") => {
+                symbol_chains.push(SymbolChain::new(vec![Symbol::Identifier(
+                    Identifier::unresolved(node.text().to_string()),
+                )]))
+            }
+            Borrowed("pattern_list")
+            | Borrowed("list_pattern")
+            | Borrowed("list_splat_pattern")
+            | Borrowed("tuple_pattern") => {
                 for child in node.children() {
                     process_recursive(&child, symbol_chains);
                 }
@@ -492,9 +567,10 @@ fn process_while_loop<'a>(
     if let Some(condition) = node.field("condition") {
         process_node(&condition, symbol_table, defs_table, imports_table);
     }
-    
+
     if let Some(block) = node.field("body") {
-        let mut child_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
+        let mut child_symbol_table =
+            SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::If);
         process_node(&block, &mut child_symbol_table, defs_table, imports_table);
         symbol_table.add_child(child_symbol_table);
     }
@@ -514,14 +590,21 @@ fn process_try_statement<'a>(
 
     // Handle try and else blocks
     if let Some(body) = node.field("body") {
-        let mut try_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(&body), ScopeType::Try);
+        let mut try_symbol_table =
+            SymbolTable::from_parent(symbol_table, node_to_range(&body), ScopeType::Try);
         process_node(&body, &mut try_symbol_table, defs_table, imports_table);
 
-        // else block executes if the try block does not raise an exception, so we include it in the try 
+        // else block executes if the try block does not raise an exception, so we include it in the try
         // block scope
         let else_clauses = node.children().filter(|n| n.kind() == "else_clause");
-        for else_clause in else_clauses { // Should never be more than one else clause
-            process_node(&else_clause, &mut try_symbol_table, defs_table, imports_table);
+        for else_clause in else_clauses {
+            // Should never be more than one else clause
+            process_node(
+                &else_clause,
+                &mut try_symbol_table,
+                defs_table,
+                imports_table,
+            );
         }
         symbol_table.add_child(try_symbol_table);
     }
@@ -530,32 +613,49 @@ fn process_try_statement<'a>(
     for child in node.children() {
         match child.kind() {
             Borrowed("except_clause") | Borrowed("except_group_clause") => {
-                let mut except_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(&child), ScopeType::Except);
+                let mut except_symbol_table = SymbolTable::from_parent(
+                    symbol_table,
+                    node_to_range(&child),
+                    ScopeType::Except,
+                );
 
                 // Handle as-pattern aliasing
                 let as_pattern_nodes = child.children().filter(|n| n.kind() == "as_pattern");
-                for as_pattern_node in as_pattern_nodes { // Should never be more than one as pattern
+                for as_pattern_node in as_pattern_nodes {
+                    // Should never be more than one as pattern
                     if let Some(alias) = as_pattern_node.field("alias") {
                         if let Some(alias) = parse_expression(&alias) {
                             match child.kind() {
                                 Borrowed("except_clause") => {
-                                    if let Some(value_node) = as_pattern_node.child(0) && value_node.kind() != "as_pattern_target" {
-                                        let value = if let Some(mut value_chain) = parse_expression(&value_node) {
-                                            value_chain.symbols.push(Symbol::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
-                                            Some(PythonTargetResolution::PartialResolution(value_chain))
+                                    if let Some(value_node) = as_pattern_node.child(0)
+                                        && value_node.kind() != "as_pattern_target"
+                                    {
+                                        let value = if let Some(mut value_chain) =
+                                            parse_expression(&value_node)
+                                        {
+                                            value_chain
+                                                .symbols
+                                                .push(Symbol::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
+                                            Some(PythonTargetResolution::PartialResolution(
+                                                value_chain,
+                                            ))
                                         } else {
                                             None
                                         };
 
-                                        let binding = Binding::new(value, node_to_range(&as_pattern_node), BindingType::Assignment);
+                                        let binding = Binding::new(
+                                            value,
+                                            node_to_range(&as_pattern_node),
+                                            BindingType::Assignment,
+                                        );
                                         except_symbol_table.add_binding(alias, binding);
-
-                                    }       
+                                    }
                                 }
                                 Borrowed("except_group_clause") => {
-                                    // Caught exception is always an `ExceptionGroup` instance, which is a built-in, so we 
+                                    // Caught exception is always an `ExceptionGroup` instance, which is a built-in, so we
                                     // just mark the alias as a dead-end
-                                    let binding = Binding::dead_end(node_to_range(&as_pattern_node));
+                                    let binding =
+                                        Binding::dead_end(node_to_range(&as_pattern_node));
                                     except_symbol_table.add_binding(alias, binding);
                                 }
                                 _ => {}
@@ -578,6 +678,14 @@ fn process_try_statement<'a>(
     }
 }
 
+fn process_match_statement<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) {
+}
+
 fn process_conditional_expression<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
@@ -589,30 +697,28 @@ fn process_conditional_expression<'a>(
     };
     let left_branch = node.child(0);
     let right_branch = node.child(2);
-    
+
     // We create separate scopes for branches if either has an assignment (via a walrus operator)
-    let needs_branch_scopes = left_branch.as_ref().map_or(false, |n| has_walrus_operator(&n)) 
-        || right_branch.as_ref().map_or(false, |n| has_walrus_operator(&n));
-    
+    let needs_branch_scopes = left_branch
+        .as_ref()
+        .map_or(false, |n| has_walrus_operator(&n))
+        || right_branch
+            .as_ref()
+            .map_or(false, |n| has_walrus_operator(&n));
+
     if needs_branch_scopes {
         // Process left branch with its own scope
         if let Some(left) = left_branch {
-            let mut if_scope = SymbolTable::from_parent(
-                symbol_table, 
-                node_to_range(&left), 
-                ScopeType::If
-            );
+            let mut if_scope =
+                SymbolTable::from_parent(symbol_table, node_to_range(&left), ScopeType::If);
             process_node(&left, &mut if_scope, defs_table, imports_table);
             symbol_table.add_child(if_scope);
         }
-        
+
         // Process right branch with its own scope
         if let Some(right) = right_branch {
-            let mut else_scope = SymbolTable::from_parent(
-                symbol_table, 
-                node_to_range(&right), 
-                ScopeType::Else
-            );
+            let mut else_scope =
+                SymbolTable::from_parent(symbol_table, node_to_range(&right), ScopeType::Else);
             process_node(&right, &mut else_scope, defs_table, imports_table);
             symbol_table.add_child(else_scope);
         }
@@ -625,7 +731,7 @@ fn process_conditional_expression<'a>(
             process_node(&right, symbol_table, defs_table, imports_table);
         }
     }
-    
+
     // Always process the condition in the current scope (even if there's a walrus operator)
     if let Some(condition) = node.child(1) {
         process_node(&condition, symbol_table, defs_table, imports_table);
@@ -644,9 +750,13 @@ fn process_import_statement<'a>(
                 if let Some(imported_symbol_info) = imports_table.get(&range) {
                     if let Some(ref identifier) = imported_symbol_info.identifier {
                         let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
-                        let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(name.clone()))]);
+                        let key = SymbolChain::new(vec![Symbol::Identifier(
+                            Identifier::unresolved(name.clone()),
+                        )]);
                         let binding = Binding::new(
-                            Some(PythonTargetResolution::ImportedSymbol(imported_symbol_info.clone())),
+                            Some(PythonTargetResolution::ImportedSymbol(
+                                imported_symbol_info.clone(),
+                            )),
                             range,
                             BindingType::Assignment,
                         );
@@ -669,10 +779,12 @@ fn process_assignment<'a>(
     let mut values: Vec<ParsedExpression> = Vec::new();
     if let Some(right_node) = node.field("right") {
         match right_node.kind() {
-            Borrowed("assignment") => { // x = y = z = 10
+            Borrowed("assignment") => {
+                // x = y = z = 10
                 // We treat the target of the nested assignment as the value of this assignment
                 if let Some(right_node_target) = right_node.field("left") {
-                    let symbol_chains = process_assignment_targets(&right_node_target, symbol_table);
+                    let symbol_chains =
+                        process_assignment_targets(&right_node_target, symbol_table);
                     for symbol_chain in symbol_chains {
                         if let Some(symbol_chain) = symbol_chain {
                             values.push(ParsedExpression::SymbolChain(symbol_chain));
@@ -682,9 +794,10 @@ fn process_assignment<'a>(
                     }
                 }
             }
-            Borrowed("expression_list") => { // ... = 10, 20
+            Borrowed("expression_list") => {
+                // x, y = 10, 20
                 for child in right_node.children() {
-                    let symbol_chain= if let Some(parse_result) = parse_expression(&child) {
+                    let symbol_chain = if let Some(parse_result) = parse_expression(&child) {
                         ParsedExpression::SymbolChain(parse_result)
                     } else {
                         ParsedExpression::Ignored()
@@ -692,8 +805,11 @@ fn process_assignment<'a>(
                     values.push(symbol_chain);
                 }
             }
-            // TODO: Handle data structures like lists and tuples
-            // TODO (P1): Handle conditional expressions (you need to make process_assignment_values recursive)
+            Borrowed("list") | Borrowed("tuple") => {
+                // TODO: Handle pattern-matching against data structures (e.g. `[x, y] = [1, 2], (x, y) = (1, 2)`)
+                values.push(ParsedExpression::Ignored());
+            }
+            // TODO: Handle conditional expressions (you need to make process_assignment_values recursive)
             _ => {
                 if is_named_lambda(&right_node) {
                     values.push(ParsedExpression::Lambda());
@@ -716,7 +832,7 @@ fn process_assignment<'a>(
     // Process the LHS of the assignment
     if let Some(left_node) = node.field("left") {
         let targets = process_assignment_targets(&left_node, symbol_table);
-        
+
         if targets.len() != values.len() {
             for target in targets {
                 if let Some(target) = target {
@@ -728,7 +844,7 @@ fn process_assignment<'a>(
                         let receiver_target = SymbolChain::new(vec![
                             Symbol::Receiver(),
                             Symbol::Connector(Connector::Attribute),
-                            target.clone().symbols.into_iter().next().unwrap()
+                            target.clone().symbols.into_iter().next().unwrap(),
                         ]);
                         symbol_table.add_binding(receiver_target, binding.clone());
 
@@ -738,7 +854,7 @@ fn process_assignment<'a>(
                                 let class_target = SymbolChain::new(vec![
                                     Symbol::Identifier(Identifier::unresolved(class_name.clone())),
                                     Symbol::Connector(Connector::Attribute),
-                                    target.clone().symbols.into_iter().next().unwrap()
+                                    target.clone().symbols.into_iter().next().unwrap(),
                                 ]);
                                 parent_table.add_binding(class_target, binding.clone());
                             }
@@ -750,28 +866,26 @@ fn process_assignment<'a>(
             for (target, value) in targets.into_iter().zip(values) {
                 if let Some(target) = target {
                     let binding = match value {
-                        ParsedExpression::SymbolChain(symbol_chain) => {
-                            Binding::new(
-                                Some(PythonTargetResolution::PartialResolution(symbol_chain)), 
-                                node_to_range(node),
-                                BindingType::Assignment
-                            )
-                        }
+                        ParsedExpression::SymbolChain(symbol_chain) => Binding::new(
+                            Some(PythonTargetResolution::PartialResolution(symbol_chain)),
+                            node_to_range(node),
+                            BindingType::Assignment,
+                        ),
                         ParsedExpression::Lambda() => {
                             let name_range = node_to_range(&left_node);
                             if let Some(definition_info) = defs_table.get(&name_range) {
                                 Binding::new(
-                                    Some(PythonTargetResolution::Definition(definition_info.clone())),
+                                    Some(PythonTargetResolution::Definition(
+                                        definition_info.clone(),
+                                    )),
                                     node_to_range(node),
-                                    BindingType::Assignment
+                                    BindingType::Assignment,
                                 )
                             } else {
                                 Binding::dead_end(node_to_range(node))
                             }
                         }
-                        ParsedExpression::Ignored() => {
-                            Binding::dead_end(node_to_range(node))
-                        }
+                        ParsedExpression::Ignored() => Binding::dead_end(node_to_range(node)),
                     };
                     symbol_table.add_binding(target.clone(), binding.clone());
 
@@ -780,7 +894,7 @@ fn process_assignment<'a>(
                         let receiver_target = SymbolChain::new(vec![
                             Symbol::Receiver(),
                             Symbol::Connector(Connector::Attribute),
-                            target.clone().symbols.into_iter().next().unwrap()
+                            target.clone().symbols.into_iter().next().unwrap(),
                         ]);
                         symbol_table.add_binding(receiver_target, binding.clone());
 
@@ -790,7 +904,7 @@ fn process_assignment<'a>(
                                 let class_target = SymbolChain::new(vec![
                                     Symbol::Identifier(Identifier::unresolved(class_name.clone())),
                                     Symbol::Connector(Connector::Attribute),
-                                    target.clone().symbols.into_iter().next().unwrap()
+                                    target.clone().symbols.into_iter().next().unwrap(),
                                 ]);
                                 parent_table.add_binding(class_target, binding.clone());
                             }
@@ -805,15 +919,15 @@ fn process_assignment<'a>(
 }
 
 fn process_assignment_targets<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>, 
-    symbol_table: &mut SymbolTable, 
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
 ) -> Vec<Option<SymbolChain>> {
     fn process_recursive<'a>(
         node: &Node<'a, StrDoc<SupportLang>>,
         root_node: &Node<'a, StrDoc<SupportLang>>,
         symbol_chains: &mut Vec<Option<SymbolChain>>,
         symbol_table: &mut SymbolTable,
-        should_append: bool
+        should_append: bool,
     ) {
         match node.kind() {
             // x, y = ...
@@ -823,7 +937,9 @@ fn process_assignment_targets<'a>(
                 }
             }
             // *rest = ..., (x, y) = ..., [x, y] = ...
-            Borrowed("list_splat_pattern") | Borrowed("tuple_pattern") | Borrowed("list_pattern") => {
+            Borrowed("list_splat_pattern")
+            | Borrowed("tuple_pattern")
+            | Borrowed("list_pattern") => {
                 // TODO: We ignore these assignments, for now, by treating them as dead-end bindings
 
                 for child in node.children() {
@@ -835,7 +951,7 @@ fn process_assignment_targets<'a>(
             // Identifiers, attributes, indexes, etc.
             _ => {
                 let symbol_chain = parse_expression(node);
-                
+
                 if should_append {
                     symbol_chains.push(symbol_chain);
                 } else if let Some(symbol_chain) = symbol_chain {
@@ -850,7 +966,6 @@ fn process_assignment_targets<'a>(
     process_recursive(node, node, &mut symbol_chains, symbol_table, true);
 
     symbol_chains
-
 }
 
 fn process_augmented_assignment<'a>(
@@ -865,7 +980,7 @@ fn process_augmented_assignment<'a>(
     // - etc.
     // We should unroll these into their long form and process them like method calls. For now,
     // though, we are ignoring dunder methods.
-   
+
     if let Some(left_node) = node.field("left") {
         if let Some(left) = parse_expression(&left_node) {
             let binding = Binding::dead_end(node_to_range(&node));
@@ -887,12 +1002,10 @@ fn process_type_alias_statement<'a>(
         if let Some(child_node) = left_node.child(0) {
             let identifier = match child_node.kind() {
                 Borrowed("identifier") => parse_expression(&child_node),
-                Borrowed("generic_type") => {
-                    child_node
-                        .child(0)
-                        .filter(|n| n.kind() == "identifier")
-                        .and_then(|n| parse_expression(&n))
-                }
+                Borrowed("generic_type") => child_node
+                    .child(0)
+                    .filter(|n| n.kind() == "identifier")
+                    .and_then(|n| parse_expression(&n)),
                 _ => None,
             };
 
@@ -903,7 +1016,7 @@ fn process_type_alias_statement<'a>(
             }
         }
     }
-    
+
     process_children(node, symbol_table, defs_table, imports_table);
 }
 
@@ -916,7 +1029,7 @@ fn process_named_expression<'a>(
     if let Some(name_node) = node.field("name") {
         if let Some(name) = parse_expression(&name_node) {
             let location = node_to_range(&node);
-            
+
             let binding = match node.field("value").and_then(|n| parse_expression(&n)) {
                 Some(value) => Binding::new(
                     Some(PythonTargetResolution::PartialResolution(value)),
@@ -925,11 +1038,11 @@ fn process_named_expression<'a>(
                 ),
                 None => Binding::dead_end(location),
             };
-            
+
             symbol_table.add_binding(name, binding);
         }
     }
-    
+
     process_children(&node, symbol_table, defs_table, imports_table);
 }
 
@@ -939,10 +1052,13 @@ fn process_with_item<'a>(
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
-    if let Some(as_pattern_node) = node.field("value") && as_pattern_node.kind() == "as_pattern" {
+    if let Some(as_pattern_node) = node.field("value")
+        && as_pattern_node.kind() == "as_pattern"
+    {
         if let Some(alias_node) = as_pattern_node.field("alias") {
             let targets = process_assignment_targets(&alias_node, symbol_table);
-            if targets.len() > 1 { // Shouldn't be possible (e.g. `with expr as x, y`), mark targets as dead-ends
+            if targets.len() > 1 {
+                // Shouldn't be possible (e.g. `with expr as x, y`), mark targets as dead-ends
                 for target in targets {
                     if let Some(target) = target {
                         let binding = Binding::dead_end(node_to_range(&as_pattern_node));
@@ -951,14 +1067,22 @@ fn process_with_item<'a>(
                 }
             } else if let Some(target) = targets.first() {
                 if let Some(target) = target {
-                    if let Some(value_node) = as_pattern_node.child(0) && value_node.kind() != "as_pattern_target" {
+                    if let Some(value_node) = as_pattern_node.child(0)
+                        && value_node.kind() != "as_pattern_target"
+                    {
                         let binding = if let Some(value) = parse_expression(&value_node) {
-                            Binding::new(Some(PythonTargetResolution::PartialResolution(value)), node_to_range(&as_pattern_node), BindingType::Assignment)
-                        } else { // Value couldn't be parsed, target is a dead-end
+                            Binding::new(
+                                Some(PythonTargetResolution::PartialResolution(value)),
+                                node_to_range(&as_pattern_node),
+                                BindingType::Assignment,
+                            )
+                        } else {
+                            // Value couldn't be parsed, target is a dead-end
                             Binding::dead_end(node_to_range(&as_pattern_node))
                         };
                         symbol_table.add_binding(target.clone(), binding);
-                    } else { // No value, target is a dead-end
+                    } else {
+                        // No value, target is a dead-end
                         let binding = Binding::dead_end(node_to_range(&as_pattern_node));
                         symbol_table.add_binding(target.clone(), binding);
                     }
@@ -977,18 +1101,17 @@ fn process_deletion<'a>(
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     // Unrolls deletion targets into symbol chains
-    fn process_recursive<'a>(
-        node: &Node<'a, StrDoc<SupportLang>>,
-        targets: &mut Vec<SymbolChain>
-    ) {
+    fn process_recursive<'a>(node: &Node<'a, StrDoc<SupportLang>>, targets: &mut Vec<SymbolChain>) {
         match node.kind() {
             Borrowed("tuple") | Borrowed("list") | Borrowed("expression_list") => {
                 for child in node.children() {
                     process_recursive(&child, targets);
                 }
             }
-            _ => if let Some(target) = parse_expression(&node) {
-                targets.push(target);
+            _ => {
+                if let Some(target) = parse_expression(&node) {
+                    targets.push(target);
+                }
             }
         }
     }
@@ -996,7 +1119,7 @@ fn process_deletion<'a>(
     if let Some(child) = node.child(0) {
         let mut targets = Vec::new();
         process_recursive(&child, &mut targets);
-        
+
         for target in targets {
             let binding = Binding::deletion(node_to_range(&node));
             symbol_table.add_binding(target, binding);

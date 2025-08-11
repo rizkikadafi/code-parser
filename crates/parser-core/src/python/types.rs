@@ -108,8 +108,8 @@ pub enum PythonReferenceType {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Symbol {
     Identifier(Identifier), // x
-    Connector(Connector), // x.y, x[], x()
-    Receiver() // 'self' 
+    Connector(Connector),   // x.y, x[], x()
+    Receiver(),             // 'self'
 }
 
 /// How a symbol is connected to the next in an expression
@@ -133,10 +133,7 @@ impl Identifier {
         identifier: String,
         target: Option<ReferenceTarget<PythonTargetResolution>>,
     ) -> Self {
-        Self {
-            identifier,
-            target,
-        }
+        Self { identifier, target }
     }
 
     pub fn unresolved(identifier: String) -> Self {
@@ -172,8 +169,7 @@ impl SymbolChain {
     }
 
     pub fn is_identifier(&self) -> bool {
-        self.symbols.len() == 1
-            && matches!(self.symbols[0], Symbol::Identifier(_))
+        self.symbols.len() == 1 && matches!(self.symbols[0], Symbol::Identifier(_))
     }
 }
 
@@ -240,13 +236,19 @@ pub struct SymbolTable {
 }
 
 impl SymbolTable {
-    pub fn new(symbols: HashMap<SymbolChain, Vec<Binding>>, parent: Option<Box<SymbolTable>>, children: Vec<Box<SymbolTable>>, location: Range, scope_type: ScopeType) -> Self {
+    pub fn new(
+        symbols: HashMap<SymbolChain, Vec<Binding>>,
+        parent: Option<Box<SymbolTable>>,
+        children: Vec<Box<SymbolTable>>,
+        location: Range,
+        scope_type: ScopeType,
+    ) -> Self {
         Self {
             symbols,
             parent,
             children,
             location,
-            scope_type
+            scope_type,
         }
     }
 
@@ -256,7 +258,7 @@ impl SymbolTable {
             parent: Some(Box::new(parent.clone())),
             children: Vec::new(),
             location,
-            scope_type
+            scope_type,
         }
     }
 
@@ -316,5 +318,5 @@ impl Binding {
 pub enum ParsedExpression {
     SymbolChain(SymbolChain),
     Lambda(),
-    Ignored()
+    Ignored(),
 }
