@@ -106,8 +106,8 @@ pub enum PythonReferenceType {
 
 /// Symbol used in an expression
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum SymbolChainElement {
-    Symbol(Symbol),
+pub enum Symbol {
+    Identifier(Identifier), // x
     Connector(Connector), // x.y, x[], x()
     Receiver() // 'self' 
 }
@@ -122,13 +122,13 @@ pub enum Connector {
 
 /// Symbol used in an expression
 #[derive(Debug, Clone)]
-pub struct Symbol {
+pub struct Identifier {
     pub identifier: String,
     /// Target resolution of the symbol (None if we don't care about resolving it)
     pub target: Option<ReferenceTarget<PythonTargetResolution>>,
 }
 
-impl Symbol {
+impl Identifier {
     pub fn new(
         identifier: String,
         target: Option<ReferenceTarget<PythonTargetResolution>>,
@@ -148,13 +148,13 @@ impl Symbol {
 }
 
 /// Excluding `target` from hashing since we only care about the symbol and symbol type during lookup
-impl PartialEq for Symbol {
+impl PartialEq for Identifier {
     fn eq(&self, other: &Self) -> bool {
         self.identifier == other.identifier
     }
 }
-impl Eq for Symbol {}
-impl std::hash::Hash for Symbol {
+impl Eq for Identifier {}
+impl std::hash::Hash for Identifier {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.identifier.hash(state);
     }
@@ -163,12 +163,17 @@ impl std::hash::Hash for Symbol {
 /// A partial resolution (chain of connected symbols, i.e. an expression)
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct SymbolChain {
-    pub symbols: Vec<SymbolChainElement>,
+    pub symbols: Vec<Symbol>,
 }
 
 impl SymbolChain {
-    pub fn new(symbols: Vec<SymbolChainElement>) -> Self {
+    pub fn new(symbols: Vec<Symbol>) -> Self {
         Self { symbols: symbols }
+    }
+
+    pub fn is_identifier(&self) -> bool {
+        self.symbols.len() == 1
+            && matches!(self.symbols[0], Symbol::Identifier(_))
     }
 }
 
@@ -199,7 +204,7 @@ pub enum ScopeType {
     Class,
     Lambda,
 
-    // Partially isolated (i.e. some names leak into the parent scope, some don't)
+    // Semi-isolated (i.e. some names leak into the parent scope, some don't)
     Comprehension,
     Generator,
 
@@ -227,8 +232,11 @@ pub struct SymbolTable {
     pub symbols: HashMap<SymbolChain, Vec<Binding>>,
     pub parent: Option<Box<SymbolTable>>,
     pub children: Vec<Box<SymbolTable>>,
+    // TODO: Add a siblings field for elif, else, etc. Or we handle
+    // control flow not as scopes but as a graph within a symbol table.
     pub location: Range,
     pub scope_type: ScopeType,
+    // TODO: Collect references (unresolved)
 }
 
 impl SymbolTable {
@@ -301,4 +309,12 @@ impl Binding {
             binding_type: BindingType::Deletion,
         }
     }
+}
+
+/// Represents an assignment value (i.e. RHS of `var = ...`)
+#[derive(Debug, Clone, PartialEq)]
+pub enum ParsedExpression {
+    SymbolChain(SymbolChain),
+    Lambda(),
+    Ignored()
 }

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use crate::python::types::{
     SymbolChain, Symbol, Binding, BindingType, MethodType, PythonDefinitionInfo,
-    PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, SymbolTable, SymbolChainElement, Connector,
+    PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, SymbolTable, Identifier, Connector,
     ParsedExpression
 };
 use crate::python::symbol_table::utils::*;
@@ -118,11 +118,11 @@ fn process_class_definition<'a>(
         );
 
         // Bind the class name to the class definition
-        let key = SymbolChain::new(vec![SymbolChainElement::Symbol(Symbol::unresolved(name))]);
+        let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(name))]);
         symbol_table.add_binding(key, definition_binding.clone());
 
         // Bind the receiver symbol ('self') to the class definition
-        let key = SymbolChain::new(vec![SymbolChainElement::Receiver()]);
+        let key = SymbolChain::new(vec![Symbol::Receiver()]);
         child_symbol_table.add_binding(key, definition_binding.clone());
     }
 
@@ -160,9 +160,9 @@ fn process_function_definition<'a>(
         if symbol_table.scope_type == ScopeType::Class {
             // Add 'self.{method_name}' binding to symbol table
             let key = SymbolChain::new(vec![
-                SymbolChainElement::Receiver(),
-                SymbolChainElement::Connector(Connector::Attribute),
-                SymbolChainElement::Symbol(Symbol::unresolved(name.clone())),
+                Symbol::Receiver(),
+                Symbol::Connector(Connector::Attribute),
+                Symbol::Identifier(Identifier::unresolved(name.clone())),
             ]);
             symbol_table.add_binding(key, definition_binding.clone());
 
@@ -170,9 +170,9 @@ fn process_function_definition<'a>(
             if let Some(class_name) = get_containing_class_name(&node) {
                 if let Some(parent_table) = symbol_table.parent.as_mut() {
                     let key = SymbolChain::new(vec![
-                        SymbolChainElement::Symbol(Symbol::unresolved(class_name.clone())),
-                        SymbolChainElement::Connector(Connector::Attribute),
-                        SymbolChainElement::Symbol(Symbol::unresolved(name.clone()))
+                        Symbol::Identifier(Identifier::unresolved(class_name.clone())),
+                        Symbol::Connector(Connector::Attribute),
+                        Symbol::Identifier(Identifier::unresolved(name.clone()))
                     ]);
                     parent_table.add_binding(key, definition_binding.clone());
                 }
@@ -180,7 +180,7 @@ fn process_function_definition<'a>(
         } else {
             // Add function definition binding to the symbol table
             let key = SymbolChain::new(vec![
-                SymbolChainElement::Symbol(Symbol::unresolved(name.clone()))
+                Symbol::Identifier(Identifier::unresolved(name.clone()))
             ]);
             symbol_table.add_binding(key, definition_binding);
         }
@@ -264,11 +264,11 @@ fn process_parameters<'a>(
                             Some(MethodType::Instance) | Some(MethodType::Property) => {
                                 // Add 'self' binding to the function symbol table
                                 let key = SymbolChain::new(vec![
-                                    SymbolChainElement::Symbol(Symbol::unresolved(parameter_name.clone()))
+                                    Symbol::Identifier(Identifier::unresolved(parameter_name.clone()))
                                 ]);
                                 let value = Binding::new(
                                     Some(PythonTargetResolution::PartialResolution(
-                                        SymbolChain::new(vec![SymbolChainElement::Receiver()]),
+                                        SymbolChain::new(vec![Symbol::Receiver()]),
                                     )),
                                     range,
                                     BindingType::Assignment,
@@ -279,12 +279,12 @@ fn process_parameters<'a>(
                                 // Add 'cls' binding to the function symbol table
                                 if let Some(class_name) = get_containing_class_name(node) {
                                     let key = SymbolChain::new(vec![
-                                        SymbolChainElement::Symbol(Symbol::unresolved(parameter_name.clone()))
+                                        Symbol::Identifier(Identifier::unresolved(parameter_name.clone()))
                                     ]);
                                     let value = Binding::new(
                                         Some(PythonTargetResolution::PartialResolution(
                                             SymbolChain::new(vec![
-                                                SymbolChainElement::Symbol(Symbol::unresolved(class_name.clone()))
+                                                Symbol::Identifier(Identifier::unresolved(class_name.clone()))
                                             ]),
                                         )),
                                         range,
@@ -303,7 +303,7 @@ fn process_parameters<'a>(
                 // We bind all other parameters to "dead ends" because we cannot
                 // resolve them further without inspecting specific function calls
                 let key = SymbolChain::new(vec![
-                    SymbolChainElement::Symbol(Symbol::unresolved(parameter_name))
+                    Symbol::Identifier(Identifier::unresolved(parameter_name))
                 ]);
                 let value = Binding::dead_end(range);
                 symbol_table.add_binding(key, value);
@@ -468,7 +468,7 @@ fn process_for_loop_targets<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<Sym
     ) {
         match node.kind() {
             Borrowed("identifier") => symbol_chains.push(SymbolChain::new(vec![
-                    SymbolChainElement::Symbol(Symbol::unresolved(node.text().to_string()))
+                    Symbol::Identifier(Identifier::unresolved(node.text().to_string()))
                 ])),
             Borrowed("pattern_list") | Borrowed("list_pattern") | Borrowed("list_splat_pattern") | Borrowed("tuple_pattern") => {
                 for child in node.children() {
@@ -541,7 +541,7 @@ fn process_try_statement<'a>(
                                 Borrowed("except_clause") => {
                                     if let Some(value_node) = as_pattern_node.child(0) && value_node.kind() != "as_pattern_target" {
                                         let value = if let Some(mut value_chain) = parse_expression(&value_node) {
-                                            value_chain.symbols.push(SymbolChainElement::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
+                                            value_chain.symbols.push(Symbol::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
                                             Some(PythonTargetResolution::PartialResolution(value_chain))
                                         } else {
                                             None
@@ -644,7 +644,7 @@ fn process_import_statement<'a>(
                 if let Some(imported_symbol_info) = imports_table.get(&range) {
                     if let Some(ref identifier) = imported_symbol_info.identifier {
                         let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
-                        let key = SymbolChain::new(vec![SymbolChainElement::Symbol(Symbol::unresolved(name.clone()))]);
+                        let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(name.clone()))]);
                         let binding = Binding::new(
                             Some(PythonTargetResolution::ImportedSymbol(imported_symbol_info.clone())),
                             range,
@@ -665,8 +665,6 @@ fn process_assignment<'a>(
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
-    // TODO (P1): Some child assignments need to be propagated up to the parent table (e.g. class MyClass: attr = 0 -> MyClass.attr in parent scope)
-
     // Process the RHS of the assignment
     let mut values: Vec<ParsedExpression> = Vec::new();
     if let Some(right_node) = node.field("right") {
@@ -679,7 +677,7 @@ fn process_assignment<'a>(
                         if let Some(symbol_chain) = symbol_chain {
                             values.push(ParsedExpression::SymbolChain(symbol_chain));
                         } else {
-                            values.push(ParsedExpression::DeadEnd());
+                            values.push(ParsedExpression::Ignored());
                         }
                     }
                 }
@@ -689,7 +687,7 @@ fn process_assignment<'a>(
                     let symbol_chain= if let Some(parse_result) = parse_expression(&child) {
                         ParsedExpression::SymbolChain(parse_result)
                     } else {
-                        ParsedExpression::DeadEnd()
+                        ParsedExpression::Ignored()
                     };
                     values.push(symbol_chain);
                 }
@@ -703,7 +701,7 @@ fn process_assignment<'a>(
                     let symbol_chain = if let Some(parse_result) = parse_expression(&right_node) {
                         ParsedExpression::SymbolChain(parse_result)
                     } else {
-                        ParsedExpression::DeadEnd()
+                        ParsedExpression::Ignored()
                     };
                     values.push(symbol_chain);
                 }
@@ -711,6 +709,9 @@ fn process_assignment<'a>(
         }
         process_node(&right_node, symbol_table, defs_table, imports_table);
     }
+
+    // Class-level assignments need additional aliasing
+    let is_class_level = symbol_table.scope_type == ScopeType::Class;
 
     // Process the LHS of the assignment
     if let Some(left_node) = node.field("left") {
@@ -720,7 +721,29 @@ fn process_assignment<'a>(
             for target in targets {
                 if let Some(target) = target {
                     let binding = Binding::dead_end(node_to_range(&node));
-                    symbol_table.add_binding(target, binding);
+                    symbol_table.add_binding(target.clone(), binding.clone());
+
+                    if is_class_level && target.is_identifier() {
+                        // Add `self.{target_name}`
+                        let receiver_target = SymbolChain::new(vec![
+                            Symbol::Receiver(),
+                            Symbol::Connector(Connector::Attribute),
+                            target.clone().symbols.into_iter().next().unwrap()
+                        ]);
+                        symbol_table.add_binding(receiver_target, binding.clone());
+
+                        // Add `{ClassName}.{target_name}` binding to the parent symbol table
+                        if let Some(class_name) = get_containing_class_name(&node) {
+                            if let Some(parent_table) = symbol_table.parent.as_mut() {
+                                let class_target = SymbolChain::new(vec![
+                                    Symbol::Identifier(Identifier::unresolved(class_name.clone())),
+                                    Symbol::Connector(Connector::Attribute),
+                                    target.clone().symbols.into_iter().next().unwrap()
+                                ]);
+                                parent_table.add_binding(class_target, binding.clone());
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -746,11 +769,33 @@ fn process_assignment<'a>(
                                 Binding::dead_end(node_to_range(node))
                             }
                         }
-                        ParsedExpression::DeadEnd() => {
+                        ParsedExpression::Ignored() => {
                             Binding::dead_end(node_to_range(node))
                         }
                     };
-                    symbol_table.add_binding(target, binding);
+                    symbol_table.add_binding(target.clone(), binding.clone());
+
+                    if is_class_level && target.is_identifier() {
+                        // Add `self.{target_name}`
+                        let receiver_target = SymbolChain::new(vec![
+                            Symbol::Receiver(),
+                            Symbol::Connector(Connector::Attribute),
+                            target.clone().symbols.into_iter().next().unwrap()
+                        ]);
+                        symbol_table.add_binding(receiver_target, binding.clone());
+
+                        // Add `{ClassName}.{target_name}` binding to the parent symbol table
+                        if let Some(class_name) = get_containing_class_name(&node) {
+                            if let Some(parent_table) = symbol_table.parent.as_mut() {
+                                let class_target = SymbolChain::new(vec![
+                                    Symbol::Identifier(Identifier::unresolved(class_name.clone())),
+                                    Symbol::Connector(Connector::Attribute),
+                                    target.clone().symbols.into_iter().next().unwrap()
+                                ]);
+                                parent_table.add_binding(class_target, binding.clone());
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use crate::python::types::{
     SymbolChain, Symbol, MethodType, PythonDefinitionInfo,
-    PythonImportedSymbolInfo, SymbolChainElement, Connector
+    PythonImportedSymbolInfo, Identifier, Connector
 };
 use crate::utils::Range;
 use ast_grep_core::tree_sitter::StrDoc;
@@ -139,7 +139,7 @@ pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symb
     
     fn parse_recursive<'a>(
         node: &Node<'a, StrDoc<SupportLang>>, 
-        symbol_chain: &mut Vec<SymbolChainElement>
+        symbol_chain: &mut Vec<Symbol>
     ) -> Result<(), ()> {
         // We are ignoring nodes that can be represented as function calls. For example, binary
         // operations like x + y are really dunder method calls, i.e. x.__add__(y). We will handle
@@ -147,14 +147,14 @@ pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symb
 
         match node.kind() {
             Borrowed("identifier") => { // x
-                symbol_chain.push(SymbolChainElement::Symbol(Symbol::unresolved(node.text().to_string())));
+                symbol_chain.push(Symbol::Identifier(Identifier::unresolved(node.text().to_string())));
                 Ok(())
             }
             Borrowed("attribute") => { // x.y
                 if let Some(object) = node.field("object") {
                     parse_recursive(&object, symbol_chain)?;
                     if let Some(attribute) = node.field("attribute") {
-                        symbol_chain.push(SymbolChainElement::Connector(Connector::Attribute));
+                        symbol_chain.push(Symbol::Connector(Connector::Attribute));
                         parse_recursive(&attribute, symbol_chain)?;
                     }
                 }
@@ -163,14 +163,14 @@ pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symb
             Borrowed("call") => { // x()
                 if let Some(function) = node.field("function") {
                     parse_recursive(&function, symbol_chain)?;
-                    symbol_chain.push(SymbolChainElement::Connector(Connector::Call));
+                    symbol_chain.push(Symbol::Connector(Connector::Call));
                 }
                 Ok(())
             }
             Borrowed("subscript") => { // x[y]
                 if let Some(value) = node.field("value") {
                     parse_recursive(&value, symbol_chain)?;
-                    symbol_chain.push(SymbolChainElement::Connector(Connector::Index));
+                    symbol_chain.push(Symbol::Connector(Connector::Index));
                 }
                 Ok(())
             }
