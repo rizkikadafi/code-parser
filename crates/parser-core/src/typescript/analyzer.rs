@@ -2,13 +2,14 @@ use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::parser::ParseResult;
 use crate::typescript::ast::parse_ast;
 use crate::typescript::definitions::find_definitions;
+use crate::typescript::references::types::TypeScriptReferenceInfo;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
 
 /// Type aliases for Typescript-specific analyzer and analysis result
 pub type TypeScriptAnalyzer =
     Analyzer<TypeScriptFqn, TypeScriptDefinitionType, TypeScriptImportType>;
 pub type TypeScriptAnalysisResult =
-    AnalysisResult<TypeScriptFqn, TypeScriptDefinitionType, TypeScriptImportType>;
+    AnalysisResult<TypeScriptFqn, TypeScriptDefinitionType, TypeScriptImportType, TypeScriptReferenceInfo>;
 
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
