@@ -100,32 +100,32 @@ fn process_node<'a>(
         Borrowed("try_statement") => {
             process_try_statement(&node, symbol_table, defs_table, imports_table)
         }
-        Borrowed("match_statement") => {
-            process_match_statement(&node, symbol_table, defs_table, imports_table)
+        Borrowed("case_clause") => { // match expr: case x: ...
+            process_case_clause(&node, symbol_table, defs_table, imports_table)
         }
-        Borrowed("conditional_expression") => {
+        Borrowed("conditional_expression") => { // x if condition else y
             process_conditional_expression(&node, symbol_table, defs_table, imports_table)
-        } // x if condition else y
+        }
 
         // Assignments
-        Borrowed("assignment") => {
+        Borrowed("assignment") => { // x = y
             process_assignment(&node, symbol_table, defs_table, imports_table)
-        } // x = y
-        Borrowed("augmented_assignment") => {
+        } 
+        Borrowed("augmented_assignment") => { // x += y
             process_augmented_assignment(&node, symbol_table, defs_table, imports_table)
-        } // x += y
-        Borrowed("type_alias_statement") => {
+        }
+        Borrowed("type_alias_statement") => { // type x = tuple[float, float]
             process_type_alias_statement(&node, symbol_table, defs_table, imports_table)
-        } // type x = tuple[float, float]
-        Borrowed("named_expression") => {
+        }
+        Borrowed("named_expression") => { // x := y
             process_named_expression(&node, symbol_table, defs_table, imports_table)
-        } // x := y
+        }
         Borrowed("with_item") => process_with_item(node, symbol_table, defs_table, imports_table), // with x as y
 
         // Deletions
-        Borrowed("delete_statement") => {
+        Borrowed("delete_statement") => { // del x
             process_deletion(&node, symbol_table, defs_table, imports_table)
-        } // del x
+        }
 
         _ => process_children(node, symbol_table, defs_table, imports_table),
     }
@@ -678,12 +678,37 @@ fn process_try_statement<'a>(
     }
 }
 
-fn process_match_statement<'a>(
+fn process_case_clause<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
+    // TODO: Handle bindings for all the case patterns, e.g. for `match expr: ...`
+    // - `case x` -> `x = expr`
+    // - `case [x, y]` -> `x = None, y = None`
+    // - etc.
+
+    let mut case_patterns = node.children().filter(|n| n.kind() == "case_pattern");
+    let scope_type = match case_patterns.next() {
+        Some(first_pattern) if case_patterns.next().is_none() => {
+            // Only one case pattern exists
+            if first_pattern.children().next().is_none() {
+                ScopeType::DefaultCase
+            } else {
+                ScopeType::Case
+            }
+        }
+        _ => ScopeType::Case,
+    };
+    
+    let mut case_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), scope_type);
+    for child in node.children() {
+        match child.kind() {
+            Borrowed("block") => process_node(&child, &mut case_symbol_table, defs_table, imports_table),
+            _ => process_node(&child, symbol_table, defs_table, imports_table),
+        }
+    }
 }
 
 fn process_conditional_expression<'a>(

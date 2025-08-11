@@ -212,7 +212,8 @@ pub enum ScopeType {
     Except,
     For,
     While,
-    MatchCase, // TODO: Look into this
+    Case,
+    DefaultCase
 }
 
 /// A binding either adds or removes an item from the namespace
