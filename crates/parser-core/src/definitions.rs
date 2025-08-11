@@ -92,8 +92,9 @@ pub trait DefinitionLookup<FqnType, DefinitionType, ImportType> {
     fn all_definitions(&self) -> Vec<&DefinitionInfo<DefinitionType, FqnType>>;
 }
 
-impl<FqnType, DefinitionType, ImportType> DefinitionLookup<FqnType, DefinitionType, ImportType>
-    for AnalysisResult<FqnType, DefinitionType, ImportType>
+impl<FqnType, DefinitionType, ImportType, ReferenceType>
+    DefinitionLookup<FqnType, DefinitionType, ImportType>
+    for AnalysisResult<FqnType, DefinitionType, ImportType, ReferenceType>
 where
     DefinitionType: PartialEq + Clone + std::hash::Hash + Eq,
 {

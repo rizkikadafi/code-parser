@@ -36,7 +36,9 @@ cbindgen = "0.29.0"
 rust-lapper = "=1.2.0"
 
 num_cpus = "1.17.0"
+mimalloc = "0.1.47"
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 opt-level = 3
+codegen-units = 1
