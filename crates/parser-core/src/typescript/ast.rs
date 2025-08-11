@@ -1,5 +1,6 @@
 use crate::typescript::definitions::process_definition_node;
 use crate::typescript::imports::detect_import_declaration;
+use crate::typescript::references::types::TypeScriptExpression;
 use crate::typescript::types::{TypeScriptFqn, TypeScriptNodeFqnMap};
 use crate::typescript::types::{TypeScriptImportedSymbolInfoVec, TypeScriptScopeStack};
 use crate::utils::Range;
@@ -19,10 +20,15 @@ pub const TS_FQN_SEPARATOR: &str = "::";
 /// - imports: List of imported symbols detected directly from AST
 pub fn parse_ast<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
-) -> (TypeScriptNodeFqnMap<'a>, TypeScriptImportedSymbolInfoVec) {
+) -> (
+    TypeScriptNodeFqnMap<'a>,
+    TypeScriptImportedSymbolInfoVec,
+    Vec<TypeScriptExpression>,
+) {
     let mut node_fqn_map = FxHashMap::default();
     let mut current_scope: TypeScriptScopeStack = smallvec![]; // Start with empty scope
     let mut imports: TypeScriptImportedSymbolInfoVec = smallvec![];
+    let mut expressions: Vec<TypeScriptExpression> = vec![];
 
     // Stack of nodes to process
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = vec![];
@@ -32,6 +38,12 @@ pub fn parse_ast<'a>(
         if let Some(node) = node_option {
             let children: Vec<_> = node.children().collect();
             stack.reserve(children.len());
+
+            // Check if this node is an expression
+            let expression = TypeScriptExpression::from_node(&node);
+            if expression.valid() {
+                expressions.push(expression);
+            }
 
             // Check if this node is an import declaration
             let detected_imports = detect_import_declaration(&node, &current_scope);
@@ -54,7 +66,7 @@ pub fn parse_ast<'a>(
         }
     }
 
-    (node_fqn_map, imports)
+    (node_fqn_map, imports, expressions)
 }
 
 /// Converts a TypeScript FQN to a string by joining node names with '::'

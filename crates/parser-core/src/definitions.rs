@@ -35,7 +35,7 @@ use crate::{AnalysisResult, Range};
 /// // Ruby-specific definition with Ruby FQN
 /// type RubyDefinitionInfo = DefinitionInfo<RubyDefinitionType, RubyFqn>;
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DefinitionInfo<DefinitionType, FqnType = Fqn<String>> {
     /// The type of definition (class, method, etc.) - language-specific
     pub definition_type: DefinitionType,
