@@ -412,7 +412,7 @@ mod import_tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
-        let (_, imports) = parse_ast(&parse_result.ast);
+        let (_, imports, _) = parse_ast(&parse_result.ast);
 
         for symbol in &imports {
             println!("symbol: {symbol:?}");
@@ -477,7 +477,7 @@ mod import_tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(&code, Some("test.ts")).unwrap();
 
-        let (_, imports) = parse_ast(&parse_result.ast);
+        let (_, imports, _) = parse_ast(&parse_result.ast);
         for symbol in &imports {
             println!(
                 "Found: type={:?}, path={}, name={:?}, alias={:?}",

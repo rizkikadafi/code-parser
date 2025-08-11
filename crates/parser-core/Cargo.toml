@@ -19,6 +19,7 @@ thiserror = { workspace = true }
 paste = { workspace = true }
 rustc-hash = { workspace = true }
 smallvec = { workspace = true }
+rust-lapper = { workspace = true }
 mimalloc = { workspace = true }
 
 [dev-dependencies]
