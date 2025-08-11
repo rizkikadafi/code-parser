@@ -947,7 +947,7 @@ mod tests {
         "#;
         let expressions = get_expressions(code);
         print_expressions(&expressions);
-        assert_eq!(expressions.len(), 6);         
+        assert_eq!(expressions.len(), 6);
     }
 
     #[test]
