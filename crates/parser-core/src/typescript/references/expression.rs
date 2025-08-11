@@ -901,6 +901,7 @@ mod tests {
         "#;
         let expressions = get_expressions(code);
         print_expressions(&expressions);
+        assert_eq!(expressions.len(), 14);
     }
 
     #[test]
@@ -920,6 +921,7 @@ mod tests {
         "#;
         let expressions = get_expressions(code);
         print_expressions(&expressions);
+        assert_eq!(expressions.len(), 4);
     }
 
     #[test]
@@ -945,12 +947,14 @@ mod tests {
         "#;
         let expressions = get_expressions(code);
         print_expressions(&expressions);
+        assert_eq!(expressions.len(), 6);         
     }
 
     #[test]
-    fn test_complex_expressions() {
+    fn test_complex_expressions_unfolded() {
         let code = include_str!("../fixtures/typescript/references/complex.ts");
         let expressions = get_expressions(code);
         print_expressions(&expressions);
+        assert_eq!(expressions.len(), 103);
     }
 }
