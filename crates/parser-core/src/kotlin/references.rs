@@ -294,15 +294,23 @@ fn resolve_symbol_by_name(
                         if extension_of.is_some() {
                             match extension_of.as_ref().unwrap() {
                                 SymbolType::Symbol(extension_of_symbol_id) => {
-                                    let scope = symbol_table
-                                        .get_associated_scope_of_symbol(*extension_of_symbol_id);
-
-                                    if scope.is_some() {
-                                        found_symbols.extend(resolve_symbol_by_name(
-                                            &scope.unwrap(),
-                                            name,
-                                            symbol_table,
-                                        ));
+                                    let extension_of_symbol =
+                                        symbol_table.get_symbol(*extension_of_symbol_id);
+                                    if extension_of_symbol.is_some()
+                                        && extension_of_symbol.unwrap().is_imported()
+                                    {
+                                        found_symbols.push(*extension_of_symbol_id);
+                                    } else {
+                                        let scope = symbol_table.get_associated_scope_of_symbol(
+                                            *extension_of_symbol_id,
+                                        );
+                                        if scope.is_some() {
+                                            found_symbols.extend(resolve_symbol_by_name(
+                                                &scope.unwrap(),
+                                                name,
+                                                symbol_table,
+                                            ));
+                                        }
                                     }
                                 }
                                 _ => continue, // TODO: Handle other symbol types
@@ -317,6 +325,7 @@ fn resolve_symbol_by_name(
                                 SymbolType::Symbol(super_type_symbol_id) => {
                                     let super_type_symbol =
                                         symbol_table.get_symbol(*super_type_symbol_id);
+
                                     if super_type_symbol.is_some()
                                         && super_type_symbol.unwrap().is_imported()
                                     {
@@ -356,9 +365,9 @@ fn resolve_symbol_by_name(
             && !found_symbols
                 .iter()
                 .all(|symbol_id| symbol_table.get_symbol(*symbol_id).unwrap().is_imported())
-            {
-                return found_symbols;
-            }
+        {
+            return found_symbols;
+        }
 
         current_scope = symbol_table.get_parent_scope(scope);
     }
@@ -1565,6 +1574,83 @@ mod tests {
         assert_eq!(
             ambiguous_resolutions[1].get_resolved_definition().name,
             "info"
+        );
+    }
+
+    #[test]
+    fn test_it_handles_ambiguous_references_in_extension_function() {
+        let references = parse_kotlin_references(
+            r#"
+            import kotlin.log.Logger
+
+            fun info(message: String) = println(message)
+
+            fun Logger.go(message: String) {
+                info(message)
+            }
+        "#,
+        );
+
+        let info = find_single_reference_by_name(&references, "info");
+        assert_eq!(info.reference_type, KotlinReferenceType::MethodCall);
+
+        let ambiguous_resolutions = info.target.get_ambiguous_resolutions();
+        assert_eq!(ambiguous_resolutions.len(), 2);
+
+        assert_eq!(
+            ambiguous_resolutions[0].get_imported_symbol().import_path,
+            "kotlin.log"
+        );
+        assert_eq!(
+            ambiguous_resolutions[0]
+                .get_imported_symbol()
+                .identifier
+                .unwrap()
+                .name,
+            "Logger"
+        );
+
+        assert_eq!(
+            ambiguous_resolutions[1].get_resolved_definition().name,
+            "info"
+        );
+    }
+
+    #[test]
+    fn test_it_handles_ambiguous_references_in_extension_property() {
+        let references = parse_kotlin_references(
+            r#"
+            import kotlin.log.Logger
+
+            fun format(message: String) = "formatted"
+
+            val Logger.go: String
+                get() = format("Logger")
+        "#,
+        );
+
+        let info = find_single_reference_by_name(&references, "format");
+        assert_eq!(info.reference_type, KotlinReferenceType::MethodCall);
+
+        let ambiguous_resolutions = info.target.get_ambiguous_resolutions();
+        assert_eq!(ambiguous_resolutions.len(), 2);
+
+        assert_eq!(
+            ambiguous_resolutions[0].get_imported_symbol().import_path,
+            "kotlin.log"
+        );
+        assert_eq!(
+            ambiguous_resolutions[0]
+                .get_imported_symbol()
+                .identifier
+                .unwrap()
+                .name,
+            "Logger"
+        );
+
+        assert_eq!(
+            ambiguous_resolutions[1].get_resolved_definition().name,
+            "format"
         );
     }
 
