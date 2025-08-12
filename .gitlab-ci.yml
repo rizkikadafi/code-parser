@@ -290,7 +290,7 @@ cargo-update:
         lib/$PLATFORM_DIR
     - cp target/$RUST_TARGET/release/libparser_c_bindings.a release/$PLATFORM_DIR/lib
     - cp crates/parser-c-bindings/target/include/parser-c-bindings.h release/$PLATFORM_DIR/include
-    - tar -czf lib/$PLATFORM_DIR/libparser_c_bindings.tar.gz -C release/$PLATFORM_DIR
+    - tar -czf lib/$PLATFORM_DIR/libparser_c_bindings.tar.gz -C release/$PLATFORM_DIR .
     - echo "created lib/$PLATFORM_DIR/libparser_c_bindings.tar.gz"
   artifacts:
     paths:
