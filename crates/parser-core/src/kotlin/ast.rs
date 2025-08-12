@@ -106,11 +106,10 @@ fn parse_property_declaration_node<'a>(
     current_scope: &mut ScopeStack,
     parse_result: &mut AstParseResult,
 ) -> Option<KotlinFqnPart> {
-    if get_child_by_any_kind(node, LAMBDA_TYPES).is_some() {
-        if let Some(variable_declaration) =
+    if get_child_by_any_kind(node, LAMBDA_TYPES).is_some()
+        && let Some(variable_declaration) =
             get_child_by_kind(node, node_types::VARIABLE_DECLARATION)
-        {
-            if let Some(simple_identifier) =
+            && let Some(simple_identifier) =
                 get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
             {
                 return parse_simple_node(
@@ -121,11 +120,9 @@ fn parse_property_declaration_node<'a>(
                     parse_result,
                 );
             }
-        }
-    }
 
-    if let Some(variable_declaration) = get_child_by_kind(node, node_types::VARIABLE_DECLARATION) {
-        if let Some(simple_identifier) =
+    if let Some(variable_declaration) = get_child_by_kind(node, node_types::VARIABLE_DECLARATION)
+        && let Some(simple_identifier) =
             get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
         {
             let mut node_range = node_to_range(node);
@@ -139,15 +136,14 @@ fn parse_property_declaration_node<'a>(
                     node_range.byte_offset.1 =
                         max(node_range.byte_offset.1, getter_node_range.byte_offset.1);
 
-                    if let Some(setter_node) = next_node.next() {
-                        if setter_node.kind() == node_types::SETTER {
+                    if let Some(setter_node) = next_node.next()
+                        && setter_node.kind() == node_types::SETTER {
                             let setter_node_range = node_to_range(&setter_node);
                             node_range.byte_offset.0 =
                                 min(node_range.byte_offset.0, setter_node_range.byte_offset.0);
                             node_range.byte_offset.1 =
                                 max(node_range.byte_offset.1, setter_node_range.byte_offset.1);
                         }
-                    }
                 }
 
                 if next_node.kind() == node_types::SETTER {
@@ -237,7 +233,6 @@ fn parse_property_declaration_node<'a>(
                 .symbol_table
                 .associate_symbol_to_scope(symbol.id, scope);
         }
-    }
 
     None
 }
@@ -374,8 +369,8 @@ fn parse_class_declaration_node<'a>(
     let mut fqn_parts = current_scope.clone();
     let mut class_type = KotlinFqnPartType::Class;
 
-    if let Some(modifiers) = get_child_by_kind(node, node_types::MODIFIERS) {
-        if let Some(class_modifier) = get_child_by_kind(&modifiers, node_types::CLASS_MODIFIER) {
+    if let Some(modifiers) = get_child_by_kind(node, node_types::MODIFIERS)
+        && let Some(class_modifier) = get_child_by_kind(&modifiers, node_types::CLASS_MODIFIER) {
             if class_modifier.text() == "data" {
                 class_type = KotlinFqnPartType::DataClass;
             } else if class_modifier.text() == "value" {
@@ -384,7 +379,6 @@ fn parse_class_declaration_node<'a>(
                 class_type = KotlinFqnPartType::AnnotationClass;
             }
         }
-    }
 
     if get_child_by_kind(node, node_types::ENUM_CLASS_BODY).is_some() {
         class_type = KotlinFqnPartType::Enum;
@@ -868,11 +862,8 @@ fn parse_expression_node<'a>(
                             _ => parse_expression_node(&target, parse_result)?,
                         };
 
-                        let name = format!("__call@<{},{}>", node.range().start, node.range().end);
-                        let data = SymbolData::Call {
-                            receiver,
-                            resolved_type: None,
-                        };
+                        let name = target.text().to_string();
+                        let data = SymbolData::Call { receiver };
                         return Some(create_expression_symbol(parse_result, name, data, node));
                     }
                 }
@@ -895,15 +886,10 @@ fn parse_expression_node<'a>(
                             get_child_by_kind(&child, node_types::SIMPLE_IDENTIFIER)
                         {
                             let member = SymbolType::Unresolved(ident.text().to_string());
-                            let name = format!(
-                                "__member_access@<{},{}>",
-                                child.range().start,
-                                child.range().end
-                            );
+                            let name = ident.text().to_string();
                             let data = SymbolData::MemberAccess {
                                 receiver: current,
                                 member,
-                                resolved_type: None,
                             };
                             current = create_expression_symbol(parse_result, name, data, &child);
                         }
@@ -925,11 +911,8 @@ fn parse_expression_node<'a>(
 
             if let Some(target) = node.children().next() {
                 let receiver = parse_expression_node(&target, parse_result)?;
-                let name = format!("__index@<{},{}>", node.range().start, node.range().end);
-                let data = SymbolData::Index {
-                    receiver,
-                    resolved_type: None,
-                };
+                let name = target.text().to_string();
+                let data = SymbolData::Index { receiver };
                 return Some(create_expression_symbol(parse_result, name, data, node));
             }
             None
@@ -960,16 +943,8 @@ fn parse_expression_node<'a>(
             }
 
             let member = SymbolType::Unresolved(function.text().to_string());
-            let name = format!(
-                "__member_call@<{},{}>",
-                node.range().start,
-                node.range().end
-            );
-            let data = SymbolData::MemberCall {
-                receiver,
-                member,
-                resolved_type: None,
-            };
+            let name = function.text().to_string();
+            let data = SymbolData::MemberCall { receiver, member };
             Some(create_expression_symbol(parse_result, name, data, node))
         }
         node_types::INTERPOLATION_EXPRESSION => {
@@ -994,10 +969,9 @@ fn parse_expression_node<'a>(
 
             let data = SymbolData::Identifier {
                 receiver: resolved.clone(),
-                resolved_type: None,
             };
             // Use unique internal name so we don't overwrite real symbols like properties
-            let name = format!("__ident@<{},{}>", node.range().start, node.range().end);
+            let name = node.text().to_string();
             Some(create_expression_symbol(parse_result, name, data, node))
         }
         _ => None,
@@ -1043,11 +1017,10 @@ fn parse_navigation_expression_as_call_target<'b>(
     let _ = children.next(); // skip first
     let mut idents: Vec<Node<StrDoc<SupportLang>>> = Vec::new();
     for child in children {
-        if child.kind().as_ref() == node_types::NAVIGATION_SUFFIX {
-            if let Some(ident) = get_child_by_kind(&child, node_types::SIMPLE_IDENTIFIER) {
+        if child.kind().as_ref() == node_types::NAVIGATION_SUFFIX
+            && let Some(ident) = get_child_by_kind(&child, node_types::SIMPLE_IDENTIFIER) {
                 idents.push(ident);
             }
-        }
     }
 
     let total = idents.len();
@@ -1055,20 +1028,18 @@ fn parse_navigation_expression_as_call_target<'b>(
         let member = SymbolType::Unresolved(ident.text().to_string());
         if i + 1 == total {
             // Last -> MemberCall
-            let name = format!("__member_call@{}", ident.range().start);
+            let name = ident.text().to_string();
             let data = SymbolData::MemberCall {
                 receiver: current,
                 member,
-                resolved_type: None,
             };
             current = create_expression_symbol(parse_result, name, data, &ident);
         } else {
             // Intermediate -> MemberAccess
-            let name = format!("__member_access@{}", ident.range().start);
+            let name = ident.text().to_string();
             let data = SymbolData::MemberAccess {
                 receiver: current,
                 member,
-                resolved_type: None,
             };
             current = create_expression_symbol(parse_result, name, data, &ident);
         }
@@ -1088,7 +1059,7 @@ fn create_expression_symbol(
     let symbol = Symbol::new(name, range, scope, SymbolOrigin::Other, data);
     let symbol_id = symbol.id;
 
-    parse_result.symbol_table.add_symbol(symbol);
+    parse_result.symbol_table.add_expression_symbol(symbol);
     parse_result.references.push(symbol_id);
 
     SymbolType::Symbol(symbol_id)
@@ -1198,11 +1169,10 @@ fn parse_reference_expression_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     parse_result: &mut AstParseResult,
 ) {
-    if let Some(parent) = node.parent() {
-        if REFERENCE_PARENT_TYPES.contains(&parent.kind().as_ref()) {
+    if let Some(parent) = node.parent()
+        && REFERENCE_PARENT_TYPES.contains(&parent.kind().as_ref()) {
             parse_expression_node(node, parse_result);
         }
-    }
 }
 
 // Process a node and returns the FQN part if the node creates a scope
@@ -1297,8 +1267,8 @@ pub(in crate::kotlin) fn parse_ast_information(ast: &AstRootNode) -> AstParseRes
     // a stack of fqn parts for the current scope
     let mut current_scope: ScopeStack = smallvec![];
 
-    if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE) {
-        if let Some(package_name) = get_child_by_kind(&package_declaration, node_types::IDENTIFIER)
+    if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE)
+        && let Some(package_name) = get_child_by_kind(&package_declaration, node_types::IDENTIFIER)
         {
             current_scope.push(KotlinFqnPart::new(
                 KotlinFqnPartType::Package,
@@ -1306,7 +1276,6 @@ pub(in crate::kotlin) fn parse_ast_information(ast: &AstRootNode) -> AstParseRes
                 node_to_range(&package_name),
             ));
         }
-    }
 
     // a stack of nodes to process and their known fqn parts
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = Vec::with_capacity(128);
@@ -1332,15 +1301,12 @@ pub(in crate::kotlin) fn parse_ast_information(ast: &AstRootNode) -> AstParseRes
             }
 
             // Ignore anything declared declared inside an anonymous function or lambda.
-            if node_kind == node_types::LAMBDA_LITERAL
-                || node_kind == node_types::ANONYMOUS_FUNCTION
-            {
-                if let Some(scope) = current_scope.last() {
-                    if scope.node_type != KotlinFqnPartType::Property {
+            if (node_kind == node_types::LAMBDA_LITERAL
+                || node_kind == node_types::ANONYMOUS_FUNCTION)
+                && let Some(scope) = current_scope.last()
+                    && scope.node_type != KotlinFqnPartType::Property {
                         continue;
                     }
-                }
-            }
 
             let children: Vec<_> = node.children().collect();
 

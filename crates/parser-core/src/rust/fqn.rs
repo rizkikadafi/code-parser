@@ -34,8 +34,8 @@ fn store_fqn_mapping<'a>(
     let range = node_to_range(&name_node);
 
     // Create a definition if this FQN part represents a definition
-    if let Some(last_part) = fqn_parts.last() {
-        if last_part.node_type.is_definition() {
+    if let Some(last_part) = fqn_parts.last()
+        && last_part.node_type.is_definition() {
             let fqn = RustFqn::new(fqn_parts.clone());
             if let Some(definition) = create_definition_from_fqn(
                 &name_node,
@@ -47,7 +47,6 @@ fn store_fqn_mapping<'a>(
                 definitions_map.insert(range, definition);
             }
         }
-    }
 
     // Store the FQN mapping after potentially using fqn_parts
     node_fqn_map.insert(range, (name_node.clone(), Arc::new(fqn_parts)));
@@ -120,8 +119,8 @@ fn compute_fqns_and_index_iterative<'a>(
         let fqn_result = process_node(&entry.node, &current_scope, node_fqn_map, definitions_map);
 
         // If this node creates a new scope, handle it BEFORE adding children
-        if fqn_result.creates_scope {
-            if let Some(scope_part) = fqn_result.new_scope_part {
+        if fqn_result.creates_scope
+            && let Some(scope_part) = fqn_result.new_scope_part {
                 current_scope.push(scope_part);
 
                 // Add an exit marker to the stack
@@ -131,7 +130,6 @@ fn compute_fqns_and_index_iterative<'a>(
                     is_exiting: true,
                 });
             }
-        }
 
         // Add children to the stack in reverse order for depth-first traversal
         let children: Vec<_> = entry.node.children().collect();
@@ -435,11 +433,10 @@ fn extract_closure_variable_name(closure_node: &Node<StrDoc<SupportLang>>) -> Op
             }
             // variable = closure; (assignment expression)
             "assignment_expression" => {
-                if let Some(left) = parent.field("left") {
-                    if left.kind().as_ref() == node_types::IDENTIFIER {
+                if let Some(left) = parent.field("left")
+                    && left.kind().as_ref() == node_types::IDENTIFIER {
                         return Some(left.text().to_string());
                     }
-                }
             }
             // Break on certain parent types that indicate we've gone too far
             "block" | "function_item" | "impl_item" | "mod_item" => break,

@@ -78,9 +78,9 @@ pub fn process_definition_node<'a>(
 
         // Only capture methods that are inside a class body, not object literals
         TypeScriptDefinitionType::Method => {
-            if let Some(name_node) = node.field("name") {
-                if let Some(parent) = node.parent() {
-                    if let Some(grandparent) = parent.parent() {
+            if let Some(name_node) = node.field("name")
+                && let Some(parent) = node.parent()
+                    && let Some(grandparent) = parent.parent() {
                         // Check if we're inside a class_body -> class_declaration
                         if parent.kind() == "class_body"
                             && grandparent.kind() == "class_declaration"
@@ -94,8 +94,6 @@ pub fn process_definition_node<'a>(
                             );
                         }
                     }
-                }
-            }
         }
 
         // Handle anonymous declarations with a name assignment E.g with `() => {}`

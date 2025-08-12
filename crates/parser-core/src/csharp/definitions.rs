@@ -57,8 +57,8 @@ pub fn find_definitions(fqn_definitions: &CSharpDefinitions) -> Vec<CSharpDefini
     let mut definitions = Vec::new();
 
     for fqn in fqn_definitions.iter() {
-        if let Some(last_fqn_part) = fqn.last() {
-            if let Some(definition_type) =
+        if let Some(last_fqn_part) = fqn.last()
+            && let Some(definition_type) =
                 CSharpDefinitionType::from_fqn_part_type(&last_fqn_part.node_type)
             {
                 definitions.push(CSharpDefinitionInfo::new(
@@ -68,7 +68,6 @@ pub fn find_definitions(fqn_definitions: &CSharpDefinitions) -> Vec<CSharpDefini
                     last_fqn_part.range,
                 ));
             }
-        }
     }
     definitions
 }

@@ -168,11 +168,10 @@ fn is_in_class_scope(current_scope: &ScopeStack) -> bool {
 
 /// Helper function to check if a node has decorators
 fn has_decorators(node: &Node<StrDoc<SupportLang>>) -> bool {
-    if let Some(parent) = node.parent() {
-        if parent.kind() == "decorated_definition" {
+    if let Some(parent) = node.parent()
+        && parent.kind() == "decorated_definition" {
             return true;
         }
-    }
 
     false
 }

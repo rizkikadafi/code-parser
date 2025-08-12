@@ -277,15 +277,13 @@ pub fn build_fqn_index(
         .root()
         .children()
         .find(|c| c.kind() == "file_scoped_namespace_declaration")
-    {
-        if let Some(namespace_name) = file_namespace_node.field("name") {
+        && let Some(namespace_name) = file_namespace_node.field("name") {
             current_scope.push(CSharpFqnPart::new(
                 CSharpFqnPartType::Namespace,
                 namespace_name.text().to_string(),
                 node_to_range(&namespace_name),
             ));
         }
-    }
 
     stack.push(Some(ast.root()));
 

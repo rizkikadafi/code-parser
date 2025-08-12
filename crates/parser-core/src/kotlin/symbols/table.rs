@@ -6,6 +6,7 @@ use crate::kotlin::symbols::types::{Scope, Symbol, SymbolData, SymbolId, SymbolT
 pub(in crate::kotlin) struct SymbolScope {
     parent: Option<Scope>,
     symbols: HashMap<String, Symbol>, // Ignore symbol redeclaration in the same scope for now.
+    expression_symbols: Vec<Symbol>,
 }
 
 impl SymbolScope {
@@ -13,6 +14,7 @@ impl SymbolScope {
         Self {
             parent: None,
             symbols: HashMap::new(),
+            expression_symbols: Vec::new(),
         }
     }
 
@@ -20,6 +22,7 @@ impl SymbolScope {
         Self {
             parent,
             symbols: HashMap::new(),
+            expression_symbols: Vec::new(),
         }
     }
 }
@@ -58,6 +61,24 @@ impl KotlinSymbolTable {
             .unwrap()
             .symbols
             .insert(symbol.name.clone(), symbol.clone());
+
+        // Index by id for quick access
+        self.symbols.insert(symbol.id, symbol);
+    }
+
+    // Expression symbols are never going to be deep-looked up, so we can just treat them as their own thing.
+    pub fn add_expression_symbol(&mut self, symbol: Symbol) {
+        if !self.scopes.contains_key(&symbol.scope) {
+            self.scopes
+                .insert(symbol.scope.clone(), SymbolScope::new(None));
+        }
+
+        self.scopes
+            .get_mut(&symbol.scope)
+            .unwrap()
+            .expression_symbols
+            .push(symbol.clone());
+
         // Index by id for quick access
         self.symbols.insert(symbol.id, symbol);
     }
@@ -76,8 +97,8 @@ impl KotlinSymbolTable {
                 return Some(found);
             }
 
-            if let Some(symbol_id) = self.get_scope_associated_symbol(current_scope) {
-                if let Some(symbol) = self.get_symbol(symbol_id) {
+            if let Some(symbol_id) = self.get_scope_associated_symbol(current_scope)
+                && let Some(symbol) = self.get_symbol(symbol_id) {
                     match &symbol.data {
                         SymbolData::Function { extension_of, .. }
                         | SymbolData::Property { extension_of, .. } => {
@@ -86,13 +107,11 @@ impl KotlinSymbolTable {
                                     SymbolType::Symbol(extension_of_symbol_id) => {
                                         if let Some(extension_of_scope) = self
                                             .get_associated_scope_of_symbol(*extension_of_symbol_id)
-                                        {
-                                            if let Some(extension_of_symbol) =
+                                            && let Some(extension_of_symbol) =
                                                 self.deep_lookup(&extension_of_scope, name)
                                             {
                                                 return Some(extension_of_symbol);
                                             }
-                                        }
                                     }
                                     _ => continue,
                                 }
@@ -104,13 +123,11 @@ impl KotlinSymbolTable {
                                     SymbolType::Symbol(super_type_symbol_id) => {
                                         if let Some(super_type_scope) = self
                                             .get_associated_scope_of_symbol(*super_type_symbol_id)
-                                        {
-                                            if let Some(super_type_symbol) =
+                                            && let Some(super_type_symbol) =
                                                 self.deep_lookup(&super_type_scope, name)
                                             {
                                                 return Some(super_type_symbol);
                                             }
-                                        }
                                     }
                                     _ => continue,
                                 }
@@ -119,7 +136,6 @@ impl KotlinSymbolTable {
                         _ => {}
                     }
                 }
-            }
 
             current = self
                 .scopes
@@ -141,6 +157,20 @@ impl KotlinSymbolTable {
 
     pub fn get_scope_associated_symbol(&self, scope: &Scope) -> Option<SymbolId> {
         self.scope_associated_symbol.get(scope).cloned()
+    }
+
+    pub fn get_closest_scope_associated_symbol(&self, scope: &Scope) -> Option<SymbolId> {
+        let mut current_scope = self.get_parent_scope(scope);
+
+        while let Some(scope) = current_scope {
+            if self.scope_associated_symbol.contains_key(&scope) {
+                return self.scope_associated_symbol.get(&scope).cloned();
+            }
+
+            current_scope = self.get_parent_scope(&scope);
+        }
+
+        None
     }
 
     // Create a new scope.
@@ -205,6 +235,7 @@ impl KotlinSymbolTable {
             lines.push(format!("Scope {header}{assoc}"));
 
             if let Some(sym_scope) = self.scopes.get(&scope) {
+                lines.push("  - Symbols:".to_string());
                 let mut names: Vec<_> = sym_scope.symbols.keys().cloned().collect();
                 names.sort();
                 for name in names {
@@ -214,6 +245,14 @@ impl KotlinSymbolTable {
                             sym.name, sym.id.0, sym.data
                         ));
                     }
+                }
+
+                lines.push("  - Expression symbols:".to_string());
+                for sym in sym_scope.expression_symbols.iter() {
+                    lines.push(format!(
+                        "  - {}: id={} data={:?}",
+                        sym.name, sym.id.0, sym.data
+                    ));
                 }
             }
         }

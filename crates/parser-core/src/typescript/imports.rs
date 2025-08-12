@@ -156,8 +156,8 @@ fn extract_named_imports(
     let mut imports = TypeScriptImportedSymbolInfoVec::new();
 
     for child in named_imports_node.children() {
-        if child.kind() == ts_import_node_types::IMPORT_SPECIFIER {
-            if let Some(name_node) = child.field("name") {
+        if child.kind() == ts_import_node_types::IMPORT_SPECIFIER
+            && let Some(name_node) = child.field("name") {
                 let name = name_node.text().to_string();
                 let alias = child
                     .field("alias")
@@ -181,7 +181,6 @@ fn extract_named_imports(
                     current_scope,
                 ));
             }
-        }
     }
 
     imports
@@ -295,8 +294,8 @@ fn extract_side_effect_imports(
         let function_name = function_node.text();
         if matches!(function_name.as_ref(), "require" | "import") {
             // Check if it's not inside a variable_declarator or assignment
-            if !is_inside_assignment(node) {
-                if let Some(args) = node.field("arguments") {
+            if !is_inside_assignment(node)
+                && let Some(args) = node.field("arguments") {
                     for arg in args.children() {
                         if arg.kind() == ts_import_node_types::STRING {
                             let source_path = clean_source_string(&arg.text());
@@ -311,7 +310,6 @@ fn extract_side_effect_imports(
                         }
                     }
                 }
-            }
         }
     }
 
@@ -330,11 +328,11 @@ fn extract_source_from_call(node: &Node<StrDoc<SupportLang>>) -> Option<String> 
     };
 
     // Check if it's a call expression
-    if target_node.kind() == ts_import_node_types::CALL_EXPRESSION {
-        if let Some(function_node) = target_node.field("function") {
+    if target_node.kind() == ts_import_node_types::CALL_EXPRESSION
+        && let Some(function_node) = target_node.field("function") {
             let function_name = function_node.text();
-            if matches!(function_name.as_ref(), "require" | "import") {
-                if let Some(args) = target_node.field("arguments") {
+            if matches!(function_name.as_ref(), "require" | "import")
+                && let Some(args) = target_node.field("arguments") {
                     for arg in args.children() {
                         if arg.kind() == ts_import_node_types::STRING {
                             let source_path = clean_source_string(&arg.text());
@@ -342,9 +340,7 @@ fn extract_source_from_call(node: &Node<StrDoc<SupportLang>>) -> Option<String> 
                         }
                     }
                 }
-            }
         }
-    }
 
     None
 }

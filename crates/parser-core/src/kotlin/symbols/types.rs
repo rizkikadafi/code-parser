@@ -67,7 +67,7 @@ impl Symbol {
 
     pub fn parameter(name: String, range: Range, scope: Scope, parameter_type: SymbolType) -> Self {
         Self::new(
-            name,
+            name.clone(),
             range,
             scope,
             SymbolOrigin::Other,
@@ -147,40 +147,6 @@ impl Symbol {
         }
     }
 
-    pub fn set_resolved_type(&mut self, new_resolved_type: SymbolId) {
-        if let SymbolData::Identifier {
-            ref mut resolved_type,
-            ..
-        } = self.data
-        {
-            *resolved_type = Some(new_resolved_type);
-        } else if let SymbolData::Index {
-            ref mut resolved_type,
-            ..
-        } = self.data
-        {
-            *resolved_type = Some(new_resolved_type);
-        } else if let SymbolData::Call {
-            ref mut resolved_type,
-            ..
-        } = self.data
-        {
-            *resolved_type = Some(new_resolved_type);
-        } else if let SymbolData::MemberAccess {
-            ref mut resolved_type,
-            ..
-        } = self.data
-        {
-            *resolved_type = Some(new_resolved_type);
-        } else if let SymbolData::MemberCall {
-            ref mut resolved_type,
-            ..
-        } = self.data
-        {
-            *resolved_type = Some(new_resolved_type);
-        }
-    }
-
     pub fn is_expression(&self) -> bool {
         matches!(
             self.data,
@@ -190,6 +156,18 @@ impl Symbol {
                 | SymbolData::Identifier { .. }
                 | SymbolData::MemberAccess { .. }
         )
+    }
+
+    pub fn is_parameter(&self) -> bool {
+        matches!(self.data, SymbolData::Parameter { .. })
+    }
+
+    pub fn is_property(&self) -> bool {
+        matches!(self.data, SymbolData::Property { .. })
+    }
+
+    pub fn is_imported(&self) -> bool {
+        matches!(self.origin, SymbolOrigin::Import(_))
     }
 }
 
@@ -226,25 +204,20 @@ pub(in crate::kotlin) enum SymbolData {
     },
     Identifier {
         receiver: SymbolType,
-        resolved_type: Option<SymbolId>,
     },
     Index {
         receiver: SymbolType,
-        resolved_type: Option<SymbolId>,
     },
     Call {
         receiver: SymbolType,
-        resolved_type: Option<SymbolId>,
     },
     MemberAccess {
         receiver: SymbolType,
         member: SymbolType,
-        resolved_type: Option<SymbolId>,
     },
     MemberCall {
         receiver: SymbolType,
         member: SymbolType,
-        resolved_type: Option<SymbolId>,
     },
     None,
 }

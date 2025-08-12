@@ -1,14 +1,16 @@
-use crate::kotlin::{
-    symbols::{
-        table::KotlinSymbolTable,
-        types::{Scope, SymbolData, SymbolId, SymbolOrigin, SymbolType},
-    },
-    types::{
-        KotlinReferenceInfo, KotlinReferenceTarget, KotlinReferenceType, KotlinReferences,
-        KotlinTargetResolution,
-    },
-};
 
+use crate::kotlin::{
+        symbols::{
+            table::KotlinSymbolTable,
+            types::{Scope, Symbol, SymbolData, SymbolId, SymbolOrigin, SymbolType},
+        },
+        types::{
+            KotlinExpression, KotlinExpressionPart, KotlinExpressionPartType, KotlinReferenceInfo,
+            KotlinReferenceTarget, KotlinReferenceType, KotlinReferences, KotlinTargetResolution,
+        },
+    };
+
+// FIXME: Re-write from the iterative approach to a depth-first recursive one.
 pub(in crate::kotlin) fn resolve_references(
     references: &Vec<SymbolId>,
     symbol_table: &mut KotlinSymbolTable,
@@ -16,9 +18,25 @@ pub(in crate::kotlin) fn resolve_references(
     let mut resolved_references = Vec::with_capacity(references.len());
 
     for reference in references {
-        if let Some(resolved) = resolve_reference(reference, symbol_table) {
-            resolved_references.push(resolved);
+        let target = resolve_reference(reference, symbol_table);
+
+        if target.is_none() {
+            continue;
         }
+
+        let symbol = symbol_table.get_symbol(*reference).unwrap();
+        resolved_references.push(KotlinReferenceInfo {
+            name: symbol.name.clone(),
+            range: symbol.range,
+            reference_type: match symbol.data {
+                SymbolData::MemberCall { .. } | SymbolData::Call { .. } => {
+                    KotlinReferenceType::MethodCall
+                }
+                _ => KotlinReferenceType::PropertyReference,
+            },
+            target: target.unwrap(),
+            metadata: None,
+        });
     }
 
     resolved_references
@@ -27,541 +45,452 @@ pub(in crate::kotlin) fn resolve_references(
 fn resolve_reference(
     reference: &SymbolId,
     symbol_table: &mut KotlinSymbolTable,
-) -> Option<KotlinReferenceInfo> {
-    let (symbol_data, symbol_range, symbol_scope) = {
-        let symbol = symbol_table.get_symbol(*reference)?;
-        (symbol.data.clone(), symbol.range, symbol.scope.clone())
-    };
+) -> Option<KotlinReferenceTarget> {
+    // Get the current scope of the reference.
+    let (found_symbols, unresolved_symbols) =
+        resolve_expression_segment_symbol(reference, symbol_table);
 
-    match &symbol_data {
-        SymbolData::Call {
-            receiver,
-            resolved_type,
-        } => {
-            if let Some(resolved_type) = resolved_type {
-                if let Some((name, target_resolution)) =
-                    resolve_symbol_name_and_resolution(symbol_table, *resolved_type)
-                {
-                    return Some(KotlinReferenceInfo::new(
-                        name,
-                        symbol_range,
-                        KotlinReferenceTarget::Resolved(target_resolution),
-                        KotlinReferenceType::MethodCall,
-                        None,
-                    ));
-                }
+    // Nothing was resolved, so we can't resolve the reference.
+    if found_symbols.is_empty() {
+        return Some(KotlinReferenceTarget::Unresolved());
+    }
+
+    if found_symbols.len() == 1 {
+        let segment = found_symbols.first().unwrap();
+        if let Some(KotlinReferenceTarget::Resolved(KotlinTargetResolution::PartialResolution(
+            expression,
+        ))) = &segment.target
+            && expression.parts.len() == 1 && expression.parts.first().unwrap().target.is_none() {
                 return None;
             }
-
-            let called_symbol_id = match receiver {
-                SymbolType::Symbol(symbol_id) => {
-                    symbol_table.lookup_and_resolve_expression(*symbol_id)?
-                }
-                SymbolType::Unresolved(name) => {
-                    let resolved = symbol_table.lookup_and_resolve_symbol(&symbol_scope, name);
-
-                    if resolved.is_none() {
-                        return Some(KotlinReferenceInfo::new(
-                            name.clone(),
-                            symbol_range,
-                            KotlinReferenceTarget::Unresolved(),
-                            KotlinReferenceType::MethodCall,
-                            None,
-                        ));
-                    }
-
-                    resolved.unwrap()
-                }
-                _ => return None,
-            };
-
-            let (name, target_resolution) =
-                resolve_symbol_name_and_resolution(symbol_table, called_symbol_id)?;
-
-            Some(KotlinReferenceInfo::new(
-                name,
-                symbol_range,
-                KotlinReferenceTarget::Resolved(target_resolution),
-                KotlinReferenceType::MethodCall,
-                None,
-            ))
-        }
-        SymbolData::Identifier { .. } => {
-            let resolved_symbol_id = match symbol_table.lookup_and_resolve_expression(*reference) {
-                Some(id) => id,
-                None => {
-                    let symbol = symbol_table.get_symbol(*reference)?;
-                    let name = match &symbol.data {
-                        SymbolData::Identifier {
-                            receiver: SymbolType::Unresolved(name),
-                            ..
-                        } => name.clone(),
-                        _ => symbol.name.clone(),
-                    };
-
-                    return Some(KotlinReferenceInfo::new(
-                        name,
-                        symbol_range,
-                        KotlinReferenceTarget::Unresolved(),
-                        KotlinReferenceType::PropertyReference,
-                        None,
-                    ));
-                }
-            };
-
-            // This checks that the resolved property is not local to a function.
-            let symbol = symbol_table.get_symbol(resolved_symbol_id)?;
-            if matches!(symbol.data, SymbolData::Property { .. })
-                && symbol.origin.is_unknown() {
-                    return None;
-                }
-
-            let (name, target_resolution) =
-                resolve_symbol_name_and_resolution(symbol_table, resolved_symbol_id)?;
-            Some(KotlinReferenceInfo::new(
-                name,
-                symbol_range,
-                KotlinReferenceTarget::Resolved(target_resolution),
-                KotlinReferenceType::PropertyReference,
-                None,
-            ))
-        }
-        SymbolData::MemberCall { .. } => {
-            // Resolve the call expression first to figure out the member symbol.
-            let resolved_symbol_id = symbol_table.lookup_and_resolve_expression(*reference)?;
-            let (name, target_resolution) =
-                resolve_symbol_name_and_resolution(symbol_table, resolved_symbol_id)?;
-
-            Some(KotlinReferenceInfo::new(
-                name,
-                symbol_range,
-                KotlinReferenceTarget::Resolved(target_resolution),
-                KotlinReferenceType::MethodCall,
-                None,
-            ))
-        }
-        SymbolData::MemberAccess { .. } => {
-            // Resolve the access expression first to figure out the member symbol.
-            let resolved_symbol_id = symbol_table.lookup_and_resolve_expression(*reference)?;
-            let (name, target_resolution) =
-                resolve_symbol_name_and_resolution(symbol_table, resolved_symbol_id)?;
-
-            Some(KotlinReferenceInfo::new(
-                name,
-                symbol_range,
-                KotlinReferenceTarget::Resolved(target_resolution),
-                KotlinReferenceType::PropertyReference,
-                None,
-            ))
-        }
-        _ => None,
-    }
-}
-
-/// Return the display name and resolved target for a symbol, if supported.
-fn resolve_symbol_name_and_resolution(
-    symbol_table: &KotlinSymbolTable,
-    symbol_id: SymbolId,
-) -> Option<(String, KotlinTargetResolution)> {
-    let symbol = symbol_table.get_symbol(symbol_id)?;
-    match &symbol.origin {
-        SymbolOrigin::Definition(definition) => Some((
-            definition.name.clone(),
-            KotlinTargetResolution::Definition(definition.clone()),
-        )),
-        SymbolOrigin::Import(import) => Some((
-            import.identifier.as_ref()?.name.clone(),
-            KotlinTargetResolution::ImportedSymbol(import.clone()),
-        )),
-        _ => None,
-    }
-}
-
-impl KotlinSymbolTable {
-    /// Resolve an expression symbol to its target symbol id.
-    /// - If the symbol is not an expression, returns it as-is.
-    /// - If already resolved, returns the cached type.
-    /// - Otherwise, resolves via the symbol's receiver and memoizes the result.
-    fn lookup_and_resolve_expression(&mut self, symbol_id: SymbolId) -> Option<SymbolId> {
-        // Do not hold a immutable borrow of the symbol table.
-        let (symbol_scope, is_expression, symbol_data) = {
-            let symbol = self.get_symbol(symbol_id)?;
-            (
-                symbol.scope.clone(),
-                symbol.is_expression(),
-                symbol.data.clone(),
-            )
-        };
-
-        if !is_expression {
-            return Some(symbol_id);
-        }
-
-        match &symbol_data {
-            SymbolData::Identifier {
-                receiver,
-                resolved_type,
-            }
-            | SymbolData::Index {
-                receiver,
-                resolved_type,
-            }
-            | SymbolData::Call {
-                receiver,
-                resolved_type,
-            } => {
-                if let Some(resolved_type) = resolved_type {
-                    return Some(*resolved_type);
-                }
-
-                self.resolve_from_receiver(symbol_id, receiver, &symbol_scope)
-            }
-            SymbolData::MemberAccess {
-                receiver,
-                member,
-                resolved_type,
-            } => {
-                if let Some(resolved_type) = resolved_type {
-                    return Some(*resolved_type);
-                }
-
-                let resolved_symbol_id: SymbolId = {
-                    // Resolve the receiver expression/type first
-                    let receiver_resolved_symbol_id = match receiver {
-                        SymbolType::Symbol(symbol_id) => {
-                            self.lookup_and_resolve_expression(*symbol_id)?
-                        }
-                        SymbolType::Unresolved(name) => {
-                            self.lookup_and_resolve_symbol(&symbol_scope, name)?
-                        }
-                        _ => return None,
-                    };
-
-                    // Determine the appropriate scope to resolve the member from the receiver's TYPE
-                    let receiver_type_scope =
-                        self.resolve_receiver_type_scope(receiver_resolved_symbol_id)?;
-
-                    // Resolve the member within the receiver TYPE's scope
-                    self.resolve_member_in_scope(member, &receiver_type_scope)?
-                };
-
-                self.update_resolved_symbol(symbol_id, resolved_symbol_id);
-                Some(resolved_symbol_id)
-            }
-            SymbolData::MemberCall {
-                receiver,
-                member,
-                resolved_type,
-            } => {
-                if let Some(resolved_type) = resolved_type {
-                    return Some(*resolved_type);
-                }
-
-                let resolved_symbol_id = {
-                    // Resolve the receiver expression/type first
-                    let receiver_resolved_symbol_id = match receiver {
-                        SymbolType::Symbol(symbol_id) => {
-                            self.lookup_and_resolve_expression(*symbol_id)?
-                        }
-                        SymbolType::Unresolved(name) => {
-                            self.lookup_and_resolve_symbol(&symbol_scope, name)?
-                        }
-                        _ => return None,
-                    };
-
-                    // Determine the appropriate scope to resolve the member from the receiver's TYPE
-                    let receiver_type_scope =
-                        self.resolve_receiver_type_scope(receiver_resolved_symbol_id)?;
-
-                    // Resolve the member within the receiver TYPE's scope
-                    self.resolve_member_in_scope(member, &receiver_type_scope)?
-                };
-
-                self.update_resolved_symbol(symbol_id, resolved_symbol_id);
-                Some(resolved_symbol_id)
-            }
-            _ => None,
-        }
     }
 
-    /// Resolve a symbol by following its receiver within the provided scope and memoize it.
-    fn resolve_from_receiver(
-        &mut self,
-        current_symbol_id: SymbolId,
-        receiver: &SymbolType,
-        current_symbol_scope: &Scope,
-    ) -> Option<SymbolId> {
-        let resolved_symbol_id = match receiver {
-            SymbolType::Symbol(symbol_id) => self.lookup_and_resolve_expression(*symbol_id)?,
-            SymbolType::Unresolved(name) => {
-                self.lookup_and_resolve_symbol(current_symbol_scope, name)?
+    if unresolved_symbols.is_empty() {
+        let last_segment = found_symbols.last().unwrap();
+
+        return if last_segment.target.is_some() {
+            match last_segment.target.clone().unwrap() {
+                KotlinReferenceTarget::Resolved(resolution) => {
+                    return Some(KotlinReferenceTarget::Resolved(resolution));
+                }
+                KotlinReferenceTarget::Unresolved() => {
+                    return Some(KotlinReferenceTarget::Unresolved());
+                }
+                _ => return last_segment.target.clone(),
             }
-            _ => return None,
-        };
-
-        self.update_resolved_symbol(current_symbol_id, resolved_symbol_id);
-        Some(resolved_symbol_id)
-    }
-
-    /// Given the resolved receiver symbol id, derive the scope used to resolve its members.
-    /// This models Kotlin's member resolution: prefer the receiver's type scope; if unknown,
-    /// fall back to an associated scope (e.g., class/object) or the receiver's own scope.
-    fn resolve_receiver_type_scope(
-        &mut self,
-        receiver_resolved_symbol_id: SymbolId,
-    ) -> Option<Scope> {
-        // Clone data to avoid borrowing self across mutable calls
-        let (receiver_scope_clone, receiver_data) = {
-            let s = self.get_symbol(receiver_resolved_symbol_id)?;
-            (s.scope.clone(), s.data.clone())
-        };
-
-        // Try to derive type from common symbol kinds
-        let mut deferred_init_symbol: Option<SymbolId> = None;
-        let mut maybe_type_symbol_id: Option<SymbolId> = match &receiver_data {
-            SymbolData::Parameter { parameter_type } => match parameter_type {
-                SymbolType::Symbol(type_symbol_id) => Some(*type_symbol_id),
-                SymbolType::Unresolved(type_name) => {
-                    self.lookup_and_resolve_symbol(&receiver_scope_clone, type_name)
-                }
-                _ => None,
-            },
-            SymbolData::Property {
-                property_type,
-                initializer,
-                ..
-            } => match property_type {
-                SymbolType::Symbol(type_symbol_id) => Some(*type_symbol_id),
-                SymbolType::Unresolved(type_name) => {
-                    self.lookup_and_resolve_symbol(&receiver_scope_clone, type_name)
-                }
-                SymbolType::Unknown | SymbolType::Unit => match initializer {
-                    Some(SymbolType::Symbol(init_symbol_id)) => {
-                        deferred_init_symbol = Some(*init_symbol_id);
-                        None
-                    }
-                    Some(SymbolType::Unresolved(type_name)) => {
-                        self.lookup_and_resolve_symbol(&receiver_scope_clone, type_name)
-                    }
-                    _ => None,
-                },
-                _ => None,
-            },
-            // If the receiver is a function, try to derive its return type
-            SymbolData::Function {
-                return_type,
-                initializer,
-                ..
-            } => match return_type {
-                SymbolType::Symbol(type_symbol_id) => Some(*type_symbol_id),
-                SymbolType::Unresolved(type_name) => {
-                    self.lookup_and_resolve_symbol(&receiver_scope_clone, type_name)
-                }
-                SymbolType::Unknown | SymbolType::Unit => match initializer {
-                    Some(SymbolType::Symbol(init_symbol_id)) => {
-                        deferred_init_symbol = Some(*init_symbol_id);
-                        None
-                    }
-                    Some(SymbolType::Unresolved(type_name)) => {
-                        self.lookup_and_resolve_symbol(&receiver_scope_clone, type_name)
-                    }
-                    _ => None,
-                },
-            },
-            _ => None,
-        };
-
-        if maybe_type_symbol_id.is_none() {
-            if let Some(init_id) = deferred_init_symbol {
-                maybe_type_symbol_id = self.lookup_and_resolve_expression(init_id);
-            }
-        }
-
-        if let Some(type_symbol_id) = maybe_type_symbol_id {
-            // If the receiver's type was derived from its initializer, persist the type
-            // back onto the symbol to improve subsequent resolutions.
-            match &receiver_data {
-                SymbolData::Property {
-                    property_type,
-                    initializer,
-                    ..
-                } => {
-                    if matches!(property_type, SymbolType::Unknown | SymbolType::Unit)
-                        && initializer.is_some()
-                    {
-                        if let Some(sym) = self.get_symbol_mut(receiver_resolved_symbol_id) {
-                            sym.set_property_type(SymbolType::Symbol(type_symbol_id));
-                        }
-                    }
-                }
-                SymbolData::Function {
-                    return_type,
-                    initializer,
-                    ..
-                } => {
-                    if matches!(return_type, SymbolType::Unknown | SymbolType::Unit)
-                        && initializer.is_some()
-                    {
-                        if let Some(sym) = self.get_symbol_mut(receiver_resolved_symbol_id) {
-                            sym.set_return_type(SymbolType::Symbol(type_symbol_id));
-                        }
-                    }
-                }
-                _ => {}
-            }
-
-            Some(
-                self.get_associated_scope_of_symbol(type_symbol_id)
-                    .unwrap_or_else(|| {
-                        self.get_symbol(type_symbol_id)
-                            .map(|s| s.scope.clone())
-                            .unwrap_or(receiver_scope_clone.clone())
-                    }),
-            )
         } else {
-            // Fall back to the associated scope of the receiver symbol if any, otherwise its own scope
-            Some(
-                self.get_associated_scope_of_symbol(receiver_resolved_symbol_id)
-                    .unwrap_or(receiver_scope_clone),
-            )
-        }
+            Some(KotlinReferenceTarget::Unresolved())
+        };
+    };
+
+    // Partial resolution - Unresolved until properly implemented
+    Some(KotlinReferenceTarget::Unresolved())
+}
+
+// Resolve an expression starting from its first symbol.
+fn resolve_expression_segment_symbol(
+    symbol_id: &SymbolId,
+    symbol_table: &mut KotlinSymbolTable,
+) -> (Vec<KotlinExpressionPart>, Vec<KotlinExpressionPart>) {
+    let mut found_symbols = Vec::new();
+    let mut unresolved_symbols = Vec::new();
+
+    resolve_symbol(
+        symbol_id,
+        symbol_table,
+        &mut found_symbols,
+        &mut unresolved_symbols,
+    );
+
+    (found_symbols, unresolved_symbols)
+}
+
+// Recursively resolve a symbol starting from its expression children all the way up to the root symbol.
+fn resolve_symbol(
+    symbol_id: &SymbolId,
+    symbol_table: &mut KotlinSymbolTable,
+    found_symbols: &mut Vec<KotlinExpressionPart>,
+    unresolved_symbols: &mut Vec<KotlinExpressionPart>,
+) -> Option<SymbolId> {
+    let is_expression = symbol_table
+        .get_symbol(*symbol_id)
+        .map(|s| s.is_expression())?;
+    if !is_expression {
+        return Some(*symbol_id);
     }
 
-    /// Resolve a member symbol within a given receiver type scope.
-    fn resolve_member_in_scope(
-        &mut self,
-        member: &SymbolType,
-        receiver_type_scope: &Scope,
-    ) -> Option<SymbolId> {
-        match member {
-            SymbolType::Symbol(symbol_id) => self.lookup_and_resolve_expression(*symbol_id),
+    let symbol_data = symbol_table
+        .get_symbol(*symbol_id)
+        .map(|s| s.data.clone())?;
+    let resolved_symbol_id = match symbol_data {
+        SymbolData::Call { receiver } => match receiver {
+            SymbolType::Symbol(symbol_id) => {
+                resolve_symbol(&symbol_id, symbol_table, found_symbols, unresolved_symbols)
+            }
             SymbolType::Unresolved(name) => {
-                self.lookup_and_resolve_symbol(receiver_type_scope, name)
+                resolve_symbol_by_name_from_symbol(symbol_id, &name, symbol_table)
             }
             _ => None,
+        },
+        SymbolData::Identifier { receiver } => match receiver {
+            SymbolType::Symbol(symbol_id) => {
+                resolve_symbol(&symbol_id, symbol_table, found_symbols, unresolved_symbols)
+            }
+            SymbolType::Unresolved(name) => {
+                resolve_symbol_by_name_from_symbol(symbol_id, &name, symbol_table)
+            }
+            _ => None,
+        },
+        SymbolData::MemberCall { receiver, member } => match member {
+            SymbolType::Symbol(symbol_id) => {
+                resolve_symbol(&symbol_id, symbol_table, found_symbols, unresolved_symbols)
+            }
+            SymbolType::Unresolved(member_name) => {
+                let receiver_symbol = match receiver {
+                    SymbolType::Symbol(symbol_id) => {
+                        resolve_symbol(&symbol_id, symbol_table, found_symbols, unresolved_symbols)
+                    }
+                    SymbolType::Unresolved(name) => {
+                        resolve_symbol_by_name_from_symbol(symbol_id, &name, symbol_table)
+                    }
+                    _ => None,
+                };
+
+                if receiver_symbol.is_some() {
+                    resolve_symbol_by_name_from_symbol(
+                        &receiver_symbol.unwrap(),
+                        &member_name,
+                        symbol_table,
+                    )
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        },
+        SymbolData::MemberAccess { receiver, member } => match member {
+            SymbolType::Symbol(symbol_id) => {
+                resolve_symbol(&symbol_id, symbol_table, found_symbols, unresolved_symbols)
+            }
+            SymbolType::Unresolved(member_name) => {
+                let receiver_symbol = match receiver {
+                    SymbolType::Symbol(symbol_id) => {
+                        resolve_symbol(&symbol_id, symbol_table, found_symbols, unresolved_symbols)
+                    }
+                    SymbolType::Unresolved(name) => {
+                        resolve_symbol_by_name_from_symbol(symbol_id, &name, symbol_table)
+                    }
+                    _ => None,
+                };
+
+                if receiver_symbol.is_some() {
+                    resolve_symbol_by_name_from_symbol(
+                        &receiver_symbol.unwrap(),
+                        &member_name,
+                        symbol_table,
+                    )
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        },
+        SymbolData::Index { receiver } => match receiver {
+            SymbolType::Symbol(symbol_id) => {
+                resolve_symbol(&symbol_id, symbol_table, found_symbols, unresolved_symbols)
+            }
+            SymbolType::Unresolved(name) => {
+                resolve_symbol_by_name_from_symbol(symbol_id, &name, symbol_table)
+            }
+            _ => None,
+        },
+        _ => {
+            let symbol = symbol_table.get_symbol(*symbol_id).unwrap();
+            let expression_part = KotlinExpressionPart {
+                name: symbol.name.clone(),
+                part_type: symbol_data_to_expression_part_type(&symbol.data),
+                target: None, // Unknown origin, so no specific target
+            };
+            unresolved_symbols.push(expression_part);
+            return None;
         }
+    };
+
+    // If the symbol is unresolved, add it to the unresolved symbols list.
+    if resolved_symbol_id.is_none() {
+        let symbol = symbol_table.get_symbol(*symbol_id).unwrap();
+
+        let expression_part = KotlinExpressionPart {
+            name: symbol.name.clone(),
+            part_type: symbol_data_to_expression_part_type(&symbol.data),
+            target: None, // Unknown origin, so no specific target
+        };
+
+        unresolved_symbols.push(expression_part);
+    } else {
+        let symbol = symbol_table.get_symbol(*symbol_id).unwrap();
+        let receiver_symbol = symbol_table
+            .get_symbol(resolved_symbol_id.unwrap())
+            .unwrap();
+
+        let expression_part = KotlinExpressionPart {
+            name: symbol.name.clone(),
+            part_type: symbol_data_to_expression_part_type(&symbol.data),
+            target: Some(KotlinReferenceTarget::Resolved(
+                symbol_to_target_resolution(receiver_symbol.clone()),
+            )),
+        };
+
+        found_symbols.push(expression_part);
     }
 
-    fn lookup_and_resolve_symbol(&self, scope: &Scope, name: &str) -> Option<SymbolId> {
-        // Is the symbol in the current scope, if so, return it.
-        if let Some(symbol) = self.lookup(scope, name) {
-            return Some(symbol.id);
+    resolved_symbol_id
+}
+
+fn resolve_symbol_by_name_from_symbol(
+    symbol_id: &SymbolId,
+    name: &str,
+    symbol_table: &mut KotlinSymbolTable,
+) -> Option<SymbolId> {
+    let scope = get_lookup_scope_for_symbol(symbol_id, symbol_table);
+    resolve_symbol_by_name(&scope, name, symbol_table)
+}
+
+// Resolve an unresolved symbol by name. This will go up the scope chain until the symbol is resolved.
+fn resolve_symbol_by_name(
+    scope: &Scope,
+    name: &str,
+    symbol_table: &mut KotlinSymbolTable,
+) -> Option<SymbolId> {
+    let mut current_scope = Some(scope.clone());
+    while let Some(ref scope) = current_scope {
+        let symbol = symbol_table.lookup(scope, name);
+        if symbol.is_some() {
+            return Some(symbol.unwrap().id);
         }
 
-        // Is the symbol in the scope associated with the current scope, if so, return it.
-        if let Some(associated_symbol_id) = self.get_scope_associated_symbol(scope) {
-            let symbol = self.get_symbol(associated_symbol_id)?;
+        // If the symbol is not found, we can try to resolve it using the super types or the extension properties.
+        let symbol_id = symbol_table.get_scope_associated_symbol(scope);
+        if symbol_id.is_some() {
+            let symbol_data = symbol_table
+                .get_symbol(symbol_id.unwrap())
+                .map(|s| s.data.clone());
 
-            // Look for the symbol in the class's super types and extension types.
-            match &symbol.data {
-                SymbolData::Class { super_types } => {
-                    for super_type in super_types {
-                        let super_type_symbol_id = match super_type {
-                            SymbolType::Symbol(symbol_id) => *symbol_id,
-                            SymbolType::Unresolved(name) => {
-                                self.lookup_and_resolve_symbol(&symbol.scope, name)?
-                            } // FIXME: This should be memoized.
-                            _ => continue,
-                        };
+            if symbol_data.is_some() {
+                match &symbol_data.unwrap() {
+                    SymbolData::Function { extension_of, .. }
+                    | SymbolData::Property { extension_of, .. } => {
+                        if extension_of.is_some() {
+                            match extension_of.as_ref().unwrap() {
+                                SymbolType::Symbol(extension_of_symbol_id) => {
+                                    let scope = symbol_table
+                                        .get_associated_scope_of_symbol(*extension_of_symbol_id)?;
+                                    let found = resolve_symbol_by_name(&scope, name, symbol_table);
 
-                        let super_type_symbol = self.get_symbol(super_type_symbol_id)?;
-                        let super_symbol_scope = self
-                            .get_associated_scope_of_symbol(super_type_symbol_id)
-                            .unwrap_or_else(|| super_type_symbol.scope.clone());
-                        if let Some(found_symbol) =
-                            self.lookup_and_resolve_symbol(&super_symbol_scope, name)
-                        {
-                            return Some(found_symbol);
-                        }
-
-                        continue;
-                    }
-                }
-                SymbolData::Function { extension_of, .. } => {
-                    if let Some(extension_of) = extension_of {
-                        let extension_symbol_id = match extension_of {
-                            SymbolType::Symbol(symbol_id) => *symbol_id,
-                            SymbolType::Unresolved(type_name) => {
-                                self.lookup_and_resolve_symbol(&symbol.scope, type_name)?
-                            } // FIXME: This should be memoized.
-                            _ => return None,
-                        };
-
-                        let extension_symbol = self.get_symbol(extension_symbol_id)?;
-                        let extension_symbol_scope = self
-                            .get_associated_scope_of_symbol(extension_symbol_id)
-                            .unwrap_or_else(|| extension_symbol.scope.clone());
-                        if let Some(found_symbol) =
-                            self.lookup_and_resolve_symbol(&extension_symbol_scope, name)
-                        {
-                            return Some(found_symbol);
+                                    if found.is_some() {
+                                        return found;
+                                    }
+                                }
+                                _ => continue, // TODO: Handle other symbol types
+                            }
                         }
                     }
-                }
-                SymbolData::Property { extension_of, .. } => {
-                    if let Some(extension_of) = extension_of {
-                        let extension_symbol_id = match extension_of {
-                            SymbolType::Symbol(symbol_id) => *symbol_id,
-                            SymbolType::Unresolved(type_name) => {
-                                self.lookup_and_resolve_symbol(&symbol.scope, type_name)?
-                            } // FIXME: This should be memoized.
-                            _ => return None,
-                        };
+                    SymbolData::Class { super_types, .. } => {
+                        for super_type in super_types {
+                            match super_type {
+                                SymbolType::Symbol(super_type_symbol_id) => {
+                                    let scope = symbol_table
+                                        .get_associated_scope_of_symbol(*super_type_symbol_id)?;
+                                    let found = resolve_symbol_by_name(&scope, name, symbol_table);
 
-                        let extension_symbol = self.get_symbol(extension_symbol_id)?;
-                        let extension_symbol_scope = self
-                            .get_associated_scope_of_symbol(extension_symbol_id)
-                            .unwrap_or_else(|| extension_symbol.scope.clone());
-                        if let Some(found_symbol) =
-                            self.lookup_and_resolve_symbol(&extension_symbol_scope, name)
-                        {
-                            return Some(found_symbol);
+                                    if found.is_some() {
+                                        return found;
+                                    }
+                                }
+                                _ => continue, // TODO: Handle other symbol types
+                            }
                         }
                     }
+                    _ => {}
                 }
-                SymbolData::Parameter { parameter_type } => {
-                    // If parameter has a resolved type, use that type's scope to look up the name.
-                    // Otherwise, try to resolve the parameter type first, then look up.
-                    let resolved_type_symbol_id = match parameter_type {
-                        SymbolType::Symbol(symbol_id) => Some(*symbol_id),
-                        SymbolType::Unresolved(type_name) => {
-                            self.lookup_and_resolve_symbol(&symbol.scope, type_name)
-                        }
-                        _ => None,
-                    };
-
-                    if let Some(resolved_type_symbol_id) = resolved_type_symbol_id {
-                        let resolved_type_symbol = self.get_symbol(resolved_type_symbol_id)?;
-                        let type_scope = self
-                            .get_associated_scope_of_symbol(resolved_type_symbol_id)
-                            .unwrap_or_else(|| resolved_type_symbol.scope.clone());
-
-                        if let Some(found_symbol) =
-                            self.lookup_and_resolve_symbol(&type_scope, name)
-                        {
-                            return Some(found_symbol);
-                        }
-                    }
-                }
-                _ => return None,
             }
         }
 
-        if let Some(parent_scope) = self.get_parent_scope(scope) {
-            return self.lookup_and_resolve_symbol(&parent_scope, name);
-        }
-
-        None
+        current_scope = symbol_table.get_parent_scope(scope);
     }
 
-    fn update_resolved_symbol(&mut self, symbol_id: SymbolId, resolved_symbol_id: SymbolId) {
-        let symbol = self.get_symbol_mut(symbol_id);
+    None
+}
 
-        if symbol.is_none() {
-            return;
+// Handles the special cases for resolving the scope of a symbol.
+fn get_lookup_scope_for_symbol(
+    symbol_id: &SymbolId,
+    symbol_table: &mut KotlinSymbolTable,
+) -> Scope {
+    let symbol = symbol_table.get_symbol(*symbol_id).unwrap();
+
+    match &symbol.data.clone() {
+        SymbolData::Parameter { parameter_type } => {
+            match parameter_type {
+                SymbolType::Symbol(parameter_type_symbol_id) => {
+                    symbol_table.get_associated_scope_of_symbol(*parameter_type_symbol_id)
+                }
+                SymbolType::Unresolved(parameter_type_name) => {
+                    let scope = symbol_table.get_symbol(*symbol_id).unwrap().scope.clone();
+                    let found = resolve_symbol_by_name(&scope, parameter_type_name, symbol_table);
+
+                    if found.is_some() {
+                        symbol_table.get_associated_scope_of_symbol(found.unwrap())
+                    } else {
+                        None
+                    }
+                }
+                _ => None, // TODO: Handle other symbol types
+            }
         }
+        SymbolData::Function {
+            return_type,
+            initializer,
+            ..
+        } => {
+            match return_type {
+                SymbolType::Symbol(return_type_symbol_id) => {
+                    symbol_table.get_associated_scope_of_symbol(*return_type_symbol_id)
+                }
+                SymbolType::Unresolved(return_type_name) => {
+                    let scope = symbol_table.get_symbol(*symbol_id).unwrap().scope.clone();
+                    let found = resolve_symbol_by_name(&scope, return_type_name, symbol_table);
 
-        symbol.unwrap().set_resolved_type(resolved_symbol_id);
+                    if found.is_some() {
+                        symbol_table.get_associated_scope_of_symbol(found.unwrap())
+                    } else {
+                        None
+                    }
+                }
+                SymbolType::Unknown => {
+                    if let Some(initializer) = initializer {
+                        match initializer {
+                            SymbolType::Symbol(initializer_symbol_id) => {
+                                // FIXME: Ideally we have a version without the found_symbols and unresolved_symbols.
+                                // We should be able to resolve the symbol without having to pass the found_symbols and unresolved_symbols.
+                                let mut found_symbols = Vec::new();
+                                let mut unresolved_symbols = Vec::new();
+
+                                let found = resolve_symbol(
+                                    initializer_symbol_id,
+                                    symbol_table,
+                                    &mut found_symbols,
+                                    &mut unresolved_symbols,
+                                );
+
+                                if found.is_some() {
+                                    symbol_table.get_associated_scope_of_symbol(found.unwrap())
+                                } else {
+                                    None
+                                }
+                            }
+                            _ => None, // TODO: Handle other symbol types
+                        }
+                    } else {
+                        None
+                    }
+                }
+                _ => None, // TODO: Handle other symbol types
+            }
+        }
+        SymbolData::Property {
+            property_type,
+            initializer,
+            ..
+        } => {
+            match property_type {
+                SymbolType::Symbol(property_type_symbol_id) => {
+                    symbol_table.get_associated_scope_of_symbol(*property_type_symbol_id)
+                }
+                SymbolType::Unresolved(property_type_name) => {
+                    let scope = symbol_table.get_symbol(*symbol_id).unwrap().scope.clone();
+                    let found = resolve_symbol_by_name(&scope, property_type_name, symbol_table);
+
+                    if found.is_some() {
+                        symbol_table.get_associated_scope_of_symbol(found.unwrap())
+                    } else {
+                        None
+                    }
+                }
+                SymbolType::Unknown => {
+                    if let Some(initializer) = initializer {
+                        match initializer {
+                            SymbolType::Symbol(initializer_symbol_id) => {
+                                // FIXME: Ideally we have a version without the found_symbols and unresolved_symbols.
+                                // We should be able to resolve the symbol without having to pass the found_symbols and unresolved_symbols.
+                                let mut found_symbols = Vec::new();
+                                let mut unresolved_symbols = Vec::new();
+
+                                let found = resolve_symbol(
+                                    initializer_symbol_id,
+                                    symbol_table,
+                                    &mut found_symbols,
+                                    &mut unresolved_symbols,
+                                );
+
+                                if found.is_some() {
+                                    symbol_table.get_associated_scope_of_symbol(found.unwrap())
+                                } else {
+                                    None
+                                }
+                            }
+                            _ => None, // TODO: Handle other symbol types
+                        }
+                    } else {
+                        None
+                    }
+                }
+                _ => None, // TODO: Handle other symbol types
+            }
+        }
+        SymbolData::Class { .. } => symbol_table.get_associated_scope_of_symbol(*symbol_id),
+        _ => Some(symbol.scope.clone()),
+    }
+    .unwrap_or(Scope::Root)
+}
+
+fn symbol_data_to_expression_part_type(symbol_data: &SymbolData) -> KotlinExpressionPartType {
+    match symbol_data {
+        SymbolData::Index { .. } => KotlinExpressionPartType::Index,
+        SymbolData::MemberCall { .. } => KotlinExpressionPartType::Call,
+        SymbolData::MemberAccess { .. } => KotlinExpressionPartType::Identifier,
+        SymbolData::Call { .. } => KotlinExpressionPartType::Call,
+        SymbolData::Identifier { .. } => KotlinExpressionPartType::Identifier,
+        _ => panic!("Expected symbol data to be an expression, but got {symbol_data:?}."),
+    }
+}
+
+fn symbol_to_target_resolution(symbol: Symbol) -> KotlinTargetResolution {
+    match &symbol.origin {
+        SymbolOrigin::Definition(definition_info) => {
+            KotlinTargetResolution::Definition(definition_info.clone())
+        }
+        SymbolOrigin::Import(import_info) => {
+            // Create a basic imported symbol info for compatibility
+            // This is a simplified version - in a real implementation you'd want to store more details
+            KotlinTargetResolution::ImportedSymbol(import_info.clone())
+        }
+        SymbolOrigin::Other => {
+            // Handle parameters and other symbols with unknown origins
+            // Create a partial resolution with just this segment
+            KotlinTargetResolution::PartialResolution(KotlinExpression {
+                parts: vec![KotlinExpressionPart {
+                    name: symbol.name.clone(),
+                    part_type: match &symbol.data {
+                        SymbolData::Parameter { .. } => KotlinExpressionPartType::Identifier,
+                        SymbolData::Property { .. } => KotlinExpressionPartType::Identifier,
+                        SymbolData::Function { .. } => KotlinExpressionPartType::Call,
+                        _ => KotlinExpressionPartType::Identifier,
+                    },
+                    target: None, // Unknown origin, so no specific target
+                }],
+            })
+        }
     }
 }
 
@@ -903,42 +832,74 @@ mod tests {
         assert_eq!(references.len(), 6);
 
         let b = find_single_reference_by_name(&references, "B");
-        assert_eq!(b.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            b.reference_type,
+            KotlinReferenceType::MethodCall,
+            "b should be a method call"
+        );
         assert_eq!(
             b.target.get_resolved_definition().definition_type,
-            KotlinDefinitionType::Class
+            KotlinDefinitionType::Class,
+            "b should be a class"
         );
 
         let c = find_single_reference_by_name(&references, "C");
-        assert_eq!(c.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            c.reference_type,
+            KotlinReferenceType::MethodCall,
+            "c should be a method call"
+        );
         assert_eq!(
             c.target.get_resolved_definition().definition_type,
-            KotlinDefinitionType::Class
+            KotlinDefinitionType::Class,
+            "c should be a class"
         );
 
         let println = find_single_reference_by_name(&references, "println");
-        assert_eq!(println.reference_type, KotlinReferenceType::MethodCall);
-        assert!(println.target.is_unresolved());
+        assert_eq!(
+            println.reference_type,
+            KotlinReferenceType::MethodCall,
+            "println should be a method call"
+        );
+        assert!(
+            println.target.is_unresolved(),
+            "println should be unresolved"
+        );
 
         let do_b = find_single_reference_by_name(&references, "doB");
-        assert_eq!(do_b.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            do_b.reference_type,
+            KotlinReferenceType::MethodCall,
+            "do_b should be a method call"
+        );
         assert_eq!(
             do_b.target.get_resolved_definition().definition_type,
-            KotlinDefinitionType::Function
+            KotlinDefinitionType::Function,
+            "do_b should be a function"
         );
 
         let do_c = find_single_reference_by_name(&references, "doC");
-        assert_eq!(do_c.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            do_c.reference_type,
+            KotlinReferenceType::MethodCall,
+            "do_c should be a method call"
+        );
         assert_eq!(
             do_c.target.get_resolved_definition().definition_type,
-            KotlinDefinitionType::Function
+            KotlinDefinitionType::Function,
+            "do_c should be a function"
         );
 
         let print = find_single_reference_by_name(&references, "print");
-        assert_eq!(print.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            print.reference_type,
+            KotlinReferenceType::MethodCall,
+            "print should be a method call"
+        );
         assert_eq!(
             print.target.get_resolved_definition().definition_type,
-            KotlinDefinitionType::Function
+            KotlinDefinitionType::Function,
+            "print should be a function"
         );
     }
 
@@ -1462,6 +1423,55 @@ mod tests {
         assert_eq!(
             shadow_name.target.get_resolved_definition().definition_type,
             KotlinDefinitionType::Property
+        );
+    }
+
+    #[test]
+    fn test_it_handles_ambiguous_imported_references_from_super_class() {
+        let references = parse_kotlin_references(
+            r#"
+            import kotlin.log.info
+            import kotlin.log.Logger
+
+            class Foo : Logger {
+                // There is two possible resolutions for this reference:
+                // 1. info is a function in the Logger class
+                // 2. info relates to the imported info function
+                fun foo() = info("Foo")
+            }
+        "#,
+        );
+
+        let info = find_single_reference_by_name(&references, "info");
+        assert_eq!(info.reference_type, KotlinReferenceType::MethodCall);
+
+        let ambiguous_resolutions = info.target.get_ambiguous_resolutions();
+        assert_eq!(ambiguous_resolutions.len(), 2);
+
+        assert_eq!(
+            ambiguous_resolutions[0].get_imported_symbol().import_path,
+            "kotlin.log"
+        );
+        assert_eq!(
+            ambiguous_resolutions[0]
+                .get_imported_symbol()
+                .identifier
+                .unwrap()
+                .name,
+            "Logger"
+        );
+
+        assert_eq!(
+            ambiguous_resolutions[1].get_imported_symbol().import_path,
+            "kotlin.log"
+        );
+        assert_eq!(
+            ambiguous_resolutions[1]
+                .get_imported_symbol()
+                .identifier
+                .unwrap()
+                .name,
+            "info"
         );
     }
 
