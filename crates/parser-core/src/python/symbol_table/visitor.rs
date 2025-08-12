@@ -731,7 +731,7 @@ fn visit_conditional_expression<'a>(
         node.dfs().any(|child| child.kind() == "named_expression")
     };
     let left_branch = node.child(0);
-    let right_branch = node.child(2);
+    let right_branch = node.child(4);
 
     // We create separate scopes for branches if either has an assignment (via a walrus operator)
     let needs_branch_scopes = left_branch.as_ref().is_some_and(has_walrus_operator)
@@ -764,7 +764,7 @@ fn visit_conditional_expression<'a>(
     }
 
     // Always process the condition in the current scope (even if it contains a walrus operator)
-    if let Some(condition) = node.child(1) {
+    if let Some(condition) = node.child(2) {
         visit_node(&condition, symbol_table, defs_table, imports_table);
     }
 }
