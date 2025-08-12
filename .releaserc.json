@@ -133,9 +133,7 @@
           "Cargo.toml",
           "Cargo.lock",
           "crates/*/Cargo.toml",
-          "packages/*/package.json",
-          "lib/**/*",
-          "include/**/*"
+          "packages/*/package.json"
         ],
         "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
       }
