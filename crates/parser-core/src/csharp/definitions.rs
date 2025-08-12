@@ -60,14 +60,14 @@ pub fn find_definitions(fqn_definitions: &CSharpDefinitions) -> Vec<CSharpDefini
         if let Some(last_fqn_part) = fqn.last()
             && let Some(definition_type) =
                 CSharpDefinitionType::from_fqn_part_type(&last_fqn_part.node_type)
-            {
-                definitions.push(CSharpDefinitionInfo::new(
-                    definition_type,
-                    last_fqn_part.node_name.clone(),
-                    fqn.clone(),
-                    last_fqn_part.range,
-                ));
-            }
+        {
+            definitions.push(CSharpDefinitionInfo::new(
+                definition_type,
+                last_fqn_part.node_name.clone(),
+                fqn.clone(),
+                last_fqn_part.range,
+            ));
+        }
     }
     definitions
 }

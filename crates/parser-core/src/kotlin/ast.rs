@@ -109,45 +109,37 @@ fn parse_property_declaration_node<'a>(
     if get_child_by_any_kind(node, LAMBDA_TYPES).is_some()
         && let Some(variable_declaration) =
             get_child_by_kind(node, node_types::VARIABLE_DECLARATION)
-            && let Some(simple_identifier) =
-                get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
-            {
-                return parse_simple_node(
-                    node.clone(),
-                    simple_identifier,
-                    KotlinFqnPartType::Lambda,
-                    current_scope,
-                    parse_result,
-                );
-            }
+        && let Some(simple_identifier) =
+            get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
+    {
+        return parse_simple_node(
+            node.clone(),
+            simple_identifier,
+            KotlinFqnPartType::Lambda,
+            current_scope,
+            parse_result,
+        );
+    }
 
     if let Some(variable_declaration) = get_child_by_kind(node, node_types::VARIABLE_DECLARATION)
         && let Some(simple_identifier) =
             get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
-        {
-            let mut node_range = node_to_range(node);
+    {
+        let mut node_range = node_to_range(node);
 
-            // Getters and setters are parsed as separate nodes, so we need to merge them into the property node.
-            if let Some(next_node) = node.next() {
-                if next_node.kind() == node_types::GETTER {
-                    let getter_node_range = node_to_range(&next_node);
-                    node_range.byte_offset.0 =
-                        min(node_range.byte_offset.0, getter_node_range.byte_offset.0);
-                    node_range.byte_offset.1 =
-                        max(node_range.byte_offset.1, getter_node_range.byte_offset.1);
+        // Getters and setters are parsed as separate nodes, so we need to merge them into the property node.
+        if let Some(next_node) = node.next() {
+            if next_node.kind() == node_types::GETTER {
+                let getter_node_range = node_to_range(&next_node);
+                node_range.byte_offset.0 =
+                    min(node_range.byte_offset.0, getter_node_range.byte_offset.0);
+                node_range.byte_offset.1 =
+                    max(node_range.byte_offset.1, getter_node_range.byte_offset.1);
 
-                    if let Some(setter_node) = next_node.next()
-                        && setter_node.kind() == node_types::SETTER {
-                            let setter_node_range = node_to_range(&setter_node);
-                            node_range.byte_offset.0 =
-                                min(node_range.byte_offset.0, setter_node_range.byte_offset.0);
-                            node_range.byte_offset.1 =
-                                max(node_range.byte_offset.1, setter_node_range.byte_offset.1);
-                        }
-                }
-
-                if next_node.kind() == node_types::SETTER {
-                    let setter_node_range = node_to_range(&next_node);
+                if let Some(setter_node) = next_node.next()
+                    && setter_node.kind() == node_types::SETTER
+                {
+                    let setter_node_range = node_to_range(&setter_node);
                     node_range.byte_offset.0 =
                         min(node_range.byte_offset.0, setter_node_range.byte_offset.0);
                     node_range.byte_offset.1 =
@@ -155,84 +147,93 @@ fn parse_property_declaration_node<'a>(
                 }
             }
 
-            let fqn_part = KotlinFqnPart::new(
-                KotlinFqnPartType::Property,
-                simple_identifier.text().to_string(),
-                node_range,
-            );
-
-            let mut fqn_parts = current_scope.clone();
-            fqn_parts.push(fqn_part.clone());
-
-            let definition = KotlinDefinitionInfo::new(
-                KotlinDefinitionType::Property,
-                fqn_part.node_name.clone(),
-                Arc::new(fqn_parts),
-                node_range,
-            );
-
-            let extension_type = parse_type_from_children(node);
-            let property_type = parse_type_from_children(&variable_declaration);
-
-            let parent_scope = parse_result
-                .symbol_table
-                .get_scope(node_range.byte_offset.0);
-
-            let extension_type = match extension_type {
-                Some(type_name) => parse_result
-                    .symbol_table
-                    .deep_lookup(&parent_scope, &type_name)
-                    .map(|symbol| SymbolType::Symbol(symbol.id))
-                    .or(Some(SymbolType::Unresolved(type_name))),
-                None => None,
-            };
-
-            let property_type = match property_type {
-                Some(type_name) => parse_result
-                    .symbol_table
-                    .deep_lookup(&parent_scope, &type_name)
-                    .map(|symbol| SymbolType::Symbol(symbol.id))
-                    .unwrap_or_else(|| SymbolType::Unresolved(type_name)),
-                None => SymbolType::Unknown,
-            };
-
-            let mut symbol = definition_to_symbol(&definition, &parent_scope);
-
-            // Only count properties inside functions, lambdas and constructors as definitions.
-            if let Some(scope) = current_scope.last() {
-                if !matches!(
-                    scope.node_type,
-                    KotlinFqnPartType::Function
-                        | KotlinFqnPartType::Lambda
-                        | KotlinFqnPartType::Constructor
-                ) {
-                    parse_result.definitions.push(definition);
-                } else {
-                    // If the property is inside a function, lambda or constructor, it's not a definition we're interested in.
-                    symbol.origin = SymbolOrigin::Other;
-                }
-            } else {
-                parse_result.definitions.push(definition);
+            if next_node.kind() == node_types::SETTER {
+                let setter_node_range = node_to_range(&next_node);
+                node_range.byte_offset.0 =
+                    min(node_range.byte_offset.0, setter_node_range.byte_offset.0);
+                node_range.byte_offset.1 =
+                    max(node_range.byte_offset.1, setter_node_range.byte_offset.1);
             }
-
-            symbol.set_extension_type(extension_type);
-            if !matches!(property_type, SymbolType::Unknown) {
-                symbol.set_property_type(property_type);
-            } else if let Some(initializer) = node.children().last() {
-                let initializer = parse_expression_node(&initializer, parse_result);
-                symbol.set_initializer(initializer);
-            }
-
-            parse_result.symbol_table.add_symbol(symbol.clone());
-            let scope = parse_result.symbol_table.create_scope(
-                node_range.byte_offset.0,
-                node_range.byte_offset.1,
-                Some(parent_scope),
-            );
-            parse_result
-                .symbol_table
-                .associate_symbol_to_scope(symbol.id, scope);
         }
+
+        let fqn_part = KotlinFqnPart::new(
+            KotlinFqnPartType::Property,
+            simple_identifier.text().to_string(),
+            node_range,
+        );
+
+        let mut fqn_parts = current_scope.clone();
+        fqn_parts.push(fqn_part.clone());
+
+        let definition = KotlinDefinitionInfo::new(
+            KotlinDefinitionType::Property,
+            fqn_part.node_name.clone(),
+            Arc::new(fqn_parts),
+            node_range,
+        );
+
+        let extension_type = parse_type_from_children(node);
+        let property_type = parse_type_from_children(&variable_declaration);
+
+        let parent_scope = parse_result
+            .symbol_table
+            .get_scope(node_range.byte_offset.0);
+
+        let extension_type = match extension_type {
+            Some(type_name) => parse_result
+                .symbol_table
+                .deep_lookup(&parent_scope, &type_name)
+                .map(|symbol| SymbolType::Symbol(symbol.id))
+                .or(Some(SymbolType::Unresolved(type_name))),
+            None => None,
+        };
+
+        let property_type = match property_type {
+            Some(type_name) => parse_result
+                .symbol_table
+                .deep_lookup(&parent_scope, &type_name)
+                .map(|symbol| SymbolType::Symbol(symbol.id))
+                .unwrap_or_else(|| SymbolType::Unresolved(type_name)),
+            None => SymbolType::Unknown,
+        };
+
+        let mut symbol = definition_to_symbol(&definition, &parent_scope);
+
+        // Only count properties inside functions, lambdas and constructors as definitions.
+        if let Some(scope) = current_scope.last() {
+            if !matches!(
+                scope.node_type,
+                KotlinFqnPartType::Function
+                    | KotlinFqnPartType::Lambda
+                    | KotlinFqnPartType::Constructor
+            ) {
+                parse_result.definitions.push(definition);
+            } else {
+                // If the property is inside a function, lambda or constructor, it's not a definition we're interested in.
+                symbol.origin = SymbolOrigin::Other;
+            }
+        } else {
+            parse_result.definitions.push(definition);
+        }
+
+        symbol.set_extension_type(extension_type);
+        if !matches!(property_type, SymbolType::Unknown) {
+            symbol.set_property_type(property_type);
+        } else if let Some(initializer) = node.children().last() {
+            let initializer = parse_expression_node(&initializer, parse_result);
+            symbol.set_initializer(initializer);
+        }
+
+        parse_result.symbol_table.add_symbol(symbol.clone());
+        let scope = parse_result.symbol_table.create_scope(
+            node_range.byte_offset.0,
+            node_range.byte_offset.1,
+            Some(parent_scope),
+        );
+        parse_result
+            .symbol_table
+            .associate_symbol_to_scope(symbol.id, scope);
+    }
 
     None
 }
@@ -370,15 +371,16 @@ fn parse_class_declaration_node<'a>(
     let mut class_type = KotlinFqnPartType::Class;
 
     if let Some(modifiers) = get_child_by_kind(node, node_types::MODIFIERS)
-        && let Some(class_modifier) = get_child_by_kind(&modifiers, node_types::CLASS_MODIFIER) {
-            if class_modifier.text() == "data" {
-                class_type = KotlinFqnPartType::DataClass;
-            } else if class_modifier.text() == "value" {
-                class_type = KotlinFqnPartType::ValueClass;
-            } else if class_modifier.text() == "annotation" {
-                class_type = KotlinFqnPartType::AnnotationClass;
-            }
+        && let Some(class_modifier) = get_child_by_kind(&modifiers, node_types::CLASS_MODIFIER)
+    {
+        if class_modifier.text() == "data" {
+            class_type = KotlinFqnPartType::DataClass;
+        } else if class_modifier.text() == "value" {
+            class_type = KotlinFqnPartType::ValueClass;
+        } else if class_modifier.text() == "annotation" {
+            class_type = KotlinFqnPartType::AnnotationClass;
         }
+    }
 
     if get_child_by_kind(node, node_types::ENUM_CLASS_BODY).is_some() {
         class_type = KotlinFqnPartType::Enum;
@@ -849,15 +851,7 @@ fn parse_expression_node<'a>(
                         // without creating an intermediate identifier reference node.
                         let receiver = match target.kind().as_ref() {
                             node_types::SIMPLE_IDENTIFIER | node_types::INTERPOLATED_IDENTIFIER => {
-                                let scope =
-                                    parse_result.symbol_table.get_scope(target.range().start);
-                                parse_result
-                                    .symbol_table
-                                    .deep_lookup(&scope, target.text().as_ref())
-                                    .map(|s| SymbolType::Symbol(s.id))
-                                    .unwrap_or_else(|| {
-                                        SymbolType::Unresolved(target.text().to_string())
-                                    })
+                                SymbolType::Unresolved(target.text().to_string())
                             }
                             _ => parse_expression_node(&target, parse_result)?,
                         };
@@ -960,16 +954,10 @@ fn parse_expression_node<'a>(
             parse_result.visited_nodes.insert(node.node_id());
 
             // Try to resolve against current scope, falling back to unresolved
-            let scope = parse_result.symbol_table.get_scope(node.range().start);
-            let resolved = parse_result
-                .symbol_table
-                .deep_lookup(&scope, node.text().as_ref())
-                .map(|s| SymbolType::Symbol(s.id))
-                .unwrap_or_else(|| SymbolType::Unresolved(node.text().to_string()));
-
             let data = SymbolData::Identifier {
-                receiver: resolved.clone(),
+                receiver: SymbolType::Unresolved(node.text().to_string()),
             };
+
             // Use unique internal name so we don't overwrite real symbols like properties
             let name = node.text().to_string();
             Some(create_expression_symbol(parse_result, name, data, node))
@@ -1018,9 +1006,10 @@ fn parse_navigation_expression_as_call_target<'b>(
     let mut idents: Vec<Node<StrDoc<SupportLang>>> = Vec::new();
     for child in children {
         if child.kind().as_ref() == node_types::NAVIGATION_SUFFIX
-            && let Some(ident) = get_child_by_kind(&child, node_types::SIMPLE_IDENTIFIER) {
-                idents.push(ident);
-            }
+            && let Some(ident) = get_child_by_kind(&child, node_types::SIMPLE_IDENTIFIER)
+        {
+            idents.push(ident);
+        }
     }
 
     let total = idents.len();
@@ -1170,9 +1159,10 @@ fn parse_reference_expression_node<'a>(
     parse_result: &mut AstParseResult,
 ) {
     if let Some(parent) = node.parent()
-        && REFERENCE_PARENT_TYPES.contains(&parent.kind().as_ref()) {
-            parse_expression_node(node, parse_result);
-        }
+        && REFERENCE_PARENT_TYPES.contains(&parent.kind().as_ref())
+    {
+        parse_expression_node(node, parse_result);
+    }
 }
 
 // Process a node and returns the FQN part if the node creates a scope
@@ -1269,13 +1259,13 @@ pub(in crate::kotlin) fn parse_ast_information(ast: &AstRootNode) -> AstParseRes
 
     if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE)
         && let Some(package_name) = get_child_by_kind(&package_declaration, node_types::IDENTIFIER)
-        {
-            current_scope.push(KotlinFqnPart::new(
-                KotlinFqnPartType::Package,
-                package_name.text().to_string(),
-                node_to_range(&package_name),
-            ));
-        }
+    {
+        current_scope.push(KotlinFqnPart::new(
+            KotlinFqnPartType::Package,
+            package_name.text().to_string(),
+            node_to_range(&package_name),
+        ));
+    }
 
     // a stack of nodes to process and their known fqn parts
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = Vec::with_capacity(128);
@@ -1304,9 +1294,10 @@ pub(in crate::kotlin) fn parse_ast_information(ast: &AstRootNode) -> AstParseRes
             if (node_kind == node_types::LAMBDA_LITERAL
                 || node_kind == node_types::ANONYMOUS_FUNCTION)
                 && let Some(scope) = current_scope.last()
-                    && scope.node_type != KotlinFqnPartType::Property {
-                        continue;
-                    }
+                && scope.node_type != KotlinFqnPartType::Property
+            {
+                continue;
+            }
 
             let children: Vec<_> = node.children().collect();
 

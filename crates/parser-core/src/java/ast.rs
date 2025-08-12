@@ -117,14 +117,14 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (JavaDefinitions, JavaImpor
     if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE)
         && let Some(package_name) =
             get_child_by_kind(&package_declaration, node_types::SCOPED_IDENTIFIER)
-        {
-            current_scope.push(JavaFqnPart {
-                node_type: JavaFqnPartType::Package,
-                node_name: package_name.text().to_string(),
-                range: node_to_range(&package_name),
-                metadata: None,
-            });
-        }
+    {
+        current_scope.push(JavaFqnPart {
+            node_type: JavaFqnPartType::Package,
+            node_name: package_name.text().to_string(),
+            range: node_to_range(&package_name),
+            metadata: None,
+        });
+    }
 
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = Vec::with_capacity(128);
     stack.push(Some(ast.root()));

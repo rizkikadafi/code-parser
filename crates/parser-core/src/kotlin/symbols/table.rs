@@ -98,44 +98,45 @@ impl KotlinSymbolTable {
             }
 
             if let Some(symbol_id) = self.get_scope_associated_symbol(current_scope)
-                && let Some(symbol) = self.get_symbol(symbol_id) {
-                    match &symbol.data {
-                        SymbolData::Function { extension_of, .. }
-                        | SymbolData::Property { extension_of, .. } => {
-                            if extension_of.is_some() {
-                                match extension_of.as_ref().unwrap() {
-                                    SymbolType::Symbol(extension_of_symbol_id) => {
-                                        if let Some(extension_of_scope) = self
-                                            .get_associated_scope_of_symbol(*extension_of_symbol_id)
-                                            && let Some(extension_of_symbol) =
-                                                self.deep_lookup(&extension_of_scope, name)
-                                            {
-                                                return Some(extension_of_symbol);
-                                            }
+                && let Some(symbol) = self.get_symbol(symbol_id)
+            {
+                match &symbol.data {
+                    SymbolData::Function { extension_of, .. }
+                    | SymbolData::Property { extension_of, .. } => {
+                        if extension_of.is_some() {
+                            match extension_of.as_ref().unwrap() {
+                                SymbolType::Symbol(extension_of_symbol_id) => {
+                                    if let Some(extension_of_scope) =
+                                        self.get_associated_scope_of_symbol(*extension_of_symbol_id)
+                                        && let Some(extension_of_symbol) =
+                                            self.deep_lookup(&extension_of_scope, name)
+                                    {
+                                        return Some(extension_of_symbol);
                                     }
-                                    _ => continue,
                                 }
+                                _ => continue,
                             }
                         }
-                        SymbolData::Class { super_types, .. } => {
-                            for super_type in super_types {
-                                match super_type {
-                                    SymbolType::Symbol(super_type_symbol_id) => {
-                                        if let Some(super_type_scope) = self
-                                            .get_associated_scope_of_symbol(*super_type_symbol_id)
-                                            && let Some(super_type_symbol) =
-                                                self.deep_lookup(&super_type_scope, name)
-                                            {
-                                                return Some(super_type_symbol);
-                                            }
-                                    }
-                                    _ => continue,
-                                }
-                            }
-                        }
-                        _ => {}
                     }
+                    SymbolData::Class { super_types, .. } => {
+                        for super_type in super_types {
+                            match super_type {
+                                SymbolType::Symbol(super_type_symbol_id) => {
+                                    if let Some(super_type_scope) =
+                                        self.get_associated_scope_of_symbol(*super_type_symbol_id)
+                                        && let Some(super_type_symbol) =
+                                            self.deep_lookup(&super_type_scope, name)
+                                    {
+                                        return Some(super_type_symbol);
+                                    }
+                                }
+                                _ => continue,
+                            }
+                        }
+                    }
+                    _ => {}
                 }
+            }
 
             current = self
                 .scopes
