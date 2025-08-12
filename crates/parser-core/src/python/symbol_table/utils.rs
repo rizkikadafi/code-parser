@@ -239,7 +239,6 @@ pub fn is_named_lambda(node: &Node<StrDoc<SupportLang>>) -> bool {
 
 /// Parses iteration targets in for loops. Returns a symbol chain for each target.
 pub fn parse_for_loop_targets<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<SymbolChain> {
-    
     fn parse_recursive<'a>(
         node: &Node<'a, StrDoc<SupportLang>>,
         symbol_chains: &mut Vec<SymbolChain>,
@@ -261,7 +260,7 @@ pub fn parse_for_loop_targets<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<S
             _ => {}
         }
     }
-    
+
     let mut symbol_chains = Vec::new();
     parse_recursive(node, &mut symbol_chains);
 
