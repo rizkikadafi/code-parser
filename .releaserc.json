@@ -140,7 +140,17 @@
         "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
       }
     ],
-    "@semantic-release/gitlab",
+    [
+      "@semantic-release/gitlab",
+      {
+        "assets": [
+          { "path": "lib/linux_amd64/libparser_c_bindings.tar.gz", "label": "libparser_c_bindings-linux-amd64.tar.gz", "type": "package", "target": "generic_package"},
+          { "path": "lib/linux_arm64/libparser_c_bindings.tar.gz", "label": "libparser_c_bindings-linux-arm64.tar.gz", "type": "package", "target": "generic_package"},
+          { "path": "lib/darwin_amd64/libparser_c_bindings.tar.gz", "label": "libparser_c_bindings-darwin-amd64.tar.gz", "type": "package", "target": "generic_package"},
+          { "path": "lib/darwin_arm64/libparser_c_bindings.tar.gz", "label": "libparser_c_bindings-darwin-arm64.tar.gz", "type": "package", "target": "generic_package"}
+        ]
+      }
+    ],
     [
       "semantic-release-slack-bot",
       {
