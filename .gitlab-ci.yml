@@ -63,7 +63,7 @@ secret_detection:
     key:
       files:
         - .gitlab-ci.yml
-        - bindings/go/go.sum
+        - go.sum
     paths:
       - .go/pkg/mod/
 
@@ -131,7 +131,6 @@ go-unit-tests:
   needs:
     - rust-build
   script:
-    - cd bindings/go
     - go test ./...
   extends: .go-job-template
 
