@@ -1,9 +1,8 @@
+use crate::imports::ImportIdentifier;
 use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
 use crate::typescript::types::HasRange;
-use crate::imports::ImportIdentifier;
 use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo};
 use crate::utils::Range;
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TypeScriptReferenceType {
@@ -121,7 +120,7 @@ pub enum TypeScriptReferenceMetadata {
 
 /// An annotated symbol representing part of a TypeScript expression
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct  TypeScriptAnnotatedSymbol {
+pub struct TypeScriptAnnotatedSymbol {
     /// The symbol text (e.g., "method" in "obj.method()")
     pub symbol: String,
     /// The range of this symbol in the source code
@@ -218,6 +217,7 @@ pub enum TypeScriptSymbol {
     Definition(TypeScriptDefinitionInfo),
     Import(TypeScriptImportedSymbolInfo),
     Reference(TypeScriptReferenceInfo),
+    Unknown,
 }
 
 impl HasRange for TypeScriptSymbol {
@@ -241,6 +241,7 @@ impl TypeScriptSymbol {
                 }
             }
             TypeScriptSymbol::Reference(r) => Some(r.name.clone()),
+            TypeScriptSymbol::Unknown => None,
         }
     }
 
@@ -249,6 +250,7 @@ impl TypeScriptSymbol {
             TypeScriptSymbol::Definition(_) => TypeScriptSymbolType::Definition,
             TypeScriptSymbol::Import(_) => TypeScriptSymbolType::Import,
             TypeScriptSymbol::Reference(_) => TypeScriptSymbolType::Reference,
+            TypeScriptSymbol::Unknown => TypeScriptSymbolType::Unknown,
         }
     }
 
@@ -257,6 +259,21 @@ impl TypeScriptSymbol {
             TypeScriptSymbol::Definition(def) => def.range,
             TypeScriptSymbol::Import(imp) => imp.range,
             TypeScriptSymbol::Reference(r) => r.range,
+            TypeScriptSymbol::Unknown => Range::empty(),
+        }
+    }
+
+    pub fn definition(&self) -> Option<&TypeScriptDefinitionInfo> {
+        match self {
+            TypeScriptSymbol::Definition(def) => Some(def),
+            _ => None,
+        }
+    }
+
+    pub fn import(&self) -> Option<&TypeScriptImportedSymbolInfo> {
+        match self {
+            TypeScriptSymbol::Import(imp) => Some(imp),
+            _ => None,
         }
     }
 }

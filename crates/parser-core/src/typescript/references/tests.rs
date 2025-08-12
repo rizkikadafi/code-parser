@@ -1,11 +1,11 @@
 use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+use crate::typescript::ast::parse_ast;
+use crate::typescript::definitions::find_definitions;
+use crate::typescript::references::types::TypeScriptExpression;
+use crate::typescript::references::types::TypeScriptSymbol;
 use ast_grep_core::AstGrep;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
-use crate::typescript::references::types::TypeScriptExpression;
-use crate::typescript::references::types::TypeScriptSymbol;
-use crate::typescript::ast::parse_ast;
-use crate::typescript::definitions::find_definitions;
 
 pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptExpression> {
     ast.root()
@@ -48,10 +48,7 @@ pub fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
             .map(|s| s.name.clone())
             .collect::<Vec<_>>();
         println!("Expression assigned_to: [{:?}]", assignment_target_names);
-        println!(
-            "Expression range: {}",
-            expression.range
-        );
+        println!("Expression range: {}", expression.range);
         for symbol in &expression.symbols {
             println!(
                 "Symbol type: {:?}, name: {:?}, range[{:?}], metadata: {:?}",

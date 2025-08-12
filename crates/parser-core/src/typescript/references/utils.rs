@@ -3,7 +3,6 @@ use crate::typescript::references::types::{TypeScriptExpression, TypeScriptSymbo
 use crate::typescript::types::HasRange;
 use std::collections::HashSet;
 
-
 pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
     expressions: &Vec<TypeScriptExpression>,
 ) -> Vec<TypeScriptExpression> {
@@ -60,61 +59,71 @@ pub fn expression_index(
     ByteRangeSpatialIndex::new(expressions.iter().map(|e| (e.range, e.clone())).collect())
 }
 
-
 pub fn crawl_scope(
-    expression: &TypeScriptExpression, 
+    expression: &TypeScriptExpression,
     symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
-    f: impl Fn(&TypeScriptSymbol, &TypeScriptExpression) -> bool
-) {
-    let mut stack: Vec<TypeScriptSymbol> = vec![];
+    f: impl Fn(&TypeScriptSymbol, &Option<TypeScriptSymbol>, &TypeScriptExpression) -> bool,
+) -> TypeScriptSymbol {
+    let mut stack: Vec<(TypeScriptSymbol, Option<TypeScriptSymbol>)> = vec![];
     let mut visited: HashSet<TypeScriptSymbol> = HashSet::new();
 
     // Get initial symbol from expression
     let expr_start = expression.range.byte_offset.0 as u64;
     let expr_end = expression.range.byte_offset.1 as u64;
+
+    // Find the containing symbol if applicable
     let containing_symbol = symbol_index.find_containing(expr_start, expr_end);
     if let Some(containing_symbol) = containing_symbol {
-        stack.push(containing_symbol.clone());
+        let symbol_start = containing_symbol.range().byte_offset.0 as u64;
+        let symbol_end = containing_symbol.range().byte_offset.1 as u64;
+        let parent_symbol = symbol_index.find_immediate_parent(symbol_start, symbol_end);
+        stack.push((containing_symbol.clone(), parent_symbol.cloned()));
     }
 
-    while let Some(symbol) = stack.pop() {
+    while let Some((symbol, parent_symbol)) = stack.pop() {
         // Skip if already visited to prevent infinite loops
         if visited.contains(&symbol) {
             continue;
         }
         visited.insert(symbol.clone());
 
-        // Process current symbol
-        let should_continue = f(&symbol, expression);
+        // Process current symbol with its parent
+        let should_continue = f(&symbol, &parent_symbol, expression);
         if !should_continue {
-            continue;
+            return symbol;
         }
 
-        // Get all contained symbols and add them to stack for processing
         let symbol_byte_start = symbol.range().byte_offset.0 as u64;
         let symbol_byte_end = symbol.range().byte_offset.1 as u64;
         let contained_symbols = symbol_index.find_contained(symbol_byte_start, symbol_byte_end);
         for contained_symbol in contained_symbols {
             if !visited.contains(contained_symbol) {
-                stack.push(contained_symbol.clone());
+                let child_start = contained_symbol.range().byte_offset.0 as u64;
+                let child_end = contained_symbol.range().byte_offset.1 as u64;
+                let immediate_parent = symbol_index.find_immediate_parent(child_start, child_end);
+                stack.push((contained_symbol.clone(), immediate_parent.cloned()));
             }
         }
 
         // Move up to parent scope
-        let parent_symbol_scope = symbol_index.find_containing(symbol_byte_start, symbol_byte_end);
-        if let Some(parent_symbol_scope) = parent_symbol_scope {
-            if !visited.contains(parent_symbol_scope) {
-                stack.push(parent_symbol_scope.clone());
+        if let Some(parent) = parent_symbol {
+            if !visited.contains(&parent) {
+                let parent_start = parent.range().byte_offset.0 as u64;
+                let parent_end = parent.range().byte_offset.1 as u64;
+                let grandparent = symbol_index.find_immediate_parent(parent_start, parent_end);
+                stack.push((parent, grandparent.cloned()));
             }
         }
     }
+
+    TypeScriptSymbol::Unknown
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typescript::references::types::TypeScriptReferenceMetadata;
     use crate::typescript::references::tests::{get_expressions, print_expressions};
+    use crate::typescript::references::types::TypeScriptReferenceMetadata;
 
     #[test]
     fn test_fold_expressions() {
@@ -513,9 +522,9 @@ mod tests {
         use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
         use crate::typescript::ast::parse_ast;
         use crate::typescript::definitions::find_definitions;
+        use crate::typescript::references::types::TypeScriptSymbolType;
         use std::cell::RefCell;
         use std::rc::Rc;
-        use crate::typescript::references::types::TypeScriptSymbolType;
 
         let code = r#"
         function outerFunction() {
@@ -543,7 +552,7 @@ mod tests {
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        
+
         // Build symbol index
         let mut symbols = vec![];
         for d in &definitions {
@@ -557,24 +566,43 @@ mod tests {
 
         for e in expressions {
             println!("Expression: {:?}", e.string);
-            crawl_scope(&e, &symbol_index,  |symbol, _expr| {
+            crawl_scope(&e, &symbol_index, |symbol, parent_symbol, _expr| {
                 seen_symbols.borrow_mut().insert(symbol.clone());
-                println!("Visited symbol: {:?} (type: {:?})", symbol.name().unwrap_or_else(|| "unnamed".to_string()), symbol.symbol_type());
+                let symbol_name = symbol.name().unwrap_or_else(|| "unnamed".to_string());
+                let parent_name = parent_symbol
+                    .as_ref()
+                    .map(|s| s.name().unwrap_or_else(|| "unnamed".to_string()));
+                println!(
+                    "Visited symbol: {:?} (type: {:?})",
+                    symbol_name,
+                    symbol.symbol_type()
+                );
+                println!("Parent symbol: {:?}", parent_name);
+
+                // Debug: print symbol ranges to understand containment
+                if let Some(parent) = parent_symbol {
+                    println!("  Symbol range: {:?}", symbol.range());
+                    println!("  Parent range: {:?}", parent.range());
+                }
                 true
             });
         }
 
         let seen_names = ["outerFunction", "method", "MyClass", "innerFunction"];
-        let seen_types = [TypeScriptSymbolType::Definition, TypeScriptSymbolType::Definition, TypeScriptSymbolType::Definition, TypeScriptSymbolType::Definition];
+        let seen_types = [
+            TypeScriptSymbolType::Definition,
+            TypeScriptSymbolType::Definition,
+            TypeScriptSymbolType::Definition,
+            TypeScriptSymbolType::Definition,
+        ];
         let seen_iter = seen_names.iter().zip(seen_types.iter());
         for (name, symbol_type) in seen_iter {
             let borrowed_symbols = seen_symbols.borrow();
             let symbol = borrowed_symbols.iter().find(|s| {
-                s.name().unwrap_or_else(|| "unnamed".to_string()) == *name && s.symbol_type() == *symbol_type
+                s.name().unwrap_or_else(|| "unnamed".to_string()) == *name
+                    && s.symbol_type() == *symbol_type
             });
             assert!(symbol.is_some(), "Should have visited symbol: {}", name);
         }
-    
     }
-
 }

@@ -75,7 +75,11 @@ impl Range {
 
 impl std::fmt::Display for Range {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "[sl={}, sc={}, el={}, ec={}](br={:?})", self.start.line, self.start.column, self.end.line, self.end.column, self.byte_offset)
+        write!(
+            f,
+            "[sl={}, sc={}, el={}, ec={}](br={:?})",
+            self.start.line, self.start.column, self.end.line, self.end.column, self.byte_offset
+        )
     }
 }
 

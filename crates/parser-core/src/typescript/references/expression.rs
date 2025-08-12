@@ -2,7 +2,7 @@ use std::{collections::HashSet, sync::LazyLock};
 
 use crate::typescript::references::types::{
     ExpressionModifiers, ExpressionSymbolInfo, TypeScriptAnnotatedSymbol, TypeScriptExpression,
-    TypeScriptReferenceMetadata, TypeScriptSymbolType
+    TypeScriptReferenceMetadata, TypeScriptSymbolType,
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
