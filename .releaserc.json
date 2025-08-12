@@ -120,7 +120,8 @@
       "@semantic-release/exec",
       {
         "verifyReleaseCmd": "echo ${nextRelease.version} > .VERSION",
-        "prepareCmd": "./scripts/semantic-release-prepare.sh ${nextRelease.version}"
+        "prepareCmd": "./scripts/semantic-release-prepare.sh ${nextRelease.version}",
+        "successCmd": "./scripts/semantic-release-finish.sh ${nextRelease.gitTag}"
       }
     ],
     [
