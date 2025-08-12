@@ -58,7 +58,7 @@ pub enum TypeScriptSymbolType {
 }
 
 /// Metadata for different types of references
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TypeScriptReferenceMetadata {
     /// Function or method call with argument information
     Call {
@@ -120,8 +120,8 @@ pub enum TypeScriptReferenceMetadata {
 }
 
 /// An annotated symbol representing part of a TypeScript expression
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TypeScriptAnnotatedSymbol {
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct  TypeScriptAnnotatedSymbol {
     /// The symbol text (e.g., "method" in "obj.method()")
     pub symbol: String,
     /// The range of this symbol in the source code
@@ -160,7 +160,7 @@ impl TypeScriptAnnotatedSymbol {
 /// - `obj.method()` -> [identifier("obj"), method("method")]
 /// - `this.service.process()` -> [identifier("this"), property("service"), method("process")]
 /// - `new MyClass().getInstance()` -> [constructor("MyClass"), method("getInstance")]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TypeScriptExpression {
     pub range: Range,
     pub string: String,
@@ -198,7 +198,7 @@ pub struct ExpressionModifiers {
     pub is_this: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ExpressionSymbolInfo {
     pub range: Range,
     pub name: String,
@@ -213,7 +213,7 @@ pub type TypeScriptReferenceTarget = ReferenceTarget<TypeScriptTargetResolution>
 pub type TypeScriptReferenceInfo =
     ReferenceInfo<TypeScriptTargetResolution, TypeScriptReferenceType, TypeScriptReferenceMetadata>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TypeScriptSymbol {
     Definition(TypeScriptDefinitionInfo),
     Import(TypeScriptImportedSymbolInfo),

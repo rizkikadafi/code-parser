@@ -3,6 +3,9 @@ use ast_grep_core::AstGrep;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 use crate::typescript::references::types::TypeScriptExpression;
+use crate::typescript::references::types::TypeScriptSymbol;
+use crate::typescript::ast::parse_ast;
+use crate::typescript::definitions::find_definitions;
 
 pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptExpression> {
     ast.root()
@@ -16,6 +19,23 @@ pub fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
     let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
     let parse_result = parser.parse(code, Some("test.ts")).unwrap();
     traverse_ast(&parse_result.ast)
+}
+
+pub fn get_symbols(code: &str) -> Vec<TypeScriptSymbol> {
+    let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
+    let parse_result = parser.parse(code, Some("test.ts")).unwrap();
+    let (node_fqn_map, imports, _expressions) = parse_ast(&parse_result.ast);
+    let definitions = find_definitions(&node_fqn_map);
+
+    let mut symbols = Vec::new();
+    for definition in definitions {
+        symbols.push(TypeScriptSymbol::Definition(definition));
+    }
+    for import in imports {
+        symbols.push(TypeScriptSymbol::Import(import));
+    }
+
+    symbols
 }
 
 pub fn print_expressions(expressions: &Vec<TypeScriptExpression>) {

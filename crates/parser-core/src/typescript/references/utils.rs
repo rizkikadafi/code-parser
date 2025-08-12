@@ -1,6 +1,8 @@
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
-use crate::typescript::references::types::TypeScriptExpression;
+use crate::typescript::references::types::{TypeScriptExpression, TypeScriptSymbol};
 use crate::typescript::types::HasRange;
+use std::collections::HashSet;
+
 
 pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
     expressions: &Vec<TypeScriptExpression>,
@@ -56,6 +58,56 @@ pub fn expression_index(
     expressions: &[TypeScriptExpression],
 ) -> ByteRangeSpatialIndex<TypeScriptExpression> {
     ByteRangeSpatialIndex::new(expressions.iter().map(|e| (e.range, e.clone())).collect())
+}
+
+
+pub fn crawl_scope(
+    expression: &TypeScriptExpression, 
+    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+    f: impl Fn(&TypeScriptSymbol, &TypeScriptExpression) -> bool
+) {
+    let mut stack: Vec<TypeScriptSymbol> = vec![];
+    let mut visited: HashSet<TypeScriptSymbol> = HashSet::new();
+
+    // Get initial symbol from expression
+    let expr_start = expression.range.byte_offset.0 as u64;
+    let expr_end = expression.range.byte_offset.1 as u64;
+    let containing_symbol = symbol_index.find_containing(expr_start, expr_end);
+    if let Some(containing_symbol) = containing_symbol {
+        stack.push(containing_symbol.clone());
+    }
+
+    while let Some(symbol) = stack.pop() {
+        // Skip if already visited to prevent infinite loops
+        if visited.contains(&symbol) {
+            continue;
+        }
+        visited.insert(symbol.clone());
+
+        // Process current symbol
+        let should_continue = f(&symbol, expression);
+        if !should_continue {
+            continue;
+        }
+
+        // Get all contained symbols and add them to stack for processing
+        let symbol_byte_start = symbol.range().byte_offset.0 as u64;
+        let symbol_byte_end = symbol.range().byte_offset.1 as u64;
+        let contained_symbols = symbol_index.find_contained(symbol_byte_start, symbol_byte_end);
+        for contained_symbol in contained_symbols {
+            if !visited.contains(contained_symbol) {
+                stack.push(contained_symbol.clone());
+            }
+        }
+
+        // Move up to parent scope
+        let parent_symbol_scope = symbol_index.find_containing(symbol_byte_start, symbol_byte_end);
+        if let Some(parent_symbol_scope) = parent_symbol_scope {
+            if !visited.contains(parent_symbol_scope) {
+                stack.push(parent_symbol_scope.clone());
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -455,4 +507,74 @@ mod tests {
         print_expressions(&folded_expressions);
         assert_eq!(folded_expressions.len(), 9);
     }
+
+    #[test]
+    fn test_crawl_scope_basic() {
+        use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+        use crate::typescript::ast::parse_ast;
+        use crate::typescript::definitions::find_definitions;
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        use crate::typescript::references::types::TypeScriptSymbolType;
+
+        let code = r#"
+        function outerFunction() {
+            const x = 5;
+            
+            function innerFunction() {
+                const y = 10;
+                return x + y;
+            }
+            
+            class MyClass {
+                method() {
+                    const z = 15;
+                    return z;
+                }
+            }
+            
+            return innerFunction();
+        }
+        
+        outerFunction();
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
+        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
+        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let definitions = find_definitions(&node_fqn_map);
+        
+        // Build symbol index
+        let mut symbols = vec![];
+        for d in &definitions {
+            symbols.push((d.range, TypeScriptSymbol::Definition(d.clone())));
+        }
+        for i in &imports {
+            symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
+        }
+        let symbol_index = ByteRangeSpatialIndex::new(symbols);
+        let seen_symbols = Rc::new(RefCell::new(HashSet::new()));
+
+        for e in expressions {
+            println!("Expression: {:?}", e.string);
+            crawl_scope(&e, &symbol_index,  |symbol, _expr| {
+                seen_symbols.borrow_mut().insert(symbol.clone());
+                println!("Visited symbol: {:?} (type: {:?})", symbol.name().unwrap_or_else(|| "unnamed".to_string()), symbol.symbol_type());
+                true
+            });
+        }
+
+        let seen_names = ["outerFunction", "method", "MyClass", "innerFunction"];
+        let seen_types = [TypeScriptSymbolType::Definition, TypeScriptSymbolType::Definition, TypeScriptSymbolType::Definition, TypeScriptSymbolType::Definition];
+        let seen_iter = seen_names.iter().zip(seen_types.iter());
+        for (name, symbol_type) in seen_iter {
+            let borrowed_symbols = seen_symbols.borrow();
+            let symbol = borrowed_symbols.iter().find(|s| {
+                s.name().unwrap_or_else(|| "unnamed".to_string()) == *name && s.symbol_type() == *symbol_type
+            });
+            assert!(symbol.is_some(), "Should have visited symbol: {}", name);
+        }
+    
+    }
+
 }

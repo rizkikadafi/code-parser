@@ -15,6 +15,7 @@ use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 pub fn iter_ast(ast: &AstGrep<StrDoc<SupportLang>>, mut f: impl FnMut(&Node<StrDoc<SupportLang>>)) {
     let mut stack = vec![ast.root()];
@@ -126,116 +127,34 @@ pub fn find_references(
 ) -> Vec<TypeScriptReferenceInfo> {
     let mut references = vec![];
     
-    if LOG_RESOLUTION {
-        println!("DEBUG: Processing expression: '{}' with {} symbols", 
-                expression.string, expression.symbols.len());
-        for (i, sym) in expression.symbols.iter().enumerate() {
-            println!("  Symbol {}: '{}' (type: {:?})", i, sym.name, sym.symbol_type);
-        }
-    }
-    
     // Step 1: Check if this expression is part of an assignment chain in the same scope
     // We look for patterns like: x = new Class(); y = x.foo();
     let all_expressions_in_containing_scope = get_expressions_in_containing_scope(expression, expression_index, symbol_index);
     let expression_chains = find_shared_scope_expressions(&all_expressions_in_containing_scope, symbol_index, expression_index);
-    
-    if LOG_RESOLUTION && !expression_chains.is_empty() {
-        println!("  Found {} expression chains", expression_chains.len());
-    }
+    // let target_symbols = resolve_target_symbols(expression, &expression_chains);
+    let resolved_exprs: HashMap<Range, TypeScriptExpression> = HashMap::new();
 
-    for (i, chain) in expression_chains.iter().enumerate() {
-        println!("  Expression chain {}:", i);
-        for (j, expr) in chain.iter().enumerate() {
-            println!("    [{}]: {}", j, expr.string);
-        }
-    }
-    
-    let target_symbols = resolve_target_symbols(expression, &expression_chains);
-    
-    if LOG_RESOLUTION {
-        println!("  Target symbols: {:?}", target_symbols);
-    }
-    
-    // If no target symbols were identified (e.g., all built-in methods), but the expression 
-    // contains calls that might be of interest, create an unresolved reference
-    if target_symbols.is_empty() {
-        // Check if this expression contains any calls at all
-        let has_calls = expression.symbols.iter().any(|sym| {
-            matches!(sym.symbol_type, 
-                TypeScriptSymbolType::Call | 
-                TypeScriptSymbolType::MethodCall | 
-                TypeScriptSymbolType::ConstructorCall
-            )
-        });
-        
-        if has_calls {
-            // Create an unresolved reference for the whole expression
-            let unresolved_reference = TypeScriptReferenceInfo {
-                name: expression.string.clone(),
-                range: expression.range,
-                reference_type: determine_reference_type(expression),
-                target: TypeScriptReferenceTarget::Unresolved(),
-                metadata: extract_reference_metadata(expression),
-                scope: None,
-            };
-            
-            if LOG_RESOLUTION {
-                println!("  Created unresolved reference for expression with no targets: '{}'", expression.string);
+    for chain in &expression_chains {
+        let assignment = &chain[0];
+        // let use_expr = &chain[1];
+        let asg_byte_start = assignment.range.byte_offset.0 as u64;
+        let asg_byte_end = assignment.range.byte_offset.1 as u64;
+        let containing_symbol = symbol_index.find_containing(asg_byte_start, asg_byte_end);
+        if let Some(containing_symbol) = containing_symbol {
+            println!("containing symbol: {:?} for expression: {:?}", containing_symbol.name(), assignment.string);
+            let symbol_byte_start = containing_symbol.range().byte_offset.0 as u64;
+            let symbol_byte_end = containing_symbol.range().byte_offset.1 as u64;
+            let parent_symbol_scope = symbol_index.find_containing(symbol_byte_start, symbol_byte_end);
+            if let Some(parent_symbol_scope) = parent_symbol_scope {
+                let parent_symbol_scope_start = parent_symbol_scope.range().byte_offset.0 as u64;
+                let parent_symbol_scope_end = parent_symbol_scope.range().byte_offset.1 as u64;
+                let symbols_in_scope = symbol_index.find_contained(parent_symbol_scope_start, parent_symbol_scope_end);
+                for symbol in symbols_in_scope {
+                    println!("parent scope containing symbol: {:?} for expression: {:?}", symbol.name(), assignment.string);
+                }
             }
-            references.push(unresolved_reference);
-        }
-        
-        return references;
-    }
-    
-    // Step 2: For each target symbol, traverse up the scope hierarchy to find matching definitions
-    for target_symbol in target_symbols {
-        let matches = traverse_scopes_for_symbol(&target_symbol, expression, symbol_index);
-        
-        if matches.is_empty() {
-            // Create an unresolved reference
-            let unresolved_reference = TypeScriptReferenceInfo {
-                name: target_symbol.clone(),
-                range: expression.range,
-                reference_type: determine_reference_type(expression),
-                target: TypeScriptReferenceTarget::Unresolved(),
-                metadata: extract_reference_metadata(expression),
-                scope: None, // TODO: Extract scope FQN from expression context
-            };
-            
-            if LOG_RESOLUTION {
-                println!("  Created unresolved reference for target '{}'", target_symbol);
-            }
-            references.push(unresolved_reference);
-        } else if matches.len() == 1 {
-            // Single resolved reference
-            if LOG_RESOLUTION {
-                println!("  Found single reference for target '{}': {:?}", target_symbol, matches[0].reference_type);
-            }
-            references.push(matches[0].clone());
         } else {
-            // Ambiguous reference - multiple possible targets
-            let match_count = matches.len();
-            let ambiguous_reference = TypeScriptReferenceInfo {
-                name: target_symbol.clone(),
-                range: expression.range,
-                reference_type: determine_reference_type(expression),
-                target: TypeScriptReferenceTarget::Ambiguous(
-                    matches.into_iter().map(|m| {
-                        match m.target {
-                            TypeScriptReferenceTarget::Resolved(resolution) => resolution,
-                            _ => TypeScriptTargetResolution::PartialResolution(expression.clone())
-                        }
-                    }).collect()
-                ),
-                metadata: extract_reference_metadata(expression),
-                scope: None, // TODO: Extract scope FQN from expression context
-            };
-            
-            if LOG_RESOLUTION {
-                println!("  Created ambiguous reference for target '{}' with {} matches", target_symbol, match_count);
-            }
-            references.push(ambiguous_reference);
+            println!("no containing symbol for expression: {:?}", assignment.string);
         }
     }
     
@@ -262,276 +181,8 @@ fn get_expressions_in_containing_scope(
             .cloned()
             .collect()
     } else {
-        // If no containing scope, just return the expression itself
-        vec![expression.clone()]
+        vec![]
     }
-}
-
-/// Resolve the target symbols we need to look for based on assignment chains
-fn resolve_target_symbols(
-    expression: &TypeScriptExpression,
-    expression_chains: &[Vec<TypeScriptExpression>]
-) -> Vec<String> {
-    let mut target_symbols = Vec::new();
-    
-    // Built-in JavaScript/TypeScript objects and methods that we should skip
-    let builtin_objects = [
-        "Date", "Math", "JSON", "Object", "Array", "String", "Number", "Boolean",
-        "Promise", "setTimeout", "setInterval", "console", "Error", "Map", "Set"
-    ];
-    
-    let builtin_methods = [
-        "now", "random", "min", "max", "floor", "ceil", "round", "abs", "pow",
-        "toString", "valueOf", "substr", "substring", "slice", "replace", "test",
-        "stringify", "parse", "log", "error", "warn", "info", "get", "set", "delete",
-        "then", "catch", "resolve", "reject"
-    ];
-    
-    // Extract the primary symbol names from the expression
-    let expression_symbol_names: std::collections::HashSet<String> = expression.symbols
-        .iter()
-        .map(|sym| sym.name.clone())
-        .collect();
-    
-    // TODO: The expression chains analysis could be used to enhance symbol resolution
-    // For now, we'll use direct symbol resolution as it's more reliable
-    // This prevents compound names like "delay.calculateExponentialBackoff" which are incorrect
-    
-    // In the future, we could use the expression chains to follow variable assignments
-    // and resolve through the chains, but simpler is better for now.
-
-    println!("expression_symbol_names: {:?}", expression_symbol_names);
-    println!("expression_chains count: {}", expression_chains.len());
-    
-    // If no assignment chain found, use the expression symbols directly but filter built-ins
-    if target_symbols.is_empty() {
-        // Handle different types of expressions
-        for symbol in expression.symbols.iter() {
-            match symbol.symbol_type {
-                TypeScriptSymbolType::Call => {
-                    // Only include user-defined functions, not built-ins
-                    if !builtin_methods.contains(&symbol.name.as_str()) && !builtin_objects.contains(&symbol.name.as_str()) {
-                        target_symbols.push(symbol.name.clone());
-                    }
-                }
-                TypeScriptSymbolType::MethodCall => {
-                    // For method calls, only add the method name itself
-                    // Don't add intermediate property accesses as separate references
-                    if !builtin_methods.contains(&symbol.name.as_str()) {
-                        target_symbols.push(symbol.name.clone());
-                    }
-                }
-                TypeScriptSymbolType::ConstructorCall => {
-                    // Only include user-defined constructors
-                    if !builtin_objects.contains(&symbol.name.as_str()) {
-                        target_symbols.push(symbol.name.clone());
-                    }
-                }
-                // Don't create references for intermediate property accesses or method call sources
-                // Only create references for actual calls (handled above)
-                _ => {}
-            }
-        }
-    }
-    
-    // Remove duplicates while preserving order
-    let mut unique_targets = Vec::new();
-    for target in target_symbols {
-        if !unique_targets.contains(&target) {
-            unique_targets.push(target);
-        }
-    }
-    
-    unique_targets
-}
-
-/// Traverse up the scope hierarchy to find matching symbol definitions
-/// Returns a list of all possible matches - for ambiguous references, multiple matches
-/// For unresolved references, returns empty list
-fn traverse_scopes_for_symbol(
-    target_symbol: &str,
-    expression: &TypeScriptExpression,
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>
-) -> Vec<TypeScriptReferenceInfo> {
-    let expr_start = expression.range.byte_offset.0 as u64;
-    let expr_end = expression.range.byte_offset.1 as u64;
-    let mut matches = Vec::new();
-    
-    if LOG_RESOLUTION {
-        println!("    Traversing scopes for target: '{}'", target_symbol);
-    }
-    
-    // First, check all symbols in the entire file (not just in containing scopes)
-    // This handles global function declarations like generateUniqueId, validateEmail, etc.
-    let all_symbols = symbol_index.find_contained(0, u64::MAX);
-    
-    if LOG_RESOLUTION {
-        println!("    Found {} total symbols in file", all_symbols.len());
-    }
-    
-    for symbol in &all_symbols {
-        if let Some(symbol_name) = symbol.name() {
-            if LOG_RESOLUTION && symbol_name.contains(target_symbol) {
-                println!("    Checking symbol '{}' for target '{}'", symbol_name, target_symbol);
-            }
-            
-            // Check if names match
-            if symbol_name == target_symbol {
-                if let Some(reference_info) = create_reference_info(symbol, expression, target_symbol) {
-                    if LOG_RESOLUTION {
-                        println!("    ✓ Found direct match for '{}'", target_symbol);
-                    }
-                    matches.push(reference_info);
-                }
-            }
-        }
-    }
-    
-    // Then traverse up the scope hierarchy for more complex cases
-    let mut current_scope_opt = symbol_index.find_containing(expr_start, expr_end);
-    let mut scope_level = 0;
-    
-    while let Some(current_scope) = current_scope_opt {
-        if LOG_RESOLUTION {
-            println!("    Checking scope level {}: {:?}", scope_level, current_scope.name());
-        }
-        
-        // Check all symbols contained in this scope
-        let scope_start = current_scope.range().byte_offset.0 as u64;
-        let scope_end = current_scope.range().byte_offset.1 as u64;
-        
-        let contained_symbols = symbol_index.find_contained(scope_start, scope_end);
-        
-        if LOG_RESOLUTION {
-            println!("      Found {} symbols in this scope", contained_symbols.len());
-        }
-        
-        for symbol in contained_symbols {
-            if let Some(symbol_name) = symbol.name() {
-                // Check if names match and symbol types are compatible
-                if symbol_name == target_symbol || target_symbol.contains(&symbol_name) {
-                    if let Some(reference_info) = create_reference_info(symbol, expression, target_symbol) {
-                        // Check if we already found this exact match
-                        if !matches.iter().any(|m| {
-                            match (&m.target, &reference_info.target) {
-                                (TypeScriptReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(d1)),
-                                 TypeScriptReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(d2))) => {
-                                    d1.range == d2.range
-                                }
-                                _ => false
-                            }
-                        }) {
-                            if LOG_RESOLUTION {
-                                println!("    ✓ Found scoped match for '{}'", target_symbol);
-                            }
-                            matches.push(reference_info);
-                        }
-                    }
-                }
-            }
-        }
-        
-        // Move to the parent scope
-        current_scope_opt = symbol_index.find_containing(scope_start, scope_end);
-        scope_level += 1;
-        
-        // Prevent infinite loops
-        if scope_level > 10 {
-            break;
-        }
-    }
-    
-    if LOG_RESOLUTION {
-        if matches.is_empty() {
-            println!("    ✗ No match found for '{}'", target_symbol);
-        } else {
-            println!("    ✓ Found {} matches for '{}'", matches.len(), target_symbol);
-        }
-    }
-    
-    matches
-}
-
-/// Create a TypeScriptReferenceInfo from a matched symbol
-fn create_reference_info(
-    symbol: &TypeScriptSymbol,
-    expression: &TypeScriptExpression,
-    target_symbol: &str
-) -> Option<TypeScriptReferenceInfo> {
-    match symbol {
-        TypeScriptSymbol::Definition(def) => {
-            // Check if this definition type is compatible with the expression
-            let is_compatible = match def.definition_type {
-                TypeScriptDefinitionType::Method => {
-                    expression.symbols.iter().any(|s| matches!(s.symbol_type, TypeScriptSymbolType::MethodCall))
-                }
-                TypeScriptDefinitionType::Function => {
-                    expression.symbols.iter().any(|s| matches!(s.symbol_type, TypeScriptSymbolType::Call))
-                }
-                TypeScriptDefinitionType::Class => {
-                    expression.symbols.iter().any(|s| matches!(s.symbol_type, TypeScriptSymbolType::ConstructorCall))
-                }
-                _ => true // Default to compatible for other types
-            };
-            
-            if is_compatible {
-                // Check for async compatibility if relevant
-                let is_async_compatible = check_async_compatibility(expression, def);
-                
-                if is_async_compatible {
-                    Some(TypeScriptReferenceInfo {
-                        name: target_symbol.to_string(),
-                        range: expression.range,
-                        reference_type: determine_reference_type(expression),
-                        target: TypeScriptReferenceTarget::Resolved(
-                            TypeScriptTargetResolution::Definition(def.clone())
-                        ),
-                        metadata: extract_reference_metadata(expression),
-                        scope: None, // TODO: Extract scope FQN from expression context
-                    })
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        }
-        _ => None // For now, only handle definitions
-    }
-}
-
-/// Check if the async nature of the expression matches the definition
-fn check_async_compatibility(_expression: &TypeScriptExpression, _def: &TypeScriptDefinitionInfo) -> bool {
-    // For now, just return true. In a full implementation, you'd check:
-    // 1. If the expression is awaited (has await)
-    // 2. If the definition is async
-    // 3. Match them appropriately
-    true
-}
-
-/// Determine the reference type based on the expression
-fn determine_reference_type(expression: &TypeScriptExpression) -> TypeScriptReferenceType {
-    for symbol in &expression.symbols {
-        match symbol.symbol_type {
-            TypeScriptSymbolType::MethodCall => return TypeScriptReferenceType::MethodCall,
-            TypeScriptSymbolType::Call => return TypeScriptReferenceType::FunctionCall,
-            TypeScriptSymbolType::ConstructorCall => return TypeScriptReferenceType::ConstructorCall,
-            TypeScriptSymbolType::Property => return TypeScriptReferenceType::PropertyAccess,
-            _ => {}
-        }
-    }
-    TypeScriptReferenceType::VariableReference
-}
-
-/// Extract metadata from the expression for the reference
-fn extract_reference_metadata(expression: &TypeScriptExpression) -> Option<TypeScriptReferenceMetadata> {
-    // Look for call metadata in the expression symbols
-    for symbol in &expression.symbols {
-        if let Some(metadata) = &symbol.metadata {
-            return Some(metadata.clone());
-        }
-    }
-    None
 }
 
 pub struct References {
@@ -595,13 +246,8 @@ pub fn resolve_references<'a>(
         expr_to_range.insert(expression.range, expression);
     }
 
-    for (range, symbols) in &symbol_table_exprs {
-        let expr = expr_to_range.get(range).unwrap();
-        println!("expr: {:?}", expr.string);
-        for symbol in symbols {
-            println!("symbol_name: {:?}, symbol_type: {:?}", symbol.name, symbol.symbol_type);
-        }
-        println!("--------------------------------");
+    for expr in &expressions {
+        find_references(expr, &_expression_scope_index, &_symbol_scope_index);
     }
 
     // for symbol in _symbol_table.keys() {
