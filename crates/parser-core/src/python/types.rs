@@ -165,7 +165,7 @@ pub struct SymbolChain {
 
 impl SymbolChain {
     pub fn new(symbols: Vec<Symbol>) -> Self {
-        Self { symbols: symbols }
+        Self { symbols }
     }
 
     pub fn is_identifier(&self) -> bool {
@@ -261,7 +261,7 @@ impl SymbolTable {
     }
 
     pub fn add_binding(&mut self, key: SymbolChain, value: Binding) {
-        self.symbols.entry(key).or_insert_with(Vec::new).push(value);
+        self.symbols.entry(key).or_default().push(value);
     }
 
     pub fn add_child(&mut self, child: SymbolTable) {
@@ -287,9 +287,9 @@ impl Binding {
         binding_type: BindingType,
     ) -> Self {
         Self {
-            value: value,
+            value,
             location: range,
-            binding_type: binding_type,
+            binding_type,
         }
     }
 

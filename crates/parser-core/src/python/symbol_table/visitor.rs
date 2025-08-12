@@ -12,10 +12,10 @@ use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
 
-/// Main
+// Main
 
-pub fn build_symbol_table<'a>(
-    ast: &'a AstGrep<StrDoc<SupportLang>>,
+pub fn build_symbol_table(
+    ast: &AstGrep<StrDoc<SupportLang>>,
     definitions: Vec<PythonDefinitionInfo>,
     imported_symbols: Vec<PythonImportedSymbolInfo>,
 ) -> SymbolTable {
@@ -35,7 +35,7 @@ pub fn build_symbol_table<'a>(
     root_table
 }
 
-/// Processors
+// Processors
 
 fn visit_children<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
@@ -59,18 +59,18 @@ fn visit_node<'a>(
         Borrowed("import_statement")
         | Borrowed("import_from_statement")
         | Borrowed("future_import_statement") => {
-            visit_import_statement(&node, symbol_table, imports_table)
+            visit_import_statement(node, symbol_table, imports_table)
         }
 
         // Isolated scopes
         Borrowed("class_definition") => {
-            visit_class_definition(&node, symbol_table, defs_table, imports_table)
+            visit_class_definition(node, symbol_table, defs_table, imports_table)
         }
         Borrowed("function_definition") => {
-            visit_function_definition(&node, symbol_table, defs_table, imports_table)
+            visit_function_definition(node, symbol_table, defs_table, imports_table)
         }
         Borrowed("lambda") => {
-            visit_lambda_definition(&node, symbol_table, defs_table, imports_table)
+            visit_lambda_definition(node, symbol_table, defs_table, imports_table)
         }
 
         // Semi-isolated scopes
@@ -78,61 +78,57 @@ fn visit_node<'a>(
         | Borrowed("set_comprehension")
         | Borrowed("dictionary_comprehension")
         | Borrowed("generator_expression") => {
-            visit_comprehension(&node, symbol_table, defs_table, imports_table)
+            visit_comprehension(node, symbol_table, defs_table, imports_table)
         }
 
         // Non-isolated scopes
         Borrowed("if_statement") => {
-            visit_if_statement(&node, symbol_table, defs_table, imports_table)
+            visit_if_statement(node, symbol_table, defs_table, imports_table)
         }
-        Borrowed("elif_clause") => {
-            visit_elif_clause(&node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("else_clause") => {
-            visit_else_clause(&node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("for_statement") => visit_for_loop(&node, symbol_table, defs_table, imports_table),
+        Borrowed("elif_clause") => visit_elif_clause(node, symbol_table, defs_table, imports_table),
+        Borrowed("else_clause") => visit_else_clause(node, symbol_table, defs_table, imports_table),
+        Borrowed("for_statement") => visit_for_loop(node, symbol_table, defs_table, imports_table),
         Borrowed("while_statement") => {
-            visit_while_loop(&node, symbol_table, defs_table, imports_table)
+            visit_while_loop(node, symbol_table, defs_table, imports_table)
         }
         Borrowed("try_statement") => {
-            visit_try_statement(&node, symbol_table, defs_table, imports_table)
+            visit_try_statement(node, symbol_table, defs_table, imports_table)
         }
         Borrowed("except_clause") | Borrowed("except_group_clause") => {
-            visit_except_clause(&node, symbol_table, defs_table, imports_table)
+            visit_except_clause(node, symbol_table, defs_table, imports_table)
         }
         Borrowed("case_clause") => {
             // match expr: case x: ...
-            visit_case_clause(&node, symbol_table, defs_table, imports_table)
+            visit_case_clause(node, symbol_table, defs_table, imports_table)
         }
         Borrowed("conditional_expression") => {
             // x if condition else y
-            visit_conditional_expression(&node, symbol_table, defs_table, imports_table)
+            visit_conditional_expression(node, symbol_table, defs_table, imports_table)
         }
 
         // Assignments
         Borrowed("assignment") => {
             // x = y
-            visit_assignment(&node, symbol_table, defs_table, imports_table)
+            visit_assignment(node, symbol_table, defs_table, imports_table)
         }
         Borrowed("augmented_assignment") => {
             // x += y
-            visit_augmented_assignment(&node, symbol_table, defs_table, imports_table)
+            visit_augmented_assignment(node, symbol_table, defs_table, imports_table)
         }
         Borrowed("type_alias_statement") => {
             // type x = tuple[float, float]
-            visit_type_alias_statement(&node, symbol_table, defs_table, imports_table)
+            visit_type_alias_statement(node, symbol_table, defs_table, imports_table)
         }
         Borrowed("named_expression") => {
             // x := y
-            visit_named_expression(&node, symbol_table, defs_table, imports_table)
+            visit_named_expression(node, symbol_table, defs_table, imports_table)
         }
         Borrowed("with_item") => visit_with_item(node, symbol_table, defs_table, imports_table), // with x as y
 
         // Deletions
         Borrowed("delete_statement") => {
             // del x
-            visit_deletion(&node, symbol_table, defs_table, imports_table)
+            visit_deletion(node, symbol_table, defs_table, imports_table)
         }
 
         // TODO: Handle global and nonlocal keywords
@@ -150,18 +146,14 @@ fn visit_class_definition<'a>(
 ) {
     // Create symbol table for the class scope
     let mut class_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Class);
+        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Class);
 
     if let Some(name_node) = node.field("name") {
         let name = name_node.text().to_string();
         let name_range = node_to_range(&name_node);
         let definition_info = defs_table.get(&name_range);
         let definition_binding = Binding::new(
-            if let Some(def_info) = definition_info {
-                Some(PythonTargetResolution::Definition(def_info.clone()))
-            } else {
-                None
-            },
+            definition_info.map(|def_info| PythonTargetResolution::Definition(def_info.clone())),
             name_range,
             BindingType::Assignment,
         );
@@ -176,7 +168,7 @@ fn visit_class_definition<'a>(
     }
 
     // Process the class scope
-    visit_children(&node, &mut class_symbol_table, defs_table, imports_table);
+    visit_children(node, &mut class_symbol_table, defs_table, imports_table);
 
     // Add the processed child table to the parent's children
     symbol_table.add_child(class_symbol_table);
@@ -196,18 +188,14 @@ fn visit_function_definition<'a>(
 ) {
     // Create symbol table for the function scope
     let mut function_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Function);
+        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Function);
 
     if let Some(name_node) = node.field("name") {
         let name = name_node.text().to_string();
         let name_range = node_to_range(&name_node);
         let definition_info = defs_table.get(&name_range);
         let definition_binding = Binding::new(
-            if let Some(def_info) = definition_info {
-                Some(PythonTargetResolution::Definition(def_info.clone()))
-            } else {
-                None
-            },
+            definition_info.map(|def_info| PythonTargetResolution::Definition(def_info.clone())),
             name_range,
             BindingType::Assignment,
         );
@@ -223,7 +211,7 @@ fn visit_function_definition<'a>(
             symbol_table.add_binding(key, definition_binding.clone());
 
             // Add '{ClassName}.{method_name}' binding to the parent symbol table
-            if let Some(class_name) = get_containing_class_name(&node) {
+            if let Some(class_name) = get_containing_class_name(node) {
                 if let Some(parent_table) = symbol_table.parent.as_mut() {
                     let key = SymbolChain::new(vec![
                         Symbol::Identifier(Identifier::unresolved(class_name.clone())),
@@ -243,12 +231,7 @@ fn visit_function_definition<'a>(
     }
 
     // Process the function parameters
-    visit_parameters(
-        &node,
-        &mut function_symbol_table,
-        &defs_table,
-        &imports_table,
-    );
+    visit_parameters(node, &mut function_symbol_table, defs_table, imports_table);
 
     // Process the function body
     if let Some(body_node) = node.field("body") {
@@ -275,10 +258,10 @@ fn visit_lambda_definition<'a>(
 ) {
     // Create symbol table for the lambda scope
     let mut lambda_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(&node), ScopeType::Lambda);
+        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Lambda);
 
     // Process the lambda parameters
-    visit_parameters(&node, &mut lambda_symbol_table, &defs_table, &imports_table);
+    visit_parameters(node, &mut lambda_symbol_table, defs_table, imports_table);
 
     // Process the lambda body
     if let Some(body_node) = node.field("body") {
@@ -307,7 +290,7 @@ fn visit_parameters<'a>(
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) {
     if let Some(parameters_node) = node.field("parameters") {
-        let range = node_to_range(&node);
+        let range = node_to_range(node);
 
         for (index, parameter) in node.children().enumerate() {
             if parameter.kind() == "tuple_pattern" {
@@ -319,51 +302,50 @@ fn visit_parameters<'a>(
                 // Handle first parameters in methods differently
                 if index == 0
                     && let Some(parent_table) = symbol_table.parent.as_mut()
+                    && parent_table.scope_type == ScopeType::Class
                 {
-                    if parent_table.scope_type == ScopeType::Class {
-                        // A method is a function definition or a named lambda inside a class
-                        if !(is_lambda_method(&node) || node.kind() == "function_definition") {
-                            continue;
-                        }
+                    // A method is a function definition or a named lambda inside a class
+                    if !(is_lambda_method(node) || node.kind() == "function_definition") {
+                        continue;
+                    }
 
-                        match get_method_type(node) {
-                            Some(MethodType::Instance) | Some(MethodType::Property) => {
-                                // Add 'self' binding to the function symbol table
+                    match get_method_type(node) {
+                        Some(MethodType::Instance) | Some(MethodType::Property) => {
+                            // Add 'self' binding to the function symbol table
+                            let key = SymbolChain::new(vec![Symbol::Identifier(
+                                Identifier::unresolved(parameter_name.clone()),
+                            )]);
+                            let value = Binding::new(
+                                Some(PythonTargetResolution::PartialResolution(SymbolChain::new(
+                                    vec![Symbol::Receiver()],
+                                ))),
+                                range,
+                                BindingType::Assignment,
+                            );
+                            symbol_table.add_binding(key, value);
+                        }
+                        Some(MethodType::Class) => {
+                            // Add 'cls' binding to the function symbol table
+                            if let Some(class_name) = get_containing_class_name(node) {
                                 let key = SymbolChain::new(vec![Symbol::Identifier(
                                     Identifier::unresolved(parameter_name.clone()),
                                 )]);
                                 let value = Binding::new(
                                     Some(PythonTargetResolution::PartialResolution(
-                                        SymbolChain::new(vec![Symbol::Receiver()]),
+                                        SymbolChain::new(vec![Symbol::Identifier(
+                                            Identifier::unresolved(class_name.clone()),
+                                        )]),
                                     )),
                                     range,
                                     BindingType::Assignment,
                                 );
                                 symbol_table.add_binding(key, value);
                             }
-                            Some(MethodType::Class) => {
-                                // Add 'cls' binding to the function symbol table
-                                if let Some(class_name) = get_containing_class_name(node) {
-                                    let key = SymbolChain::new(vec![Symbol::Identifier(
-                                        Identifier::unresolved(parameter_name.clone()),
-                                    )]);
-                                    let value = Binding::new(
-                                        Some(PythonTargetResolution::PartialResolution(
-                                            SymbolChain::new(vec![Symbol::Identifier(
-                                                Identifier::unresolved(class_name.clone()),
-                                            )]),
-                                        )),
-                                        range,
-                                        BindingType::Assignment,
-                                    );
-                                    symbol_table.add_binding(key, value);
-                                }
-                            }
-                            _ => {}
                         }
-
-                        continue;
+                        _ => {}
                     }
+
+                    continue;
                 }
 
                 // We bind all other parameters to "dead ends" because we cannot
@@ -748,12 +730,8 @@ fn visit_conditional_expression<'a>(
     let right_branch = node.child(2);
 
     // We create separate scopes for branches if either has an assignment (via a walrus operator)
-    let needs_branch_scopes = left_branch
-        .as_ref()
-        .map_or(false, |n| has_walrus_operator(&n))
-        || right_branch
-            .as_ref()
-            .map_or(false, |n| has_walrus_operator(&n));
+    let needs_branch_scopes = left_branch.as_ref().is_some_and(has_walrus_operator)
+        || right_branch.as_ref().is_some_and(has_walrus_operator);
 
     if needs_branch_scopes {
         // Process left branch with its own scope
@@ -891,30 +869,28 @@ fn visit_assignment<'a>(
         let targets = parse_assignment_targets(&left_node, symbol_table);
 
         if targets.len() != values.len() {
-            for target in targets {
-                if let Some(target) = target {
-                    let binding = Binding::dead_end(node_to_range(&node));
-                    symbol_table.add_binding(target.clone(), binding.clone());
+            for target in targets.into_iter().flatten() {
+                let binding = Binding::dead_end(node_to_range(node));
+                symbol_table.add_binding(target.clone(), binding.clone());
 
-                    if is_class_level && target.is_identifier() {
-                        // Add `self.{target_name}`
-                        let receiver_target = SymbolChain::new(vec![
-                            Symbol::Receiver(),
-                            Symbol::Connector(Connector::Attribute),
-                            target.clone().symbols.into_iter().next().unwrap(),
-                        ]);
-                        symbol_table.add_binding(receiver_target, binding.clone());
+                if is_class_level && target.is_identifier() {
+                    // Add `self.{target_name}`
+                    let receiver_target = SymbolChain::new(vec![
+                        Symbol::Receiver(),
+                        Symbol::Connector(Connector::Attribute),
+                        target.clone().symbols.into_iter().next().unwrap(),
+                    ]);
+                    symbol_table.add_binding(receiver_target, binding.clone());
 
-                        // Add `{ClassName}.{target_name}` binding to the parent symbol table
-                        if let Some(class_name) = get_containing_class_name(&node) {
-                            if let Some(parent_table) = symbol_table.parent.as_mut() {
-                                let class_target = SymbolChain::new(vec![
-                                    Symbol::Identifier(Identifier::unresolved(class_name.clone())),
-                                    Symbol::Connector(Connector::Attribute),
-                                    target.clone().symbols.into_iter().next().unwrap(),
-                                ]);
-                                parent_table.add_binding(class_target, binding.clone());
-                            }
+                    // Add `{ClassName}.{target_name}` binding to the parent symbol table
+                    if let Some(class_name) = get_containing_class_name(node) {
+                        if let Some(parent_table) = symbol_table.parent.as_mut() {
+                            let class_target = SymbolChain::new(vec![
+                                Symbol::Identifier(Identifier::unresolved(class_name.clone())),
+                                Symbol::Connector(Connector::Attribute),
+                                target.clone().symbols.into_iter().next().unwrap(),
+                            ]);
+                            parent_table.add_binding(class_target, binding.clone());
                         }
                     }
                 }
@@ -956,7 +932,7 @@ fn visit_assignment<'a>(
                         symbol_table.add_binding(receiver_target, binding.clone());
 
                         // Add `{ClassName}.{target_name}` binding to the parent symbol table
-                        if let Some(class_name) = get_containing_class_name(&node) {
+                        if let Some(class_name) = get_containing_class_name(node) {
                             if let Some(parent_table) = symbol_table.parent.as_mut() {
                                 let class_target = SymbolChain::new(vec![
                                     Symbol::Identifier(Identifier::unresolved(class_name.clone())),
@@ -989,7 +965,7 @@ fn visit_augmented_assignment<'a>(
 ) {
     if let Some(left_node) = node.field("left") {
         if let Some(left) = parse_expression(&left_node) {
-            let binding = Binding::dead_end(node_to_range(&node));
+            let binding = Binding::dead_end(node_to_range(node));
             symbol_table.add_binding(left, binding);
         }
     }
@@ -1070,34 +1046,30 @@ fn visit_with_item<'a>(
             let targets = parse_assignment_targets(&alias, symbol_table);
             if targets.len() > 1 {
                 // Invalid (e.g. `with expr as x, y`), therefore mark targets as dead ends
-                for target in targets {
-                    if let Some(target) = target {
-                        let binding = Binding::dead_end(node_to_range(&as_pattern));
-                        symbol_table.add_binding(target, binding);
-                    }
+                for target in targets.into_iter().flatten() {
+                    let binding = Binding::dead_end(node_to_range(&as_pattern));
+                    symbol_table.add_binding(target, binding);
                 }
-            } else if let Some(target) = targets.first() {
-                if let Some(target) = target {
-                    if let Some(value_node) = as_pattern.child(0)
-                        && value_node.kind() != "as_pattern_target"
-                    {
-                        let binding = if let Some(value) = parse_expression(&value_node) {
-                            // Bind target to value
-                            Binding::new(
-                                Some(PythonTargetResolution::PartialResolution(value)),
-                                node_to_range(&as_pattern),
-                                BindingType::Assignment,
-                            )
-                        } else {
-                            // Value couldn't be parsed, target is a dead-end
-                            Binding::dead_end(node_to_range(&as_pattern))
-                        };
-                        symbol_table.add_binding(target.clone(), binding);
+            } else if let Some(Some(target)) = targets.first() {
+                if let Some(value_node) = as_pattern.child(0)
+                    && value_node.kind() != "as_pattern_target"
+                {
+                    let binding = if let Some(value) = parse_expression(&value_node) {
+                        // Bind target to value
+                        Binding::new(
+                            Some(PythonTargetResolution::PartialResolution(value)),
+                            node_to_range(&as_pattern),
+                            BindingType::Assignment,
+                        )
                     } else {
-                        // No value, target is a dead-end
-                        let binding = Binding::dead_end(node_to_range(&as_pattern));
-                        symbol_table.add_binding(target.clone(), binding);
-                    }
+                        // Value couldn't be parsed, target is a dead-end
+                        Binding::dead_end(node_to_range(&as_pattern))
+                    };
+                    symbol_table.add_binding(target.clone(), binding);
+                } else {
+                    // No value, target is a dead-end
+                    let binding = Binding::dead_end(node_to_range(&as_pattern));
+                    symbol_table.add_binding(target.clone(), binding);
                 }
             }
         }
@@ -1123,7 +1095,7 @@ fn visit_deletion<'a>(
                 }
             }
             _ => {
-                if let Some(target) = parse_expression(&node) {
+                if let Some(target) = parse_expression(node) {
                     targets.push(target);
                 }
             }
@@ -1135,7 +1107,7 @@ fn visit_deletion<'a>(
         visit_recursive(&child, &mut targets);
 
         for target in targets {
-            let binding = Binding::deletion(node_to_range(&node));
+            let binding = Binding::deletion(node_to_range(node));
             symbol_table.add_binding(target, binding);
         }
     }

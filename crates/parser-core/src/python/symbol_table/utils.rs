@@ -27,10 +27,7 @@ pub fn build_imported_symbol_lookup_table(
 ) -> HashMap<Range, PythonImportedSymbolInfo> {
     imported_symbols
         .into_iter()
-        .map(|symbol| {
-            let range = symbol.range.clone();
-            (range, symbol)
-        })
+        .map(|symbol| (symbol.range, symbol))
         .collect()
 }
 
@@ -41,13 +38,9 @@ pub fn get_parameter_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<St
         // def foo(x=10), def foo(*args), def foo(**kwargs)
         Borrowed("default_parameter")
         | Borrowed("list_splat_pattern")
-        | Borrowed("dictionary_splat_pattern") => {
-            if let Some(identifier_node) = node.field("identifier") {
-                Some(identifier_node.text().to_string())
-            } else {
-                None
-            }
-        }
+        | Borrowed("dictionary_splat_pattern") => node
+            .field("identifier")
+            .map(|identifier_node| identifier_node.text().to_string()),
         // def foo(x: int), def foo(x: int = 10), def foo(*args: int), def foo(**kwargs: Any)
         Borrowed("typed_parameter") | Borrowed("typed_default_parameter") => {
             if let Some(child) = node.child(0) {
@@ -311,7 +304,7 @@ pub fn parse_assignment_targets<'a>(
                 if should_append {
                     symbol_chains.push(symbol_chain);
                 } else if let Some(symbol_chain) = symbol_chain {
-                    let binding = Binding::dead_end(node_to_range(&root_node));
+                    let binding = Binding::dead_end(node_to_range(root_node));
                     symbol_table.add_binding(symbol_chain, binding);
                 }
             }
