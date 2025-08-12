@@ -189,7 +189,7 @@ impl HasRange for TypeScriptExpression {
     }
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ExpressionModifiers {
     pub is_await: bool,
     pub is_super: bool,

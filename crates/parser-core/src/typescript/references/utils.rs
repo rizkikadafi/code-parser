@@ -61,54 +61,8 @@ pub fn expression_index(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::typescript::references::types::TypeScriptReferenceMetadata;
-    use ast_grep_core::{AstGrep, tree_sitter::StrDoc};
-    use ast_grep_language::SupportLang;
-
-    pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptExpression> {
-        let mut expressions = vec![];
-        let mut stack = vec![ast.root()];
-
-        while let Some(node) = stack.pop() {
-            let expression = TypeScriptExpression::from_node(&node);
-            if expression.valid() {
-                expressions.push(expression);
-            }
-            // Add children to stack in reverse order for left-to-right traversal
-            let children: Vec<_> = node.children().collect();
-            for child in children.into_iter().rev() {
-                stack.push(child);
-            }
-        }
-        expressions
-    }
-
-    fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        traverse_ast(&parse_result.ast)
-    }
-
-    fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
-        for expression in expressions {
-            println!("Expression: {:?}", expression.string);
-            println!(
-                "Expression range: [sl={}, sc={}, el={}, ec={}]",
-                expression.range.start.line,
-                expression.range.start.column,
-                expression.range.end.line,
-                expression.range.end.column
-            );
-            for symbol in &expression.symbols {
-                println!(
-                    "Symbol type: {:?}, name: {:?}, range[{:?}], metadata: {:?}",
-                    symbol.symbol_type, symbol.name, symbol.range, symbol.metadata
-                );
-            }
-            println!("--------------------------------");
-        }
-    }
+    use crate::typescript::references::tests::{get_expressions, print_expressions};
 
     #[test]
     fn test_fold_expressions() {
