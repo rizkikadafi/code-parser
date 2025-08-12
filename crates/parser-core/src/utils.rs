@@ -73,6 +73,12 @@ impl Range {
     }
 }
 
+impl std::fmt::Display for Range {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "[sl={}, sc={}, el={}, ec={}](br={:?})", self.start.line, self.start.column, self.end.line, self.end.column, self.byte_offset)
+    }
+}
+
 pub fn compare_positions(p1: &Position, p2: &Position) -> std::cmp::Ordering {
     p1.line
         .cmp(&p2.line)

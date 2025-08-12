@@ -29,11 +29,8 @@ pub fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
             .collect::<Vec<_>>();
         println!("Expression assigned_to: [{:?}]", assignment_target_names);
         println!(
-            "Expression range: [sl={}, sc={}, el={}, ec={}]",
-            expression.range.start.line,
-            expression.range.start.column,
-            expression.range.end.line,
-            expression.range.end.column,
+            "Expression range: {}",
+            expression.range
         );
         for symbol in &expression.symbols {
             println!(

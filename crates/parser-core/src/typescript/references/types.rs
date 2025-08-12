@@ -1,7 +1,9 @@
 use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
 use crate::typescript::types::HasRange;
+use crate::imports::ImportIdentifier;
 use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo};
 use crate::utils::Range;
+
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TypeScriptReferenceType {
@@ -210,3 +212,51 @@ pub type TypeScriptTargetResolution =
 pub type TypeScriptReferenceTarget = ReferenceTarget<TypeScriptTargetResolution>;
 pub type TypeScriptReferenceInfo =
     ReferenceInfo<TypeScriptTargetResolution, TypeScriptReferenceType, TypeScriptReferenceMetadata>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TypeScriptSymbol {
+    Definition(TypeScriptDefinitionInfo),
+    Import(TypeScriptImportedSymbolInfo),
+    Reference(TypeScriptReferenceInfo),
+}
+
+impl HasRange for TypeScriptSymbol {
+    fn range(&self) -> Range {
+        self.range()
+    }
+}
+
+impl TypeScriptSymbol {
+    pub fn name(&self) -> Option<String> {
+        match self {
+            TypeScriptSymbol::Definition(def) => Some(def.name.clone()),
+            TypeScriptSymbol::Import(imp) => {
+                if let Some(ImportIdentifier { name, alias }) = &imp.identifier {
+                    match alias {
+                        Some(alias) => Some(alias.clone()),
+                        None => Some(name.clone()),
+                    }
+                } else {
+                    None
+                }
+            }
+            TypeScriptSymbol::Reference(r) => Some(r.name.clone()),
+        }
+    }
+
+    pub fn symbol_type(&self) -> TypeScriptSymbolType {
+        match self {
+            TypeScriptSymbol::Definition(_) => TypeScriptSymbolType::Definition,
+            TypeScriptSymbol::Import(_) => TypeScriptSymbolType::Import,
+            TypeScriptSymbol::Reference(_) => TypeScriptSymbolType::Reference,
+        }
+    }
+
+    pub fn range(&self) -> Range {
+        match self {
+            TypeScriptSymbol::Definition(def) => def.range,
+            TypeScriptSymbol::Import(imp) => imp.range,
+            TypeScriptSymbol::Reference(r) => r.range,
+        }
+    }
+}
