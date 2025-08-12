@@ -128,13 +128,15 @@
       "@semantic-release/git",
       {
         "assets": [
+          "bindings/go/cmd/download/main.go",
+          "Cargo.lock",
+          "Cargo.toml",
+          "CHANGELOG.md",
+          "crates/*/Cargo.toml",
           "package.json",
           "package-lock.json",
-          "CHANGELOG.md",
-          "Cargo.toml",
-          "Cargo.lock",
-          "crates/*/Cargo.toml",
-          "packages/*/package.json"
+          "packages/*/package.json",
+          "VERSION"
         ],
         "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
       }
