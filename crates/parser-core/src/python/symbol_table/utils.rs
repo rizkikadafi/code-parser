@@ -2,10 +2,10 @@ use std::borrow::Cow::Borrowed;
 use std::collections::HashMap;
 
 use crate::python::types::{
-    Connector, Identifier, MethodType, PythonDefinitionInfo, PythonImportedSymbolInfo, Symbol,
-    SymbolChain,
+    Binding, Connector, Identifier, MethodType, PythonDefinitionInfo, PythonImportedSymbolInfo,
+    Symbol, SymbolChain, SymbolTable,
 };
-use crate::utils::Range;
+use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
@@ -209,7 +209,7 @@ pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symb
 }
 
 pub fn is_lambda_method<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> bool {
-    // TODO (P1): This handles the `x = lambda` case, which is the most common. It does *not* handle
+    // TODO: This handles the `x = lambda` case, which is the most common. It does *not* handle
     // the following cases:
     // - `x = (lambda)`
     // - `x, y = lambda, lambda`
@@ -242,4 +242,84 @@ pub fn is_named_lambda(node: &Node<StrDoc<SupportLang>>) -> bool {
         Borrowed("lambda") => true,
         _ => false,
     }
+}
+
+/// Parses iteration targets in for loops. Returns a symbol chain for each target.
+pub fn parse_for_loop_targets<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<SymbolChain> {
+    let mut symbol_chains = Vec::new();
+
+    fn parse_recursive<'a>(
+        node: &Node<'a, StrDoc<SupportLang>>,
+        symbol_chains: &mut Vec<SymbolChain>,
+    ) {
+        match node.kind() {
+            Borrowed("identifier") => {
+                if let Some(symbol_chain) = parse_expression(node) {
+                    symbol_chains.push(symbol_chain);
+                }
+            }
+            Borrowed("pattern_list")
+            | Borrowed("list_pattern")
+            | Borrowed("list_splat_pattern")
+            | Borrowed("tuple_pattern") => {
+                for child in node.children() {
+                    parse_recursive(&child, symbol_chains);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    parse_recursive(node, &mut symbol_chains);
+    symbol_chains
+}
+
+pub fn parse_assignment_targets<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+) -> Vec<Option<SymbolChain>> {
+    fn parse_recursive<'a>(
+        node: &Node<'a, StrDoc<SupportLang>>,
+        root_node: &Node<'a, StrDoc<SupportLang>>,
+        symbol_chains: &mut Vec<Option<SymbolChain>>,
+        symbol_table: &mut SymbolTable,
+        should_append: bool,
+    ) {
+        match node.kind() {
+            // x, y = ...
+            Borrowed("pattern_list") => {
+                for child in node.children() {
+                    parse_recursive(&child, root_node, symbol_chains, symbol_table, true);
+                }
+            }
+            // *rest = ..., (x, y) = ..., [x, y] = ...
+            Borrowed("list_splat_pattern")
+            | Borrowed("tuple_pattern")
+            | Borrowed("list_pattern") => {
+                // TODO: We ignore these assignments, for now, by treating them as dead-end bindings
+
+                for child in node.children() {
+                    parse_recursive(&child, root_node, symbol_chains, symbol_table, false);
+                }
+
+                symbol_chains.push(None);
+            }
+            // Identifiers, attributes, indexes, etc.
+            _ => {
+                let symbol_chain = parse_expression(node);
+
+                if should_append {
+                    symbol_chains.push(symbol_chain);
+                } else if let Some(symbol_chain) = symbol_chain {
+                    let binding = Binding::dead_end(node_to_range(&root_node));
+                    symbol_table.add_binding(symbol_chain, binding);
+                }
+            }
+        }
+    }
+
+    let mut symbol_chains = Vec::new();
+    parse_recursive(node, node, &mut symbol_chains, symbol_table, true);
+
+    symbol_chains
 }

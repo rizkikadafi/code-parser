@@ -213,7 +213,7 @@ pub enum ScopeType {
     For,
     While,
     Case,
-    DefaultCase
+    DefaultCase,
 }
 
 /// A binding either adds or removes an item from the namespace
@@ -229,11 +229,8 @@ pub struct SymbolTable {
     pub symbols: HashMap<SymbolChain, Vec<Binding>>,
     pub parent: Option<Box<SymbolTable>>,
     pub children: Vec<Box<SymbolTable>>,
-    // TODO: Add a siblings field for elif, else, etc. Or we handle
-    // control flow not as scopes but as a graph within a symbol table.
     pub location: Range,
     pub scope_type: ScopeType,
-    // TODO: Collect references (unresolved)
 }
 
 impl SymbolTable {
