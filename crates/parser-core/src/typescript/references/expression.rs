@@ -2,7 +2,7 @@ use std::{collections::HashSet, sync::LazyLock};
 
 use crate::typescript::references::types::{
     ExpressionModifiers, ExpressionSymbolInfo, TypeScriptAnnotatedSymbol, TypeScriptExpression,
-    TypeScriptReferenceMetadata, TypeScriptSymbolType,
+    TypeScriptReferenceMetadata, TypeScriptSymbolType
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
@@ -453,79 +453,6 @@ impl TypeScriptExpression {
 
                     // Process LHS to find assignment/declaration targets
                     expression.process_lhs(node);
-                }
-            }
-            // Support assignments without requiring RHS to be a call/new
-            "assignment_expression" => {
-                expression.range = node_to_range(node);
-                expression.string = node.text().to_string();
-
-                // Extract assignment targets from the left side
-                if let Some(left_node) = node.field("left") {
-                    let operator = ExpressionSymbolUtils::extract_assignment_operator(node);
-                    let mut targets = vec![];
-                    Self::extract_targets(&left_node, &mut targets, &operator);
-                    expression.assigment_target_symbols = targets;
-                }
-
-                // Extract call/new symbols from RHS if present
-                if let Some(right_node) = node.field("right") {
-                    // Prefer new_expression, else any nested call_expression
-                    let mut collected = false;
-                    for child in right_node.dfs() {
-                        if matches!(child.kind().as_ref(), "new_expression" | "call_expression") {
-                            expression.resolve_symbols(&child);
-                            collected = true;
-                            break;
-                        }
-                    }
-                    if !collected {
-                        // As a fallback, if RHS is member/subscript expression, extract chain parts
-                        if matches!(right_node.kind().as_ref(), "member_expression" | "subscript_expression") {
-                            let modifiers = expression.resolve_modifiers(&right_node);
-                            ExpressionSymbolUtils::extract_member_chain_symbols(
-                                &right_node,
-                                &mut expression.symbols,
-                                modifiers,
-                                true,
-                            );
-                        }
-                    }
-                }
-            }
-            // Variable declarators: const x = ...; let x = ...;
-            "variable_declarator" => {
-                expression.range = node_to_range(node);
-                expression.string = node.text().to_string();
-
-                // Targets from name field
-                if let Some(name_node) = node.field("name") {
-                    let mut targets = vec![];
-                    Self::extract_targets(&name_node, &mut targets, "=");
-                    expression.assigment_target_symbols = targets;
-                }
-
-                // Extract call/new symbols from initializer value
-                if let Some(value_node) = node.field("value") {
-                    let mut collected = false;
-                    for child in value_node.dfs() {
-                        if matches!(child.kind().as_ref(), "new_expression" | "call_expression") {
-                            expression.resolve_symbols(&child);
-                            collected = true;
-                            break;
-                        }
-                    }
-                    if !collected {
-                        if matches!(value_node.kind().as_ref(), "member_expression" | "subscript_expression") {
-                            let modifiers = expression.resolve_modifiers(&value_node);
-                            ExpressionSymbolUtils::extract_member_chain_symbols(
-                                &value_node,
-                                &mut expression.symbols,
-                                modifiers,
-                                true,
-                            );
-                        }
-                    }
                 }
             }
             _ => {}
