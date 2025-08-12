@@ -32,6 +32,7 @@ impl KotlinAnalyzerResult {
     }
 }
 
+// FIXME: Figure out and fix the reference causing infinite recursion.
 #[cfg(test)]
 mod tests {
     use crate::{
