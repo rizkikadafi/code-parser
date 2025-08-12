@@ -282,7 +282,8 @@ pub fn resolve_references<'a>(
             }
         }
 
-        // Resolve by walking up scope chain and picking the innermost matching definition
+        // Resolve by walking up scope chain and picking the innermost matching definition,
+        // and if nothing is found, continue walking outward to file/global scope.
         let mut resolved_target: Option<TypeScriptReferenceTarget> = None;
         let mut remaining = candidates;
 
@@ -448,6 +449,23 @@ pub fn resolve_references<'a>(
                 resolved_target = Some(TypeScriptReferenceTarget::Resolved(
                     TypeScriptTargetResolution::ImportedSymbol(imp.clone()),
                 ));
+            }
+        }
+
+        // If still unresolved, attempt to resolve by looking at outermost (file-level) symbols
+        if resolved_target.is_none() && remaining.len() == 1 {
+            match remaining[0].clone() {
+                TypeScriptSymbol::Definition(def) => {
+                    resolved_target = Some(TypeScriptReferenceTarget::Resolved(
+                        TypeScriptTargetResolution::Definition(def),
+                    ));
+                }
+                TypeScriptSymbol::Import(imp) => {
+                    resolved_target = Some(TypeScriptReferenceTarget::Resolved(
+                        TypeScriptTargetResolution::ImportedSymbol(imp),
+                    ));
+                }
+                _ => {}
             }
         }
 
