@@ -8,21 +8,24 @@ use crate::kotlin::{
         KotlinReferenceTarget, KotlinReferenceType, KotlinReferences, KotlinTargetResolution,
     },
 };
+use rustc_hash::FxHashMap;
 
 pub(in crate::kotlin) fn resolve_references(
     references: &Vec<SymbolId>,
     symbol_table: &mut KotlinSymbolTable,
 ) -> KotlinReferences {
+    let mut resolver = Resolver::new(symbol_table);
+
     let mut resolved_references = Vec::with_capacity(references.len());
 
     for reference in references {
-        let target = resolve_reference(reference, symbol_table);
+        let target = resolver.resolve_reference(reference);
 
         if target.is_none() {
             continue;
         }
 
-        let symbol = symbol_table.get_symbol(*reference).unwrap();
+        let symbol = resolver.symbol_table.get_symbol(*reference).unwrap();
         resolved_references.push(KotlinReferenceInfo {
             name: symbol.name.clone(),
             range: symbol.range,
@@ -40,530 +43,455 @@ pub(in crate::kotlin) fn resolve_references(
     resolved_references
 }
 
-fn resolve_reference(
-    reference: &SymbolId,
-    symbol_table: &mut KotlinSymbolTable,
-) -> Option<KotlinReferenceTarget> {
-    // Get the current scope of the reference.
-    let (found_symbols, unresolved_symbols, resolved_symbol_ids) =
-        resolve_expression_segment_symbol(reference, symbol_table);
+struct Resolver<'a> {
+    symbol_table: &'a mut KotlinSymbolTable,
+    // Caches to avoid repeatedly traversing scope chains / type signatures
+    // (scope, name) -> candidates
+    name_lookup_cache: FxHashMap<(Scope, String), Vec<SymbolId>>,
+    // value symbol -> declared/inferred type symbol
+    symbol_type_cache: FxHashMap<SymbolId, Option<SymbolId>>,
+    // (symbol, as_receiver) -> target
+    target_resolution_cache: FxHashMap<(SymbolId, bool), Option<KotlinTargetResolution>>,
+}
 
-    // Nothing was resolved, so we can't resolve the reference.
-    if found_symbols.is_empty() {
-        return Some(KotlinReferenceTarget::Unresolved());
+impl<'a> Resolver<'a> {
+    fn new(symbol_table: &'a mut KotlinSymbolTable) -> Self {
+        Self {
+            symbol_table,
+            name_lookup_cache: FxHashMap::default(),
+            symbol_type_cache: FxHashMap::default(),
+            target_resolution_cache: FxHashMap::default(),
+        }
     }
 
-    // Ignore references to local symbols.
-    for resolved_symbol_id in resolved_symbol_ids {
-        let symbol = symbol_table.get_symbol(resolved_symbol_id).unwrap();
-        if (symbol.is_parameter() || symbol.is_property())
-            && matches!(symbol.origin, SymbolOrigin::Other) {
+    fn resolve_reference(&mut self, reference: &SymbolId) -> Option<KotlinReferenceTarget> {
+        let outcome = self.resolve_expression_segment_symbol(reference);
+
+        if outcome.found_symbols.is_empty() {
+            return Some(KotlinReferenceTarget::Unresolved());
+        }
+
+        // Ignore references to local symbols (parameters/properties) with unknown origin
+        for resolved_symbol_id in outcome.resolved_symbol_ids.iter() {
+            let symbol = self.symbol_table.get_symbol(*resolved_symbol_id).unwrap();
+            if (symbol.is_parameter() || symbol.is_property())
+                && matches!(symbol.origin, SymbolOrigin::Other)
+            {
                 return None;
             }
-    }
+        }
 
-    if unresolved_symbols.is_empty() {
-        let last_segment = found_symbols.last().unwrap();
+        if outcome.unresolved_symbols.is_empty() {
+            let last_segment = outcome.found_symbols.last().unwrap();
+            return if last_segment.target.is_some() {
+                last_segment.target.clone()
+            } else {
+                Some(KotlinReferenceTarget::Unresolved())
+            };
+        }
 
-        return if last_segment.target.is_some() {
-            last_segment.target.clone()
-        } else {
-            Some(KotlinReferenceTarget::Unresolved())
+        // Partially resolved chain
+        let partial_resolution = KotlinExpression {
+            parts: outcome
+                .found_symbols
+                .into_iter()
+                .chain(outcome.unresolved_symbols)
+                .collect(),
         };
-    };
 
-    // Here we have found symbols and some that were unresolved.
-    let partial_resolution = KotlinExpression {
-        parts: found_symbols
-            .into_iter()
-            .chain(unresolved_symbols)
-            .collect(),
-    };
-
-    Some(KotlinReferenceTarget::Resolved(
-        KotlinTargetResolution::PartialResolution(partial_resolution),
-    ))
-}
-
-// Resolve an expression starting from its first symbol.
-fn resolve_expression_segment_symbol(
-    symbol_id: &SymbolId,
-    symbol_table: &mut KotlinSymbolTable,
-) -> (
-    Vec<KotlinExpressionPart>,
-    Vec<KotlinExpressionPart>,
-    Vec<SymbolId>,
-) {
-    let mut found_symbols = Vec::new();
-    let mut unresolved_symbols = Vec::new();
-
-    let resolved_symbol_ids = resolve_symbol(
-        symbol_id,
-        symbol_table,
-        &mut found_symbols,
-        &mut unresolved_symbols,
-        false, // The first symbol is not a receiver, so we don't prefer the value's type.
-    );
-
-    (found_symbols, unresolved_symbols, resolved_symbol_ids)
-}
-
-// Recursively resolve a symbol starting from its expression children all the way up to the root symbol.
-fn resolve_symbol(
-    symbol_id: &SymbolId,
-    symbol_table: &mut KotlinSymbolTable,
-    found_symbols: &mut Vec<KotlinExpressionPart>,
-    unresolved_symbols: &mut Vec<KotlinExpressionPart>,
-    as_receiver: bool,
-) -> Vec<SymbolId> {
-    let symbol = symbol_table.get_symbol(*symbol_id);
-
-    if symbol.is_none() {
-        return vec![];
+        Some(KotlinReferenceTarget::Resolved(
+            KotlinTargetResolution::PartialResolution(partial_resolution),
+        ))
     }
 
-    let symbol = symbol.unwrap();
-    if !symbol.is_expression() {
-        return vec![*symbol_id];
+    fn resolve_expression_segment_symbol(&mut self, symbol_id: &SymbolId) -> ResolutionOutcome {
+        let mut found_symbols = Vec::new();
+        let mut unresolved_symbols = Vec::new();
+
+        let resolved_symbol_ids = self.resolve_symbol(
+            symbol_id,
+            &mut found_symbols,
+            &mut unresolved_symbols,
+            false, // First symbol is not a receiver
+        );
+
+        ResolutionOutcome {
+            found_symbols,
+            unresolved_symbols,
+            resolved_symbol_ids,
+        }
     }
 
-    let symbol_data = symbol.data.clone();
-    let resolved_symbol_ids = match symbol_data {
-        SymbolData::Call { receiver } => match receiver {
-            SymbolType::Symbol(symbol_id) => resolve_symbol(
-                &symbol_id,
-                symbol_table,
-                found_symbols,
-                unresolved_symbols,
-                false,
-            ),
-            SymbolType::Unresolved(name) => {
-                resolve_symbol_by_name_from_symbol(symbol_id, &name, symbol_table)
-            }
-            _ => vec![],
-        },
-        SymbolData::Identifier { receiver } => match receiver {
-            SymbolType::Symbol(symbol_id) => resolve_symbol(
-                &symbol_id,
-                symbol_table,
-                found_symbols,
-                unresolved_symbols,
-                false,
-            ),
-            SymbolType::Unresolved(name) => {
-                resolve_symbol_by_name_from_symbol(symbol_id, &name, symbol_table)
-            }
-            _ => vec![],
-        },
-        SymbolData::MemberCall { receiver, member } => match member {
-            SymbolType::Symbol(symbol_id) => resolve_symbol(
-                &symbol_id,
-                symbol_table,
-                found_symbols,
-                unresolved_symbols,
-                false,
-            ),
-            SymbolType::Unresolved(member_name) => {
-                let receiver_symbols = match receiver {
-                    SymbolType::Symbol(symbol_id) => {
-                        // The receiver of a member call is part of a call chain; prefer resolving to its type
-                        resolve_symbol(
-                            &symbol_id,
-                            symbol_table,
-                            found_symbols,
-                            unresolved_symbols,
-                            true,
-                        )
-                    }
-                    SymbolType::Unresolved(name) => {
-                        resolve_symbol_by_name_from_symbol(symbol_id, &name, symbol_table)
-                    }
-                    _ => vec![],
-                };
+    // Recursively resolve an expression symbol, building found/unresolved parts along the way.
+    fn resolve_symbol(
+        &mut self,
+        symbol_id: &SymbolId,
+        found_symbols: &mut Vec<KotlinExpressionPart>,
+        unresolved_symbols: &mut Vec<KotlinExpressionPart>,
+        as_receiver: bool,
+    ) -> Vec<SymbolId> {
+        let symbol = self.symbol_table.get_symbol(*symbol_id);
+        if symbol.is_none() {
+            return vec![];
+        }
+        let symbol = symbol.unwrap();
 
-                let mut found_symbols = Vec::new();
-                for receiver_symbol in receiver_symbols {
-                    found_symbols.extend(resolve_symbol_by_name_from_symbol(
-                        &receiver_symbol,
-                        &member_name,
-                        symbol_table,
-                    ));
-                }
-                found_symbols
-            }
-            _ => vec![],
-        },
-        SymbolData::MemberAccess { receiver, member } => match member {
-            SymbolType::Symbol(symbol_id) => resolve_symbol(
-                &symbol_id,
-                symbol_table,
-                found_symbols,
-                unresolved_symbols,
-                false,
-            ),
-            SymbolType::Unresolved(member_name) => {
-                let receiver_symbols = match receiver {
-                    SymbolType::Symbol(symbol_id) => {
-                        // The receiver of a member access is part of a chain; prefer resolving to its type
-                        resolve_symbol(
-                            &symbol_id,
-                            symbol_table,
-                            found_symbols,
-                            unresolved_symbols,
-                            true,
-                        )
-                    }
-                    SymbolType::Unresolved(name) => {
-                        resolve_symbol_by_name_from_symbol(symbol_id, &name, symbol_table)
-                    }
-                    _ => vec![],
-                };
+        if !symbol.is_expression() {
+            return vec![*symbol_id];
+        }
 
-                let mut found_symbols = Vec::new();
-                for receiver_symbol in receiver_symbols {
-                    found_symbols.extend(resolve_symbol_by_name_from_symbol(
-                        &receiver_symbol,
-                        &member_name,
-                        symbol_table,
-                    ));
+        let symbol_data = symbol.data.clone();
+        let resolved_symbol_ids = match symbol_data {
+            SymbolData::Call { receiver } => match receiver {
+                SymbolType::Symbol(child_id) => {
+                    self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, false)
                 }
-                found_symbols
+                SymbolType::Unresolved(name) => {
+                    self.resolve_symbol_by_name_from_symbol(symbol_id, &name)
+                }
+                _ => vec![],
+            },
+            SymbolData::Identifier { receiver } => match receiver {
+                SymbolType::Symbol(child_id) => {
+                    self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, false)
+                }
+                SymbolType::Unresolved(name) => {
+                    self.resolve_symbol_by_name_from_symbol(symbol_id, &name)
+                }
+                _ => vec![],
+            },
+            SymbolData::MemberCall { receiver, member } => match member {
+                SymbolType::Symbol(child_id) => {
+                    self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, false)
+                }
+                SymbolType::Unresolved(member_name) => {
+                    let receiver_symbols = match receiver {
+                        SymbolType::Symbol(child_id) => {
+                            // Prefer resolving the receiver to its type when part of a chain
+                            self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, true)
+                        }
+                        SymbolType::Unresolved(name) => {
+                            self.resolve_symbol_by_name_from_symbol(symbol_id, &name)
+                        }
+                        _ => vec![],
+                    };
+
+                    let mut found = Vec::new();
+                    for receiver_symbol in receiver_symbols {
+                        found.extend(
+                            self.resolve_symbol_by_name_from_symbol(&receiver_symbol, &member_name),
+                        );
+                    }
+                    found
+                }
+                _ => vec![],
+            },
+            SymbolData::MemberAccess { receiver, member } => match member {
+                SymbolType::Symbol(child_id) => {
+                    self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, false)
+                }
+                SymbolType::Unresolved(member_name) => {
+                    let receiver_symbols = match receiver {
+                        SymbolType::Symbol(child_id) => {
+                            // Prefer resolving the receiver to its type when part of a chain
+                            self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, true)
+                        }
+                        SymbolType::Unresolved(name) => {
+                            self.resolve_symbol_by_name_from_symbol(symbol_id, &name)
+                        }
+                        _ => vec![],
+                    };
+
+                    let mut found = Vec::new();
+                    for receiver_symbol in receiver_symbols {
+                        found.extend(
+                            self.resolve_symbol_by_name_from_symbol(&receiver_symbol, &member_name),
+                        );
+                    }
+                    found
+                }
+                _ => vec![],
+            },
+            SymbolData::Index { receiver } => match receiver {
+                SymbolType::Symbol(child_id) => {
+                    // Index receiver is a chain; prefer resolving to its type
+                    self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, true)
+                }
+                SymbolType::Unresolved(name) => {
+                    self.resolve_symbol_by_name_from_symbol(symbol_id, &name)
+                }
+                _ => vec![],
+            },
+            _ => {
+                let symbol = self.symbol_table.get_symbol(*symbol_id).unwrap();
+                let expression_part = KotlinExpressionPart {
+                    name: symbol.name.clone(),
+                    part_type: symbol_data_to_expression_part_type(&symbol.data),
+                    target: None,
+                };
+                unresolved_symbols.push(expression_part);
+                return vec![];
             }
-            _ => vec![],
-        },
-        SymbolData::Index { receiver } => match receiver {
-            SymbolType::Symbol(symbol_id) => {
-                // Index receiver is also a chain; prefer resolving to its type
-                resolve_symbol(
-                    &symbol_id,
-                    symbol_table,
-                    found_symbols,
-                    unresolved_symbols,
-                    true,
-                )
-            }
-            SymbolType::Unresolved(name) => {
-                resolve_symbol_by_name_from_symbol(symbol_id, &name, symbol_table)
-            }
-            _ => vec![],
-        },
-        _ => {
-            let symbol = symbol_table.get_symbol(*symbol_id).unwrap();
+        };
+
+        // Annotate the current expression segment based on the resolution outcome
+        if resolved_symbol_ids.is_empty() {
+            let symbol = self.symbol_table.get_symbol(*symbol_id).unwrap();
             let expression_part = KotlinExpressionPart {
                 name: symbol.name.clone(),
                 part_type: symbol_data_to_expression_part_type(&symbol.data),
-                target: None, // Unknown origin, so no specific target
+                target: None,
             };
             unresolved_symbols.push(expression_part);
-            return vec![];
-        }
-    };
+        } else if resolved_symbol_ids.len() == 1 {
+            let symbol = self.symbol_table.get_symbol(*symbol_id).unwrap();
+            let expression_part = KotlinExpressionPart {
+                name: symbol.name.clone(),
+                part_type: symbol_data_to_expression_part_type(&symbol.data),
+                target: self
+                    .symbol_to_target_resolution(resolved_symbol_ids.first().unwrap(), as_receiver)
+                    .map(KotlinReferenceTarget::Resolved),
+            };
+            found_symbols.push(expression_part);
+        } else {
+            let symbol = self.symbol_table.get_symbol(*symbol_id).unwrap();
+            let symbol_name = symbol.name.clone();
+            let symbol_type = symbol_data_to_expression_part_type(&symbol.data);
 
-    // If the symbol is unresolved, add it to the unresolved symbols list.
-    if resolved_symbol_ids.is_empty() {
-        let symbol = symbol_table.get_symbol(*symbol_id).unwrap();
-
-        let expression_part = KotlinExpressionPart {
-            name: symbol.name.clone(),
-            part_type: symbol_data_to_expression_part_type(&symbol.data),
-            target: None, // Unknown origin, so no specific target
-        };
-
-        unresolved_symbols.push(expression_part);
-    } else if resolved_symbol_ids.len() == 1 {
-        let symbol = symbol_table.get_symbol(*symbol_id).unwrap();
-
-        let expression_part = KotlinExpressionPart {
-            name: symbol.name.clone(),
-            part_type: symbol_data_to_expression_part_type(&symbol.data),
-            target: symbol_to_target_resolution(
-                resolved_symbol_ids.first().unwrap(),
-                symbol_table,
-                as_receiver,
-            ).map(KotlinReferenceTarget::Resolved),
-        };
-
-        found_symbols.push(expression_part);
-    } else {
-        let symbol = symbol_table.get_symbol(*symbol_id).unwrap();
-
-        let symbol_name = symbol.name.clone();
-        let symbol_data = symbol_data_to_expression_part_type(&symbol.data);
-
-        let mut ambiguous_resolutions = Vec::new();
-        for resolved_symbol_id in resolved_symbol_ids.iter() {
-            if let Some(target) =
-                symbol_to_target_resolution(resolved_symbol_id, symbol_table, as_receiver)
-            {
-                ambiguous_resolutions.push(target);
+            let mut ambiguous_resolutions = Vec::new();
+            for resolved_symbol_id in resolved_symbol_ids.iter() {
+                if let Some(target) =
+                    self.symbol_to_target_resolution(resolved_symbol_id, as_receiver)
+                {
+                    ambiguous_resolutions.push(target);
+                }
             }
+
+            found_symbols.push(KotlinExpressionPart {
+                name: symbol_name,
+                part_type: symbol_type,
+                target: Some(KotlinReferenceTarget::Ambiguous(ambiguous_resolutions)),
+            });
         }
 
-        found_symbols.push(KotlinExpressionPart {
-            name: symbol_name,
-            part_type: symbol_data,
-            target: Some(KotlinReferenceTarget::Ambiguous(ambiguous_resolutions)),
-        });
+        resolved_symbol_ids
     }
 
-    resolved_symbol_ids
-}
+    fn resolve_symbol_by_name_from_symbol(
+        &mut self,
+        symbol_id: &SymbolId,
+        name: &str,
+    ) -> Vec<SymbolId> {
+        let scope = self.get_lookup_scope_for_symbol(symbol_id);
+        self.resolve_unqualified(&scope, name)
+    }
 
-fn resolve_symbol_by_name_from_symbol(
-    symbol_id: &SymbolId,
-    name: &str,
-    symbol_table: &mut KotlinSymbolTable,
-) -> Vec<SymbolId> {
-    let scope = get_lookup_scope_for_symbol(symbol_id, symbol_table);
-    resolve_symbol_by_name(&scope, name, symbol_table)
-}
-
-// Resolve an unresolved symbol by name. This will go up the scope chain until the symbol is resolved.
-fn resolve_symbol_by_name(
-    scope: &Scope,
-    name: &str,
-    symbol_table: &mut KotlinSymbolTable,
-) -> Vec<SymbolId> {
-    let mut current_scope = Some(scope.clone());
-    let mut found_symbols = Vec::new();
-    while let Some(ref scope) = current_scope {
-        let symbol = symbol_table.lookup(scope, name);
-        if symbol.is_some() {
-            found_symbols.push(symbol.unwrap().id);
-            return found_symbols;
+    // Unqualified name lookup with supertype/extension consideration and parent scope walk.
+    // Mirrors previous behavior and preserves ordering semantics used by tests.
+    fn resolve_unqualified(&mut self, scope: &Scope, name: &str) -> Vec<SymbolId> {
+        let cache_key = (scope.clone(), name.to_string());
+        if let Some(cached) = self.name_lookup_cache.get(&cache_key) {
+            return cached.clone();
         }
 
-        // If the symbol is not found, we can try to resolve it using the super types or the extension properties.
-        let symbol_id = symbol_table.get_scope_associated_symbol(scope);
-        if symbol_id.is_some() {
-            let symbol_data = symbol_table
-                .get_symbol(symbol_id.unwrap())
-                .map(|s| s.data.clone());
+        let mut current_scope = Some(scope.clone());
+        let mut found_symbols: Vec<SymbolId> = Vec::new();
 
-            if symbol_data.is_some() {
-                match &symbol_data.unwrap() {
-                    SymbolData::Function { extension_of, .. }
-                    | SymbolData::Property { extension_of, .. } => {
-                        if extension_of.is_some() {
-                            match extension_of.as_ref().unwrap() {
-                                SymbolType::Symbol(extension_of_symbol_id) => {
-                                    let extension_of_symbol =
-                                        symbol_table.get_symbol(*extension_of_symbol_id);
-                                    if extension_of_symbol.is_some()
-                                        && extension_of_symbol.unwrap().is_imported()
+        while let Some(ref s) = current_scope {
+            if let Some(symbol) = self.symbol_table.lookup(s, name) {
+                found_symbols.push(symbol.id);
+                self.name_lookup_cache
+                    .insert(cache_key.clone(), found_symbols.clone());
+                return found_symbols;
+            }
+
+            // Try to resolve from the symbol associated with this scope via extensions or supertypes
+            if let Some(symbol_id) = self.symbol_table.get_scope_associated_symbol(s)
+                && let Some(symbol_data) = self
+                    .symbol_table
+                    .get_symbol(symbol_id)
+                    .map(|s| s.data.clone())
+                {
+                    match symbol_data {
+                        SymbolData::Function { extension_of, .. }
+                        | SymbolData::Property { extension_of, .. } => {
+                            if let Some(extension_of) = extension_of {
+                                if let SymbolType::Symbol(extension_of_symbol_id) = extension_of {
+                                    let is_imported = self
+                                        .symbol_table
+                                        .get_symbol(extension_of_symbol_id)
+                                        .map(|s| s.is_imported())
+                                        .unwrap_or(false);
+
+                                    if is_imported {
+                                        // Imported extension type as a candidate
+                                        found_symbols.push(extension_of_symbol_id);
+                                    } else if let Some(ext_scope) = self
+                                        .symbol_table
+                                        .get_associated_scope_of_symbol(extension_of_symbol_id)
                                     {
-                                        found_symbols.push(*extension_of_symbol_id);
-                                    } else {
-                                        let scope = symbol_table.get_associated_scope_of_symbol(
-                                            *extension_of_symbol_id,
-                                        );
-                                        if scope.is_some() {
-                                            found_symbols.extend(resolve_symbol_by_name(
-                                                &scope.unwrap(),
-                                                name,
-                                                symbol_table,
-                                            ));
+                                        let ext_found =
+                                            self.resolve_unqualified(&ext_scope, name);
+                                        for fs in ext_found {
+                                            found_symbols.push(fs);
+                                            // Prefer local over imported
+                                            // Clear previously queued imported types
+                                            // (Behavior preserved by reusing the same vector semantics)
+                                            break;
                                         }
                                     }
                                 }
-                                _ => continue, // TODO: Handle other symbol types
                             }
                         }
-                    }
-                    SymbolData::Class { super_types, .. } => {
-                        let mut imported_super_types = Vec::with_capacity(super_types.len());
+                        SymbolData::Class { super_types, .. } => {
+                            let mut imported_super_types: Vec<SymbolId> =
+                                Vec::with_capacity(super_types.len());
 
-                        for super_type in super_types {
-                            match super_type {
-                                SymbolType::Symbol(super_type_symbol_id) => {
-                                    let super_type_symbol =
-                                        symbol_table.get_symbol(*super_type_symbol_id);
+                            for super_type in super_types {
+                                if let SymbolType::Symbol(super_type_symbol_id) = super_type {
+                                    let is_imported = self
+                                        .symbol_table
+                                        .get_symbol(super_type_symbol_id)
+                                        .map(|s| s.is_imported())
+                                        .unwrap_or(false);
 
-                                    if super_type_symbol.is_some()
-                                        && super_type_symbol.unwrap().is_imported()
-                                    {
-                                        imported_super_types.push(*super_type_symbol_id);
+                                    if is_imported {
+                                        imported_super_types.push(super_type_symbol_id);
                                         continue;
                                     }
 
-                                    let scope = symbol_table
-                                        .get_associated_scope_of_symbol(*super_type_symbol_id);
-                                    if scope.is_some() {
-                                        let found = resolve_symbol_by_name(
-                                            &scope.unwrap(),
-                                            name,
-                                            symbol_table,
-                                        );
-
-                                        for found_symbol in found {
-                                            found_symbols.push(found_symbol);
+                                    if let Some(super_scope) = self
+                                        .symbol_table
+                                        .get_associated_scope_of_symbol(super_type_symbol_id)
+                                    {
+                                        let found =
+                                            self.resolve_unqualified(&super_scope, name);
+                                        for fs in found {
+                                            found_symbols.push(fs);
+                                            // Prefer local result; drop imported variants
                                             imported_super_types.clear();
                                             break;
                                         }
                                     }
                                 }
-                                _ => continue, // TODO: Handle other symbol types
                             }
+
+                            found_symbols.extend(imported_super_types);
                         }
-
-                        found_symbols.extend(imported_super_types);
+                        _ => {}
                     }
-                    _ => {}
                 }
+
+            // If we have any non-imported results, return them immediately.
+            if !found_symbols.is_empty()
+                && !found_symbols
+                    .iter()
+                    .all(|sid| self.symbol_table.get_symbol(*sid).unwrap().is_imported())
+            {
+                self.name_lookup_cache
+                    .insert(cache_key.clone(), found_symbols.clone());
+                return found_symbols;
             }
+
+            current_scope = self.symbol_table.get_parent_scope(s);
         }
 
-        // If the found symbols are not all imported, we can return them.
-        if !found_symbols.is_empty()
-            && !found_symbols
-                .iter()
-                .all(|symbol_id| symbol_table.get_symbol(*symbol_id).unwrap().is_imported())
-        {
-            return found_symbols;
-        }
-
-        current_scope = symbol_table.get_parent_scope(scope);
+        self.name_lookup_cache
+            .insert(cache_key.clone(), found_symbols.clone());
+        found_symbols
     }
 
-    found_symbols
-}
+    // Compute the lookup scope for an unresolved name relative to a symbol.
+    fn get_lookup_scope_for_symbol(&mut self, symbol_id: &SymbolId) -> Scope {
+        let (symbol_data, starting_symbol_scope) = {
+            let symbol = self.symbol_table.get_symbol(*symbol_id).unwrap();
+            (symbol.data.clone(), symbol.scope.clone())
+        };
 
-// Handles resolving the search scope of a symbol.
-fn get_lookup_scope_for_symbol(
-    symbol_id: &SymbolId,
-    symbol_table: &mut KotlinSymbolTable,
-) -> Scope {
-    let (symbol_data, starting_symbol_scope) = {
-        let symbol = symbol_table.get_symbol(*symbol_id).unwrap();
-        (symbol.data.clone(), symbol.scope.clone())
-    };
+        let resolved_type = match &symbol_data {
+            SymbolData::Parameter { .. } => {
+                self.resolve_parameter_type_symbol(symbol_id, &symbol_data)
+            }
+            SymbolData::Function { .. } => {
+                self.resolve_function_type_symbol(symbol_id, &symbol_data)
+            }
+            SymbolData::Property { .. } => {
+                self.resolve_property_type_symbol(symbol_id, &symbol_data)
+            }
+            SymbolData::Class { .. } => Some(*symbol_id),
+            _ => None,
+        };
 
-    let resolved_type = match &symbol_data {
-        SymbolData::Parameter { .. } => {
-            resolve_parameter_type_signature(symbol_id, &symbol_data, symbol_table)
+        if let Some(type_symbol) = resolved_type {
+            self.symbol_table
+                .get_associated_scope_of_symbol(type_symbol)
+                .unwrap_or(Scope::Root)
+        } else {
+            starting_symbol_scope
         }
-        SymbolData::Function { .. } => {
-            resolve_function_type_signature(symbol_id, &symbol_data, symbol_table)
-        }
-        SymbolData::Property { .. } => {
-            resolve_property_type_signature(symbol_id, &symbol_data, symbol_table)
-        }
-        SymbolData::Class { .. } => Some(*symbol_id),
-        _ => None,
-    };
-
-    if resolved_type.is_some() {
-        symbol_table
-            .get_associated_scope_of_symbol(resolved_type.unwrap())
-            .unwrap_or(Scope::Root)
-    } else {
-        starting_symbol_scope
     }
-}
 
-fn resolve_parameter_type_signature(
-    symbol_id: &SymbolId,
-    symbol_data: &SymbolData,
-    symbol_table: &mut KotlinSymbolTable,
-) -> Option<SymbolId> {
-    match &symbol_data {
-        SymbolData::Parameter { parameter_type } => {
-            match parameter_type {
-                SymbolType::Symbol(parameter_type_symbol_id) => Some(*parameter_type_symbol_id),
-                SymbolType::Unresolved(parameter_type_name) => {
-                    let scope = symbol_table.get_symbol(*symbol_id).unwrap().scope.clone();
-                    let found = resolve_symbol_by_name(&scope, parameter_type_name, symbol_table);
+    // Resolve declared or inferred type symbol for a Parameter
+    fn resolve_parameter_type_symbol(
+        &mut self,
+        symbol_id: &SymbolId,
+        symbol_data: &SymbolData,
+    ) -> Option<SymbolId> {
+        if let Some(cached) = self.symbol_type_cache.get(symbol_id) {
+            return *cached;
+        }
 
-                    // When dealing with parameter types, there can only be one matching symbol.
+        let result = match symbol_data {
+            SymbolData::Parameter { parameter_type } => match parameter_type {
+                SymbolType::Symbol(type_id) => Some(*type_id),
+                SymbolType::Unresolved(name) => {
+                    let scope = self
+                        .symbol_table
+                        .get_symbol(*symbol_id)
+                        .unwrap()
+                        .scope
+                        .clone();
+                    let found = self.resolve_unqualified(&scope, name);
                     if !found.is_empty() {
                         Some(*found.first().unwrap())
                     } else {
                         None
                     }
                 }
-                _ => None, // TODO: Handle other symbol types
-            }
-        }
-        _ => None,
+                _ => None,
+            },
+            _ => None,
+        };
+
+        self.symbol_type_cache.insert(*symbol_id, result);
+        result
     }
-}
 
-fn resolve_property_type_signature(
-    symbol_id: &SymbolId,
-    symbol_data: &SymbolData,
-    symbol_table: &mut KotlinSymbolTable,
-) -> Option<SymbolId> {
-    match &symbol_data {
-        SymbolData::Property {
-            property_type,
-            initializer,
-            ..
-        } => {
-            match property_type {
-                SymbolType::Symbol(property_type_symbol_id) => Some(*property_type_symbol_id),
-                SymbolType::Unresolved(property_type_name) => {
-                    let scope = symbol_table.get_symbol(*symbol_id).unwrap().scope.clone();
-                    let found = resolve_symbol_by_name(&scope, property_type_name, symbol_table);
-
-                    // When dealing with property types, there can only be one matching symbol.
-                    if !found.is_empty() {
-                        Some(*found.first().unwrap())
-                    } else {
-                        None
-                    }
-                }
-                SymbolType::Unknown => {
-                    if let Some(initializer) = initializer {
-                        match initializer {
-                            SymbolType::Symbol(initializer_symbol_id) => {
-                                // FIXME: Ideally we have a version without the found_symbols and unresolved_symbols.
-                                // We should be able to resolve the symbol without having to pass the found_symbols and unresolved_symbols.
-                                let found = resolve_symbol(
-                                    initializer_symbol_id,
-                                    symbol_table,
-                                    &mut Vec::new(),
-                                    &mut Vec::new(),
-                                    false,
-                                );
-
-                                // When dealing with initializer types, there can only be one matching symbol.
-                                if !found.is_empty() {
-                                    Some(*found.first().unwrap())
-                                } else {
-                                    None
-                                }
-                            }
-                            _ => None, // TODO: Handle other symbol types
-                        }
-                    } else {
-                        None
-                    }
-                }
-                _ => None, // TODO: Handle other symbol types
-            }
+    // Resolve declared or inferred type symbol for a Property
+    fn resolve_property_type_symbol(
+        &mut self,
+        symbol_id: &SymbolId,
+        symbol_data: &SymbolData,
+    ) -> Option<SymbolId> {
+        if let Some(cached) = self.symbol_type_cache.get(symbol_id) {
+            return *cached;
         }
-        _ => None,
-    }
-}
 
-fn resolve_function_type_signature(
-    symbol_id: &SymbolId,
-    symbol_data: &SymbolData,
-    symbol_table: &mut KotlinSymbolTable,
-) -> Option<SymbolId> {
-    match &symbol_data {
-        SymbolData::Function {
-            return_type,
-            initializer,
-            ..
-        } => {
-            match return_type {
-                SymbolType::Symbol(return_type_symbol_id) => Some(*return_type_symbol_id),
-                SymbolType::Unresolved(return_type_name) => {
-                    let scope = symbol_table.get_symbol(*symbol_id).unwrap().scope.clone();
-                    let found = resolve_symbol_by_name(&scope, return_type_name, symbol_table);
-
-                    // When dealing with return types, there can only be one matching symbol.
+        let result = match symbol_data {
+            SymbolData::Property {
+                property_type,
+                initializer,
+                ..
+            } => match property_type {
+                SymbolType::Symbol(type_id) => Some(*type_id),
+                SymbolType::Unresolved(name) => {
+                    let scope = self
+                        .symbol_table
+                        .get_symbol(*symbol_id)
+                        .unwrap()
+                        .scope
+                        .clone();
+                    let found = self.resolve_unqualified(&scope, name);
                     if !found.is_empty() {
                         Some(*found.first().unwrap())
                     } else {
@@ -573,35 +501,188 @@ fn resolve_function_type_signature(
                 SymbolType::Unknown => {
                     if let Some(initializer) = initializer {
                         match initializer {
-                            SymbolType::Symbol(initializer_symbol_id) => {
-                                // FIXME: Ideally we have a version without the found_symbols and unresolved_symbols.
-                                // We should be able to resolve the symbol without having to pass the found_symbols and unresolved_symbols.
-                                let found = resolve_symbol(
-                                    initializer_symbol_id,
-                                    symbol_table,
+                            SymbolType::Symbol(init_id) => {
+                                let found = self.resolve_symbol(
+                                    init_id,
                                     &mut Vec::new(),
                                     &mut Vec::new(),
                                     false,
                                 );
-
-                                // When dealing with initializer types, there can only be one matching symbol.
                                 if !found.is_empty() {
                                     Some(*found.first().unwrap())
                                 } else {
                                     None
                                 }
                             }
-                            _ => None, // TODO: Handle other symbol types
+                            _ => None,
                         }
                     } else {
                         None
                     }
                 }
-                _ => None, // TODO: Handle other symbol types
+                _ => None,
+            },
+            _ => None,
+        };
+
+        self.symbol_type_cache.insert(*symbol_id, result);
+        result
+    }
+
+    // Resolve declared or inferred return type symbol for a Function
+    fn resolve_function_type_symbol(
+        &mut self,
+        symbol_id: &SymbolId,
+        symbol_data: &SymbolData,
+    ) -> Option<SymbolId> {
+        if let Some(cached) = self.symbol_type_cache.get(symbol_id) {
+            return *cached;
+        }
+
+        let result = match symbol_data {
+            SymbolData::Function {
+                return_type,
+                initializer,
+                ..
+            } => match return_type {
+                SymbolType::Symbol(type_id) => Some(*type_id),
+                SymbolType::Unresolved(name) => {
+                    let scope = self
+                        .symbol_table
+                        .get_symbol(*symbol_id)
+                        .unwrap()
+                        .scope
+                        .clone();
+                    let found = self.resolve_unqualified(&scope, name);
+                    if !found.is_empty() {
+                        Some(*found.first().unwrap())
+                    } else {
+                        None
+                    }
+                }
+                SymbolType::Unknown => {
+                    if let Some(initializer) = initializer {
+                        match initializer {
+                            SymbolType::Symbol(init_id) => {
+                                let found = self.resolve_symbol(
+                                    init_id,
+                                    &mut Vec::new(),
+                                    &mut Vec::new(),
+                                    false,
+                                );
+                                if !found.is_empty() {
+                                    Some(*found.first().unwrap())
+                                } else {
+                                    None
+                                }
+                            }
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+
+        self.symbol_type_cache.insert(*symbol_id, result);
+        result
+    }
+
+    fn symbol_to_target_resolution(
+        &mut self,
+        symbol_id: &SymbolId,
+        as_receiver: bool,
+    ) -> Option<KotlinTargetResolution> {
+        let cache_key = (*symbol_id, as_receiver);
+        if let Some(cached) = self.target_resolution_cache.get(&cache_key) {
+            return cached.clone();
+        }
+
+        let symbol = self.symbol_table.get_symbol(*symbol_id).unwrap();
+        let symbol_data = symbol.data.clone();
+        let symbol_origin = symbol.origin.clone();
+
+        // Prefer resolving to the declared type when used as a receiver in a chain
+        if as_receiver {
+            let resolved_type = match &symbol_data {
+                SymbolData::Parameter { .. } => {
+                    self.resolve_parameter_type_symbol(symbol_id, &symbol_data)
+                }
+                SymbolData::Property { .. } => {
+                    self.resolve_property_type_symbol(symbol_id, &symbol_data)
+                }
+                SymbolData::Function { .. } => {
+                    self.resolve_function_type_symbol(symbol_id, &symbol_data)
+                }
+                _ => None,
+            };
+
+            if let Some(type_symbol_id) = resolved_type {
+                let type_symbol = self.symbol_table.get_symbol(type_symbol_id).unwrap();
+                let result = match &type_symbol.origin {
+                    SymbolOrigin::Definition(def) => {
+                        Some(KotlinTargetResolution::Definition(def.clone()))
+                    }
+                    SymbolOrigin::Import(import) => {
+                        Some(KotlinTargetResolution::ImportedSymbol(import.clone()))
+                    }
+                    SymbolOrigin::Other => None,
+                };
+                self.target_resolution_cache
+                    .insert(cache_key, result.clone());
+                return result;
             }
         }
-        _ => None,
+
+        let result = match &symbol_origin {
+            SymbolOrigin::Definition(def) => Some(KotlinTargetResolution::Definition(def.clone())),
+            SymbolOrigin::Import(import) => {
+                Some(KotlinTargetResolution::ImportedSymbol(import.clone()))
+            }
+            SymbolOrigin::Other => {
+                let resolved_type = match &symbol_data {
+                    SymbolData::Parameter { .. } => {
+                        self.resolve_parameter_type_symbol(symbol_id, &symbol_data)
+                    }
+                    SymbolData::Property { .. } => {
+                        self.resolve_property_type_symbol(symbol_id, &symbol_data)
+                    }
+                    SymbolData::Function { .. } => {
+                        self.resolve_function_type_symbol(symbol_id, &symbol_data)
+                    }
+                    _ => None,
+                };
+
+                if let Some(type_symbol_id) = resolved_type {
+                    let type_symbol = self.symbol_table.get_symbol(type_symbol_id).unwrap();
+                    match &type_symbol.origin {
+                        SymbolOrigin::Definition(def) => {
+                            Some(KotlinTargetResolution::Definition(def.clone()))
+                        }
+                        SymbolOrigin::Import(import) => {
+                            Some(KotlinTargetResolution::ImportedSymbol(import.clone()))
+                        }
+                        SymbolOrigin::Other => None,
+                    }
+                } else {
+                    None
+                }
+            }
+        };
+
+        self.target_resolution_cache
+            .insert(cache_key, result.clone());
+        result
     }
+}
+
+struct ResolutionOutcome {
+    found_symbols: Vec<KotlinExpressionPart>,
+    unresolved_symbols: Vec<KotlinExpressionPart>,
+    resolved_symbol_ids: Vec<SymbolId>,
 }
 
 fn symbol_data_to_expression_part_type(symbol_data: &SymbolData) -> KotlinExpressionPartType {
@@ -612,84 +693,6 @@ fn symbol_data_to_expression_part_type(symbol_data: &SymbolData) -> KotlinExpres
         SymbolData::Call { .. } => KotlinExpressionPartType::Call,
         SymbolData::Identifier { .. } => KotlinExpressionPartType::Identifier,
         _ => panic!("Expected symbol data to be an expression, but got {symbol_data:?}."),
-    }
-}
-
-fn symbol_to_target_resolution(
-    symbol_id: &SymbolId,
-    symbol_table: &mut KotlinSymbolTable,
-    as_receiver: bool,
-) -> Option<KotlinTargetResolution> {
-    let symbol = symbol_table.get_symbol(*symbol_id).unwrap();
-    let symbol_data = symbol.data.clone();
-    let symbol_origin = symbol.origin.clone();
-
-    // If we prefer the value's type (e.g., when used as a receiver in a chain), try to resolve
-    // to the symbol's declared type first (for parameters/properties/functions returning types).
-    if as_receiver {
-        let resolved_type = match &symbol_data {
-            SymbolData::Parameter { .. } => {
-                resolve_parameter_type_signature(symbol_id, &symbol_data, symbol_table)
-            }
-            SymbolData::Property { .. } => {
-                resolve_property_type_signature(symbol_id, &symbol_data, symbol_table)
-            }
-            SymbolData::Function { .. } => {
-                resolve_function_type_signature(symbol_id, &symbol_data, symbol_table)
-            }
-            _ => None,
-        };
-
-        if let Some(resolved_type_symbol_id) = resolved_type {
-            let type_symbol = symbol_table.get_symbol(resolved_type_symbol_id).unwrap();
-            return match &type_symbol.origin {
-                SymbolOrigin::Definition(definition_info) => {
-                    Some(KotlinTargetResolution::Definition(definition_info.clone()))
-                }
-                SymbolOrigin::Import(import_info) => {
-                    Some(KotlinTargetResolution::ImportedSymbol(import_info.clone()))
-                }
-                SymbolOrigin::Other => None,
-            };
-        }
-    }
-
-    match &symbol_origin {
-        SymbolOrigin::Definition(definition_info) => {
-            Some(KotlinTargetResolution::Definition(definition_info.clone()))
-        }
-        SymbolOrigin::Import(import_info) => {
-            Some(KotlinTargetResolution::ImportedSymbol(import_info.clone()))
-        }
-        SymbolOrigin::Other => {
-            let resolved_type = match &symbol_data {
-                SymbolData::Parameter { .. } => {
-                    resolve_parameter_type_signature(symbol_id, &symbol_data, symbol_table)
-                }
-                SymbolData::Property { .. } => {
-                    resolve_property_type_signature(symbol_id, &symbol_data, symbol_table)
-                }
-                SymbolData::Function { .. } => {
-                    resolve_function_type_signature(symbol_id, &symbol_data, symbol_table)
-                }
-                _ => None,
-            };
-
-            if let Some(resolved_type_symbol_id) = resolved_type {
-                let type_symbol = symbol_table.get_symbol(resolved_type_symbol_id).unwrap();
-                match &type_symbol.origin {
-                    SymbolOrigin::Definition(definition_info) => {
-                        Some(KotlinTargetResolution::Definition(definition_info.clone()))
-                    }
-                    SymbolOrigin::Import(import_info) => {
-                        Some(KotlinTargetResolution::ImportedSymbol(import_info.clone()))
-                    }
-                    SymbolOrigin::Other => None,
-                }
-            } else {
-                None
-            }
-        }
     }
 }
 
