@@ -1,3 +1,37 @@
+## [0.13.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.12.0...v0.13.0) (2025-08-12)
+
+### :sparkles: Features
+
+* **bindings/go:** add download command ([554940a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/554940a7a58409dc97443ad5f9a6470110f9352f)) by James Fargher
+
+## [0.12.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.11.0...v0.12.0) (2025-08-12)
+
+### :sparkles: Features
+
+* **cli:** simple cli for local benching and measuring relative performance differences ([79087d6](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/79087d69a1b6a74bbfdf02105a90741d28e3e97a)) by Michael Usachenko
+* **parser:** add references to analyzer result ([75297b7](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/75297b7a44239d357a6615906efc580e64a27163)) by michaelangeloio
+* **parser:** add scope to references ([c720b1d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/c720b1dae82573a02d62463a32a8a1c8aeb6758a)) by michaelangeloio
+* **perf:** added support for mimalloc ([1e261fa](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/1e261faf98ed81f0a2ebf504d3eeec23b9477304)) by Michael Usachenko
+* **ts:** expression builder for ts/js intra-file reference resolution ([229c046](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/229c046f6538073fad0c6cf922ec84b554d6c96e)) by Michael Usachenko
+
+### :fast_forward: Performance
+
+* **cli:** only allocate analyzers once per thread + allow per lang benching ([45c1e56](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/45c1e56bf85babbd66162ed4158bc8075d94f2f6)) by Michael Usachenko
+
+### :repeat: Chore
+
+* **bindings/go:** add compiled libraries and header to gitlab release ([4118868](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/411886872fea3cb42d798020dbaad4e80bc61d69)) by James Fargher
+* **ci:** fix ci failure in forks ([0aa7e02](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/0aa7e029db58e402a99770ed018b4f65be6bc8aa)) by Bohdan Parkhomchuk
+* **csharp:** cleanup after ast grep usage removal ([2686d89](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/2686d894f66729c058f9f0d51ef2318f129cdbaf)) by Bohdan Parkhomchuk
+* **deps:** update ast-grep ([40d60af](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/40d60af09a2e37f76d97677ca1f99685f8ff55cd)) by Bohdan Parkhomchuk
+* **deps:** update rust crate ast-grep-config to v0.39.3 ([51375d5](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/51375d5d1b81d3e1d3a985874dd8a38b38677b40)) by GitLab Renovate Bot
+* **deps:** update rust crate ast-grep-core to v0.39.3 ([451d24f](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/451d24f834800d3034057c450523a6a0ba3255b0)) by GitLab Renovate Bot
+* **deps:** update rust crate clap to v4.5.43 ([120dd19](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/120dd19db39c74c6707d6bcab162d19ad789d2f1)) by GitLab Renovate Bot
+* **deps:** upgrade rust to 1.89.0 ([2a77787](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/2a77787fc2bc15c1bc123dffb09a1c1a88ae1f18)) by michaelangeloio
+* **gitlab-ci:** fix release tar invocation ([ba475a8](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/ba475a8a19f2c4802b218f81305bf3c73c312e72)) by James Fargher
+* **perf:** added full lto and set codegen units to 1 for release builds ([e1d1e90](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/e1d1e9005ec97fde8cd16c6fb3b4aad10c845485)) by Michael Usachenko
+* **releaserc:** remove trailing comma ([67d90da](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/67d90dade0d2a61a66f3c4b7afbd314c723d35d9)) by James Fargher
+
 ## [0.11.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.10.0...v0.11.0) (2025-08-06)
 
 ### :sparkles: Features

@@ -23,7 +23,7 @@ impl RubyAnalyzer {
             build_fqn_and_node_indices(&parser_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
-        Ok(RubyAnalysisResult::new(definitions, imports))
+        Ok(RubyAnalysisResult::new(definitions, imports, vec![]))
     }
 }
 

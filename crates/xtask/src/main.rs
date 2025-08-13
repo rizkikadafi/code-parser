@@ -1,3 +1,6 @@
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 mod artifacts;
@@ -186,12 +189,11 @@ fn check_versions() -> anyhow::Result<()> {
 
                         if let Some(package) = toml_value.get("package") {
                             // don't check self
-                            if let Some(name_value) = package.get("name") {
-                                if let Some(name_str) = name_value.as_str() {
-                                    if name_str == "xtask" {
-                                        return ignore::WalkState::Continue;
-                                    }
-                                }
+                            if let Some(name_value) = package.get("name")
+                                && let Some(name_str) = name_value.as_str()
+                                && name_str == "xtask"
+                            {
+                                return ignore::WalkState::Continue;
                             }
                             if let Some(version_value) = package.get("version") {
                                 if let Some(version_str) = version_value.as_str() {

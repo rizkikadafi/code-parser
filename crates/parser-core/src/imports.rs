@@ -8,7 +8,7 @@ use crate::AnalysisResult;
 use crate::fqn::Fqn;
 use crate::utils::Range;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ImportIdentifier {
     /// Original name, e.g. "foo" in `from module import foo as bar`
     pub name: String,
@@ -46,7 +46,7 @@ pub struct ImportIdentifier {
 /// // Python-specific import with Python FQN
 /// type PythonImportedSymbolInfo = ImportedSymbolInfo<PythonImportType, PythonFqn>;
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ImportedSymbolInfo<ImportType, FqnType = Fqn<String>> {
     /// The type of import (regular, from, aliased, wildcard, etc.) - language-specific
     pub import_type: ImportType,

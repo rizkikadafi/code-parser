@@ -13,7 +13,7 @@ impl JavaAnalyzer {
     pub fn analyze(&self, parser_result: &ParseResult) -> Result<JavaAnalyzerResult> {
         let (definitions, imports) = extract_ast_information(&parser_result.ast);
 
-        Ok(JavaAnalyzerResult::new(definitions, imports))
+        Ok(JavaAnalyzerResult::new(definitions, imports, vec![]))
     }
 }
 

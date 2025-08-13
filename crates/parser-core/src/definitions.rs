@@ -35,7 +35,7 @@ use crate::{AnalysisResult, Range};
 /// // Ruby-specific definition with Ruby FQN
 /// type RubyDefinitionInfo = DefinitionInfo<RubyDefinitionType, RubyFqn>;
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DefinitionInfo<DefinitionType, FqnType = Fqn<String>> {
     /// The type of definition (class, method, etc.) - language-specific
     pub definition_type: DefinitionType,
@@ -92,8 +92,9 @@ pub trait DefinitionLookup<FqnType, DefinitionType, ImportType> {
     fn all_definitions(&self) -> Vec<&DefinitionInfo<DefinitionType, FqnType>>;
 }
 
-impl<FqnType, DefinitionType, ImportType> DefinitionLookup<FqnType, DefinitionType, ImportType>
-    for AnalysisResult<FqnType, DefinitionType, ImportType>
+impl<FqnType, DefinitionType, ImportType, ReferenceType>
+    DefinitionLookup<FqnType, DefinitionType, ImportType>
+    for AnalysisResult<FqnType, DefinitionType, ImportType, ReferenceType>
 where
     DefinitionType: PartialEq + Clone + std::hash::Hash + Eq,
 {

@@ -23,7 +23,7 @@ impl PythonAnalyzer {
         let _symbol_table =
             build_symbol_table(&parser_result.ast, definitions.clone(), imports.clone());
 
-        Ok(PythonAnalysisResult::new(definitions, imports))
+        Ok(PythonAnalysisResult::new(definitions, imports, vec![]))
     }
 }
 

@@ -78,22 +78,19 @@ pub fn process_definition_node<'a>(
 
         // Only capture methods that are inside a class body, not object literals
         TypeScriptDefinitionType::Method => {
-            if let Some(name_node) = node.field("name") {
-                if let Some(parent) = node.parent() {
-                    if let Some(grandparent) = parent.parent() {
-                        // Check if we're inside a class_body -> class_declaration
-                        if parent.kind() == "class_body"
-                            && grandparent.kind() == "class_declaration"
-                        {
-                            return handle_named_definition_node(
-                                &name_node,
-                                &node,
-                                def_type,
-                                current_scope,
-                                node_fqn_map,
-                            );
-                        }
-                    }
+            if let Some(name_node) = node.field("name")
+                && let Some(parent) = node.parent()
+                && let Some(grandparent) = parent.parent()
+            {
+                // Check if we're inside a class_body -> class_declaration
+                if parent.kind() == "class_body" && grandparent.kind() == "class_declaration" {
+                    return handle_named_definition_node(
+                        &name_node,
+                        &node,
+                        def_type,
+                        current_scope,
+                        node_fqn_map,
+                    );
                 }
             }
         }
@@ -208,7 +205,7 @@ mod definition_tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (typescript_node_fqn_map, _) = parse_ast(&parse_result.ast);
+        let (typescript_node_fqn_map, _, _) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&typescript_node_fqn_map);
 
         println!("Found {} definitions:", definitions.len());
