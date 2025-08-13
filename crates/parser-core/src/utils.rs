@@ -71,6 +71,12 @@ impl Range {
     pub const fn byte_length(&self) -> usize {
         self.byte_offset.1.saturating_sub(self.byte_offset.0)
     }
+
+    /// Check if this range is completely contained within another range
+    pub fn is_contained_within(&self, other: Range) -> bool {
+        // Check byte offset containment for accuracy
+        self.byte_offset.0 >= other.byte_offset.0 && self.byte_offset.1 <= other.byte_offset.1
+    }
 }
 
 impl std::fmt::Display for Range {

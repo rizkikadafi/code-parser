@@ -434,6 +434,8 @@ mod tests {
             x = new DatabaseConnection();
             y = x.connect();        // x is used here
             x.disconnect();         // x is used again (no assignment)
+            z = x;
+            z.connect();
             
             // Property access and method chaining
             config = getConfig();
