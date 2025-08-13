@@ -311,76 +311,73 @@ impl<'a> Resolver<'a> {
                     .symbol_table
                     .get_symbol(symbol_id)
                     .map(|s| s.data.clone())
-                {
-                    match symbol_data {
-                        SymbolData::Function { extension_of, .. }
-                        | SymbolData::Property { extension_of, .. } => {
-                            if let Some(extension_of) = extension_of {
-                                if let SymbolType::Symbol(extension_of_symbol_id) = extension_of {
-                                    let is_imported = self
-                                        .symbol_table
-                                        .get_symbol(extension_of_symbol_id)
-                                        .map(|s| s.is_imported())
-                                        .unwrap_or(false);
+            {
+                match symbol_data {
+                    SymbolData::Function { extension_of, .. }
+                    | SymbolData::Property { extension_of, .. } => {
+                        if let Some(extension_of) = extension_of
+                            && let SymbolType::Symbol(extension_of_symbol_id) = extension_of {
+                                let is_imported = self
+                                    .symbol_table
+                                    .get_symbol(extension_of_symbol_id)
+                                    .map(|s| s.is_imported())
+                                    .unwrap_or(false);
 
-                                    if is_imported {
-                                        // Imported extension type as a candidate
-                                        found_symbols.push(extension_of_symbol_id);
-                                    } else if let Some(ext_scope) = self
-                                        .symbol_table
-                                        .get_associated_scope_of_symbol(extension_of_symbol_id)
-                                    {
-                                        let ext_found =
-                                            self.resolve_unqualified(&ext_scope, name);
-                                        for fs in ext_found {
-                                            found_symbols.push(fs);
-                                            // Prefer local over imported
-                                            // Clear previously queued imported types
-                                            // (Behavior preserved by reusing the same vector semantics)
-                                            break;
-                                        }
+                                if is_imported {
+                                    // Imported extension type as a candidate
+                                    found_symbols.push(extension_of_symbol_id);
+                                } else if let Some(ext_scope) = self
+                                    .symbol_table
+                                    .get_associated_scope_of_symbol(extension_of_symbol_id)
+                                {
+                                    let ext_found = self.resolve_unqualified(&ext_scope, name);
+                                    for fs in ext_found {
+                                        found_symbols.push(fs);
+                                        // Prefer local over imported
+                                        // Clear previously queued imported types
+                                        // (Behavior preserved by reusing the same vector semantics)
+                                        break;
                                     }
                                 }
                             }
-                        }
-                        SymbolData::Class { super_types, .. } => {
-                            let mut imported_super_types: Vec<SymbolId> =
-                                Vec::with_capacity(super_types.len());
-
-                            for super_type in super_types {
-                                if let SymbolType::Symbol(super_type_symbol_id) = super_type {
-                                    let is_imported = self
-                                        .symbol_table
-                                        .get_symbol(super_type_symbol_id)
-                                        .map(|s| s.is_imported())
-                                        .unwrap_or(false);
-
-                                    if is_imported {
-                                        imported_super_types.push(super_type_symbol_id);
-                                        continue;
-                                    }
-
-                                    if let Some(super_scope) = self
-                                        .symbol_table
-                                        .get_associated_scope_of_symbol(super_type_symbol_id)
-                                    {
-                                        let found =
-                                            self.resolve_unqualified(&super_scope, name);
-                                        for fs in found {
-                                            found_symbols.push(fs);
-                                            // Prefer local result; drop imported variants
-                                            imported_super_types.clear();
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-
-                            found_symbols.extend(imported_super_types);
-                        }
-                        _ => {}
                     }
+                    SymbolData::Class { super_types, .. } => {
+                        let mut imported_super_types: Vec<SymbolId> =
+                            Vec::with_capacity(super_types.len());
+
+                        for super_type in super_types {
+                            if let SymbolType::Symbol(super_type_symbol_id) = super_type {
+                                let is_imported = self
+                                    .symbol_table
+                                    .get_symbol(super_type_symbol_id)
+                                    .map(|s| s.is_imported())
+                                    .unwrap_or(false);
+
+                                if is_imported {
+                                    imported_super_types.push(super_type_symbol_id);
+                                    continue;
+                                }
+
+                                if let Some(super_scope) = self
+                                    .symbol_table
+                                    .get_associated_scope_of_symbol(super_type_symbol_id)
+                                {
+                                    let found = self.resolve_unqualified(&super_scope, name);
+                                    for fs in found {
+                                        found_symbols.push(fs);
+                                        // Prefer local result; drop imported variants
+                                        imported_super_types.clear();
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        found_symbols.extend(imported_super_types);
+                    }
+                    _ => {}
                 }
+            }
 
             // If we have any non-imported results, return them immediately.
             if !found_symbols.is_empty()
@@ -1907,6 +1904,46 @@ mod tests {
 
         let clone_target = set_name_resolution.parts[1].target.clone();
         assert!(clone_target.is_none());
+    }
+
+    #[test]
+    fn test_it_handles_partially_resolved_references_in_nested_statements() {
+        let references = parse_kotlin_references(
+            r#"
+            import kotlin.data.User
+            import kotlin.log.info
+
+            fun main(user: User) {
+                info("Hello, ${user.name.fullName}!")
+            }
+        "#,
+        );
+
+        let full_name = find_single_reference_by_name(&references, "fullName");
+        let full_name_resolution = full_name
+            .target
+            .get_partial_resolution()
+            .expect("Expected partial resolution for fullName");
+        assert_eq!(
+            full_name.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(full_name_resolution.parts[0].name, "user");
+        let name_target = full_name_resolution.parts[0]
+            .target
+            .clone()
+            .expect("Expected name target in partial resolution");
+        assert_eq!(name_target.get_resolved_import().import_path, "kotlin.data");
+        assert_eq!(
+            name_target.get_resolved_import().identifier.unwrap().name,
+            "User"
+        );
+
+        assert_eq!(full_name_resolution.parts[1].name, "name");
+        assert!(full_name_resolution.parts[1].target.is_none());
+
+        assert_eq!(full_name_resolution.parts[2].name, "fullName");
+        assert!(full_name_resolution.parts[2].target.is_none());
     }
 
     fn find_single_reference_by_name<'a>(
