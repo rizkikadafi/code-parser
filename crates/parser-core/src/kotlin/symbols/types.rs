@@ -37,6 +37,7 @@ impl SymbolId {
     }
 }
 
+// FIXME: We should look into splitting expression symbols from other symbols.
 #[derive(Clone, Debug)]
 pub(in crate::kotlin) struct Symbol {
     pub id: SymbolId,

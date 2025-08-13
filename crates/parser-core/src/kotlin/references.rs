@@ -289,20 +289,20 @@ impl<'a> Resolver<'a> {
             if let Some(associated_symbol_id) =
                 self.symbol_table.get_scope_associated_symbol(&scope)
                 && let Some(associated_symbol) = self.symbol_table.get_symbol(associated_symbol_id)
-                {
-                    match &associated_symbol.data {
-                        SymbolData::Function { extension_of, .. }
-                        | SymbolData::Property { extension_of, .. } => {
-                            if let Some(SymbolType::Symbol(extension_of_symbol_id)) = extension_of {
-                                return vec![*extension_of_symbol_id];
-                            }
+            {
+                match &associated_symbol.data {
+                    SymbolData::Function { extension_of, .. }
+                    | SymbolData::Property { extension_of, .. } => {
+                        if let Some(SymbolType::Symbol(extension_of_symbol_id)) = extension_of {
+                            return vec![*extension_of_symbol_id];
                         }
-                        SymbolData::Class { .. } => {
-                            return vec![associated_symbol_id];
-                        }
-                        _ => {}
                     }
+                    SymbolData::Class { .. } => {
+                        return vec![associated_symbol_id];
+                    }
+                    _ => {}
                 }
+            }
             current_scope = self.symbol_table.get_parent_scope(&scope);
         }
         vec![]
@@ -1265,7 +1265,6 @@ mod tests {
             KotlinDefinitionType::Class
         );
 
-        // TODO: A_Content is not resolved correctly. It's not part of the symbol table.
         let a_content = find_single_reference_by_name(&references, "AContent");
         assert_eq!(a_content.reference_type, KotlinReferenceType::MethodCall);
         assert_eq!(
