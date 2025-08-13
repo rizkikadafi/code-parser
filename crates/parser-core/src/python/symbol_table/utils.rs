@@ -62,46 +62,45 @@ pub fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Metho
 
     match node.kind() {
         Borrowed("function_definition") => {
-            if let Some(parent_node) = node.parent() {
-                if parent_node.kind() == "decorated_definition" {
-                    for child in parent_node.children() {
-                        if child.kind() == "decorator" {
-                            let decorator_name = child.text().trim_start_matches("@").to_string();
-                            match decorator_name.as_str() {
-                                "classmethod" => return Some(MethodType::Class),
-                                "property" => return Some(MethodType::Property),
-                                "staticmethod" => return Some(MethodType::Static),
-                                _ => continue,
-                            }
+            if let Some(parent_node) = node.parent()
+                && parent_node.kind() == "decorated_definition"
+            {
+                for child in parent_node.children() {
+                    if child.kind() == "decorator" {
+                        let decorator_name = child.text().trim_start_matches("@").to_string();
+                        match decorator_name.as_str() {
+                            "classmethod" => return Some(MethodType::Class),
+                            "property" => return Some(MethodType::Property),
+                            "staticmethod" => return Some(MethodType::Static),
+                            _ => continue,
                         }
                     }
-
-                    return Some(MethodType::Instance);
                 }
+
+                return Some(MethodType::Instance);
             }
 
             Some(MethodType::Instance)
         }
         Borrowed("lambda") => {
-            if let Some(parent) = node.parent() {
-                if let Some(grandparent) = parent.parent() {
-                    if grandparent.kind() == "call" {
-                        if let Some(function) = grandparent.field("function") {
-                            if function.kind() == "identifier" {
-                                let function_name = function.text().to_string();
-                                match function_name.as_str() {
-                                    "classmethod" => return Some(MethodType::Class),
-                                    "staticmethod" => return Some(MethodType::Static),
-                                    "property" => return Some(MethodType::Property),
-                                    _ => return None,
-                                }
-                            } else {
-                                return None;
-                            }
-                        } else {
-                            return None;
+            if let Some(parent) = node.parent()
+                && let Some(grandparent) = parent.parent()
+                && grandparent.kind() == "call"
+            {
+                if let Some(function) = grandparent.field("function") {
+                    if function.kind() == "identifier" {
+                        let function_name = function.text().to_string();
+                        match function_name.as_str() {
+                            "classmethod" => return Some(MethodType::Class),
+                            "staticmethod" => return Some(MethodType::Static),
+                            "property" => return Some(MethodType::Property),
+                            _ => return None,
                         }
+                    } else {
+                        return None;
                     }
+                } else {
+                    return None;
                 }
             }
 
@@ -115,10 +114,10 @@ pub fn get_containing_class_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Op
     let mut current = Some(node.clone());
 
     while let Some(node) = current {
-        if node.kind() == "class_definition" {
-            if let Some(name_node) = node.field("name") {
-                return Some(name_node.text().to_string());
-            }
+        if node.kind() == "class_definition"
+            && let Some(name_node) = node.field("name")
+        {
+            return Some(name_node.text().to_string());
         }
         current = node.parent();
     }
@@ -210,14 +209,12 @@ pub fn is_lambda_method<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> bool {
     // - `x, y = (lambda, lambda)`
     // - `x = staticmethod(lambda)`
 
-    if node.kind() == "lambda" {
-        if let Some(parent) = node.parent() {
-            if parent.kind() == "assignment" {
-                if let Some(left) = parent.field("left") {
-                    return left.kind() == "identifier";
-                }
-            }
-        }
+    if node.kind() == "lambda"
+        && let Some(parent) = node.parent()
+        && parent.kind() == "assignment"
+        && let Some(left) = parent.field("left")
+    {
+        return left.kind() == "identifier";
     }
 
     false

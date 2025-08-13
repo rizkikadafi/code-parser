@@ -721,40 +721,37 @@ fn visit_except_clause<'a>(
 
     // Handle as-pattern aliasing
     for as_pattern in node.children().filter(|n| n.kind() == "as_pattern") {
-        if let Some(alias_node) = as_pattern.field("alias") {
-            if let Some(alias_node) = alias_node.child(0) {
-                if let Some(alias) = parse_expression(&alias_node) {
-                    match node.kind() {
-                        Borrowed("except_clause") => {
-                            if let Some(value_node) = as_pattern.child(0)
-                                && value_node.kind() != "as_pattern_target"
-                            {
-                                let value = if let Some(mut value_chain) =
-                                    parse_expression(&value_node)
-                                {
-                                    value_chain.symbols.push(Symbol::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
-                                    Some(PythonTargetResolution::PartialResolution(value_chain))
-                                } else {
-                                    None
-                                };
+        if let Some(alias_node) = as_pattern.field("alias")
+            && let Some(alias_node) = alias_node.child(0)
+            && let Some(alias) = parse_expression(&alias_node)
+        {
+            match node.kind() {
+                Borrowed("except_clause") => {
+                    if let Some(value_node) = as_pattern.child(0)
+                        && value_node.kind() != "as_pattern_target"
+                    {
+                        let value = if let Some(mut value_chain) = parse_expression(&value_node) {
+                            value_chain.symbols.push(Symbol::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
+                            Some(PythonTargetResolution::PartialResolution(value_chain))
+                        } else {
+                            None
+                        };
 
-                                let binding = Binding::new(
-                                    value,
-                                    node_to_range(&as_pattern),
-                                    BindingType::Assignment,
-                                );
-                                except_symbol_table.add_binding(alias, binding);
-                            }
-                        }
-                        Borrowed("except_group_clause") => {
-                            // Caught exception is always an `ExceptionGroup` instance, which is a built-in, so we
-                            // just mark the alias as a dead-end
-                            let binding = Binding::dead_end(node_to_range(&as_pattern));
-                            except_symbol_table.add_binding(alias, binding);
-                        }
-                        _ => {}
+                        let binding = Binding::new(
+                            value,
+                            node_to_range(&as_pattern),
+                            BindingType::Assignment,
+                        );
+                        except_symbol_table.add_binding(alias, binding);
                     }
                 }
+                Borrowed("except_group_clause") => {
+                    // Caught exception is always an `ExceptionGroup` instance, which is a built-in, so we
+                    // just mark the alias as a dead-end
+                    let binding = Binding::dead_end(node_to_range(&as_pattern));
+                    except_symbol_table.add_binding(alias, binding);
+                }
+                _ => {}
             }
         }
     }
@@ -878,22 +875,22 @@ fn visit_import_statement<'a>(
         match child.kind() {
             Borrowed("dotted_name") | Borrowed("aliased_import") => {
                 let range = node_to_range(&child);
-                if let Some(imported_symbol_info) = imports_table.get(&range) {
-                    if let Some(ref identifier) = imported_symbol_info.identifier {
-                        let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
-                        let key = SymbolChain::new(vec![Symbol::Identifier(
-                            Identifier::unresolved(name.clone()),
-                        )]);
-                        let binding = Binding::new(
-                            Some(PythonTargetResolution::ImportedSymbol(
-                                imported_symbol_info.clone(),
-                            )),
-                            range,
-                            BindingType::Assignment,
-                        );
-                        symbol_table.add_binding(key.clone(), binding.clone());
-                        parent_bindings.push((key.clone(), binding.clone()));
-                    }
+                if let Some(imported_symbol_info) = imports_table.get(&range)
+                    && let Some(ref identifier) = imported_symbol_info.identifier
+                {
+                    let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
+                    let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
+                        name.clone(),
+                    ))]);
+                    let binding = Binding::new(
+                        Some(PythonTargetResolution::ImportedSymbol(
+                            imported_symbol_info.clone(),
+                        )),
+                        range,
+                        BindingType::Assignment,
+                    );
+                    symbol_table.add_binding(key.clone(), binding.clone());
+                    parent_bindings.push((key.clone(), binding.clone()));
                 }
             }
             _ => {}
@@ -1040,11 +1037,11 @@ fn visit_augmented_assignment<'a>(
 ) -> Vec<(SymbolChain, Binding)> {
     let mut parent_bindings = Vec::new();
 
-    if let Some(left_node) = node.field("left") {
-        if let Some(left) = parse_expression(&left_node) {
-            let binding = Binding::dead_end(node_to_range(node));
-            symbol_table.add_binding(left, binding);
-        }
+    if let Some(left_node) = node.field("left")
+        && let Some(left) = parse_expression(&left_node)
+    {
+        let binding = Binding::dead_end(node_to_range(node));
+        symbol_table.add_binding(left, binding);
     }
 
     parent_bindings.extend(visit_children(
@@ -1067,23 +1064,23 @@ fn visit_type_alias_statement<'a>(
     let mut parent_bindings = Vec::new();
 
     // Extract and process the identifier from the type alias
-    if let Some(left_node) = node.child(1) {
-        if let Some(target_node) = left_node.child(0) {
-            let identifier = match target_node.kind() {
-                Borrowed("identifier") => parse_expression(&target_node),
-                Borrowed("generic_type") => target_node
-                    .child(0)
-                    .filter(|n| n.kind() == "identifier")
-                    .and_then(|n| parse_expression(&n)),
-                _ => None,
-            };
+    if let Some(left_node) = node.child(1)
+        && let Some(target_node) = left_node.child(0)
+    {
+        let identifier = match target_node.kind() {
+            Borrowed("identifier") => parse_expression(&target_node),
+            Borrowed("generic_type") => target_node
+                .child(0)
+                .filter(|n| n.kind() == "identifier")
+                .and_then(|n| parse_expression(&n)),
+            _ => None,
+        };
 
-            if let Some(identifier) = identifier {
-                let location = node_to_range(node);
-                let binding = Binding::dead_end(location);
-                symbol_table.add_binding(identifier.clone(), binding.clone());
-                parent_bindings.push((identifier.clone(), binding.clone()));
-            }
+        if let Some(identifier) = identifier {
+            let location = node_to_range(node);
+            let binding = Binding::dead_end(location);
+            symbol_table.add_binding(identifier.clone(), binding.clone());
+            parent_bindings.push((identifier.clone(), binding.clone()));
         }
     }
 
@@ -1106,21 +1103,21 @@ fn visit_named_expression<'a>(
 ) -> Vec<(SymbolChain, Binding)> {
     let mut parent_bindings = Vec::new();
 
-    if let Some(name_node) = node.field("name") {
-        if let Some(name) = parse_expression(&name_node) {
-            let location = node_to_range(node);
-            let binding = match node.field("value").and_then(|n| parse_expression(&n)) {
-                Some(value) => Binding::new(
-                    Some(PythonTargetResolution::PartialResolution(value)),
-                    location,
-                    BindingType::Assignment,
-                ),
-                None => Binding::dead_end(location),
-            };
+    if let Some(name_node) = node.field("name")
+        && let Some(name) = parse_expression(&name_node)
+    {
+        let location = node_to_range(node);
+        let binding = match node.field("value").and_then(|n| parse_expression(&n)) {
+            Some(value) => Binding::new(
+                Some(PythonTargetResolution::PartialResolution(value)),
+                location,
+                BindingType::Assignment,
+            ),
+            None => Binding::dead_end(location),
+        };
 
-            symbol_table.add_binding(name.clone(), binding.clone());
-            parent_bindings.push((name.clone(), binding.clone()));
-        }
+        symbol_table.add_binding(name.clone(), binding.clone());
+        parent_bindings.push((name.clone(), binding.clone()));
     }
 
     parent_bindings.extend(visit_children(
@@ -1144,41 +1141,39 @@ fn visit_with_item<'a>(
 
     if let Some(as_pattern) = node.field("value")
         && as_pattern.kind() == "as_pattern"
+        && let Some(alias_node) = as_pattern.field("alias")
+        && let Some(alias) = alias_node.child(0)
     {
-        if let Some(alias_node) = as_pattern.field("alias") {
-            if let Some(alias) = alias_node.child(0) {
-                let targets = parse_assignment_targets(&alias, symbol_table);
-                if targets.len() > 1 {
-                    // Invalid (e.g. `with expr as x, y`), therefore mark targets as dead ends
-                    for target in targets.into_iter().flatten() {
-                        let binding = Binding::dead_end(node_to_range(&as_pattern));
-                        symbol_table.add_binding(target.clone(), binding.clone());
-                        parent_bindings.push((target.clone(), binding.clone()));
-                    }
-                } else if let Some(Some(target)) = targets.first() {
-                    if let Some(value_node) = as_pattern.child(0)
-                        && value_node.kind() != "as_pattern_target"
-                    {
-                        let binding = if let Some(value) = parse_expression(&value_node) {
-                            // Bind target to value
-                            Binding::new(
-                                Some(PythonTargetResolution::PartialResolution(value)),
-                                node_to_range(&as_pattern),
-                                BindingType::Assignment,
-                            )
-                        } else {
-                            // Value couldn't be parsed, target is a dead-end
-                            Binding::dead_end(node_to_range(&as_pattern))
-                        };
-                        symbol_table.add_binding(target.clone(), binding.clone());
-                        parent_bindings.push((target.clone(), binding.clone()));
-                    } else {
-                        // No value, target is a dead-end
-                        let binding = Binding::dead_end(node_to_range(&as_pattern));
-                        symbol_table.add_binding(target.clone(), binding.clone());
-                        parent_bindings.push((target.clone(), binding.clone()));
-                    }
-                }
+        let targets = parse_assignment_targets(&alias, symbol_table);
+        if targets.len() > 1 {
+            // Invalid (e.g. `with expr as x, y`), therefore mark targets as dead ends
+            for target in targets.into_iter().flatten() {
+                let binding = Binding::dead_end(node_to_range(&as_pattern));
+                symbol_table.add_binding(target.clone(), binding.clone());
+                parent_bindings.push((target.clone(), binding.clone()));
+            }
+        } else if let Some(Some(target)) = targets.first() {
+            if let Some(value_node) = as_pattern.child(0)
+                && value_node.kind() != "as_pattern_target"
+            {
+                let binding = if let Some(value) = parse_expression(&value_node) {
+                    // Bind target to value
+                    Binding::new(
+                        Some(PythonTargetResolution::PartialResolution(value)),
+                        node_to_range(&as_pattern),
+                        BindingType::Assignment,
+                    )
+                } else {
+                    // Value couldn't be parsed, target is a dead-end
+                    Binding::dead_end(node_to_range(&as_pattern))
+                };
+                symbol_table.add_binding(target.clone(), binding.clone());
+                parent_bindings.push((target.clone(), binding.clone()));
+            } else {
+                // No value, target is a dead-end
+                let binding = Binding::dead_end(node_to_range(&as_pattern));
+                symbol_table.add_binding(target.clone(), binding.clone());
+                parent_bindings.push((target.clone(), binding.clone()));
             }
         }
     }
