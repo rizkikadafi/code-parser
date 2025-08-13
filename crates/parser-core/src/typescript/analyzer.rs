@@ -21,13 +21,13 @@ impl TypeScriptAnalyzer {
     pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
         let (ts_node_fqn_map, imports, expressions) = parse_ast(&parser_result.ast);
         let definitions = find_definitions(&ts_node_fqn_map);
-        let _references =
+        let references =
             resolve_references(&parser_result.ast, &definitions, &imports, &expressions);
 
         Ok(TypeScriptAnalysisResult {
             definitions,
             imports: imports.into_vec(),
-            references: vec![],
+            references,
         })
     }
 }
