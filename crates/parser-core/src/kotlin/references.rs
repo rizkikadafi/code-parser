@@ -333,7 +333,7 @@ impl<'a> Resolver<'a> {
                                 .get_associated_scope_of_symbol(extension_of_symbol_id)
                             {
                                 let ext_found = self.resolve_unqualified(&ext_scope, name);
-                                for fs in ext_found {
+                                if let Some(fs) = ext_found.into_iter().next() {
                                     found_symbols.push(fs);
                                     // Prefer local over imported
                                     // Clear previously queued imported types
@@ -752,12 +752,9 @@ mod tests {
 
         fn get_partial_resolution(&self) -> Option<&KotlinExpression> {
             match self {
-                KotlinReferenceTarget::Resolved(resolution) => match resolution {
-                    KotlinTargetResolution::PartialResolution(partial_resolution) => {
-                        Some(partial_resolution)
-                    }
-                    _ => None,
-                },
+                KotlinReferenceTarget::Resolved(KotlinTargetResolution::PartialResolution(
+                    partial_resolution,
+                )) => Some(partial_resolution),
                 _ => None,
             }
         }
