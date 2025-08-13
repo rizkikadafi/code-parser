@@ -419,12 +419,12 @@ impl<'a> Resolver<'a> {
             && let Some(companion_scope) = self
                 .symbol_table
                 .get_associated_scope_of_symbol(companion_symbol.id)
-            {
-                let found = self.resolve_unqualified(&companion_scope, name);
-                if let Some(found_symbol_id) = found.into_iter().next() {
-                    return Some(found_symbol_id);
-                }
+        {
+            let found = self.resolve_unqualified(&companion_scope, name);
+            if let Some(found_symbol_id) = found.into_iter().next() {
+                return Some(found_symbol_id);
             }
+        }
         None
     }
 
@@ -466,7 +466,7 @@ impl<'a> Resolver<'a> {
     fn return_if_resolved_to_definition(
         &mut self,
         cache_key: &(Scope, String),
-        found_symbols: &Vec<SymbolId>,
+        found_symbols: &[SymbolId],
     ) -> Option<Vec<SymbolId>> {
         if !found_symbols.is_empty()
             && !found_symbols
@@ -474,8 +474,8 @@ impl<'a> Resolver<'a> {
                 .all(|sid| self.symbol_table.get_symbol(*sid).unwrap().is_imported())
         {
             self.name_lookup_cache
-                .insert(cache_key.clone(), found_symbols.clone());
-            return Some(found_symbols.clone());
+                .insert(cache_key.clone(), found_symbols.to_owned());
+            return Some(found_symbols.to_owned());
         }
         None
     }
