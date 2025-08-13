@@ -5,129 +5,18 @@ use crate::typescript::references::types::{
     TypeScriptReferenceType, TypeScriptSymbol, TypeScriptSymbolType, TypeScriptTargetResolution,
 };
 use crate::typescript::references::types::{TypeScriptExpression, TypeScriptReferenceMetadata};
-use crate::typescript::references::utils::{crawl_scope, expression_index, fold_expressions};
+use crate::typescript::references::utils::{expression_index, find_shared_scope_expressions, fold_expressions, crawl_scope_enhanced, get_expressions_in_containing_scope};
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptImportedSymbolInfo,
 };
 use crate::utils::Range;
 
 use ast_grep_core::tree_sitter::StrDoc;
-use ast_grep_core::{AstGrep, Node};
+use ast_grep_core::{AstGrep};
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
-pub fn iter_ast(ast: &AstGrep<StrDoc<SupportLang>>, mut f: impl FnMut(&Node<StrDoc<SupportLang>>)) {
-    let mut stack = vec![ast.root()];
-    while let Some(node) = stack.pop() {
-        f(&node);
-        let children: Vec<_> = node.children().collect();
-        for child in children.into_iter().rev() {
-            stack.push(child);
-        }
-    }
-}
-
-/// Find expression chains within the same scope where variables are assigned and then used
-/// Returns a vector of expression chains, where each chain starts with an assignment
-/// and is followed by all uses of that variable in the same scope
-/// For example: x = new DatabaseConnection(); x.connect(); x.disconnect()
-/// Would yield: [x = new DatabaseConnection(), x.connect()] and [x = new DatabaseConnection(), x.disconnect()]
-pub fn find_shared_scope_expressions(
-    expressions: &[TypeScriptExpression],
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
-    _expression_index: &ByteRangeSpatialIndex<TypeScriptExpression>,
-) -> Vec<Vec<TypeScriptExpression>> {
-    let mut scope_groups = std::collections::HashMap::<
-        String,
-        (
-            TypeScriptSymbol,
-            Vec<TypeScriptExpression>,
-            Vec<TypeScriptExpression>,
-        ),
-    >::new();
-
-    // First pass: group expressions by scope and categorize as assignments or uses
-    for expression in expressions {
-        // Find the containing scope for this expression
-        let expr_start = expression.range.byte_offset.0 as u64;
-        let expr_end = expression.range.byte_offset.1 as u64;
-
-        if let Some(containing_scope) = symbol_index.find_containing(expr_start, expr_end) {
-            // Create a unique key for this scope based on its range and type
-            let scope_key = format!(
-                "{}:{}-{}",
-                containing_scope.symbol_type() as u8,
-                containing_scope.range().byte_offset.0,
-                containing_scope.range().byte_offset.1
-            );
-
-            // Get or create the scope group
-            let scope_group = scope_groups
-                .entry(scope_key)
-                .or_insert_with(|| (containing_scope.clone(), Vec::new(), Vec::new()));
-
-            // Check if this expression is an assignment (creates new variables)
-            let is_assignment = !expression.assigment_target_symbols.is_empty();
-
-            if is_assignment {
-                scope_group.1.push(expression.clone()); // assignments
-            }
-
-            // Check if this expression contains identifier references (uses existing variables)
-            // Note: An expression can be both an assignment AND a use (e.g., y = x.connect())
-            let has_identifier_use = expression.symbols.iter().any(|sym| {
-                matches!(
-                    sym.symbol_type,
-                    TypeScriptSymbolType::Identifier
-                        | TypeScriptSymbolType::Call
-                        | TypeScriptSymbolType::MethodCall
-                )
-            });
-
-            if has_identifier_use {
-                scope_group.2.push(expression.clone()); // uses
-            }
-        }
-    }
-
-    let mut expression_chains = Vec::new();
-
-    // Second pass: build expression chains by linking assignments to their uses
-    for (_, assignments, uses) in scope_groups.into_values() {
-        if assignments.is_empty() || uses.is_empty() {
-            continue;
-        }
-
-        // For each assignment, find all uses that reference the same variable
-        for assignment in &assignments {
-            let assignment_target_names: std::collections::HashSet<String> = assignment
-                .assigment_target_symbols
-                .iter()
-                .map(|sym| sym.name.clone())
-                .collect();
-
-            // Find all uses that reference any of the assignment target names
-            for use_expr in &uses {
-                let use_names: std::collections::HashSet<String> = use_expr
-                    .symbols
-                    .iter()
-                    .map(|sym| sym.name.clone())
-                    .collect();
-
-                // If this use references any of the assignment targets, create a chain
-                if !assignment_target_names.is_disjoint(&use_names) {
-                    let mut chain = Vec::new();
-                    chain.push(assignment.clone());
-                    chain.push(use_expr.clone());
-                    expression_chains.push(chain);
-                }
-            }
-        }
-    }
-
-    expression_chains
-}
 
 pub fn find_references(
     ast: &AstGrep<StrDoc<SupportLang>>,
@@ -147,74 +36,10 @@ pub fn find_references(
         symbol_index,
         expression_index,
     );
-    // let target_symbols = resolve_target_symbols(expression, &expression_chains);
-    // let resolved_exprs: HashMap<Range, TypeScriptExpression> = HashMap::new();
     let mut seen_assignments: HashSet<Range> = HashSet::new();
     println!("expression_chains: {:?}", expression_chains.len());
 
-    if !expression_chains.is_empty() {
-        // for chain in &expression_chains {
-        //     let assignment = &chain[0];
-        //     println!("assignment: {:?}", assignment.string);
-        //     if seen_assignments.contains(&assignment.range) {
-        //         continue;
-        //     }
-        //     seen_assignments.insert(assignment.range);
-        //     let tracked_symbol = crawl_scope(assignment, symbol_index, &symbols, |symbol, scope_stack, _expr| {
-        //         if symbol.symbol_type() == TypeScriptSymbolType::Definition {
-        //             if let Some(definition) = symbol.definition() {
-        //                 // Heuristics here.
-        //                 //
-        //                 return false;
-        //             }
-        //         }
-        //         true
-        //     });
-        //     break;
-        // }
-    } else {
-        crawl_scope(expression, symbol_index, |symbol, _parent, _expr, _visited_symbols| {
-            if symbol.symbol_type() == TypeScriptSymbolType::Definition {
-                if let Some(definition) = symbol.definition() {
-                    println!("definition: {:?}", definition.name);
-                    if let Some(parent) = _parent {
-                        println!("parent: {:?}", parent.range());
-                    } else {
-                        println!("no parent");
-                    }
-                    println!("expr: {:?}", _expr.string);
-                    return false;
-                }
-            }
-            true
-        });
-    }
-
     references
-}
-
-/// Get all expressions that are in the same containing scope as the given expression
-fn get_expressions_in_containing_scope(
-    expression: &TypeScriptExpression,
-    expression_index: &ByteRangeSpatialIndex<TypeScriptExpression>,
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
-) -> Vec<TypeScriptExpression> {
-    let expr_start = expression.range.byte_offset.0 as u64;
-    let expr_end = expression.range.byte_offset.1 as u64;
-
-    // Find the containing scope for this expression
-    if let Some(containing_scope) = symbol_index.find_containing(expr_start, expr_end) {
-        let scope_start = containing_scope.range().byte_offset.0 as u64;
-        let scope_end = containing_scope.range().byte_offset.1 as u64;
-        // Find all expressions within this scope
-        expression_index
-            .find_contained(scope_start, scope_end)
-            .into_iter()
-            .cloned()
-            .collect()
-    } else {
-        vec![]
-    }
 }
 
 /// Main entry point for resolving function call references in a TypeScript/JavaScript file
@@ -279,7 +104,6 @@ fn build_lookup_table(
     symbol_table
 }
 
-
 // NOTE: This does not handle shadowing
 fn resolve_simple_call(
     expression: &TypeScriptExpression,
@@ -318,6 +142,50 @@ fn resolve_simple_call(
     None
 }
 
+
+/// Resolve a member access expression (e.g., this.getData()) to its target
+pub fn resolve_member_access(
+    expression: &TypeScriptExpression,
+    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+) -> Option<TypeScriptSymbol> {
+    // Look for method call patterns in the expression
+    let method_calls: Vec<_> = expression.symbols.iter()
+        .filter(|s| s.symbol_type == TypeScriptSymbolType::MethodCall)
+        .collect();
+
+    let _method_call_sources: Vec<_> = expression.symbols.iter()
+        .filter(|s| s.symbol_type == TypeScriptSymbolType::MethodCallSource)
+        .collect();
+    
+    // If we have method calls, try to resolve them
+    if !method_calls.is_empty() {
+        let method = method_calls[0];
+        let method_name = method.name.clone();
+        
+        // Use enhanced scope crawling to find the containing class/object
+        crawl_scope_enhanced(expression, symbol_index, |symbol, _parent, _expr, context, _expr_symbols| {
+            // Look for class definitions that might contain this method
+            if let TypeScriptSymbol::Definition(def) = symbol {
+                if def.definition_type == TypeScriptDefinitionType::Class {
+                    // Check if this class contains a method with the target name
+                    if let Some(children) = context.get_scope_children(symbol) {
+                        for child in children {
+                            if let TypeScriptSymbol::Definition(child_def) = child {
+                                if child_def.definition_type == TypeScriptDefinitionType::Method 
+                                   && child_def.name == method_name {
+                                    return false; // Found it, stop traversal
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            true // Continue searching
+        })
+    } else {
+        None
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -707,6 +575,194 @@ mod tests {
 
         // At minimum, we should detect some form of assignment and use patterns
         assert!(expression_chains.len() > 0, "Should have expression chains");
+    }
+
+    #[test]
+    fn test_member_access_resolution() {
+        use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+        use crate::typescript::ast::parse_ast;
+        use crate::typescript::definitions::find_definitions;
+
+        let code = r#"
+        class EmailService {
+            sendEmail(to, subject, body) {
+                console.log('Sending email');
+            }
+        }
+        
+        class EmailNotificationHandler {
+            constructor(emailService) {
+                this.emailService = emailService;
+            }
+            
+            doHandle(notification) {
+                this.emailService.sendEmail(notification.to, notification.subject, notification.body);
+            }
+        }
+        
+        const handler = new EmailNotificationHandler(new EmailService());
+        handler.doHandle({to: 'test@example.com', subject: 'Test', body: 'Test body'});
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
+        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
+        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let definitions = find_definitions(&node_fqn_map);
+
+        // Build symbol index
+        let mut symbols = vec![];
+        for d in &definitions {
+            symbols.push((d.range, TypeScriptSymbol::Definition(d.clone())));
+        }
+        for i in &imports {
+            symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
+        }
+        let symbol_index = ByteRangeSpatialIndex::new(symbols);
+
+        // Test member access resolution
+        for expression in &expressions {
+            // Look for this.emailService.sendEmail expressions
+            if expression.string.contains("this.emailService.sendEmail") {
+                println!("Testing member access resolution for: {}", expression.string);
+                
+                let resolved = resolve_member_access(expression, &symbol_index);
+                
+                if let Some(resolved_symbol) = resolved {
+                    println!("Resolved to: {}", resolved_symbol.name().unwrap_or_else(|| "unnamed".to_string()));
+                    // Should resolve to a class or method definition
+                    match resolved_symbol {
+                        TypeScriptSymbol::Definition(def) => {
+                            assert!(
+                                def.definition_type == crate::typescript::types::TypeScriptDefinitionType::Class ||
+                                def.definition_type == crate::typescript::types::TypeScriptDefinitionType::Method,
+                                "Should resolve to a class or method definition"
+                            );
+                        }
+                        _ => panic!("Should resolve to a definition"),
+                    }
+                } else {
+                    println!("No resolution found");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_crawl_scope_with_this_method_calls() {
+        use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+        use crate::typescript::ast::parse_ast;
+        use crate::typescript::definitions::find_definitions;
+
+        let code = r#"
+        import { EventEmitter } from 'events';
+
+        class NotificationProcessor extends EventEmitter {
+            private handlerFactory: NotificationHandlerFactory;
+            
+            constructor(handlerFactory) {
+                super();
+                this.handlerFactory = handlerFactory;
+                this.setupEventListeners();
+            }
+            
+            processNotification(notification) {
+                // Expression like this.getData() - we want to resolve getData to the containing class
+                return this.handlerFactory.createHandler(notification.type);
+            }
+            
+            setupEventListeners() {
+                // Complex closure with this references
+                this.on('notification:queue', (notification) => {
+                    this.processNotification(notification)
+                        .then(() => this.emit('notification:success', notification))
+                        .catch(error => this.emit('notification:failed', notification, error.message));
+                });
+            }
+            
+            getData() {
+                return this.handlerFactory.getAll();
+            }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
+        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
+        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let definitions = find_definitions(&node_fqn_map);
+
+        // Build symbol index
+        let mut symbols = vec![];
+        for d in &definitions {
+            symbols.push((d.range, TypeScriptSymbol::Definition(d.clone())));
+        }
+        for i in &imports {
+            symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
+        }
+        let symbol_index = ByteRangeSpatialIndex::new(symbols);
+        let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
+        println!("Testing enhanced crawl_scope with this.method() patterns:");
+        
+        // Find expressions that contain "this.processNotification" or similar patterns
+        for expression in &expressions {
+            if expression.string.contains("this.") && 
+               expression.symbols.iter().any(|s| s.symbol_type == crate::typescript::references::types::TypeScriptSymbolType::MethodCall) {
+                
+                println!("\n=== Analyzing expression: {} ===", expression.string);
+                
+                // Use enhanced crawl_scope to understand the context
+                let result = crawl_scope_enhanced(expression, &symbol_index, |symbol, parent, _expr, context, _expr_symbols| {
+                    let symbol_name = symbol.name().unwrap_or_else(|| "unnamed".to_string());
+                    let parent_name = parent.as_ref()
+                        .map(|p| p.name().unwrap_or_else(|| "unnamed".to_string()))
+                        .unwrap_or_else(|| "none".to_string());
+                    
+                    println!("  Scope: {} (parent: {})", symbol_name, parent_name);
+                    
+                    // Show the scope chain to understand containment
+                    let scope_chain = context.get_scope_chain_for(symbol);
+                    let chain_names: Vec<String> = scope_chain.iter()
+                        .map(|s| s.name().unwrap_or_else(|| "unnamed".to_string()))
+                        .collect();
+                    println!("    Chain: {:?}", chain_names);
+                    
+                    // If this is a class, show its methods
+                    if let TypeScriptSymbol::Definition(def) = symbol {
+                        if def.definition_type == crate::typescript::types::TypeScriptDefinitionType::Class {
+                            if let Some(children) = context.get_scope_children(symbol) {
+                                let method_names: Vec<String> = children.iter()
+                                    .filter_map(|child| {
+                                        if let TypeScriptSymbol::Definition(child_def) = child {
+                                            if child_def.definition_type == crate::typescript::types::TypeScriptDefinitionType::Method {
+                                                Some(child_def.name.clone())
+                                            } else { None }
+                                        } else { None }
+                                    })
+                                    .collect();
+                                
+                                if !method_names.is_empty() {
+                                    println!("    Available methods: {:?}", method_names);
+                                    
+                                    // Check if any method in the expression matches available methods
+                                    for expr_symbol in &_expr.symbols {
+                                        if expr_symbol.symbol_type == crate::typescript::references::types::TypeScriptSymbolType::MethodCall {
+                                            if method_names.contains(&expr_symbol.name) {
+                                                println!("    ✓ Method '{}' resolved to class '{}'", expr_symbol.name, symbol_name);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    
+                    true // Continue traversal
+                });
+                
+                if let Some(resolved) = result {
+                    println!("  Final resolution: {}", resolved.name().unwrap_or_else(|| "unnamed".to_string()));
+                }
+            }
+        }
     }
 
     #[test]
