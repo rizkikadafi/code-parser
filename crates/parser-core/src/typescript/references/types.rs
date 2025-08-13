@@ -1,6 +1,9 @@
+use crate::imports::ImportIdentifier;
 use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
 use crate::typescript::types::HasRange;
-use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo};
+use crate::typescript::types::{
+    TypeScriptDefinitionInfo, TypeScriptFqn, TypeScriptImportedSymbolInfo,
+};
 use crate::utils::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -56,7 +59,7 @@ pub enum TypeScriptSymbolType {
 }
 
 /// Metadata for different types of references
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TypeScriptReferenceMetadata {
     /// Function or method call with argument information
     Call {
@@ -118,7 +121,7 @@ pub enum TypeScriptReferenceMetadata {
 }
 
 /// An annotated symbol representing part of a TypeScript expression
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TypeScriptAnnotatedSymbol {
     /// The symbol text (e.g., "method" in "obj.method()")
     pub symbol: String,
@@ -158,7 +161,7 @@ impl TypeScriptAnnotatedSymbol {
 /// - `obj.method()` -> [identifier("obj"), method("method")]
 /// - `this.service.process()` -> [identifier("this"), property("service"), method("process")]
 /// - `new MyClass().getInstance()` -> [constructor("MyClass"), method("getInstance")]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TypeScriptExpression {
     pub range: Range,
     pub string: String,
@@ -189,14 +192,14 @@ impl HasRange for TypeScriptExpression {
     }
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ExpressionModifiers {
     pub is_await: bool,
     pub is_super: bool,
     pub is_this: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ExpressionSymbolInfo {
     pub range: Range,
     pub name: String,
@@ -208,5 +211,75 @@ pub struct ExpressionSymbolInfo {
 pub type TypeScriptTargetResolution =
     TargetResolution<TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptExpression>;
 pub type TypeScriptReferenceTarget = ReferenceTarget<TypeScriptTargetResolution>;
-pub type TypeScriptReferenceInfo =
-    ReferenceInfo<TypeScriptTargetResolution, TypeScriptReferenceType, TypeScriptReferenceMetadata>;
+pub type TypeScriptReferenceInfo = ReferenceInfo<
+    TypeScriptTargetResolution,
+    TypeScriptReferenceType,
+    TypeScriptReferenceMetadata,
+    TypeScriptFqn,
+>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TypeScriptSymbol {
+    Definition(TypeScriptDefinitionInfo),
+    Import(TypeScriptImportedSymbolInfo),
+    Reference(TypeScriptReferenceInfo),
+    Unknown,
+}
+
+impl HasRange for TypeScriptSymbol {
+    fn range(&self) -> Range {
+        self.range()
+    }
+}
+
+impl TypeScriptSymbol {
+    pub fn name(&self) -> Option<String> {
+        match self {
+            TypeScriptSymbol::Definition(def) => Some(def.name.clone()),
+            TypeScriptSymbol::Import(imp) => {
+                if let Some(ImportIdentifier { name, alias }) = &imp.identifier {
+                    match alias {
+                        Some(alias) => Some(alias.clone()),
+                        None => Some(name.clone()),
+                    }
+                } else {
+                    None
+                }
+            }
+            TypeScriptSymbol::Reference(r) => Some(r.name.clone()),
+            TypeScriptSymbol::Unknown => None,
+        }
+    }
+
+    pub fn symbol_type(&self) -> TypeScriptSymbolType {
+        match self {
+            TypeScriptSymbol::Definition(_) => TypeScriptSymbolType::Definition,
+            TypeScriptSymbol::Import(_) => TypeScriptSymbolType::Import,
+            TypeScriptSymbol::Reference(_) => TypeScriptSymbolType::Reference,
+            TypeScriptSymbol::Unknown => TypeScriptSymbolType::Unknown,
+        }
+    }
+
+    pub fn range(&self) -> Range {
+        match self {
+            TypeScriptSymbol::Definition(def) => def.range,
+            TypeScriptSymbol::Import(imp) => imp.range,
+            TypeScriptSymbol::Reference(r) => r.range,
+            TypeScriptSymbol::Unknown => Range::empty(),
+        }
+    }
+
+    pub fn definition(&self) -> Option<&TypeScriptDefinitionInfo> {
+        match self {
+            TypeScriptSymbol::Definition(def) => Some(def),
+            _ => None,
+        }
+    }
+
+    pub fn import(&self) -> Option<&TypeScriptImportedSymbolInfo> {
+        match self {
+            TypeScriptSymbol::Import(imp) => Some(imp),
+            _ => None,
+        }
+    }
+}

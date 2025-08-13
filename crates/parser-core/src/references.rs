@@ -12,7 +12,7 @@ pub enum ReferenceTarget<TargetResolutionType> {
     Unresolved(),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TargetResolution<DefinitionInfoType, ImportedSymbolInfoType, PartialResolutionType> {
     // A definition (from the same file)
     Definition(DefinitionInfoType),
