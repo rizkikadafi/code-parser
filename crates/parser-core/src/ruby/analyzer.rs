@@ -1,7 +1,8 @@
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::ruby::definitions::extract_definitions_from_map;
-use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
+use crate::ruby::fqn::ruby_fqn_to_string;
+use crate::ruby::fqn::{RubyReferenceInfo, build_fqn_indices_and_resolve_references};
 use crate::ruby::types::RubyFqn;
 use crate::ruby::types::{RubyDefinitionType, RubyImportType};
 use crate::rules::MatchWithNodes;
@@ -10,7 +11,16 @@ use crate::rules::MatchWithNodes;
 pub type RubyAnalyzer = Analyzer<RubyFqn, RubyDefinitionType, RubyImportType>;
 
 /// Type alias for Ruby-specific analysis result
-pub type RubyAnalysisResult = AnalysisResult<RubyFqn, RubyDefinitionType, RubyImportType>;
+pub type RubyAnalysisResult =
+    AnalysisResult<RubyFqn, RubyDefinitionType, RubyImportType, RubyReferenceInfo>;
+
+/// Extended Ruby analysis result that includes references
+#[derive(Debug, Clone)]
+pub struct RubyExtendedAnalysisResult {
+    pub definitions: Vec<crate::ruby::definitions::RubyDefinitionInfo>,
+    pub imports: Vec<crate::ruby::imports::RubyImportedSymbolInfo>,
+    pub references: Vec<RubyReferenceInfo>,
+}
 
 impl RubyAnalyzer {
     /// Analyze Ruby code using FQN traversal for both definitions and imports
@@ -19,11 +29,11 @@ impl RubyAnalyzer {
         _matches: &[MatchWithNodes],
         parser_result: &ParseResult,
     ) -> crate::Result<RubyAnalysisResult> {
-        let (_ruby_node_fqn_map, _node_index_map, definitions_map, imports) =
-            build_fqn_and_node_indices(&parser_result.ast);
+        let (_ruby_node_fqn_map, _node_index_map, definitions_map, imports, references) =
+            build_fqn_indices_and_resolve_references(&parser_result.ast);
         let definitions = extract_definitions_from_map(&definitions_map);
 
-        Ok(RubyAnalysisResult::new(definitions, imports, vec![]))
+        Ok(RubyAnalysisResult::new(definitions, imports, references))
     }
 }
 

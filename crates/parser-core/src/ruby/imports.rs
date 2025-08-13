@@ -10,7 +10,7 @@ use smallvec::SmallVec;
 
 pub type RubyImportedSymbolInfo = ImportedSymbolInfo<RubyImportType, RubyFqn>;
 
-type ScopeStack = SmallVec<[RubyFqnPart; 8]>;
+use crate::ruby::types::ScopeStack;
 
 pub fn detect_import_call(
     node: &Node<StrDoc<SupportLang>>,
