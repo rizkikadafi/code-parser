@@ -3,12 +3,15 @@ use crate::{
     kotlin::{
         ast::{kotlin_fqn_to_string, parse_ast_information},
         references::resolve_references,
-        types::{AstParseResult, KotlinDefinitionType, KotlinFqn, KotlinImportType},
+        types::{
+            AstParseResult, KotlinDefinitionType, KotlinFqn, KotlinImportType, KotlinReferenceInfo,
+        },
     },
 };
 
 pub type KotlinAnalyzer = Analyzer<KotlinFqn, KotlinDefinitionType, KotlinImportType>;
-pub type KotlinAnalyzerResult = AnalysisResult<KotlinFqn, KotlinDefinitionType, KotlinImportType>;
+pub type KotlinAnalyzerResult =
+    AnalysisResult<KotlinFqn, KotlinDefinitionType, KotlinImportType, KotlinReferenceInfo>;
 
 impl KotlinAnalyzer {
     pub fn analyze(&self, parser_result: &ParseResult) -> Result<KotlinAnalyzerResult> {
@@ -20,9 +23,13 @@ impl KotlinAnalyzer {
             ..
         } = parse_ast_information(&parser_result.ast);
 
-        resolve_references(&references, &mut symbol_table);
+        let resolved_references = resolve_references(&references, &mut symbol_table);
 
-        Ok(KotlinAnalyzerResult::new(definitions, imports, vec![]))
+        Ok(KotlinAnalyzerResult::new(
+            definitions,
+            imports,
+            resolved_references,
+        ))
     }
 }
 
@@ -36,13 +43,13 @@ impl KotlinAnalyzerResult {
 mod tests {
     use crate::{
         DefinitionLookup, LanguageParser, SupportedLanguage, imports::ImportLookup,
-        parser::GenericParser,
+        kotlin::types::KotlinReferenceType, parser::GenericParser,
     };
 
     use super::*;
 
     #[test]
-    fn test_definition_grouping_and_filtering() {
+    fn test_analysis_result_grouping_and_filtering() {
         let analyzer = KotlinAnalyzer::new();
         let fixture_path = "src/kotlin/fixtures/ComprehensiveKotlinDefinitions.kt";
         let kotlin_code = std::fs::read_to_string(fixture_path)
@@ -230,6 +237,43 @@ mod tests {
 
         validate_definition_exists(&result, "printUrlAndPort", KotlinDefinitionType::Lambda);
         validate_definition_exists(&result, "main", KotlinDefinitionType::Function);
+
+        // Reference assertions derived from printed output
+        validate_reference_exists(&result, "clock", KotlinReferenceType::PropertyReference);
+        validate_reference_exists(&result, "utc", KotlinReferenceType::MethodCall);
+        validate_reference_exists(
+            &result,
+            "httpClient",
+            KotlinReferenceType::PropertyReference,
+        );
+        validate_reference_exists(&result, "post", KotlinReferenceType::MethodCall);
+        validate_reference_exists(&result, "Project", KotlinReferenceType::MethodCall);
+        validate_reference_exists(&result, "display", KotlinReferenceType::MethodCall);
+        validate_reference_exists(&result, "BASE_URL", KotlinReferenceType::PropertyReference);
+        validate_reference_exists(
+            &result,
+            "urlAndPort",
+            KotlinReferenceType::PropertyReference,
+        );
+        validate_reference_exists(
+            &result,
+            "ProjectAccessService",
+            KotlinReferenceType::MethodCall,
+        );
+        validate_reference_exists(&result, "validateAccess", KotlinReferenceType::MethodCall);
+        validate_reference_exists(&result, "default", KotlinReferenceType::MethodCall);
+
+        // Unresolved but present references
+        validate_reference_exists(&result, "json", KotlinReferenceType::MethodCall);
+        validate_reference_exists(&result, "log", KotlinReferenceType::PropertyReference);
+        validate_reference_exists(&result, "println", KotlinReferenceType::MethodCall);
+        validate_reference_exists(&result, "url", KotlinReferenceType::PropertyReference);
+        validate_reference_exists(&result, "port", KotlinReferenceType::PropertyReference);
+        validate_reference_exists(
+            &result,
+            "printlnUrlAndPort",
+            KotlinReferenceType::MethodCall,
+        );
     }
 
     fn validate_import_exists(
@@ -295,6 +339,28 @@ mod tests {
             defs.len(),
             expected_count,
             "Should find exactly {expected_count} {name} definitions"
+        );
+    }
+
+    fn validate_reference_exists(
+        result: &KotlinAnalyzerResult,
+        name: &str,
+        expected_type: KotlinReferenceType,
+    ) {
+        let refs = result
+            .references
+            .iter()
+            .filter(|reference| reference.name == name)
+            .collect::<Vec<_>>();
+
+        assert!(!refs.is_empty(), "Should find {name} reference");
+
+        assert!(
+            refs[0].reference_type == expected_type,
+            "Reference type mismatch for {}, expected {:?}, got {:?}",
+            name,
+            expected_type,
+            refs[0].reference_type
         );
     }
 }

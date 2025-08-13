@@ -1,4 +1,5 @@
 use crate::kotlin::{
+    ast::node_names::COMPANION_OBJECT,
     symbols::{
         table::KotlinSymbolTable,
         types::{Scope, SymbolData, SymbolId, SymbolOrigin, SymbolType},
@@ -325,6 +326,9 @@ impl<'a> Resolver<'a> {
             return cached.clone();
         }
 
+        // Insert an in-progress empty result to prevent infinite recursion
+        self.name_lookup_cache.insert(cache_key.clone(), Vec::new());
+
         let mut current_scope = Some(scope.clone());
         let mut found_symbols: Vec<SymbolId> = Vec::new();
 
@@ -374,6 +378,20 @@ impl<'a> Resolver<'a> {
                         }
                     }
                     SymbolData::Class { super_types, .. } => {
+                        // 1) Companion object lookup: allow resolving unqualified names from the class's companion scope
+                        if let Some(companion_symbol) =
+                            self.symbol_table.lookup(s, COMPANION_OBJECT)
+                            && let Some(companion_scope) = self
+                                .symbol_table
+                                .get_associated_scope_of_symbol(companion_symbol.id)
+                            {
+                                let found = self.resolve_unqualified(&companion_scope, name);
+                                if let Some(found_symbol_id) = found.into_iter().next() {
+                                    found_symbols.push(found_symbol_id);
+                                }
+                            }
+
+                        // 2) Supertypes lookup (existing behavior)
                         let mut imported_super_types: Vec<SymbolId> =
                             Vec::with_capacity(super_types.len());
 
@@ -1270,6 +1288,58 @@ mod tests {
         assert_eq!(
             a_content.target.get_resolved_definition().definition_type,
             KotlinDefinitionType::DataClass
+        );
+    }
+
+    #[test]
+    fn test_companion_function_resolves_inside_class() {
+        let references = parse_kotlin_references(
+            r#"
+            class Foo {
+                companion object {
+                    fun companionFoo() = Unit
+                }
+
+                fun foo() = companionFoo()
+            }
+            "#,
+        );
+
+        let companion_call = find_single_reference_by_name(&references, "companionFoo");
+        assert_eq!(
+            companion_call.reference_type,
+            KotlinReferenceType::MethodCall
+        );
+        assert_eq!(
+            companion_call.target.get_resolved_definition().name,
+            "companionFoo"
+        );
+    }
+
+    #[test]
+    fn test_companion_function_resolves_from_class_symbol() {
+        let references = parse_kotlin_references(
+            r#"
+            class Foo {
+                companion object {
+                    fun companionFoo() = Unit
+                }
+            }
+
+            fun main() {
+                Foo.companionFoo()
+            }
+            "#,
+        );
+
+        let companion_call = find_single_reference_by_name(&references, "companionFoo");
+        assert_eq!(
+            companion_call.reference_type,
+            KotlinReferenceType::MethodCall
+        );
+        assert_eq!(
+            companion_call.target.get_resolved_definition().name,
+            "companionFoo"
         );
     }
 
