@@ -1,5 +1,7 @@
 use crate::typescript::references::lookup::ByteRangeSpatialIndex;
-use crate::typescript::references::types::{TypeScriptExpression, TypeScriptSymbol, TypeScriptSymbolType};
+use crate::typescript::references::types::{
+    TypeScriptExpression, TypeScriptSymbol, TypeScriptSymbolType,
+};
 use crate::typescript::types::HasRange;
 use std::collections::HashSet;
 
@@ -218,18 +220,23 @@ impl ScopeContext {
     pub fn get_scope_chain_for(&self, symbol: &TypeScriptSymbol) -> Vec<TypeScriptSymbol> {
         let mut chain = vec![symbol.clone()];
         let mut current = symbol;
-        
+
         while let Some(parent) = self.scope_parents.get(current) {
             chain.push(parent.clone());
             current = parent;
         }
-        
+
         chain
     }
 }
 
-
-pub type ScopeCrawlCallback = fn(&TypeScriptSymbol, &Option<TypeScriptSymbol>, &TypeScriptExpression, &ScopeContext, &Vec<TypeScriptSymbol>) -> bool;
+pub type ScopeCrawlCallback = fn(
+    &TypeScriptSymbol,
+    &Option<TypeScriptSymbol>,
+    &TypeScriptExpression,
+    &ScopeContext,
+    &Vec<TypeScriptSymbol>,
+) -> bool;
 
 /// Enhanced scope crawling function with better context tracking
 pub fn crawl_scope_enhanced<F>(
@@ -238,33 +245,39 @@ pub fn crawl_scope_enhanced<F>(
     callback: F,
 ) -> Option<TypeScriptSymbol>
 where
-    F: Fn(&TypeScriptSymbol, &Option<TypeScriptSymbol>, &TypeScriptExpression, &ScopeContext, &Vec<TypeScriptSymbol>) -> bool,
+    F: Fn(
+        &TypeScriptSymbol,
+        &Option<TypeScriptSymbol>,
+        &TypeScriptExpression,
+        &ScopeContext,
+        &Vec<TypeScriptSymbol>,
+    ) -> bool,
 {
     let mut visited = HashSet::new();
     let mut scope_context = ScopeContext::new();
-    
+
     // Build scope hierarchy first
     build_scope_hierarchy(expression, symbol_index, &mut scope_context);
-    
+
     // Extract symbols from the expression for analysis
     let expression_symbols = extract_expression_symbols(expression);
-    
+
     // Start traversal from the most specific (innermost) scope
     let expr_start = expression.range.byte_offset.0 as u64;
     let expr_end = expression.range.byte_offset.1 as u64;
-    
+
     // Find all containing scopes, ordered from innermost to outermost
     let containing_scopes = symbol_index.find_all_containing(expr_start, expr_end);
-    
+
     // Process each scope level
     for scope_symbol in containing_scopes {
         if visited.contains(scope_symbol) {
             continue;
         }
         visited.insert(scope_symbol.clone());
-        
+
         let parent_scope = scope_context.get_containing_scope(scope_symbol);
-        
+
         // Call the visitor callback with enhanced context
         let should_continue = callback(
             scope_symbol,
@@ -273,12 +286,12 @@ where
             &scope_context,
             &expression_symbols,
         );
-        
+
         if !should_continue {
             return Some(scope_symbol.clone());
         }
     }
-    
+
     None
 }
 
@@ -290,28 +303,29 @@ fn build_scope_hierarchy(
 ) {
     let expr_start = expression.range.byte_offset.0 as u64;
     let expr_end = expression.range.byte_offset.1 as u64;
-    
+
     // Get all symbols that could be relevant to this expression
     let all_containing = symbol_index.find_all_containing(expr_start, expr_end);
-    
+
     // Build parent-child relationships
     for symbol in &all_containing {
         let symbol_start = symbol.range().byte_offset.0 as u64;
         let symbol_end = symbol.range().byte_offset.1 as u64;
-        
+
         // Find immediate children
         let children = symbol_index.find_immediate_children(symbol_start, symbol_end);
-        scope_context.scope_children.insert(
-            (*symbol).clone(), 
-            children.into_iter().cloned().collect()
-        );
-        
+        scope_context
+            .scope_children
+            .insert((*symbol).clone(), children.into_iter().cloned().collect());
+
         // Find immediate parent
         if let Some(parent) = symbol_index.find_immediate_parent(symbol_start, symbol_end) {
-            scope_context.scope_parents.insert((*symbol).clone(), parent.clone());
+            scope_context
+                .scope_parents
+                .insert((*symbol).clone(), parent.clone());
         }
     }
-    
+
     // Build scope chain from innermost to outermost
     if let Some(innermost) = all_containing.first() {
         scope_context.scope_chain = scope_context.get_scope_chain_for(innermost);
@@ -322,7 +336,9 @@ fn build_scope_hierarchy(
 fn extract_expression_symbols(expression: &TypeScriptExpression) -> Vec<TypeScriptSymbol> {
     // For now, we'll convert expression symbols to TypeScriptSymbol::Unknown
     // This could be enhanced to create proper TypeScriptSymbol::Reference instances
-    expression.symbols.iter()
+    expression
+        .symbols
+        .iter()
         .map(|_| TypeScriptSymbol::Unknown)
         .collect()
 }
@@ -768,7 +784,7 @@ mod tests {
             symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
         }
         let symbol_index = ByteRangeSpatialIndex::new(symbols);
-        
+
         let visited_scopes = Rc::new(RefCell::new(Vec::new()));
         let found_relationships = Rc::new(RefCell::new(Vec::new()));
 
@@ -776,37 +792,51 @@ mod tests {
         for expression in &expressions {
             // Look for expressions with method calls (like this.handlerFactory.createHandler)
             let has_method_call = expression.symbols.iter().any(|s| {
-                s.symbol_type == crate::typescript::references::types::TypeScriptSymbolType::MethodCall
+                s.symbol_type
+                    == crate::typescript::references::types::TypeScriptSymbolType::MethodCall
             });
-            
+
             if has_method_call {
-                println!("Testing enhanced crawl_scope for expression: {}", expression.string);
-                
+                println!(
+                    "Testing enhanced crawl_scope for expression: {}",
+                    expression.string
+                );
+
                 let visited_scopes_clone = visited_scopes.clone();
                 let found_relationships_clone = found_relationships.clone();
-                
-                let result = crawl_scope_enhanced(expression, &symbol_index, |symbol, parent, _expr, context, _expr_symbols| {
-                    visited_scopes_clone.borrow_mut().push(symbol.clone());
-                    
-                    let symbol_name = symbol.name().unwrap_or_else(|| "unnamed".to_string());
-                    let parent_name = parent.as_ref()
-                        .map(|p| p.name().unwrap_or_else(|| "unnamed".to_string()))
-                        .unwrap_or_else(|| "none".to_string());
-                    
-                    println!("  Visiting symbol: {} (parent: {})", symbol_name, parent_name);
-                    
-                    // Check scope chain
-                    let scope_chain = context.get_scope_chain_for(symbol);
-                    let chain_names: Vec<String> = scope_chain.iter()
-                        .map(|s| s.name().unwrap_or_else(|| "unnamed".to_string()))
-                        .collect();
-                    println!("    Scope chain: {:?}", chain_names);
-                    
-                    // Look for method definitions in class scopes
-                    if let TypeScriptSymbol::Definition(def) = symbol {
-                        if def.definition_type == crate::typescript::types::TypeScriptDefinitionType::Class {
-                            if let Some(children) = context.get_scope_children(symbol) {
-                                let method_names: Vec<String> = children.iter()
+
+                let result = crawl_scope_enhanced(
+                    expression,
+                    &symbol_index,
+                    |symbol, parent, _expr, context, _expr_symbols| {
+                        visited_scopes_clone.borrow_mut().push(symbol.clone());
+
+                        let symbol_name = symbol.name().unwrap_or_else(|| "unnamed".to_string());
+                        let parent_name = parent
+                            .as_ref()
+                            .map(|p| p.name().unwrap_or_else(|| "unnamed".to_string()))
+                            .unwrap_or_else(|| "none".to_string());
+
+                        println!(
+                            "  Visiting symbol: {} (parent: {})",
+                            symbol_name, parent_name
+                        );
+
+                        // Check scope chain
+                        let scope_chain = context.get_scope_chain_for(symbol);
+                        let chain_names: Vec<String> = scope_chain
+                            .iter()
+                            .map(|s| s.name().unwrap_or_else(|| "unnamed".to_string()))
+                            .collect();
+                        println!("    Scope chain: {:?}", chain_names);
+
+                        // Look for method definitions in class scopes
+                        if let TypeScriptSymbol::Definition(def) = symbol {
+                            if def.definition_type
+                                == crate::typescript::types::TypeScriptDefinitionType::Class
+                            {
+                                if let Some(children) = context.get_scope_children(symbol) {
+                                    let method_names: Vec<String> = children.iter()
                                     .filter_map(|child| {
                                         if let TypeScriptSymbol::Definition(child_def) = child {
                                             if child_def.definition_type == crate::typescript::types::TypeScriptDefinitionType::Method {
@@ -815,23 +845,29 @@ mod tests {
                                         } else { None }
                                     })
                                     .collect();
-                                
-                                if !method_names.is_empty() {
-                                    found_relationships_clone.borrow_mut().push((
-                                        symbol_name.clone(),
-                                        method_names.clone()
-                                    ));
-                                    println!("    Class {} contains methods: {:?}", symbol_name, method_names);
+
+                                    if !method_names.is_empty() {
+                                        found_relationships_clone
+                                            .borrow_mut()
+                                            .push((symbol_name.clone(), method_names.clone()));
+                                        println!(
+                                            "    Class {} contains methods: {:?}",
+                                            symbol_name, method_names
+                                        );
+                                    }
                                 }
                             }
                         }
-                    }
-                    
-                    true // Continue traversal
-                });
-                
+
+                        true // Continue traversal
+                    },
+                );
+
                 if let Some(resolved) = result {
-                    println!("  Resolved to: {}", resolved.name().unwrap_or_else(|| "unnamed".to_string()));
+                    println!(
+                        "  Resolved to: {}",
+                        resolved.name().unwrap_or_else(|| "unnamed".to_string())
+                    );
                 } else {
                     println!("  No resolution found");
                 }
@@ -842,13 +878,17 @@ mod tests {
         // Verify that we found some meaningful relationships
         let relationships = found_relationships.borrow();
         println!("Found relationships: {:?}", *relationships);
-        
-        // Should have found at least one class with methods
-        assert!(!relationships.is_empty(), "Should have found at least one class-method relationship");
-        
-        // Should have visited some scopes
-        assert!(!visited_scopes.borrow().is_empty(), "Should have visited some scopes");
-    }
 
- 
+        // Should have found at least one class with methods
+        assert!(
+            !relationships.is_empty(),
+            "Should have found at least one class-method relationship"
+        );
+
+        // Should have visited some scopes
+        assert!(
+            !visited_scopes.borrow().is_empty(),
+            "Should have visited some scopes"
+        );
+    }
 }

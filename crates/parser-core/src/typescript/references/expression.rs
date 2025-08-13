@@ -442,7 +442,6 @@ impl TypeScriptExpression {
 
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
         let mut expression = Self::new();
-        
 
         match node.kind().as_ref() {
             "call_expression" | "new_expression" => {
@@ -775,7 +774,7 @@ impl TypeScriptExpression {
     }
 
     // ASSIGNMENT PROCESSING
-    
+
     /// Check if an assignment contains call or new expressions on the RHS
     fn assignment_contains_call_or_new(node: &Node<StrDoc<SupportLang>>) -> bool {
         if let Some(right_node) = node.field("right") {
@@ -784,30 +783,30 @@ impl TypeScriptExpression {
             false
         }
     }
-    
+
     /// Check if a node contains call or new expressions
     fn node_contains_call_or_new(node: &Node<StrDoc<SupportLang>>) -> bool {
         if matches!(node.kind().as_ref(), "call_expression" | "new_expression") {
             return true;
         }
-        
+
         // Recursively check all children
         for child in node.children() {
             if Self::node_contains_call_or_new(&child) {
                 return true;
             }
         }
-        
+
         false
     }
-    
+
     /// Process assignment expressions like: x = 5, y = obj.prop, z = { destructure }, etc.
     fn process_assignment_expression(
         node: &Node<StrDoc<SupportLang>>,
         expression: &mut TypeScriptExpression,
     ) {
         let mut symbols = vec![];
-        
+
         // Extract assignment target (LHS)
         if let Some(left_node) = node.field("left") {
             let operator = ExpressionSymbolUtils::extract_assignment_operator(node);
@@ -815,15 +814,15 @@ impl TypeScriptExpression {
             Self::extract_targets(&left_node, &mut target_symbols, &operator);
             expression.assigment_target_symbols.extend(target_symbols);
         }
-        
+
         // Extract RHS symbols (identifiers, member access, but not calls - those are handled separately)
         if let Some(right_node) = node.field("right") {
             Self::extract_assignment_rhs_symbols(&right_node, &mut symbols);
         }
-        
+
         expression.symbols = symbols;
     }
-    
+
     /// Process variable declarations like: const x = value, let { id } = obj, etc.
     fn process_variable_declaration(
         declarator_node: &Node<StrDoc<SupportLang>>,
@@ -831,20 +830,20 @@ impl TypeScriptExpression {
         expression: &mut TypeScriptExpression,
     ) {
         let mut symbols = vec![];
-        
+
         // Extract variable name/pattern (LHS)
         if let Some(name_node) = declarator_node.field("name") {
             let mut target_symbols = vec![];
             Self::extract_targets(&name_node, &mut target_symbols, "=");
             expression.assigment_target_symbols.extend(target_symbols);
         }
-        
+
         // Extract RHS symbols (identifiers, member access, but not calls - those are handled separately)
         Self::extract_assignment_rhs_symbols(value_node, &mut symbols);
-        
+
         expression.symbols = symbols;
     }
-    
+
     /// Extract symbols from RHS of assignments (identifiers, member access, etc.)
     fn extract_assignment_rhs_symbols(
         node: &Node<StrDoc<SupportLang>>,
@@ -1041,7 +1040,6 @@ mod tests {
         assert_eq!(expressions.len(), 6);
     }
 
-
     #[test]
     fn test_multiple_assignments() {
         let code: &'static str = r#"
@@ -1056,7 +1054,6 @@ mod tests {
         print_expressions(&expressions);
         assert_eq!(expressions.len(), 5);
     }
-
 
     #[test]
     fn test_complex_expressions_unfolded() {
