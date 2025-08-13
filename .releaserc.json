@@ -128,7 +128,7 @@
       "@semantic-release/git",
       {
         "assets": [
-          "bindings/go/cmd/download/main.go",
+          "bindings/go/cmd/libparser-download/main.go",
           "Cargo.lock",
           "Cargo.toml",
           "CHANGELOG.md",
