@@ -75,17 +75,6 @@ impl Symbol {
         )
     }
 
-    // TODO: Appears to be unused.
-    pub fn unit() -> Self {
-        Self::new(
-            "Unit".to_string(),
-            Range::empty(),
-            Scope::Root,
-            SymbolOrigin::Other,
-            SymbolData::None,
-        )
-    }
-
     pub fn set_super_types(&mut self, new_super_types: Vec<SymbolType>) {
         if let SymbolData::Class {
             ref mut super_types,

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::kotlin::symbols::types::{Scope, Symbol, SymbolData, SymbolId, SymbolType};
+use crate::kotlin::symbols::types::{Scope, Symbol, SymbolId};
 
 // Symbol scope
 pub(in crate::kotlin) struct SymbolScope {
@@ -88,54 +88,13 @@ impl KotlinSymbolTable {
         self.scopes.get(scope)?.symbols.get(name)
     }
 
-    // Lookup a symbol by name in the given scope and all its parents, respecting extensions and super types.
+    // Lookup a symbol by name in the given scope and all its parents.
     pub fn deep_lookup(&self, scope: &Scope, name: &str) -> Option<&Symbol> {
         let mut current: Option<Scope> = Some(scope.clone());
 
         while let Some(ref current_scope) = current {
             if let Some(found) = self.lookup(current_scope, name) {
                 return Some(found);
-            }
-
-            if let Some(symbol_id) = self.get_scope_associated_symbol(current_scope)
-                && let Some(symbol) = self.get_symbol(symbol_id)
-            {
-                match &symbol.data {
-                    SymbolData::Function { extension_of, .. }
-                    | SymbolData::Property { extension_of, .. } => {
-                        if extension_of.is_some() {
-                            match extension_of.as_ref().unwrap() {
-                                SymbolType::Symbol(extension_of_symbol_id) => {
-                                    if let Some(extension_of_scope) =
-                                        self.get_associated_scope_of_symbol(*extension_of_symbol_id)
-                                        && let Some(extension_of_symbol) =
-                                            self.deep_lookup(&extension_of_scope, name)
-                                    {
-                                        return Some(extension_of_symbol);
-                                    }
-                                }
-                                _ => continue,
-                            }
-                        }
-                    }
-                    SymbolData::Class { super_types, .. } => {
-                        for super_type in super_types {
-                            match super_type {
-                                SymbolType::Symbol(super_type_symbol_id) => {
-                                    if let Some(super_type_scope) =
-                                        self.get_associated_scope_of_symbol(*super_type_symbol_id)
-                                        && let Some(super_type_symbol) =
-                                            self.deep_lookup(&super_type_scope, name)
-                                    {
-                                        return Some(super_type_symbol);
-                                    }
-                                }
-                                _ => continue,
-                            }
-                        }
-                    }
-                    _ => {}
-                }
             }
 
             current = self
@@ -152,26 +111,8 @@ impl KotlinSymbolTable {
         self.symbols.get(&symbol_id)
     }
 
-    pub fn get_symbol_mut(&mut self, symbol_id: SymbolId) -> Option<&mut Symbol> {
-        self.symbols.get_mut(&symbol_id)
-    }
-
     pub fn get_scope_associated_symbol(&self, scope: &Scope) -> Option<SymbolId> {
         self.scope_associated_symbol.get(scope).cloned()
-    }
-
-    pub fn get_closest_scope_associated_symbol(&self, scope: &Scope) -> Option<SymbolId> {
-        let mut current_scope = self.get_parent_scope(scope);
-
-        while let Some(scope) = current_scope {
-            if self.scope_associated_symbol.contains_key(&scope) {
-                return self.scope_associated_symbol.get(&scope).cloned();
-            }
-
-            current_scope = self.get_parent_scope(&scope);
-        }
-
-        None
     }
 
     // Create a new scope.
