@@ -29,6 +29,7 @@ pub fn build_symbol_table(
         children: Vec::new(),
         location: node_to_range(&root),
         scope_type: ScopeType::Module,
+        fqn: None
     };
     visit_children(&root, &mut root_table, &defs_table, &imports_table);
 
@@ -146,13 +147,8 @@ fn visit_class_definition<'a>(
     // Parent bindings to propagate up
     let mut parent_bindings = Vec::new();
 
-    // Create symbol table for the class scope
-    let mut class_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Class);
-
-    let mut class_name = String::new();
     if let Some(name_node) = node.field("name") {
-        class_name = name_node.text().to_string();
+        let class_name = name_node.text().to_string();
         let name_range = node_to_range(&name_node);
         let definition_info = defs_table.get(&name_range);
         let definition_binding = Binding::new(
@@ -160,6 +156,10 @@ fn visit_class_definition<'a>(
             name_range,
             BindingType::Assignment,
         );
+
+        // Create symbol table for the class scope
+        let fqn = definition_info.and_then(|def_info| Some(def_info.fqn.clone()));
+        let mut class_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Class, fqn);
 
         // Bind the class name to the class definition
         let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
@@ -170,38 +170,38 @@ fn visit_class_definition<'a>(
         // Bind the receiver symbol ('self') to the class definition
         let key = SymbolChain::new(vec![Symbol::Receiver()]);
         class_symbol_table.add_binding(key, definition_binding.clone());
-    }
 
-    // Process the class scope
-    let child_bindings = visit_children(node, &mut class_symbol_table, defs_table, imports_table);
+        // Process the class scope
+        let child_bindings = visit_children(node, &mut class_symbol_table, defs_table, imports_table);
 
-    // Add child bindings to class scope and parent scope
-    for (symbol_chain, binding) in child_bindings {
-        // Add 'self.{symbol_chain}' binding to the class symbol table
-        let self_symbol_chain = SymbolChain::new(
-            vec![Symbol::Receiver(), Symbol::Connector(Connector::Attribute)]
+        // Add child bindings to class scope and parent scope
+        for (symbol_chain, binding) in child_bindings {
+            // Add 'self.{symbol_chain}' binding to the class symbol table
+            let self_symbol_chain = SymbolChain::new(
+                vec![Symbol::Receiver(), Symbol::Connector(Connector::Attribute)]
+                    .into_iter()
+                    .chain(symbol_chain.symbols.clone())
+                    .collect::<Vec<_>>(),
+            );
+            class_symbol_table.add_binding(self_symbol_chain, binding.clone());
+
+            // Add '{ClassName}.{method_name}' binding to the parent symbol table
+            let class_symbol_chain = SymbolChain::new(
+                vec![
+                    Symbol::Identifier(Identifier::unresolved(class_name.clone())),
+                    Symbol::Connector(Connector::Attribute),
+                ]
                 .into_iter()
-                .chain(symbol_chain.symbols.clone())
+                .chain(symbol_chain.symbols)
                 .collect::<Vec<_>>(),
-        );
-        class_symbol_table.add_binding(self_symbol_chain, binding.clone());
+            );
+            symbol_table.add_binding(class_symbol_chain.clone(), binding.clone());
+            parent_bindings.push((class_symbol_chain.clone(), binding.clone())); // We want to propagate these up the tree
+        }
 
-        // Add '{ClassName}.{method_name}' binding to the parent symbol table
-        let class_symbol_chain = SymbolChain::new(
-            vec![
-                Symbol::Identifier(Identifier::unresolved(class_name.clone())),
-                Symbol::Connector(Connector::Attribute),
-            ]
-            .into_iter()
-            .chain(symbol_chain.symbols)
-            .collect::<Vec<_>>(),
-        );
-        symbol_table.add_binding(class_symbol_chain.clone(), binding.clone());
-        parent_bindings.push((class_symbol_chain.clone(), binding.clone())); // We want to propagate these up the tree
+        // Add the processed child table to the parent's children
+        symbol_table.add_child(class_symbol_table);
     }
-
-    // Add the processed child table to the parent's children
-    symbol_table.add_child(class_symbol_table);
 
     parent_bindings
 }
@@ -221,10 +221,6 @@ fn visit_function_definition<'a>(
     // Bindings to be made in the parent scope
     let mut parent_bindings = Vec::new();
 
-    // Create symbol table for the function scope
-    let mut function_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Function);
-
     if let Some(name_node) = node.field("name") {
         let name = name_node.text().to_string();
         let name_range = node_to_range(&name_node);
@@ -235,6 +231,10 @@ fn visit_function_definition<'a>(
             BindingType::Assignment,
         );
 
+        // Create symbol table for the function scope
+        let fqn = definition_info.and_then(|def_info| Some(def_info.fqn.clone()));
+        let mut function_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Function, fqn);
+
         // Add function definition binding to the symbol table
         let symbol_chain = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
             name.clone(),
@@ -243,29 +243,29 @@ fn visit_function_definition<'a>(
             symbol_table.add_binding(symbol_chain.clone(), definition_binding.clone());
         }
         parent_bindings.push((symbol_chain.clone(), definition_binding.clone()));
+
+        // Process the function parameters
+        visit_parameters(node, &mut function_symbol_table);
+
+        // Default values are technically declared outside the scope of the function body, so
+        // we run the parameters through the normal processor to deal with them
+        if let Some(parameters_node) = node.field("parameters") {
+            visit_node(&parameters_node, symbol_table, defs_table, imports_table);
+        }
+
+        // Process the function body
+        if let Some(body_node) = node.field("body") {
+            visit_children(
+                &body_node,
+                &mut function_symbol_table,
+                defs_table,
+                imports_table,
+            );
+        }
+
+        // Add the processed child table to the parent's children
+        symbol_table.add_child(function_symbol_table);
     }
-
-    // Process the function parameters
-    visit_parameters(node, &mut function_symbol_table);
-
-    // Default values are technically declared outside the scope of the function body, so
-    // we run the parameters through the normal processor to deal with them
-    if let Some(parameters_node) = node.field("parameters") {
-        visit_node(&parameters_node, symbol_table, defs_table, imports_table);
-    }
-
-    // Process the function body
-    if let Some(body_node) = node.field("body") {
-        visit_children(
-            &body_node,
-            &mut function_symbol_table,
-            defs_table,
-            imports_table,
-        );
-    }
-
-    // Add the processed child table to the parent's children
-    symbol_table.add_child(function_symbol_table);
 
     parent_bindings
 }
@@ -283,7 +283,7 @@ fn visit_lambda_definition<'a>(
 
     // Create symbol table for the lambda scope
     let mut lambda_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Lambda);
+        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Lambda, None);
 
     // Process the lambda parameters
     visit_parameters(node, &mut lambda_symbol_table);
@@ -402,7 +402,7 @@ fn visit_comprehension<'a>(
     let parent_bindings = Vec::new();
 
     let mut comprehension_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Comprehension);
+        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Comprehension, None);
 
     for for_in_clause in node.children().filter(|n| n.kind() == "for_in_clause") {
         // We process these the same way we process for loops, and with the same limitations (see
@@ -486,7 +486,7 @@ fn visit_if_statement<'a>(
 
     if let Some(block) = node.field("consequence") {
         let mut if_symbol_table =
-            SymbolTable::from_parent(symbol_table, node_to_range(&block), ScopeType::If);
+            SymbolTable::from_parent(symbol_table, node_to_range(&block), ScopeType::If, None);
         visit_node(&block, &mut if_symbol_table, defs_table, imports_table);
         symbol_table.add_child(if_symbol_table);
     }
@@ -510,7 +510,7 @@ fn visit_elif_clause<'a>(
     let parent_bindings = Vec::new();
 
     let mut elif_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Elif);
+        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Elif, None);
 
     // Process the condition inside the scope of the elif block
     if let Some(condition) = node.field("condition") {
@@ -542,7 +542,7 @@ fn visit_else_clause<'a>(
 
     if let Some(block) = node.field("body") {
         let mut else_symbol_table =
-            SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Else);
+            SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Else, None);
         visit_node(&block, &mut else_symbol_table, defs_table, imports_table);
         symbol_table.add_child(else_symbol_table);
     }
@@ -564,7 +564,7 @@ fn visit_for_loop<'a>(
     let mut parent_bindings = Vec::new();
 
     let mut loop_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For);
+        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For, None);
 
     if let Some(left_node) = node.field("left") {
         // `x` in `for x in stuff`
@@ -643,7 +643,7 @@ fn visit_while_loop<'a>(
 
     if let Some(block) = node.field("body") {
         let mut while_symbol_table =
-            SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::While);
+            SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::While, None);
         visit_node(&block, &mut while_symbol_table, defs_table, imports_table);
         symbol_table.add_child(while_symbol_table);
     }
@@ -680,7 +680,7 @@ fn visit_try_statement<'a>(
     // Handle try and else blocks
     if let Some(body) = node.field("body") {
         let mut try_symbol_table =
-            SymbolTable::from_parent(symbol_table, node_to_range(&body), ScopeType::Try);
+            SymbolTable::from_parent(symbol_table, node_to_range(&body), ScopeType::Try, None);
         visit_node(&body, &mut try_symbol_table, defs_table, imports_table);
 
         // else block executes if the try block does not raise an exception, so we include it in the try
@@ -717,7 +717,7 @@ fn visit_except_clause<'a>(
     let parent_bindings = Vec::new();
 
     let mut except_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Except);
+        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Except, None);
 
     // Handle as-pattern aliasing
     for as_pattern in node.children().filter(|n| n.kind() == "as_pattern") {
@@ -784,7 +784,7 @@ fn visit_case_clause<'a>(
     };
 
     let mut case_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), scope_type);
+        SymbolTable::from_parent(symbol_table, node_to_range(node), scope_type, None);
     for child in node.children() {
         match child.kind() {
             Borrowed("block") => {
@@ -826,7 +826,7 @@ fn visit_conditional_expression<'a>(
         // Process left branch with its own scope
         if let Some(left) = left_branch {
             let mut if_scope =
-                SymbolTable::from_parent(symbol_table, node_to_range(&left), ScopeType::If);
+                SymbolTable::from_parent(symbol_table, node_to_range(&left), ScopeType::If, None);
             visit_node(&left, &mut if_scope, defs_table, imports_table);
             symbol_table.add_child(if_scope);
         }
@@ -834,7 +834,7 @@ fn visit_conditional_expression<'a>(
         // Process right branch with its own scope
         if let Some(right) = right_branch {
             let mut else_scope =
-                SymbolTable::from_parent(symbol_table, node_to_range(&right), ScopeType::Else);
+                SymbolTable::from_parent(symbol_table, node_to_range(&right), ScopeType::Else, None);
             visit_node(&right, &mut else_scope, defs_table, imports_table);
             symbol_table.add_child(else_scope);
         }

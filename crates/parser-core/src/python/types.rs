@@ -231,6 +231,7 @@ pub struct SymbolTable {
     pub children: Vec<Box<SymbolTable>>,
     pub location: Range,
     pub scope_type: ScopeType,
+    pub fqn: Option<PythonFqn>,
 }
 
 impl SymbolTable {
@@ -240,6 +241,7 @@ impl SymbolTable {
         children: Vec<Box<SymbolTable>>,
         location: Range,
         scope_type: ScopeType,
+        fqn: Option<PythonFqn>
     ) -> Self {
         Self {
             symbols,
@@ -247,16 +249,18 @@ impl SymbolTable {
             children,
             location,
             scope_type,
+            fqn
         }
     }
 
-    pub fn from_parent(parent: &SymbolTable, location: Range, scope_type: ScopeType) -> Self {
+    pub fn from_parent(parent: &SymbolTable, location: Range, scope_type: ScopeType, fqn: Option<PythonFqn>) -> Self {
         Self {
             symbols: HashMap::new(),
             parent: Some(Box::new(parent.clone())),
             children: Vec::new(),
             location,
             scope_type,
+            fqn
         }
     }
 
