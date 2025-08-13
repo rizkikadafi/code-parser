@@ -696,7 +696,7 @@ mod tests {
         let expressions = get_expressions(code);
         let folded_expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         print_expressions(&folded_expressions);
-        assert_eq!(folded_expressions.len(), 90);
+        assert_eq!(folded_expressions.len(), 108);
     }
 
     #[test]

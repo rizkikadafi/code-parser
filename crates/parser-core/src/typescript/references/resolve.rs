@@ -195,6 +195,10 @@ mod tests {
     use crate::references::ReferenceTarget;
     use crate::typescript::ast::parse_ast;
     use crate::typescript::definitions::find_definitions;
+    use crate::typescript::references::lookup::ByteRangeSpatialIndex;
+    use crate::typescript::references::utils::{
+        crawl_scope_enhanced, expression_index, find_shared_scope_expressions, fold_expressions,
+    };
 
     fn print_references(references: &Vec<TypeScriptReferenceInfo>) {
         let mut unresolved_refs = vec![];
