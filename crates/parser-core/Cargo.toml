@@ -1,6 +1,6 @@
 [package]
 name = "parser-core"
-version = "0.10.0"
+version = "0.13.0"
 edition = "2024"
 
 [lib]
@@ -19,6 +19,8 @@ thiserror = { workspace = true }
 paste = { workspace = true }
 rustc-hash = { workspace = true }
 smallvec = { workspace = true }
+rust-lapper = { workspace = true }
+mimalloc = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }

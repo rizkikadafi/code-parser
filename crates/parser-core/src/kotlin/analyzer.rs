@@ -22,7 +22,7 @@ impl KotlinAnalyzer {
 
         resolve_references(&references, &mut symbol_table);
 
-        Ok(KotlinAnalyzerResult::new(definitions, imports))
+        Ok(KotlinAnalyzerResult::new(definitions, imports, vec![]))
     }
 }
 
@@ -33,11 +33,9 @@ impl KotlinAnalyzerResult {
 }
 
 // FIXME: Figure out and fix the reference causing infinite recursion.
-#[cfg(test)]
 mod tests {
     use crate::{
-        DefinitionLookup, LanguageParser, SupportedLanguage, imports::ImportLookup,
-        parser::GenericParser,
+        DefinitionLookup, imports::ImportLookup,
     };
 
     use super::*;

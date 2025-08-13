@@ -6,6 +6,7 @@
 
 use crate::definitions::DefinitionInfo;
 use crate::imports::ImportedSymbolInfo;
+use crate::references::ReferenceInfo;
 
 /// Generic analyzer for extracting definitions from source code
 ///
@@ -19,11 +20,18 @@ pub struct Analyzer<FqnType, DefinitionType = (), ImportType = ()> {
 ///
 /// Contains all definitions found during analysis with methods for filtering
 /// and accessing the results.
-pub struct AnalysisResult<FqnType, DefinitionType = (), ImportType = ()> {
+pub struct AnalysisResult<
+    FqnType,
+    DefinitionType = (),
+    ImportType = (),
+    ReferenceType = ReferenceInfo<FqnType, DefinitionType, ImportType>,
+> {
     /// All definitions found in the code
     pub definitions: Vec<DefinitionInfo<DefinitionType, FqnType>>,
     /// All imported symbols found in the code
     pub imports: Vec<ImportedSymbolInfo<ImportType, FqnType>>,
+    /// All references found in the code
+    pub references: Vec<ReferenceType>,
 }
 
 impl<FqnType, DefinitionType, ImportType> Analyzer<DefinitionType, FqnType, ImportType> {
@@ -43,7 +51,8 @@ impl<FqnType, DefinitionType, ImportType> Default
     }
 }
 
-impl<FqnType, DefinitionType, ImportType> AnalysisResult<FqnType, DefinitionType, ImportType>
+impl<FqnType, DefinitionType, ImportType, ReferenceType>
+    AnalysisResult<FqnType, DefinitionType, ImportType, ReferenceType>
 where
     DefinitionType: Clone + PartialEq + Eq + std::hash::Hash,
     ImportType: Clone + PartialEq + Eq + std::hash::Hash,
@@ -52,10 +61,12 @@ where
     pub fn new(
         definitions: Vec<DefinitionInfo<DefinitionType, FqnType>>,
         imports: Vec<ImportedSymbolInfo<ImportType, FqnType>>,
+        references: Vec<ReferenceType>,
     ) -> Self {
         Self {
             definitions,
             imports,
+            references,
         }
     }
 

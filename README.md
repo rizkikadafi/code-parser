@@ -67,6 +67,32 @@ NA
 
 > See `/examples` for Node, Go and WASM usage samples.
 
+### Local Benchmarking and Profiling
+
+**One line command**
+```sh
+cargo run --release --package cli -- analyze --directory ../gdk/gitlab --threads 16
+```
+Please note that the `threads` parameter is optional, and it will default to the number of cpus that your machine has if you don't include it.
+
+**Per-language benching**
+```sh
+cargo run --release --package cli -- analyze --directory ../gdk/gitlab --languages "javascript,typescript" --threads 16
+```
+
+**Local profiling for macOS**
+
+```sh
+cargo build --release --package cli
+samply record  --rate 9999 target/release/cli analyze --directory ../gdk/gitlab
+```
+
+**Local benchmarking**
+```sh
+hyperfine --warmup 3 --runs 10 'cargo run --release --package cli -- analyze --directory ../gdk/gitlab'
+```
+
+
 ## Roadmap
 
 Follow progress in the 👉 [One Parser epic](https://gitlab.com/groups/gitlab-org/-/epics/17516).

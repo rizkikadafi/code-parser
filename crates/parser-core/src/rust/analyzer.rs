@@ -24,7 +24,7 @@ impl RustAnalyzer {
 
         // Imports are now discovered during FQN traversal, no need for rule-based extraction
 
-        Ok(RustAnalysisResult::new(definitions, imports))
+        Ok(RustAnalysisResult::new(definitions, imports, vec![]))
     }
 }
 

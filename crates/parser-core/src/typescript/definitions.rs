@@ -205,7 +205,7 @@ mod definition_tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (typescript_node_fqn_map, _) = parse_ast(&parse_result.ast);
+        let (typescript_node_fqn_map, _, _) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&typescript_node_fqn_map);
 
         println!("Found {} definitions:", definitions.len());

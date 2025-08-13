@@ -36,6 +36,7 @@ pub(in crate::kotlin) fn resolve_references(
                 _ => KotlinReferenceType::PropertyReference,
             },
             target: target.unwrap(),
+            scope: None,
             metadata: None,
         });
     }
@@ -316,30 +317,31 @@ impl<'a> Resolver<'a> {
                     SymbolData::Function { extension_of, .. }
                     | SymbolData::Property { extension_of, .. } => {
                         if let Some(extension_of) = extension_of
-                            && let SymbolType::Symbol(extension_of_symbol_id) = extension_of {
-                                let is_imported = self
-                                    .symbol_table
-                                    .get_symbol(extension_of_symbol_id)
-                                    .map(|s| s.is_imported())
-                                    .unwrap_or(false);
+                            && let SymbolType::Symbol(extension_of_symbol_id) = extension_of
+                        {
+                            let is_imported = self
+                                .symbol_table
+                                .get_symbol(extension_of_symbol_id)
+                                .map(|s| s.is_imported())
+                                .unwrap_or(false);
 
-                                if is_imported {
-                                    // Imported extension type as a candidate
-                                    found_symbols.push(extension_of_symbol_id);
-                                } else if let Some(ext_scope) = self
-                                    .symbol_table
-                                    .get_associated_scope_of_symbol(extension_of_symbol_id)
-                                {
-                                    let ext_found = self.resolve_unqualified(&ext_scope, name);
-                                    for fs in ext_found {
-                                        found_symbols.push(fs);
-                                        // Prefer local over imported
-                                        // Clear previously queued imported types
-                                        // (Behavior preserved by reusing the same vector semantics)
-                                        break;
-                                    }
+                            if is_imported {
+                                // Imported extension type as a candidate
+                                found_symbols.push(extension_of_symbol_id);
+                            } else if let Some(ext_scope) = self
+                                .symbol_table
+                                .get_associated_scope_of_symbol(extension_of_symbol_id)
+                            {
+                                let ext_found = self.resolve_unqualified(&ext_scope, name);
+                                for fs in ext_found {
+                                    found_symbols.push(fs);
+                                    // Prefer local over imported
+                                    // Clear previously queued imported types
+                                    // (Behavior preserved by reusing the same vector semantics)
+                                    break;
                                 }
                             }
+                        }
                     }
                     SymbolData::Class { super_types, .. } => {
                         let mut imported_super_types: Vec<SymbolId> =

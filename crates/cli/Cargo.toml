@@ -1,0 +1,17 @@
+[package]
+name = "cli"
+version = "0.13.0"
+edition = "2024"
+
+[dependencies]
+parser-core = { path = "../parser-core" }
+anyhow = { workspace = true }
+clap = { workspace = true }
+ignore = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+num_cpus = { workspace = true }
+ast-grep-core = { workspace = true }
+ast-grep-config = { workspace = true }
+ast-grep-language = { workspace = true }
+mimalloc = { workspace = true }
