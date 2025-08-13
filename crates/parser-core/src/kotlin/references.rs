@@ -54,6 +54,10 @@ struct Resolver<'a> {
     symbol_type_cache: FxHashMap<SymbolId, Option<SymbolId>>,
     // (symbol, as_receiver) -> target
     target_resolution_cache: FxHashMap<(SymbolId, bool), Option<KotlinTargetResolution>>,
+    // Recursion guard to prevent infinite loops during name resolution
+    resolution_stack: Vec<(Scope, String)>,
+    // Recursion guard to prevent infinite loops during symbol resolution
+    symbol_resolution_stack: Vec<SymbolId>,
 }
 
 impl<'a> Resolver<'a> {
@@ -63,6 +67,8 @@ impl<'a> Resolver<'a> {
             name_lookup_cache: FxHashMap::default(),
             symbol_type_cache: FxHashMap::default(),
             target_resolution_cache: FxHashMap::default(),
+            resolution_stack: Vec::new(),
+            symbol_resolution_stack: Vec::new(),
         }
     }
 
@@ -147,8 +153,30 @@ impl<'a> Resolver<'a> {
         };
 
         let mut found = Vec::new();
-        for receiver_symbol in receiver_symbols {
-            found.extend(self.resolve_unqualified_from_symbol(&receiver_symbol, member_name));
+        for receiver_symbol_id in receiver_symbols {
+            let receiver_symbol_data = self
+                .symbol_table
+                .get_symbol(receiver_symbol_id)
+                .unwrap()
+                .data
+                .clone();
+
+            // We can only resolve the member lookup if the receiver is a known type
+            let resolved_type =
+                match &receiver_symbol_data {
+                    SymbolData::Parameter { .. } => self
+                        .resolve_parameter_type_symbol(&receiver_symbol_id, &receiver_symbol_data),
+                    SymbolData::Function { .. } => self
+                        .resolve_function_type_symbol(&receiver_symbol_id, &receiver_symbol_data),
+                    SymbolData::Property { .. } => self
+                        .resolve_property_type_symbol(&receiver_symbol_id, &receiver_symbol_data),
+                    SymbolData::Class { .. } => Some(receiver_symbol_id),
+                    _ => None,
+                };
+
+            if let Some(resolved_type) = resolved_type {
+                found.extend(self.resolve_unqualified_from_symbol(&resolved_type, member_name));
+            }
         }
         found
     }
@@ -161,6 +189,11 @@ impl<'a> Resolver<'a> {
         unresolved_symbols: &mut Vec<KotlinExpressionPart>,
         as_receiver: bool,
     ) -> Vec<SymbolId> {
+        // Check if we're already resolving this symbol to prevent infinite recursion
+        if self.symbol_resolution_stack.contains(symbol_id) {
+            return vec![];
+        }
+
         let symbol = self.symbol_table.get_symbol(*symbol_id);
         if symbol.is_none() {
             return vec![];
@@ -170,6 +203,9 @@ impl<'a> Resolver<'a> {
         if !symbol.is_expression() {
             return vec![*symbol_id];
         }
+
+        // Add to symbol resolution stack to track current resolution
+        self.symbol_resolution_stack.push(*symbol_id);
 
         let symbol_data = symbol.data.clone();
         let resolved_symbol_ids = match symbol_data {
@@ -239,7 +275,7 @@ impl<'a> Resolver<'a> {
                     target: None,
                 };
                 unresolved_symbols.push(expression_part);
-                return vec![];
+                Vec::new()
             }
         };
 
@@ -283,6 +319,8 @@ impl<'a> Resolver<'a> {
             });
         }
 
+        // Remove from symbol resolution stack before returning
+        self.symbol_resolution_stack.pop();
         resolved_symbol_ids
     }
 
@@ -312,7 +350,7 @@ impl<'a> Resolver<'a> {
         vec![]
     }
 
-    // New name for clarity: resolve unqualified name starting from a symbol's lookup scope.
+    // Resolve unqualified name starting from a symbol's lookup scope.
     fn resolve_unqualified_from_symbol(
         &mut self,
         symbol_id: &SymbolId,
@@ -325,10 +363,20 @@ impl<'a> Resolver<'a> {
     // Unqualified name lookup with supertype/extension consideration and parent scope walk.
     // Mirrors previous behavior and preserves ordering semantics used by tests.
     fn resolve_unqualified(&mut self, scope: &Scope, name: &str) -> Vec<SymbolId> {
+        println!("Resolving unqualified name: {} in scope: {:?}", name, scope);
         let cache_key = (scope.clone(), name.to_string());
         if let Some(cached) = self.name_lookup_cache.get(&cache_key) {
             return cached.clone();
         }
+
+        // Check if we're already resolving this (scope, name) combination to prevent infinite recursion
+        if self.resolution_stack.contains(&cache_key) {
+            // We're in a recursive loop, return empty result and let resolution continue through other paths
+            return Vec::new();
+        }
+
+        // Add to resolution stack to track current resolution
+        self.resolution_stack.push(cache_key.clone());
 
         // Insert an in-progress empty result to prevent infinite recursion
         self.name_lookup_cache.insert(cache_key.clone(), Vec::new());
@@ -341,6 +389,8 @@ impl<'a> Resolver<'a> {
                 found_symbols.push(symbol.id);
                 self.name_lookup_cache
                     .insert(cache_key.clone(), found_symbols.clone());
+                // Remove from resolution stack before returning
+                self.resolution_stack.pop();
                 return found_symbols;
             }
 
@@ -402,14 +452,19 @@ impl<'a> Resolver<'a> {
 
             if let Some(result) = self.return_if_resolved_to_definition(&cache_key, &found_symbols)
             {
+                // Remove from resolution stack before returning
+                self.resolution_stack.pop();
                 return result;
             }
 
-            current_scope = self.symbol_table.get_parent_scope(s);
+            let parent_scope = self.symbol_table.get_parent_scope(s);
+            current_scope = parent_scope;
         }
 
         self.name_lookup_cache
             .insert(cache_key.clone(), found_symbols.clone());
+        // Remove from resolution stack before returning
+        self.resolution_stack.pop();
         found_symbols
     }
 
@@ -2260,6 +2315,157 @@ mod tests {
         );
         assert_eq!(street_resolution.parts[2].name, "street");
         assert!(street_resolution.parts[2].target.is_none());
+    }
+
+    #[test]
+    fn test_nested_when_statements_are_resolved() {
+        let references = parse_kotlin_references(
+            r#"
+            import kotlin.data.ApolloNetworkException
+            import kotlin.data.EOFException
+            import kotlin.log.logger
+
+            import kotlin.error.serverEndedConnectionNotification
+            import kotlin.error.apolloNetworkExceptionNotification
+
+            fun handleException(exception: Throwable) = when (exception) {
+                is ApolloNetworkException -> when {
+                    exception.cause is EOFException -> serverEndedConnectionNotification.show(exception)
+                    else -> apolloNetworkExceptionNotification.show(exception)
+                }
+                else -> logger.error("Received unhandled exception.", exception)
+            }
+        "#,
+        );
+
+        assert!(!references.is_empty());
+
+        let server_ended_connection_notification =
+            find_single_reference_by_name(&references, "serverEndedConnectionNotification");
+        assert_eq!(
+            server_ended_connection_notification.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+
+        let apollo_network_exception_notification =
+            find_single_reference_by_name(&references, "apolloNetworkExceptionNotification");
+        assert_eq!(
+            apollo_network_exception_notification.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+
+        let logger = find_single_reference_by_name(&references, "logger");
+        assert_eq!(
+            logger.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+
+        let error = find_single_reference_by_name(&references, "error");
+        assert_eq!(error.reference_type, KotlinReferenceType::MethodCall);
+
+        let show = find_single_reference_by_name(&references, "show");
+        assert_eq!(show.reference_type, KotlinReferenceType::MethodCall);
+    }
+
+    #[test]
+    fn test_references_to_unresolved_identifier_dont_cause_stack_overflow() {
+        let references = parse_kotlin_references(
+            r#"
+            package com.gitlab.plugin.onboarding
+
+            import com.intellij.openapi.components.service
+
+            fun printTimeFirstLaunched(): Date {
+                val onboardingPersistentStateComponent = service<OnboardingPersistentStateComponent>().state
+                val timeFirstLaunched = onboardingPersistentStateComponent.timeFirstLaunched
+
+                return timeFirstLaunched
+            }
+        "#,
+        );
+
+        assert!(!references.is_empty());
+
+        let service = find_single_reference_by_name(&references, "service");
+        assert_eq!(service.reference_type, KotlinReferenceType::MethodCall);
+
+        let state = find_single_reference_by_name(&references, "state");
+        assert_eq!(state.reference_type, KotlinReferenceType::PropertyReference);
+
+        let time_first_launched = find_single_reference_by_name(&references, "timeFirstLaunched");
+        assert_eq!(
+            time_first_launched.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+    }
+
+    #[test]
+    fn test_variable_assignment_to_function_with_same_name_dont_cause_stack_overflow() {
+        let references = parse_kotlin_references(
+            r#"
+            package com.gitlab.plugin.api.graphql.apollo.actioncable
+
+            import com.gitlab.plugin.api.graphql.actioncable.ActionCableSubscription
+            import java.util.Map
+
+            val actionCableSubscriptions: MutableList<ActionCableSubscription> = mutableListOf()
+
+            fun getActionCableSubscription(messageMap: Map<String, Any?>) {
+                val actionCableSubscription = actionCableSubscription(messageMap)
+
+                return actionCableSubscription
+            }
+
+            fun actionCableSubscription(actionCableMessage: Map<String, Any?>?) =
+                actionCableMessage?.get("identifier")
+                    ?.let { it as? String }
+                    ?.let { id -> actionCableSubscriptions.find { sub -> id == sub.identifier } }
+        "#,
+        );
+
+        assert!(!references.is_empty());
+    }
+
+    #[test]
+    fn test_it_counts_named_parameters_expressions_as_references() {
+        let references = parse_kotlin_references(
+            r#"
+            import kotlin.data.User
+
+            data class UserBuilder(val user: User = User("John"))
+
+            fun main(user: User = User("John")) {
+                println(user.name)
+            }
+        "#,
+        );
+
+        assert!(!references.is_empty());
+
+        let name = find_single_reference_by_name(&references, "name");
+        assert_eq!(name.reference_type, KotlinReferenceType::PropertyReference);
+        assert_eq!(
+            name.target.get_partial_resolution().unwrap().parts[0].name,
+            "user"
+        );
+        assert_eq!(
+            name.target.get_partial_resolution().unwrap().parts[0]
+                .target
+                .clone()
+                .unwrap()
+                .get_resolved_import()
+                .identifier
+                .unwrap()
+                .name,
+            "User"
+        );
+
+        let user = find_single_reference_by_name(&references, "User");
+        assert_eq!(user.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(
+            user.target.get_resolved_import().identifier.unwrap().name,
+            "User"
+        );
     }
 
     fn find_single_reference_by_name<'a>(

@@ -1161,6 +1161,7 @@ fn parse_scope_creation_node<'a>(
     parse_result: &mut AstParseResult,
 ) {
     let node_range = node_to_range(node);
+
     let parent_scope = parse_result
         .symbol_table
         .get_scope(node_range.byte_offset.0);

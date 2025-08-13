@@ -123,9 +123,13 @@ impl KotlinSymbolTable {
         parent_scope: Option<Scope>,
     ) -> Scope {
         let scope = Scope::Block((start_byte, end_byte));
+
+        if self.scopes.contains_key(&scope) {
+            return scope;
+        }
+
         self.scopes
             .insert(scope.clone(), SymbolScope::new(parent_scope));
-
         scope
     }
 
