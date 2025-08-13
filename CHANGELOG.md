@@ -1,3 +1,9 @@
+## [0.13.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.12.0...v0.13.0) (2025-08-12)
+
+### :sparkles: Features
+
+* **bindings/go:** add download command ([554940a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/554940a7a58409dc97443ad5f9a6470110f9352f)) by James Fargher
+
 ## [0.12.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.11.0...v0.12.0) (2025-08-12)
 
 ### :sparkles: Features
