@@ -862,7 +862,7 @@ mod tests {
                 .iter()
                 .map(|s| s.name.clone())
                 .collect::<Vec<_>>();
-            println!("Expression assigned_to: [{:?}]", assignment_target_names);
+            println!("Expression assigned_to: [{assignment_target_names:?}]");
             println!(
                 "Expression range: [sl={}, sc={}, el={}, ec={}]",
                 expression.range.start.line,

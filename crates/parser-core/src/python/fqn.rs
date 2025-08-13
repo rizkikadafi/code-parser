@@ -188,7 +188,7 @@ fn is_lambda_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
         true
     } else if node_kind == "parenthesized_expression" {
         // Handles cases like my_fn = (lambda x: x)
-        if let Some(inner) = node.child(1) {
+        if let Some(inner) = node.child(0) {
             is_lambda_assignment(&inner)
         } else {
             false
