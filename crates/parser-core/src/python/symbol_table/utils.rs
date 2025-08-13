@@ -2,7 +2,7 @@ use std::borrow::Cow::Borrowed;
 use std::collections::HashMap;
 
 use crate::python::types::{
-    Binding, Connector, Identifier, MethodType, PythonDefinitionInfo, PythonImportedSymbolInfo,
+    Binding, Connector, MethodType, PythonDefinitionInfo, PythonImportedSymbolInfo,
     Symbol, SymbolChain, SymbolTable,
 };
 use crate::utils::{Range, node_to_range};
@@ -140,9 +140,7 @@ pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symb
         match node.kind() {
             Borrowed("identifier") => {
                 // x
-                symbol_chain.push(Symbol::Identifier(Identifier::unresolved(
-                    node.text().to_string(),
-                )));
+                symbol_chain.push(Symbol::Identifier(node.text().to_string()));
                 Ok(())
             }
             Borrowed("attribute") => {

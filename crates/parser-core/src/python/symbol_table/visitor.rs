@@ -3,9 +3,7 @@ use std::collections::HashMap;
 
 use crate::python::symbol_table::utils::*;
 use crate::python::types::{
-    Binding, BindingType, Connector, Identifier, MethodType, ParsedExpression,
-    PythonDefinitionInfo, PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, Symbol,
-    SymbolChain, SymbolTable,
+    Binding, BindingType, BindingValue, Connector, MethodType, ParsedExpression, PartialResolution, PythonDefinitionInfo, PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, Symbol, SymbolChain, SymbolTable
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
@@ -156,7 +154,7 @@ fn visit_class_definition<'a>(
         let name_range = node_to_range(&name_node);
         let definition_info = defs_table.get(&name_range);
         let definition_binding = Binding::new(
-            definition_info.map(|def_info| PythonTargetResolution::Definition(def_info.clone())),
+            definition_info.map(|def_info| BindingValue::Definition(def_info.clone())).unwrap_or(BindingValue::DeadEnd()),
             name_range,
             BindingType::Assignment,
         );
@@ -166,9 +164,7 @@ fn visit_class_definition<'a>(
         let mut class_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Class, fqn);
 
         // Bind the class name to the class definition
-        let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
-            class_name.clone(),
-        ))]);
+        let key = SymbolChain::new(vec![Symbol::Identifier(class_name.clone())]);
         symbol_table.add_binding(key, definition_binding.clone());
 
         // Bind the receiver symbol ('self') to the class definition
@@ -192,7 +188,7 @@ fn visit_class_definition<'a>(
             // Add '{ClassName}.{method_name}' binding to the parent symbol table
             let class_symbol_chain = SymbolChain::new(
                 vec![
-                    Symbol::Identifier(Identifier::unresolved(class_name.clone())),
+                    Symbol::Identifier(class_name.clone()),
                     Symbol::Connector(Connector::Attribute),
                 ]
                 .into_iter()
@@ -230,7 +226,7 @@ fn visit_function_definition<'a>(
         let name_range = node_to_range(&name_node);
         let definition_info = defs_table.get(&name_range);
         let definition_binding = Binding::new(
-            definition_info.map(|def_info| PythonTargetResolution::Definition(def_info.clone())),
+            definition_info.map(|def_info| BindingValue::Definition(def_info.clone())).unwrap_or(BindingValue::DeadEnd()),
             name_range,
             BindingType::Assignment,
         );
@@ -240,9 +236,7 @@ fn visit_function_definition<'a>(
         let mut function_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Function, fqn);
 
         // Add function definition binding to the symbol table
-        let symbol_chain = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
-            name.clone(),
-        ))]);
+        let symbol_chain = SymbolChain::new(vec![Symbol::Identifier(name.clone())]);
         if symbol_table.scope_type != ScopeType::Class {
             symbol_table.add_binding(symbol_chain.clone(), definition_binding.clone());
         }
@@ -345,12 +339,10 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, symbol_table: &mut
                         Some(MethodType::Instance) | Some(MethodType::Property) => {
                             // Add 'self' binding to the function symbol table
                             let key = SymbolChain::new(vec![Symbol::Identifier(
-                                Identifier::unresolved(parameter_name.clone()),
+                                parameter_name.clone(),
                             )]);
                             let value = Binding::new(
-                                Some(PythonTargetResolution::PartialResolution(SymbolChain::new(
-                                    vec![Symbol::Receiver()],
-                                ))),
+                                BindingValue::SymbolChain(SymbolChain::new(vec![Symbol::Receiver()])),
                                 range,
                                 BindingType::Assignment,
                             );
@@ -359,17 +351,13 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, symbol_table: &mut
                         Some(MethodType::Class) => {
                             // Add 'cls' binding to the function symbol table
                             if let Some(class_name) = get_containing_class_name(node) {
-                                let key = SymbolChain::new(vec![Symbol::Identifier(
-                                    Identifier::unresolved(parameter_name.clone()),
-                                )]);
+                                let key = SymbolChain::new(vec![Symbol::Identifier(parameter_name.clone())]);
                                 let value = Binding::new(
-                                    Some(PythonTargetResolution::PartialResolution(
-                                        SymbolChain::new(vec![Symbol::Identifier(
-                                            Identifier::unresolved(class_name.clone()),
-                                        )]),
-                                    )),
-                                    range,
-                                    BindingType::Assignment,
+                                    BindingValue::SymbolChain(
+                                        SymbolChain::new(vec![Symbol::Identifier(class_name.clone())])
+                                    ),
+                                        range,
+                                        BindingType::Assignment
                                 );
                                 symbol_table.add_binding(key, value);
                             }
@@ -383,9 +371,9 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, symbol_table: &mut
                 // We bind all other parameters to "dead ends" because we cannot
                 // resolve them further without inspecting specific function calls
                 // and/or making assumptions about runtime behavior
-                let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
-                    parameter_name,
-                ))]);
+                let key = SymbolChain::new(vec![Symbol::Identifier(
+                    parameter_name
+                )]);
                 let value = Binding::dead_end(range);
                 symbol_table.add_binding(key, value);
             }
@@ -736,9 +724,9 @@ fn visit_except_clause<'a>(
                     {
                         let value = if let Some(mut value_chain) = parse_expression(&value_node) {
                             value_chain.symbols.push(Symbol::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
-                            Some(PythonTargetResolution::PartialResolution(value_chain))
+                            BindingValue::SymbolChain(value_chain)
                         } else {
-                            None
+                            BindingValue::DeadEnd()
                         };
 
                         let binding = Binding::new(
@@ -883,13 +871,9 @@ fn visit_import_statement<'a>(
                     && let Some(ref identifier) = imported_symbol_info.identifier
                 {
                     let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
-                    let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
-                        name.clone(),
-                    ))]);
+                    let key = SymbolChain::new(vec![Symbol::Identifier(name.clone())]);
                     let binding = Binding::new(
-                        Some(PythonTargetResolution::ImportedSymbol(
-                            imported_symbol_info.clone(),
-                        )),
+                        BindingValue::ImportedSymbol(imported_symbol_info.clone()),
                         range,
                         BindingType::Assignment,
                     );
@@ -992,7 +976,7 @@ fn visit_assignment<'a>(
                 if let Some(target) = target {
                     let binding = match value {
                         ParsedExpression::SymbolChain(symbol_chain) => Binding::new(
-                            Some(PythonTargetResolution::PartialResolution(symbol_chain)),
+                            BindingValue::SymbolChain(symbol_chain),
                             node_to_range(node),
                             BindingType::Assignment,
                         ),
@@ -1000,9 +984,9 @@ fn visit_assignment<'a>(
                             let name_range = node_to_range(&left_node);
                             if let Some(definition_info) = defs_table.get(&name_range) {
                                 Binding::new(
-                                    Some(PythonTargetResolution::Definition(
-                                        definition_info.clone(),
-                                    )),
+                                    BindingValue::Definition(
+                                        definition_info.clone()
+                                    ),
                                     node_to_range(node),
                                     BindingType::Assignment,
                                 )
@@ -1113,7 +1097,7 @@ fn visit_named_expression<'a>(
         let location = node_to_range(node);
         let binding = match node.field("value").and_then(|n| parse_expression(&n)) {
             Some(value) => Binding::new(
-                Some(PythonTargetResolution::PartialResolution(value)),
+                BindingValue::SymbolChain(value),
                 location,
                 BindingType::Assignment,
             ),
@@ -1163,7 +1147,7 @@ fn visit_with_item<'a>(
                 let binding = if let Some(value) = parse_expression(&value_node) {
                     // Bind target to value
                     Binding::new(
-                        Some(PythonTargetResolution::PartialResolution(value)),
+                        BindingValue::SymbolChain(value),
                         node_to_range(&as_pattern),
                         BindingType::Assignment,
                     )
@@ -1306,12 +1290,12 @@ mod tests {
         assert_eq!(table.children.len(), 0);
 
         // Check that both x and y are in the symbol table
-        let x_key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
+        let x_key = SymbolChain::new(vec![Symbol::Identifier(
             "x".to_string(),
-        ))]);
-        let y_key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
+        )]);
+        let y_key = SymbolChain::new(vec![Symbol::Identifier(
             "y".to_string(),
-        ))]);
+        )]);
 
         println!(
             "Checking for 'x' in symbols: {}",

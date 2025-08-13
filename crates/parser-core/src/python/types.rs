@@ -107,9 +107,9 @@ pub enum PythonReferenceType {
 /// Symbol used in an expression
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Symbol {
-    Identifier(Identifier), // x
-    Connector(Connector),   // x.y, x[], x()
-    Receiver(),             // 'self'
+    Identifier(String),   // x
+    Connector(Connector), // x.y, x[], x()
+    Receiver(),           // 'self'
 }
 
 /// How a symbol is connected to the next in an expression
@@ -120,44 +120,7 @@ pub enum Connector {
     Index,     // x[0]
 }
 
-/// Symbol used in an expression
-#[derive(Debug, Clone)]
-pub struct Identifier {
-    pub identifier: String,
-    /// Target resolution of the symbol (None if we don't care about resolving it)
-    pub target: Option<ReferenceTarget<PythonTargetResolution>>,
-}
-
-impl Identifier {
-    pub fn new(
-        identifier: String,
-        target: Option<ReferenceTarget<PythonTargetResolution>>,
-    ) -> Self {
-        Self { identifier, target }
-    }
-
-    pub fn unresolved(identifier: String) -> Self {
-        Self {
-            identifier,
-            target: None,
-        }
-    }
-}
-
-/// Excluding `target` from hashing since we only care about the symbol and symbol type during lookup
-impl PartialEq for Identifier {
-    fn eq(&self, other: &Self) -> bool {
-        self.identifier == other.identifier
-    }
-}
-impl Eq for Identifier {}
-impl std::hash::Hash for Identifier {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.identifier.hash(state);
-    }
-}
-
-/// A partial resolution (chain of connected symbols, i.e. an expression)
+/// A chain of connected symbols (e.g. an expression)
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct SymbolChain {
     pub symbols: Vec<Symbol>,
@@ -173,9 +136,17 @@ impl SymbolChain {
     }
 }
 
+/// A partially resolved symbol chain (i.e. only a sub-chain is resolved)
+#[derive(Debug, Clone)]
+pub struct PartialResolution {
+    pub symbol_chain: SymbolChain,
+    pub index: usize, // Index of the tail of the resolved sub-chain
+    pub target: Box<ReferenceTarget<PythonTargetResolution>>,
+}
+
 /// A resolved (or partially resolved) reference target
 pub type PythonTargetResolution =
-    TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, SymbolChain>;
+    TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, PartialResolution>;
 
 /// Python-specific reference info
 pub type PythonReferenceInfo = ReferenceInfo<PythonTargetResolution, PythonReferenceType>;
@@ -285,7 +256,7 @@ impl SymbolTable {
 #[derive(Debug, Clone)]
 pub struct Binding {
     /// Value that an expression is being bound to
-    pub value: Option<PythonTargetResolution>,
+    pub value: BindingValue,
     /// Location of the binding (i.e. where the binding takes effect)
     pub location: Range, // TODO: Change to a Position
     /// Type of binding
@@ -294,7 +265,7 @@ pub struct Binding {
 
 impl Binding {
     pub fn new(
-        value: Option<PythonTargetResolution>,
+        value: BindingValue,
         range: Range,
         binding_type: BindingType,
     ) -> Self {
@@ -308,7 +279,7 @@ impl Binding {
     /// An expression we don't care about (e.g. a literal, like `x = "Hello world") `)
     pub fn dead_end(range: Range) -> Self {
         Self {
-            value: None,
+            value: BindingValue::DeadEnd(),
             location: range,
             binding_type: BindingType::Assignment,
         }
@@ -316,11 +287,20 @@ impl Binding {
 
     pub fn deletion(range: Range) -> Self {
         Self {
-            value: None,
+            value: BindingValue::DeadEnd(),
             location: range,
             binding_type: BindingType::Deletion,
         }
     }
+}
+
+/// Represents a binding value (e.g. y in `x = y`)
+#[derive(Debug, Clone, PartialEq)]
+pub enum BindingValue {
+    Definition(PythonDefinitionInfo),
+    ImportedSymbol(PythonImportedSymbolInfo),
+    SymbolChain(SymbolChain),
+    DeadEnd()
 }
 
 /// Represents an assignment value (i.e. RHS of `var = ...`)
