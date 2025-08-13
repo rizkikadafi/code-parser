@@ -4,9 +4,10 @@
 //! results with definitions. It is designed to be language-agnostic while allowing for
 //! language-specific extensions through generics.
 
+use std::collections::HashMap;
+
 use crate::definitions::DefinitionInfo;
 use crate::imports::ImportedSymbolInfo;
-use crate::references::ReferenceInfo;
 
 /// Generic analyzer for extracting definitions from source code
 ///
@@ -24,7 +25,7 @@ pub struct AnalysisResult<
     FqnType,
     DefinitionType = (),
     ImportType = (),
-    ReferenceType = ReferenceInfo<FqnType, DefinitionType, ImportType>,
+    ReferenceType = (),
 > {
     /// All definitions found in the code
     pub definitions: Vec<DefinitionInfo<DefinitionType, FqnType>>,
@@ -80,5 +81,13 @@ where
             .iter()
             .map(|def| fqn_to_string(&def.fqn))
             .collect()
+    }
+
+    pub fn count_imports_by_type(&self) -> HashMap<ImportType, usize> {
+        let mut counts = HashMap::new();
+        for import in &self.imports {
+            *counts.entry(import.import_type.clone()).or_insert(0) += 1;
+        }
+        counts
     }
 }

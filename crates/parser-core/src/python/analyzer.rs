@@ -1,15 +1,16 @@
+use crate::python::references::find_references;
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::python::definitions::find_definitions;
 use crate::python::fqn::{build_fqn_index, python_fqn_to_string};
 use crate::python::imports::find_imports;
 use crate::python::symbol_table::visitor::build_symbol_table;
-use crate::python::types::{PythonDefinitionType, PythonFqn, PythonImportType};
+use crate::python::types::{PythonDefinitionType, PythonFqn, PythonImportType, PythonReferenceInfo};
 use crate::rules::MatchWithNodes;
 
 /// Type aliases for Python-specific analyzer and analysis result
 pub type PythonAnalyzer = Analyzer<PythonFqn, PythonDefinitionType, PythonImportType>;
-pub type PythonAnalysisResult = AnalysisResult<PythonFqn, PythonDefinitionType, PythonImportType>;
+pub type PythonAnalysisResult = AnalysisResult<PythonFqn, PythonDefinitionType, PythonImportType, PythonReferenceInfo>;
 
 impl PythonAnalyzer {
     pub fn analyze(
@@ -20,10 +21,11 @@ impl PythonAnalyzer {
         let node_fqn_map = build_fqn_index(&parser_result.ast);
         let definitions = find_definitions(matches, &node_fqn_map);
         let imports = find_imports(matches, &node_fqn_map);
-        let _symbol_table =
+        let symbol_table =
             build_symbol_table(&parser_result.ast, definitions.clone(), imports.clone());
+        let references = find_references(&symbol_table);
 
-        Ok(PythonAnalysisResult::new(definitions, imports, vec![]))
+        Ok(PythonAnalysisResult::new(definitions, imports, references))
     }
 }
 
@@ -38,7 +40,6 @@ impl PythonAnalysisResult {
 mod tests {
     use super::*;
     use crate::definitions::DefinitionLookup;
-    use crate::imports::ImportLookup;
     use crate::parser::SupportedLanguage;
     use crate::rules::{RuleManager, run_rules};
     use crate::{LanguageParser, parser::GenericParser};
