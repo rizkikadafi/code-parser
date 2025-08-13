@@ -110,7 +110,7 @@ pub fn resolve_references<'a>(
         symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
     }
 
-    let _expression_scope_index = expression_index(&expressions);
+    let _expression_scope_index = expression_index(expressions);
     let symbol_lookup_table = build_lookup_table(&symbols);
 
     let mut references = vec![];
@@ -131,7 +131,7 @@ pub fn resolve_references<'a>(
         .collect();
 
     for expr in expressions {
-        references.extend(find_references(&definitions, &imports, &expr));
+        references.extend(find_references(definitions, imports, &expr));
     }
 
     references
@@ -158,30 +158,27 @@ fn resolve_simple_call(
     symbol_table: &HashMap<String, Vec<TypeScriptSymbol>>,
 ) -> Option<TypeScriptReferenceInfo> {
     let head = expression.symbols.first();
-    if let Some(head) = head {
-        if head.symbol_type == TypeScriptSymbolType::Call {
-            // println!("expression with head Call: {:?}", expression.string);
-            let symbols = symbol_table.get(&head.name);
-            if let Some(symbols) = symbols {
-                if symbols.len() == 1 {
-                    let symbol = &symbols[0];
-                    match symbol.symbol_type() {
-                        TypeScriptSymbolType::Definition => {
-                            let definition = symbol.definition().unwrap();
-                            return Some(TypeScriptReferenceInfo::new(
-                                head.name.clone(),
-                                head.range,
-                                references::ReferenceTarget::Resolved(
-                                    TypeScriptTargetResolution::Definition(definition.clone()),
-                                ),
-                                TypeScriptReferenceType::FunctionCall,
-                                None,
-                                Some(definition.fqn.clone()),
-                            ));
-                        }
-                        _ => {}
-                    }
-                }
+    if let Some(head) = head
+        && head.symbol_type == TypeScriptSymbolType::Call
+    {
+        // println!("expression with head Call: {:?}", expression.string);
+        let symbols = symbol_table.get(&head.name);
+        if let Some(symbols) = symbols
+            && symbols.len() == 1
+        {
+            let symbol = &symbols[0];
+            if symbol.symbol_type() == TypeScriptSymbolType::Definition {
+                let definition = symbol.definition().unwrap();
+                return Some(TypeScriptReferenceInfo::new(
+                    head.name.clone(),
+                    head.range,
+                    references::ReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(
+                        definition.clone(),
+                    )),
+                    TypeScriptReferenceType::FunctionCall,
+                    None,
+                    Some(definition.fqn.clone()),
+                ));
             }
         }
     }
@@ -599,7 +596,10 @@ mod tests {
         assert!(has_method_calls, "Should have database method calls");
 
         // At minimum, we should detect some form of assignment and use patterns
-        assert!(expression_chains.len() > 0, "Should have expression chains");
+        assert!(
+            !expression_chains.is_empty(),
+            "Should have expression chains"
+        );
     }
 
     #[test]
@@ -689,12 +689,12 @@ mod tests {
                         println!("    Chain: {:?}", chain_names);
 
                         // If this is a class, show its methods
-                        if let TypeScriptSymbol::Definition(def) = symbol {
-                            if def.definition_type
+                        if let TypeScriptSymbol::Definition(def) = symbol
+                            && def.definition_type
                                 == crate::typescript::types::TypeScriptDefinitionType::Class
-                            {
-                                if let Some(children) = context.get_scope_children(symbol) {
-                                    let method_names: Vec<String> = children.iter()
+                            && let Some(children) = context.get_scope_children(symbol)
+                        {
+                            let method_names: Vec<String> = children.iter()
                                     .filter_map(|child| {
                                         if let TypeScriptSymbol::Definition(child_def) = child {
                                             if child_def.definition_type == crate::typescript::types::TypeScriptDefinitionType::Method {
@@ -704,18 +704,15 @@ mod tests {
                                     })
                                     .collect();
 
-                                    if !method_names.is_empty() {
-                                        println!("    Available methods: {:?}", method_names);
+                            if !method_names.is_empty() {
+                                println!("    Available methods: {:?}", method_names);
 
-                                        // Check if any method in the expression matches available methods
-                                        for expr_symbol in &_expr.symbols {
-                                            if expr_symbol.symbol_type == crate::typescript::references::types::TypeScriptSymbolType::MethodCall {
-                                            if method_names.contains(&expr_symbol.name) {
+                                // Check if any method in the expression matches available methods
+                                for expr_symbol in &_expr.symbols {
+                                    if expr_symbol.symbol_type == crate::typescript::references::types::TypeScriptSymbolType::MethodCall
+                                            && method_names.contains(&expr_symbol.name) {
                                                 println!("    ✓ Method '{}' resolved to class '{}'", expr_symbol.name, symbol_name);
                                             }
-                                        }
-                                        }
-                                    }
                                 }
                             }
                         }

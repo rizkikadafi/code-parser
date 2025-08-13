@@ -174,10 +174,7 @@ pub fn find_shared_scope_expressions(
 
                 // If this use references any of the assignment targets, create a chain
                 if !assignment_target_names.is_disjoint(&use_names) {
-                    let mut chain = Vec::new();
-                    chain.push(assignment.clone());
-                    chain.push(use_expr.clone());
-                    expression_chains.push(chain);
+                    expression_chains.push(vec![assignment.clone(), use_expr.clone()]);
                 }
             }
         }
@@ -195,6 +192,12 @@ pub struct ScopeContext {
     pub scope_children: std::collections::HashMap<TypeScriptSymbol, Vec<TypeScriptSymbol>>,
     /// Mapping of symbols to their direct parent
     pub scope_parents: std::collections::HashMap<TypeScriptSymbol, TypeScriptSymbol>,
+}
+
+impl Default for ScopeContext {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ScopeContext {
@@ -831,12 +834,12 @@ mod tests {
                         println!("    Scope chain: {:?}", chain_names);
 
                         // Look for method definitions in class scopes
-                        if let TypeScriptSymbol::Definition(def) = symbol {
-                            if def.definition_type
+                        if let TypeScriptSymbol::Definition(def) = symbol
+                            && def.definition_type
                                 == crate::typescript::types::TypeScriptDefinitionType::Class
-                            {
-                                if let Some(children) = context.get_scope_children(symbol) {
-                                    let method_names: Vec<String> = children.iter()
+                            && let Some(children) = context.get_scope_children(symbol)
+                        {
+                            let method_names: Vec<String> = children.iter()
                                     .filter_map(|child| {
                                         if let TypeScriptSymbol::Definition(child_def) = child {
                                             if child_def.definition_type == crate::typescript::types::TypeScriptDefinitionType::Method {
@@ -846,16 +849,14 @@ mod tests {
                                     })
                                     .collect();
 
-                                    if !method_names.is_empty() {
-                                        found_relationships_clone
-                                            .borrow_mut()
-                                            .push((symbol_name.clone(), method_names.clone()));
-                                        println!(
-                                            "    Class {} contains methods: {:?}",
-                                            symbol_name, method_names
-                                        );
-                                    }
-                                }
+                            if !method_names.is_empty() {
+                                found_relationships_clone
+                                    .borrow_mut()
+                                    .push((symbol_name.clone(), method_names.clone()));
+                                println!(
+                                    "    Class {} contains methods: {:?}",
+                                    symbol_name, method_names
+                                );
                             }
                         }
 

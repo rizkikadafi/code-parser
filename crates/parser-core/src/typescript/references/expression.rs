@@ -467,12 +467,12 @@ impl TypeScriptExpression {
             }
             "variable_declarator" => {
                 // Only process variable declarations that DON'T contain calls/new expressions
-                if let Some(value_node) = node.field("value") {
-                    if !Self::node_contains_call_or_new(&value_node) {
-                        expression.range = node_to_range(node);
-                        expression.string = node.text().to_string();
-                        Self::process_variable_declaration(node, &value_node, &mut expression);
-                    }
+                if let Some(value_node) = node.field("value")
+                    && !Self::node_contains_call_or_new(&value_node)
+                {
+                    expression.range = node_to_range(node);
+                    expression.string = node.text().to_string();
+                    Self::process_variable_declaration(node, &value_node, &mut expression);
                 }
             }
             _ => {}
