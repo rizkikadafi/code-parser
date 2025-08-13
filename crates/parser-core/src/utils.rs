@@ -71,6 +71,22 @@ impl Range {
     pub const fn byte_length(&self) -> usize {
         self.byte_offset.1.saturating_sub(self.byte_offset.0)
     }
+
+    /// Check if this range is completely contained within another range
+    pub fn is_contained_within(&self, other: Range) -> bool {
+        // Check byte offset containment for accuracy
+        self.byte_offset.0 >= other.byte_offset.0 && self.byte_offset.1 <= other.byte_offset.1
+    }
+}
+
+impl std::fmt::Display for Range {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "[sl={}, sc={}, el={}, ec={}](br={:?})",
+            self.start.line, self.start.column, self.end.line, self.end.column, self.byte_offset
+        )
+    }
 }
 
 pub fn compare_positions(p1: &Position, p2: &Position) -> std::cmp::Ordering {
