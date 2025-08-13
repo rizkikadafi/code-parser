@@ -232,6 +232,7 @@ pub struct SymbolTable {
     pub location: Range,
     pub scope_type: ScopeType,
     pub fqn: Option<PythonFqn>,
+    pub references: Vec<(SymbolChain, Range)>
 }
 
 impl SymbolTable {
@@ -241,7 +242,8 @@ impl SymbolTable {
         children: Vec<Box<SymbolTable>>,
         location: Range,
         scope_type: ScopeType,
-        fqn: Option<PythonFqn>
+        fqn: Option<PythonFqn>,
+        references: Vec<(SymbolChain, Range)>
     ) -> Self {
         Self {
             symbols,
@@ -249,7 +251,8 @@ impl SymbolTable {
             children,
             location,
             scope_type,
-            fqn
+            fqn,
+            references
         }
     }
 
@@ -260,12 +263,17 @@ impl SymbolTable {
             children: Vec::new(),
             location,
             scope_type,
-            fqn
+            fqn,
+            references: Vec::new()
         }
     }
 
     pub fn add_binding(&mut self, key: SymbolChain, value: Binding) {
         self.symbols.entry(key).or_default().push(value);
+    }
+
+    pub fn add_reference(&mut self, symbol_chain: SymbolChain, range: Range) {
+        self.references.push((symbol_chain, range));
     }
 
     pub fn add_child(&mut self, child: SymbolTable) {

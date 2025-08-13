@@ -29,7 +29,8 @@ pub fn build_symbol_table(
         children: Vec::new(),
         location: node_to_range(&root),
         scope_type: ScopeType::Module,
-        fqn: None
+        fqn: None,
+        references: Vec::new()
     };
     visit_children(&root, &mut root_table, &defs_table, &imports_table);
 
@@ -123,6 +124,9 @@ fn visit_node<'a>(
         Borrowed("delete_statement") => {
             visit_deletion(node, symbol_table, defs_table, imports_table)
         } // del x
+
+        // Calls
+        Borrowed("call") => visit_call(node, symbol_table, defs_table, imports_table),
 
         // TODO: Handle global and nonlocal keywords
         _ => visit_children(node, symbol_table, defs_table, imports_table),
@@ -1231,6 +1235,22 @@ fn visit_deletion<'a>(
         imports_table,
     ));
     parent_bindings
+}
+
+/// Processes a function call.
+/// - Parses it and adds to the symbol table.
+fn visit_call<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    symbol_table: &mut SymbolTable,
+    defs_table: &HashMap<Range, PythonDefinitionInfo>,
+    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+) -> Vec<(SymbolChain, Binding)> {
+    if let Some(symbol_chain) = parse_expression(node) {
+        let range = node_to_range(node);
+        symbol_table.add_reference(symbol_chain, range);
+    }
+
+    visit_children(node, symbol_table, defs_table, imports_table)
 }
 
 #[cfg(test)]
