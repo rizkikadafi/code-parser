@@ -150,7 +150,7 @@ mod tests {
 
         // Verify specific symbols are present with correct types and metadata
         let symbol_names: Vec<&str> = main_expr.symbols.iter().map(|s| s.name.as_str()).collect();
-        println!("Symbol names: {:?}", symbol_names);
+        println!("Symbol names: {symbol_names:?}");
 
         // Check for key symbols
         assert!(
@@ -194,7 +194,7 @@ mod tests {
             })
             .collect();
         let method_call_names: Vec<&str> = method_calls.iter().map(|s| s.name.as_str()).collect();
-        println!("Method call names: {:?}", method_call_names);
+        println!("Method call names: {method_call_names:?}");
         assert_eq!(
             method_calls.len(),
             5,
