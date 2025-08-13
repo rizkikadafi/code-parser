@@ -920,6 +920,14 @@ fn parse_expression_node<'a>(
             }
             None
         }
+        // jump_expression can wrap `this`, `return`, etc. Drill into its child expression
+        node_types::JUMP_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+            if let Some(child) = node.children().next() {
+                return parse_expression_node(&child, parse_result);
+            }
+            None
+        }
         // a plus b plus c -> a.plus(b).plus(c)
         node_types::INFIX_EXPRESSION => {
             parse_result.visited_nodes.insert(node.node_id());
@@ -961,6 +969,16 @@ fn parse_expression_node<'a>(
             // Use unique internal name so we don't overwrite real symbols like properties
             let name = node.text().to_string();
             Some(create_expression_symbol(parse_result, name, data, node))
+        }
+        // this
+        node_types::THIS_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+            Some(create_expression_symbol(
+                parse_result,
+                "this".to_string(),
+                SymbolData::This,
+                node,
+            ))
         }
         _ => None,
     }
@@ -1224,6 +1242,7 @@ fn parse_node<'a>(
         node_types::CALL_EXPRESSION
         | node_types::INDEXING_EXPRESSION
         | node_types::PARENTHESIZED_EXPRESSION
+        | node_types::THIS_EXPRESSION
         | node_types::INFIX_EXPRESSION
         | node_types::SIMPLE_IDENTIFIER
         | node_types::NAVIGATION_EXPRESSION

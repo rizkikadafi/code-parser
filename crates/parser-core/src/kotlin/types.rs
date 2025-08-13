@@ -92,6 +92,7 @@ pub(in crate::kotlin) mod node_types {
     pub const STRING_LITERAL: &str = "string_literal";
     pub const JUMP_EXPRESSION: &str = "jump_expression";
     pub const WHEN_CONDITION: &str = "when_condition";
+    pub const THIS_EXPRESSION: &str = "this_expression";
 }
 
 pub(in crate::kotlin) struct AstParseResult {

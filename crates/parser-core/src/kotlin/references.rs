@@ -143,6 +143,10 @@ impl<'a> Resolver<'a> {
 
         let symbol_data = symbol.data.clone();
         let resolved_symbol_ids = match symbol_data {
+            SymbolData::This => {
+                let scope = symbol.scope.clone();
+                self.resolve_this(&scope)
+            }
             SymbolData::Call { receiver } => match receiver {
                 SymbolType::Symbol(child_id) => {
                     self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, false)
@@ -276,6 +280,32 @@ impl<'a> Resolver<'a> {
         }
 
         resolved_symbol_ids
+    }
+
+    // Resolve `this` to the enclosing class/object or extension receiver type, if any
+    fn resolve_this(&mut self, starting_scope: &Scope) -> Vec<SymbolId> {
+        let mut current_scope = Some(starting_scope.clone());
+        while let Some(scope) = current_scope {
+            if let Some(associated_symbol_id) =
+                self.symbol_table.get_scope_associated_symbol(&scope)
+                && let Some(associated_symbol) = self.symbol_table.get_symbol(associated_symbol_id)
+                {
+                    match &associated_symbol.data {
+                        SymbolData::Function { extension_of, .. }
+                        | SymbolData::Property { extension_of, .. } => {
+                            if let Some(SymbolType::Symbol(extension_of_symbol_id)) = extension_of {
+                                return vec![*extension_of_symbol_id];
+                            }
+                        }
+                        SymbolData::Class { .. } => {
+                            return vec![associated_symbol_id];
+                        }
+                        _ => {}
+                    }
+                }
+            current_scope = self.symbol_table.get_parent_scope(&scope);
+        }
+        vec![]
     }
 
     fn resolve_symbol_by_name_from_symbol(
@@ -686,6 +716,7 @@ struct ResolutionOutcome {
 
 fn symbol_data_to_expression_part_type(symbol_data: &SymbolData) -> KotlinExpressionPartType {
     match symbol_data {
+        SymbolData::This => KotlinExpressionPartType::This,
         SymbolData::Index { .. } => KotlinExpressionPartType::Index,
         SymbolData::MemberCall { .. } => KotlinExpressionPartType::Call,
         SymbolData::MemberAccess { .. } => KotlinExpressionPartType::Identifier,
@@ -793,6 +824,74 @@ mod tests {
         println!("{}", symbol_table.dump());
 
         resolve_references(&references, &mut symbol_table)
+    }
+
+    #[test]
+    fn test_resolves_this_in_class() {
+        let references = parse_kotlin_references(
+            r#"
+            class User {
+                fun foo() {}
+                fun test() { this.foo() }
+            }
+            "#,
+        );
+
+        // Expect two references: `this` and `foo`
+        assert_eq!(references.len(), 2);
+
+        let this_ref = find_single_reference_by_name(&references, "this");
+        assert_eq!(
+            this_ref.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(this_ref.target.get_resolved_definition().name, "User");
+
+        let foo_ref = find_single_reference_by_name(&references, "foo");
+        assert_eq!(foo_ref.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(foo_ref.target.get_resolved_definition().name, "foo");
+    }
+
+    #[test]
+    fn test_resolves_this_in_extension_function() {
+        let references = parse_kotlin_references(
+            r#"
+            class User { fun foo() {} }
+            fun User.ext() { this.foo() }
+            "#,
+        );
+
+        // Expect two references: `this` and `foo`
+        assert_eq!(references.len(), 2);
+
+        let this_ref = find_single_reference_by_name(&references, "this");
+        assert_eq!(
+            this_ref.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(this_ref.target.get_resolved_definition().name, "User");
+
+        let foo_ref = find_single_reference_by_name(&references, "foo");
+        assert_eq!(foo_ref.reference_type, KotlinReferenceType::MethodCall);
+        assert_eq!(foo_ref.target.get_resolved_definition().name, "foo");
+    }
+
+    #[test]
+    fn test_resolves_bare_this_expression() {
+        let references = parse_kotlin_references(
+            r#"
+            class User { fun id() = this }
+            "#,
+        );
+
+        assert_eq!(references.len(), 1);
+
+        let this_ref = find_single_reference_by_name(&references, "this");
+        assert_eq!(
+            this_ref.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(this_ref.target.get_resolved_definition().name, "User");
     }
 
     #[test]
@@ -2002,6 +2101,63 @@ mod tests {
             "Address"
         );
 
+        assert_eq!(street_resolution.parts[2].name, "street");
+        assert!(street_resolution.parts[2].target.is_none());
+    }
+
+    #[test]
+    fn test_it_handles_partially_resolved_references_from_this_expression() {
+        let references = parse_kotlin_references(
+            r#"
+            import kotlin.data.User
+            import kotlin.data.Address
+
+            data class User(val address: Address) {
+                fun addressStreet() = this.address.street
+            }
+        "#,
+        );
+
+        let street = find_single_reference_by_name(&references, "street");
+        let street_resolution = street
+            .target
+            .get_partial_resolution()
+            .expect("Expected partial resolution for street");
+        assert_eq!(
+            street.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(street_resolution.parts[0].name, "this");
+        assert_eq!(
+            street_resolution.parts[0]
+                .target
+                .clone()
+                .unwrap()
+                .get_resolved_definition()
+                .name,
+            "User"
+        );
+        assert_eq!(street_resolution.parts[1].name, "address");
+        assert_eq!(
+            street_resolution.parts[1]
+                .target
+                .clone()
+                .unwrap()
+                .get_resolved_import()
+                .import_path,
+            "kotlin.data"
+        );
+        assert_eq!(
+            street_resolution.parts[1]
+                .target
+                .clone()
+                .unwrap()
+                .get_resolved_import()
+                .identifier
+                .unwrap()
+                .name,
+            "Address"
+        );
         assert_eq!(street_resolution.parts[2].name, "street");
         assert!(street_resolution.parts[2].target.is_none());
     }

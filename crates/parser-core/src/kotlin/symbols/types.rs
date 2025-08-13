@@ -144,6 +144,7 @@ impl Symbol {
                 | SymbolData::Index { .. }
                 | SymbolData::Identifier { .. }
                 | SymbolData::MemberAccess { .. }
+                | SymbolData::This
         )
     }
 
@@ -202,6 +203,7 @@ pub(in crate::kotlin) enum SymbolData {
         receiver: SymbolType,
         member: SymbolType,
     },
+    This,
     None,
 }
 
