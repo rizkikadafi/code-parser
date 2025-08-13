@@ -194,7 +194,7 @@ mod tests {
     use crate::typescript::definitions::find_definitions;
     use crate::typescript::references::lookup::ByteRangeSpatialIndex;
     use crate::typescript::references::utils::{
-        crawl_scope_enhanced, expression_index, find_shared_scope_expressions, fold_expressions,
+        crawl_scope, expression_index, find_shared_scope_expressions, fold_expressions,
     };
 
     fn print_references(references: &Vec<TypeScriptReferenceInfo>) {
@@ -668,7 +668,7 @@ mod tests {
                 println!("\n=== Analyzing expression: {} ===", expression.string);
 
                 // Use enhanced crawl_scope to understand the context
-                let result = crawl_scope_enhanced(
+                let result = crawl_scope(
                     expression,
                     &symbol_index,
                     |symbol, parent, _expr, context, _expr_symbols| {

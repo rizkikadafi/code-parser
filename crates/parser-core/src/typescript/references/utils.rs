@@ -242,7 +242,7 @@ pub type ScopeCrawlCallback = fn(
 ) -> bool;
 
 /// Enhanced scope crawling function with better context tracking
-pub fn crawl_scope_enhanced<F>(
+pub fn crawl_scope<F>(
     expression: &TypeScriptExpression,
     symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
     callback: F,
@@ -808,7 +808,7 @@ mod tests {
                 let visited_scopes_clone = visited_scopes.clone();
                 let found_relationships_clone = found_relationships.clone();
 
-                let result = crawl_scope_enhanced(
+                let result = crawl_scope(
                     expression,
                     &symbol_index,
                     |symbol, parent, _expr, context, _expr_symbols| {
