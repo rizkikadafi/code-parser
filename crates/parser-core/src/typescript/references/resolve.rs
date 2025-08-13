@@ -130,9 +130,11 @@ pub fn find_shared_scope_expressions(
 }
 
 pub fn find_references(
+    ast: &AstGrep<StrDoc<SupportLang>>,
     expression: &TypeScriptExpression,
     expression_index: &ByteRangeSpatialIndex<TypeScriptExpression>,
     symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+    symbols: &Vec<(Range, TypeScriptSymbol)>,
 ) -> Vec<TypeScriptReferenceInfo> {
     let mut references = vec![];
 
@@ -158,7 +160,7 @@ pub fn find_references(
         //         continue;
         //     }
         //     seen_assignments.insert(assignment.range);
-        //     let tracked_symbol = crawl_scope(assignment, symbol_index, |symbol, _parent, _expr| {
+        //     let tracked_symbol = crawl_scope(assignment, symbol_index, &symbols, |symbol, scope_stack, _expr| {
         //         if symbol.symbol_type() == TypeScriptSymbolType::Definition {
         //             if let Some(definition) = symbol.definition() {
         //                 // Heuristics here.
@@ -171,7 +173,7 @@ pub fn find_references(
         //     break;
         // }
     } else {
-        crawl_scope(expression, symbol_index, |symbol, _parent, _expr| {
+        crawl_scope(expression, symbol_index, |symbol, _parent, _expr, _visited_symbols| {
             if symbol.symbol_type() == TypeScriptSymbolType::Definition {
                 if let Some(definition) = symbol.definition() {
                     println!("definition: {:?}", definition.name);
@@ -191,33 +193,6 @@ pub fn find_references(
     references
 }
 
-/// Extremely simple identifier resolution - just match by name in current scope
-fn resolve_simple_identifier(
-    symbol: &ExpressionSymbolInfo,
-    expression: &TypeScriptExpression,
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
-) -> Option<TypeScriptDefinitionInfo> {
-    // Use crawl_scope to find a definition with the same name
-    let target_symbol = crawl_scope(expression, symbol_index, |scope_symbol, _parent, _expr| {
-        if scope_symbol.symbol_type() == TypeScriptSymbolType::Definition {
-            if let Some(definition) = scope_symbol.definition() {
-                // Simple name matching
-                if definition.name == symbol.name {
-                    return false; // Found it, stop searching
-                }
-            }
-        }
-        true // Continue searching
-    });
-
-    // Return the definition if we found one
-    if target_symbol != TypeScriptSymbol::Unknown {
-        target_symbol.definition().cloned()
-    } else {
-        None
-    }
-}
-
 /// Get all expressions that are in the same containing scope as the given expression
 fn get_expressions_in_containing_scope(
     expression: &TypeScriptExpression,
@@ -231,7 +206,6 @@ fn get_expressions_in_containing_scope(
     if let Some(containing_scope) = symbol_index.find_containing(expr_start, expr_end) {
         let scope_start = containing_scope.range().byte_offset.0 as u64;
         let scope_end = containing_scope.range().byte_offset.1 as u64;
-
         // Find all expressions within this scope
         expression_index
             .find_contained(scope_start, scope_end)
@@ -243,18 +217,13 @@ fn get_expressions_in_containing_scope(
     }
 }
 
-pub struct References {
-    pub unresolved: Vec<TypeScriptReferenceInfo>,
-    pub partially_resolved: Vec<TypeScriptReferenceInfo>,
-    pub resolved: Vec<TypeScriptReferenceInfo>,
-}
-
 /// Main entry point for resolving function call references in a TypeScript/JavaScript file
 pub fn resolve_references<'a>(
     ast: &'a AstGrep<StrDoc<SupportLang>>,
     definitions: &'a [TypeScriptDefinitionInfo],
     imports: &'a [TypeScriptImportedSymbolInfo],
-) -> References {
+    expressions: &'a [TypeScriptExpression],
+) -> Vec<TypeScriptReferenceInfo> {
     let mut symbols = vec![];
 
     for d in definitions {
@@ -267,117 +236,35 @@ pub fn resolve_references<'a>(
         symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
     }
 
-    // Find all expressions in the AST first
-    let mut expressions = vec![];
-    iter_ast(ast, |node| {
-        let expression = TypeScriptExpression::from_node(node);
-        if expression.valid() {
-            expressions.push(expression);
-        }
-    });
-    let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
-
     let _expression_scope_index = expression_index(&expressions);
-    let _symbol_table = build_symbol_table(&symbols);
-    let _symbol_scope_index = ByteRangeSpatialIndex::new(symbols.clone());
-    let unresolved_references = vec![];
-    let mut resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
-    let partially_resolved_references: Vec<TypeScriptReferenceInfo> = vec![];
+    let symbol_lookup_table = build_lookup_table(&symbols);
+    let symbol_scope_index = ByteRangeSpatialIndex::new(symbols.clone());
 
-    let mut symbol_table_exprs: HashMap<Range, Vec<ExpressionSymbolInfo>> = HashMap::new();
-    for expression in &expressions {
-        for symbol in &expression.symbols {
-            match symbol.symbol_type {
-                TypeScriptSymbolType::MethodCall
-                | TypeScriptSymbolType::Call
-                | TypeScriptSymbolType::ConstructorCall => {
-                    symbol_table_exprs
-                        .entry(expression.range)
-                        .or_default()
-                        .push(symbol.clone());
-                }
-                _ => {}
-            }
+    let mut references = vec![];
+
+    let mut exprs_to_remove = vec![];
+    for expr in expressions {
+        if let Some(reference) = resolve_simple_call(expr, &symbol_lookup_table) {
+            references.push(reference);
+            exprs_to_remove.push(expr.range);
         }
+        // println!("--------------------------------");
+    }
+    // Remove expressions from the search space that we've already resolved
+    let expressions: Vec<TypeScriptExpression> = expressions
+        .iter()
+        .filter(|expr| !exprs_to_remove.contains(&expr.range))
+        .cloned()
+        .collect();
+
+    for expr in expressions {
+        find_references(ast, &expr, &_expression_scope_index, &symbol_scope_index, &symbols);
     }
 
-    let mut expr_to_range = HashMap::new();
-    for expression in &expressions {
-        expr_to_range.insert(expression.range, expression);
-    }
-
-    for expr in &expressions {
-        if let Some(reference) = resolve_simple_call(expr, &_symbol_scope_index, &_symbol_table) {
-            resolved_references.push(reference);
-        }
-        println!("--------------------------------");
-    }
-
-    for r in &resolved_references {
-        println!("resolved reference: {:?}", r.name);
-    }
-
-    // for expr in &expressions {
-    //     find_references(expr, &_expression_scope_index, &_symbol_scope_index);
-    // }
-
-    // for symbol in _symbol_table.keys() {
-    //     println!("symbol: {:?}", symbol);
-    //     for v in _symbol_table.get(symbol).unwrap() {
-    //         println!("  value: {:?}", v);
-    //     }
-    // }
-
-    // if LOG_RESOLUTION {
-    //     println!("DEBUG: Found {} total expressions", expressions.len());
-    //     println!("DEBUG: Found {} total symbols", &symbols.len());
-
-    //     // Debug: Print all definitions found
-    //     println!("DEBUG: Definitions found:");
-    //     for (i, (_, symbol)) in symbols.iter().enumerate() {
-    //         if let TypeScriptSymbol::Definition(def) = symbol {
-    //             println!("  {}: '{}' ({:?}) at {:?}", i, def.name, def.definition_type, def.range);
-    //         }
-    //     }
-    // }
-
-    // for expression in &expressions {
-    //     let references = find_references(expression, &expression_scope_index, &symbol_scope_index);
-
-    //     if LOG_RESOLUTION && !references.is_empty() {
-    //         println!("DEBUG: Expression '{}' found {} references", expression.string, references.len());
-    //     }
-
-    //     for r in &references {
-    //         match r.target {
-    //             TypeScriptReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(_)) => {
-    //                 resolved_references.push(r.clone());
-    //             }
-    //             TypeScriptReferenceTarget::Resolved(TypeScriptTargetResolution::ImportedSymbol(_)) => {
-    //                 partially_resolved_references.push(r.clone());
-    //             }
-    //             TypeScriptReferenceTarget::Resolved(TypeScriptTargetResolution::PartialResolution(_)) => {
-    //                 partially_resolved_references.push(r.clone());
-    //             }
-    //             TypeScriptReferenceTarget::Ambiguous(_) => {
-    //                 // Ambiguous references go to partially resolved
-    //                 partially_resolved_references.push(r.clone());
-    //             }
-    //             TypeScriptReferenceTarget::Unresolved() => {
-    //                 unresolved_references.push(r.clone());
-    //             }
-    //         }
-    //     }
-    // }
-
-    References {
-        unresolved: unresolved_references,
-        partially_resolved: partially_resolved_references,
-        resolved: resolved_references,
-    }
+    references
 }
 
-fn build_symbol_table(
+fn build_lookup_table(
     symbols: &Vec<(Range, TypeScriptSymbol)>,
 ) -> HashMap<String, Vec<TypeScriptSymbol>> {
     let mut symbol_table: HashMap<String, Vec<TypeScriptSymbol>> = HashMap::new();
@@ -392,54 +279,37 @@ fn build_symbol_table(
     symbol_table
 }
 
+
+// NOTE: This does not handle shadowing
 fn resolve_simple_call(
     expression: &TypeScriptExpression,
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
     symbol_table: &HashMap<String, Vec<TypeScriptSymbol>>,
 ) -> Option<TypeScriptReferenceInfo> {
     let head = expression.symbols.first();
     if let Some(head) = head {
         if head.symbol_type == TypeScriptSymbolType::Call {
-            println!("expression with head Call: {:?}", expression.string);
+            // println!("expression with head Call: {:?}", expression.string);
             let symbols = symbol_table.get(&head.name);
             if let Some(symbols) = symbols {
                 if symbols.len() == 1 {
                     let symbol = &symbols[0];
-                    println!("symbol: {:?}", symbol.name());
-                    let symbol_start = symbol.range().byte_offset.0 as u64;
-                    let symbol_end = symbol.range().byte_offset.1 as u64;
-                    let is_global_scope = symbol_index
-                        .find_containing(symbol_start, symbol_end)
-                        .is_none();
-                    if is_global_scope {
-                        println!("is global scope");
-                        match symbol.symbol_type() {
-                            TypeScriptSymbolType::Definition => {
-                                if let Some(definition) = symbol.definition() {
-                                    return Some(TypeScriptReferenceInfo::new(
-                                        head.name.clone(),
-                                        head.range,
-                                        references::ReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(definition.clone())),
-                                        TypeScriptReferenceType::FunctionCall,
-                                        None,
-                                        None,
-                                    ));
-                                }
-                            }
-                            TypeScriptSymbolType::Import => {
-                                if let Some(import) = symbol.import() {
-                                    return Some(TypeScriptReferenceInfo::new(
-                                        head.name.clone(),
-                                        head.range,
-                                        references::ReferenceTarget::Resolved(TypeScriptTargetResolution::ImportedSymbol(import.clone())),
-                                        TypeScriptReferenceType::FunctionCall,
-                                        None,
-                                        None,
-                                    ));
-                                }
-                            }
-                            _ => {}
+                    match symbol.symbol_type() {
+                        TypeScriptSymbolType::Definition => {
+                            let definition = symbol.definition().unwrap();
+                            return Some(TypeScriptReferenceInfo::new(
+                                head.name.clone(),
+                                head.range,
+                                references::ReferenceTarget::Resolved(
+                                    TypeScriptTargetResolution::Definition(
+                                        definition.clone(),
+                                    ),
+                                ),
+                                TypeScriptReferenceType::FunctionCall,
+                                None,
+                                None,
+                            ));
                         }
+                        _ => {}
                     }
                 }
             }
@@ -454,26 +324,31 @@ mod tests {
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::typescript::ast::parse_ast;
     use crate::typescript::definitions::find_definitions;
+    use crate::references::ReferenceTarget;
 
-    fn print_references(references: &References) {
+    fn print_references(references: &Vec<TypeScriptReferenceInfo>) {
         println!("--------------------------------");
-        for r in &references.unresolved {
-            println!(
-                "Unresolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
-                r.name, r.range.start.line, r.range.end.line, r.reference_type
-            );
-        }
-        for r in &references.partially_resolved {
-            println!(
-                "Partially resolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
-                r.name, r.range.start.line, r.range.end.line, r.reference_type
-            );
-        }
-        for r in &references.resolved {
-            println!(
-                "Resolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
-                r.name, r.range.start.line, r.range.end.line, r.reference_type
-            );
+        for r in references {
+            match &r.target {
+                ReferenceTarget::Resolved(_) => {
+                    println!(
+                        "Resolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
+                        r.name, r.range.start.line, r.range.end.line, r.reference_type
+                    );
+                }
+                ReferenceTarget::Ambiguous(_) => {
+                    println!(
+                        "Partially resolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
+                        r.name, r.range.start.line, r.range.end.line, r.reference_type
+                    );
+                }
+                ReferenceTarget::Unresolved() => {
+                    println!(
+                        "Unresolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
+                        r.name, r.range.start.line, r.range.end.line, r.reference_type
+                    );
+                }
+            }
         }
     }
 
@@ -503,10 +378,10 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
-        let (node_fqn_map, imports, _expressions) = parse_ast(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&parse_result.ast, &definitions, &imports);
-        print_references(&references);
+        let references = resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
+        println!("references: {:?}", references.len());
     }
 
     #[test]
@@ -533,10 +408,10 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
-        let (node_fqn_map, imports, _expressions) = parse_ast(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&parse_result.ast, &definitions, &imports);
-        print_references(&references);
+        let references = resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
+        println!("references: {:?}", references.len());
     }
 
     #[test]
@@ -545,9 +420,9 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
-        let (node_fqn_map, imports, _expressions) = parse_ast(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&parse_result.ast, &definitions, &imports);
+        let references = resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
         print_references(&references);
     }
 
@@ -567,10 +442,10 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, _expressions) = parse_ast(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&parse_result.ast, &definitions, &imports);
-        print_references(&references);
+        let references = resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
+        println!("references: {:?}", references.len());
     }
 
     #[test]

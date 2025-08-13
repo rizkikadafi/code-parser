@@ -62,10 +62,11 @@ pub fn expression_index(
 pub fn crawl_scope(
     expression: &TypeScriptExpression,
     symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
-    f: impl Fn(&TypeScriptSymbol, &Option<TypeScriptSymbol>, &TypeScriptExpression) -> bool,
+    f: impl Fn(&TypeScriptSymbol, &Option<TypeScriptSymbol>, &TypeScriptExpression, &Vec<TypeScriptSymbol>) -> bool,
 ) -> TypeScriptSymbol {
     let mut stack: Vec<(TypeScriptSymbol, Option<TypeScriptSymbol>)> = vec![];
     let mut visited: HashSet<TypeScriptSymbol> = HashSet::new();
+    let mut visited_symbols: Vec<TypeScriptSymbol> = vec![];
 
     // Get initial symbol from expression
     let expr_start = expression.range.byte_offset.0 as u64;
@@ -86,9 +87,10 @@ pub fn crawl_scope(
             continue;
         }
         visited.insert(symbol.clone());
+        visited_symbols.push(symbol.clone());
 
         // Process current symbol with its parent
-        let should_continue = f(&symbol, &parent_symbol, expression);
+        let should_continue = f(&symbol, &parent_symbol, expression, &visited_symbols);
         if !should_continue {
             return symbol;
         }
@@ -566,8 +568,10 @@ mod tests {
 
         for e in expressions {
             println!("Expression: {:?}", e.string);
-            crawl_scope(&e, &symbol_index, |symbol, parent_symbol, _expr| {
+            crawl_scope(&e, &symbol_index, |symbol, parent_symbol, _expr, _visited_symbols| {
                 seen_symbols.borrow_mut().insert(symbol.clone());
+                let visited_symbols = _visited_symbols.iter().map(|s| s.name().unwrap_or_else(|| "unnamed".to_string())).collect::<Vec<String>>();
+                println!("Visited symbols: {:?}", visited_symbols);
                 let symbol_name = symbol.name().unwrap_or_else(|| "unnamed".to_string());
                 let parent_name = parent_symbol
                     .as_ref()
@@ -584,6 +588,7 @@ mod tests {
                     println!("  Symbol range: {:?}", symbol.range());
                     println!("  Parent range: {:?}", parent.range());
                 }
+                println!("--------------------------------");
                 true
             });
         }
