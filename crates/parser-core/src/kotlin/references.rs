@@ -365,7 +365,7 @@ impl<'a> Resolver<'a> {
                                     .get_associated_scope_of_symbol(super_type_symbol_id)
                                 {
                                     let found = self.resolve_unqualified(&super_scope, name);
-                                    for fs in found {
+                                    if let Some(fs) = found.into_iter().next() {
                                         found_symbols.push(fs);
                                         // Prefer local result; drop imported variants
                                         imported_super_types.clear();

@@ -167,12 +167,6 @@ pub(in crate::kotlin) enum SymbolOrigin {
     Other,
 }
 
-impl SymbolOrigin {
-    pub fn is_unknown(&self) -> bool {
-        matches!(self, SymbolOrigin::Other)
-    }
-}
-
 #[derive(Debug, Clone)]
 pub(in crate::kotlin) enum SymbolData {
     Class {

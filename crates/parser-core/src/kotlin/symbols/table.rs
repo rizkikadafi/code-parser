@@ -154,6 +154,7 @@ impl KotlinSymbolTable {
     }
 
     // Produce a human-readable dump of all scopes and symbols for debugging/tests
+    #[cfg(test)]
     pub fn dump(&self) -> String {
         let mut lines: Vec<String> = Vec::new();
 
