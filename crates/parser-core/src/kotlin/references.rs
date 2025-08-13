@@ -1945,6 +1945,67 @@ mod tests {
         assert!(full_name_resolution.parts[2].target.is_none());
     }
 
+    #[test]
+    fn test_it_handles_partially_resolved_references_from_class_properties() {
+        let references = parse_kotlin_references(
+            r#"
+            import kotlin.data.User
+            import kotlin.data.Address
+
+            data class User(val address: Address)
+
+            fun main(my: User) {
+                println(my.address.street)
+            }
+        "#,
+        );
+
+        let street = find_single_reference_by_name(&references, "street");
+        let street_resolution = street
+            .target
+            .get_partial_resolution()
+            .expect("Expected partial resolution for street");
+        assert_eq!(
+            street.reference_type,
+            KotlinReferenceType::PropertyReference
+        );
+        assert_eq!(street_resolution.parts[0].name, "my");
+        assert_eq!(
+            street_resolution.parts[0]
+                .target
+                .clone()
+                .unwrap()
+                .get_resolved_definition()
+                .name,
+            "User"
+        );
+
+        assert_eq!(street_resolution.parts[1].name, "address");
+        assert_eq!(
+            street_resolution.parts[1]
+                .target
+                .clone()
+                .unwrap()
+                .get_resolved_import()
+                .import_path,
+            "kotlin.data"
+        );
+        assert_eq!(
+            street_resolution.parts[1]
+                .target
+                .clone()
+                .unwrap()
+                .get_resolved_import()
+                .identifier
+                .unwrap()
+                .name,
+            "Address"
+        );
+
+        assert_eq!(street_resolution.parts[2].name, "street");
+        assert!(street_resolution.parts[2].target.is_none());
+    }
+
     fn find_single_reference_by_name<'a>(
         references: &'a [KotlinReferenceInfo],
         name: &str,
