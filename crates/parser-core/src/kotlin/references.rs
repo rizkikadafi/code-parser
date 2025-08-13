@@ -124,6 +124,35 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    // Resolve a member lookup (both for MemberAccess and MemberCall) against a receiver.
+    // This centralizes the common logic used by both branches.
+    fn resolve_member_lookup(
+        &mut self,
+        current_symbol_id: &SymbolId,
+        receiver: &SymbolType,
+        member_name: &str,
+        found_symbols: &mut Vec<KotlinExpressionPart>,
+        unresolved_symbols: &mut Vec<KotlinExpressionPart>,
+    ) -> Vec<SymbolId> {
+        let receiver_symbols = match receiver {
+            SymbolType::Symbol(child_id) => {
+                // Prefer resolving the receiver to its type when part of a chain
+                self.resolve_symbol(child_id, found_symbols, unresolved_symbols, true)
+            }
+            SymbolType::Unresolved(name) => {
+                // Resolve the unresolved receiver name from the current expression segment context
+                self.resolve_unqualified_from_symbol(current_symbol_id, name)
+            }
+            _ => vec![],
+        };
+
+        let mut found = Vec::new();
+        for receiver_symbol in receiver_symbols {
+            found.extend(self.resolve_unqualified_from_symbol(&receiver_symbol, member_name));
+        }
+        found
+    }
+
     // Recursively resolve an expression symbol, building found/unresolved parts along the way.
     fn resolve_symbol(
         &mut self,
@@ -153,7 +182,7 @@ impl<'a> Resolver<'a> {
                     self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, false)
                 }
                 SymbolType::Unresolved(name) => {
-                    self.resolve_symbol_by_name_from_symbol(symbol_id, &name)
+                    self.resolve_unqualified_from_symbol(symbol_id, &name)
                 }
                 _ => vec![],
             },
@@ -162,7 +191,7 @@ impl<'a> Resolver<'a> {
                     self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, false)
                 }
                 SymbolType::Unresolved(name) => {
-                    self.resolve_symbol_by_name_from_symbol(symbol_id, &name)
+                    self.resolve_unqualified_from_symbol(symbol_id, &name)
                 }
                 _ => vec![],
             },
@@ -170,52 +199,26 @@ impl<'a> Resolver<'a> {
                 SymbolType::Symbol(child_id) => {
                     self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, false)
                 }
-                SymbolType::Unresolved(member_name) => {
-                    let receiver_symbols = match receiver {
-                        SymbolType::Symbol(child_id) => {
-                            // Prefer resolving the receiver to its type when part of a chain
-                            self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, true)
-                        }
-                        SymbolType::Unresolved(name) => {
-                            self.resolve_symbol_by_name_from_symbol(symbol_id, &name)
-                        }
-                        _ => vec![],
-                    };
-
-                    let mut found = Vec::new();
-                    for receiver_symbol in receiver_symbols {
-                        found.extend(
-                            self.resolve_symbol_by_name_from_symbol(&receiver_symbol, &member_name),
-                        );
-                    }
-                    found
-                }
+                SymbolType::Unresolved(member_name) => self.resolve_member_lookup(
+                    symbol_id,
+                    &receiver,
+                    &member_name,
+                    found_symbols,
+                    unresolved_symbols,
+                ),
                 _ => vec![],
             },
             SymbolData::MemberAccess { receiver, member } => match member {
                 SymbolType::Symbol(child_id) => {
                     self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, false)
                 }
-                SymbolType::Unresolved(member_name) => {
-                    let receiver_symbols = match receiver {
-                        SymbolType::Symbol(child_id) => {
-                            // Prefer resolving the receiver to its type when part of a chain
-                            self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, true)
-                        }
-                        SymbolType::Unresolved(name) => {
-                            self.resolve_symbol_by_name_from_symbol(symbol_id, &name)
-                        }
-                        _ => vec![],
-                    };
-
-                    let mut found = Vec::new();
-                    for receiver_symbol in receiver_symbols {
-                        found.extend(
-                            self.resolve_symbol_by_name_from_symbol(&receiver_symbol, &member_name),
-                        );
-                    }
-                    found
-                }
+                SymbolType::Unresolved(member_name) => self.resolve_member_lookup(
+                    symbol_id,
+                    &receiver,
+                    &member_name,
+                    found_symbols,
+                    unresolved_symbols,
+                ),
                 _ => vec![],
             },
             SymbolData::Index { receiver } => match receiver {
@@ -224,7 +227,7 @@ impl<'a> Resolver<'a> {
                     self.resolve_symbol(&child_id, found_symbols, unresolved_symbols, true)
                 }
                 SymbolType::Unresolved(name) => {
-                    self.resolve_symbol_by_name_from_symbol(symbol_id, &name)
+                    self.resolve_unqualified_from_symbol(symbol_id, &name)
                 }
                 _ => vec![],
             },
@@ -309,7 +312,8 @@ impl<'a> Resolver<'a> {
         vec![]
     }
 
-    fn resolve_symbol_by_name_from_symbol(
+    // New name for clarity: resolve unqualified name starting from a symbol's lookup scope.
+    fn resolve_unqualified_from_symbol(
         &mut self,
         symbol_id: &SymbolId,
         name: &str,
@@ -362,13 +366,14 @@ impl<'a> Resolver<'a> {
                             if is_imported {
                                 // Imported extension type as a candidate
                                 found_symbols.push(extension_of_symbol_id);
-                            } else if let Some(ext_scope) = self
+                            } else if let Some(extension_scope) = self
                                 .symbol_table
                                 .get_associated_scope_of_symbol(extension_of_symbol_id)
                             {
-                                let ext_found = self.resolve_unqualified(&ext_scope, name);
-                                if let Some(fs) = ext_found.into_iter().next() {
-                                    found_symbols.push(fs);
+                                let extension_found =
+                                    self.resolve_unqualified(&extension_scope, name);
+                                if let Some(found_symbol_id) = extension_found.into_iter().next() {
+                                    found_symbols.push(found_symbol_id);
                                     // Prefer local over imported
                                     // Clear previously queued imported types
                                     // (Behavior preserved by reusing the same vector semantics)
@@ -378,66 +383,26 @@ impl<'a> Resolver<'a> {
                         }
                     }
                     SymbolData::Class { super_types, .. } => {
-                        // 1) Companion object lookup: allow resolving unqualified names from the class's companion scope
-                        if let Some(companion_symbol) =
-                            self.symbol_table.lookup(s, COMPANION_OBJECT)
-                            && let Some(companion_scope) = self
-                                .symbol_table
-                                .get_associated_scope_of_symbol(companion_symbol.id)
-                            {
-                                let found = self.resolve_unqualified(&companion_scope, name);
-                                if let Some(found_symbol_id) = found.into_iter().next() {
-                                    found_symbols.push(found_symbol_id);
-                                }
-                            }
-
-                        // 2) Supertypes lookup (existing behavior)
-                        let mut imported_super_types: Vec<SymbolId> =
-                            Vec::with_capacity(super_types.len());
-
-                        for super_type in super_types {
-                            if let SymbolType::Symbol(super_type_symbol_id) = super_type {
-                                let is_imported = self
-                                    .symbol_table
-                                    .get_symbol(super_type_symbol_id)
-                                    .map(|s| s.is_imported())
-                                    .unwrap_or(false);
-
-                                if is_imported {
-                                    imported_super_types.push(super_type_symbol_id);
-                                    continue;
-                                }
-
-                                if let Some(super_scope) = self
-                                    .symbol_table
-                                    .get_associated_scope_of_symbol(super_type_symbol_id)
-                                {
-                                    let found = self.resolve_unqualified(&super_scope, name);
-                                    if let Some(fs) = found.into_iter().next() {
-                                        found_symbols.push(fs);
-                                        // Prefer local result; drop imported variants
-                                        imported_super_types.clear();
-                                        break;
-                                    }
-                                }
-                            }
+                        // Companion scope first
+                        if let Some(found_in_companion) = self.resolve_in_companion_scope(s, name) {
+                            found_symbols.push(found_in_companion);
                         }
 
-                        found_symbols.extend(imported_super_types);
+                        // Then supertypes
+                        let (found_in_super, imported_supers) =
+                            self.resolve_in_supertypes(&super_types, name);
+                        if let Some(found_symbol_id) = found_in_super {
+                            found_symbols.push(found_symbol_id);
+                        }
+                        found_symbols.extend(imported_supers);
                     }
                     _ => {}
                 }
             }
 
-            // If we have any non-imported results, return them immediately.
-            if !found_symbols.is_empty()
-                && !found_symbols
-                    .iter()
-                    .all(|sid| self.symbol_table.get_symbol(*sid).unwrap().is_imported())
+            if let Some(result) = self.return_if_resolved_to_definition(&cache_key, &found_symbols)
             {
-                self.name_lookup_cache
-                    .insert(cache_key.clone(), found_symbols.clone());
-                return found_symbols;
+                return result;
             }
 
             current_scope = self.symbol_table.get_parent_scope(s);
@@ -446,6 +411,73 @@ impl<'a> Resolver<'a> {
         self.name_lookup_cache
             .insert(cache_key.clone(), found_symbols.clone());
         found_symbols
+    }
+
+    // Try to resolve an unqualified name inside the class's companion scope, if any
+    fn resolve_in_companion_scope(&mut self, class_scope: &Scope, name: &str) -> Option<SymbolId> {
+        if let Some(companion_symbol) = self.symbol_table.lookup(class_scope, COMPANION_OBJECT)
+            && let Some(companion_scope) = self
+                .symbol_table
+                .get_associated_scope_of_symbol(companion_symbol.id)
+            {
+                let found = self.resolve_unqualified(&companion_scope, name);
+                if let Some(found_symbol_id) = found.into_iter().next() {
+                    return Some(found_symbol_id);
+                }
+            }
+        None
+    }
+
+    // Walk supertypes, preferring local over imported; return first local match and collect imported candidates
+    fn resolve_in_supertypes(
+        &mut self,
+        super_types: &Vec<SymbolType>,
+        name: &str,
+    ) -> (Option<SymbolId>, Vec<SymbolId>) {
+        let mut imported_super_types: Vec<SymbolId> = Vec::with_capacity(super_types.len());
+        for super_type in super_types {
+            if let SymbolType::Symbol(super_type_symbol_id) = super_type {
+                let is_imported = self
+                    .symbol_table
+                    .get_symbol(*super_type_symbol_id)
+                    .map(|s| s.is_imported())
+                    .unwrap_or(false);
+
+                if is_imported {
+                    imported_super_types.push(*super_type_symbol_id);
+                    continue;
+                }
+
+                if let Some(super_scope) = self
+                    .symbol_table
+                    .get_associated_scope_of_symbol(*super_type_symbol_id)
+                {
+                    let found = self.resolve_unqualified(&super_scope, name);
+                    if let Some(found_symbol_id) = found.into_iter().next() {
+                        return (Some(found_symbol_id), vec![]);
+                    }
+                }
+            }
+        }
+        (None, imported_super_types)
+    }
+
+    // Early return if any non-imported results exist
+    fn return_if_resolved_to_definition(
+        &mut self,
+        cache_key: &(Scope, String),
+        found_symbols: &Vec<SymbolId>,
+    ) -> Option<Vec<SymbolId>> {
+        if !found_symbols.is_empty()
+            && !found_symbols
+                .iter()
+                .all(|sid| self.symbol_table.get_symbol(*sid).unwrap().is_imported())
+        {
+            self.name_lookup_cache
+                .insert(cache_key.clone(), found_symbols.clone());
+            return Some(found_symbols.clone());
+        }
+        None
     }
 
     // Compute the lookup scope for an unresolved name relative to a symbol.
@@ -491,20 +523,15 @@ impl<'a> Resolver<'a> {
         let result = match symbol_data {
             SymbolData::Parameter { parameter_type } => match parameter_type {
                 SymbolType::Symbol(type_id) => Some(*type_id),
-                SymbolType::Unresolved(name) => {
-                    let scope = self
+                SymbolType::Unresolved(name) => self.resolve_unresolved_type_by_name(
+                    &self
                         .symbol_table
                         .get_symbol(*symbol_id)
                         .unwrap()
                         .scope
-                        .clone();
-                    let found = self.resolve_unqualified(&scope, name);
-                    if !found.is_empty() {
-                        Some(*found.first().unwrap())
-                    } else {
-                        None
-                    }
-                }
+                        .clone(),
+                    name,
+                ),
                 _ => None,
             },
             _ => None,
@@ -531,20 +558,15 @@ impl<'a> Resolver<'a> {
                 ..
             } => match property_type {
                 SymbolType::Symbol(type_id) => Some(*type_id),
-                SymbolType::Unresolved(name) => {
-                    let scope = self
+                SymbolType::Unresolved(name) => self.resolve_unresolved_type_by_name(
+                    &self
                         .symbol_table
                         .get_symbol(*symbol_id)
                         .unwrap()
                         .scope
-                        .clone();
-                    let found = self.resolve_unqualified(&scope, name);
-                    if !found.is_empty() {
-                        Some(*found.first().unwrap())
-                    } else {
-                        None
-                    }
-                }
+                        .clone(),
+                    name,
+                ),
                 SymbolType::Unknown => {
                     if let Some(initializer) = initializer {
                         match initializer {
@@ -593,20 +615,15 @@ impl<'a> Resolver<'a> {
                 ..
             } => match return_type {
                 SymbolType::Symbol(type_id) => Some(*type_id),
-                SymbolType::Unresolved(name) => {
-                    let scope = self
+                SymbolType::Unresolved(name) => self.resolve_unresolved_type_by_name(
+                    &self
                         .symbol_table
                         .get_symbol(*symbol_id)
                         .unwrap()
                         .scope
-                        .clone();
-                    let found = self.resolve_unqualified(&scope, name);
-                    if !found.is_empty() {
-                        Some(*found.first().unwrap())
-                    } else {
-                        None
-                    }
-                }
+                        .clone(),
+                    name,
+                ),
                 SymbolType::Unknown => {
                     if let Some(initializer) = initializer {
                         match initializer {
@@ -636,6 +653,20 @@ impl<'a> Resolver<'a> {
 
         self.symbol_type_cache.insert(*symbol_id, result);
         result
+    }
+
+    // Shared unresolved type-name resolution
+    fn resolve_unresolved_type_by_name(
+        &mut self,
+        starting_scope: &Scope,
+        type_name: &str,
+    ) -> Option<SymbolId> {
+        let found = self.resolve_unqualified(starting_scope, type_name);
+        if !found.is_empty() {
+            Some(*found.first().unwrap())
+        } else {
+            None
+        }
     }
 
     fn symbol_to_target_resolution(
