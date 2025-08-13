@@ -42,10 +42,13 @@ fn visit_children<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let mut parent_bindings = Vec::new();
     for child in node.children() {
-        visit_node(&child, symbol_table, defs_table, imports_table);
+        parent_bindings.extend(visit_node(&child, symbol_table, defs_table, imports_table));
     }
+
+    parent_bindings
 }
 
 fn visit_node<'a>(
@@ -53,87 +56,56 @@ fn visit_node<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
-    match node.kind() {
+) -> Vec<(SymbolChain, Binding)>{
+    let parent_bindings = match node.kind() {
         // Import statements
         Borrowed("import_statement")
         | Borrowed("import_from_statement")
-        | Borrowed("future_import_statement") => {
-            visit_import_statement(node, symbol_table, imports_table)
-        }
+        | Borrowed("future_import_statement") => visit_import_statement(node, symbol_table, imports_table),
 
         // Isolated scopes
-        Borrowed("class_definition") => {
-            visit_class_definition(node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("function_definition") => {
-            visit_function_definition(node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("lambda") => {
-            visit_lambda_definition(node, symbol_table, defs_table, imports_table)
-        }
+        Borrowed("class_definition") => visit_class_definition(node, symbol_table, defs_table, imports_table),
+        Borrowed("function_definition") => visit_function_definition(node, symbol_table, defs_table, imports_table),
+        Borrowed("lambda") => visit_lambda_definition(node, symbol_table, defs_table, imports_table),
 
         // Semi-isolated scopes
         Borrowed("list_comprehension")
         | Borrowed("set_comprehension")
         | Borrowed("dictionary_comprehension")
-        | Borrowed("generator_expression") => {
-            visit_comprehension(node, symbol_table, defs_table, imports_table)
-        }
+        | Borrowed("generator_expression") => visit_comprehension(node, symbol_table, defs_table, imports_table),
 
         // Non-isolated scopes
-        Borrowed("if_statement") => {
-            visit_if_statement(node, symbol_table, defs_table, imports_table)
-        }
+        Borrowed("if_statement") => visit_if_statement(node, symbol_table, defs_table, imports_table),
         Borrowed("elif_clause") => visit_elif_clause(node, symbol_table, defs_table, imports_table),
         Borrowed("else_clause") => visit_else_clause(node, symbol_table, defs_table, imports_table),
         Borrowed("for_statement") => visit_for_loop(node, symbol_table, defs_table, imports_table),
-        Borrowed("while_statement") => {
-            visit_while_loop(node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("try_statement") => {
-            visit_try_statement(node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("except_clause") | Borrowed("except_group_clause") => {
-            visit_except_clause(node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("case_clause") => {
-            // match expr: case x: ...
-            visit_case_clause(node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("conditional_expression") => {
-            // x if condition else y
-            visit_conditional_expression(node, symbol_table, defs_table, imports_table)
-        }
+        Borrowed("while_statement") => visit_while_loop(node, symbol_table, defs_table, imports_table),
+        Borrowed("try_statement") => visit_try_statement(node, symbol_table, defs_table, imports_table),
+        Borrowed("except_clause") | Borrowed("except_group_clause") => visit_except_clause(node, symbol_table, defs_table, imports_table),
+        Borrowed("case_clause") => visit_case_clause(node, symbol_table, defs_table, imports_table), // match expr: case x: ...
+        Borrowed("conditional_expression") => visit_conditional_expression(node, symbol_table, defs_table, imports_table), // x if condition else y
 
         // Assignments
-        Borrowed("assignment") => {
-            // x = y
-            visit_assignment(node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("augmented_assignment") => {
-            // x += y
-            visit_augmented_assignment(node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("type_alias_statement") => {
-            // type x = tuple[float, float]
-            visit_type_alias_statement(node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("named_expression") => {
-            // x := y
-            visit_named_expression(node, symbol_table, defs_table, imports_table)
-        }
+        Borrowed("assignment") => visit_assignment(node, symbol_table, defs_table, imports_table), // x = y
+        Borrowed("augmented_assignment") => visit_augmented_assignment(node, symbol_table, defs_table, imports_table), // x += y
+        Borrowed("type_alias_statement") => visit_type_alias_statement(node, symbol_table, defs_table, imports_table), // type x = tuple[float, float]
+        Borrowed("named_expression") => visit_named_expression(node, symbol_table, defs_table, imports_table), // x := y
         Borrowed("with_item") => visit_with_item(node, symbol_table, defs_table, imports_table), // with x as y
 
         // Deletions
-        Borrowed("delete_statement") => {
-            // del x
-            visit_deletion(node, symbol_table, defs_table, imports_table)
-        }
+        Borrowed("delete_statement") => visit_deletion(node, symbol_table, defs_table, imports_table), // del x
 
         // TODO: Handle global and nonlocal keywords
+
         _ => visit_children(node, symbol_table, defs_table, imports_table),
+    };
+
+    // If we're in a class, we propagate bindings up the tree
+    if symbol_table.scope_type == ScopeType::Class {
+        return parent_bindings;
     }
+
+    Vec::new()
 }
 
 /// Processes a class definition (class MyClass: ...).
@@ -143,13 +115,17 @@ fn visit_class_definition<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    // Parent bindings to propagate up
+    let mut parent_bindings = Vec::new();
+
     // Create symbol table for the class scope
     let mut class_symbol_table =
         SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Class);
 
+    let mut class_name = String::new();
     if let Some(name_node) = node.field("name") {
-        let name = name_node.text().to_string();
+        class_name = name_node.text().to_string();
         let name_range = node_to_range(&name_node);
         let definition_info = defs_table.get(&name_range);
         let definition_binding = Binding::new(
@@ -159,7 +135,7 @@ fn visit_class_definition<'a>(
         );
 
         // Bind the class name to the class definition
-        let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(name))]);
+        let key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(class_name.clone()))]);
         symbol_table.add_binding(key, definition_binding.clone());
 
         // Bind the receiver symbol ('self') to the class definition
@@ -168,10 +144,30 @@ fn visit_class_definition<'a>(
     }
 
     // Process the class scope
-    visit_children(node, &mut class_symbol_table, defs_table, imports_table);
+    let child_bindings = visit_children(node, &mut class_symbol_table, defs_table, imports_table);
+
+    // Add child bindings to class scope and parent scope
+    for (symbol_chain, binding) in child_bindings {
+        // Add 'self.{symbol_chain}' binding to the class symbol table
+        let self_symbol_chain = SymbolChain::new(vec![
+            Symbol::Receiver(),
+            Symbol::Connector(Connector::Attribute)
+        ].into_iter().chain(symbol_chain.symbols.clone()).collect::<Vec<_>>());
+        class_symbol_table.add_binding(self_symbol_chain, binding.clone());
+
+        // Add '{ClassName}.{method_name}' binding to the parent symbol table
+        let class_symbol_chain = SymbolChain::new(vec![
+            Symbol::Identifier(Identifier::unresolved(class_name.clone())),
+            Symbol::Connector(Connector::Attribute)
+        ].into_iter().chain(symbol_chain.symbols).collect::<Vec<_>>());
+        symbol_table.add_binding(class_symbol_chain.clone(), binding.clone());
+        parent_bindings.push((class_symbol_chain.clone(), binding.clone())); // We want to propagate these up the tree
+    }
 
     // Add the processed child table to the parent's children
     symbol_table.add_child(class_symbol_table);
+
+    parent_bindings
 }
 
 /// Processes a function definition (def foo(): ...).
@@ -185,7 +181,10 @@ fn visit_function_definition<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    // Bindings to be made in the parent scope
+    let mut parent_bindings = Vec::new();
+
     // Create symbol table for the function scope
     let mut function_symbol_table =
         SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Function);
@@ -200,38 +199,24 @@ fn visit_function_definition<'a>(
             BindingType::Assignment,
         );
 
-        // Add extra bindings for methods (functions inside classes)
-        if symbol_table.scope_type == ScopeType::Class {
-            // Add 'self.{method_name}' binding to the class symbol table
-            let symbol_chain = SymbolChain::new(vec![
-                Symbol::Receiver(),
-                Symbol::Connector(Connector::Attribute),
-                Symbol::Identifier(Identifier::unresolved(name.clone())),
-            ]);
-            symbol_table.add_binding(symbol_chain, definition_binding.clone());
-
-            // Add '{ClassName}.{method_name}' binding to the parent symbol table
-            if let Some(class_name) = get_containing_class_name(node) {
-                if let Some(parent_table) = symbol_table.parent.as_mut() {
-                    let symbol_chain = SymbolChain::new(vec![
-                        Symbol::Identifier(Identifier::unresolved(class_name.clone())),
-                        Symbol::Connector(Connector::Attribute),
-                        Symbol::Identifier(Identifier::unresolved(name.clone())),
-                    ]);
-                    parent_table.add_binding(symbol_chain, definition_binding.clone());
-                }
-            }
-        } else {
-            // Add function definition binding to the symbol table
-            let symbol_chain = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
-                name.clone(),
-            ))]);
-            symbol_table.add_binding(symbol_chain, definition_binding);
+        // Add function definition binding to the symbol table
+        let symbol_chain = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
+            name.clone(),
+        ))]);
+        if symbol_table.scope_type != ScopeType::Class {
+            symbol_table.add_binding(symbol_chain.clone(), definition_binding.clone());
         }
+        parent_bindings.push((symbol_chain.clone(), definition_binding.clone()));
     }
 
     // Process the function parameters
-    visit_parameters(node, &mut function_symbol_table, defs_table, imports_table);
+    visit_parameters(node, &mut function_symbol_table);
+
+    // Default values are technically declared outside the scope of the function body, so
+    // we run the parameters through the normal processor to deal with them
+    if let Some(parameters_node) = node.field("parameters") {
+        visit_node(&parameters_node, symbol_table, defs_table, imports_table);
+    }
 
     // Process the function body
     if let Some(body_node) = node.field("body") {
@@ -245,6 +230,8 @@ fn visit_function_definition<'a>(
 
     // Add the processed child table to the parent's children
     symbol_table.add_child(function_symbol_table);
+
+    parent_bindings
 }
 
 /// Processes lambda definitions (lambda x: ...).
@@ -255,13 +242,21 @@ fn visit_lambda_definition<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let parent_bindings = Vec::new();
+
     // Create symbol table for the lambda scope
     let mut lambda_symbol_table =
         SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Lambda);
 
     // Process the lambda parameters
-    visit_parameters(node, &mut lambda_symbol_table, defs_table, imports_table);
+    visit_parameters(node, &mut lambda_symbol_table);
+
+    // Default values are technically declared outside the scope of the function body, so
+    // we run the parameters through the normal processor to deal with them
+    if let Some(parameters_node) = node.field("parameters") {
+        visit_node(&parameters_node, symbol_table, defs_table, imports_table);
+    }
 
     // Process the lambda body
     if let Some(body_node) = node.field("body") {
@@ -275,6 +270,8 @@ fn visit_lambda_definition<'a>(
 
     // Add the processed child table to the parent's children
     symbol_table.add_child(lambda_symbol_table);
+
+    parent_bindings
 }
 
 /// Processes function parameters.
@@ -285,9 +282,7 @@ fn visit_lambda_definition<'a>(
 ///   - Low priority since these were deprecated in Python 3
 fn visit_parameters<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
-    defs_table: &HashMap<Range, PythonDefinitionInfo>,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
+    symbol_table: &mut SymbolTable
 ) {
     if let Some(parameters_node) = node.field("parameters") {
         let range = node_to_range(node);
@@ -301,7 +296,7 @@ fn visit_parameters<'a>(
             if let Some(parameter_name) = get_parameter_name(&parameter) {
                 // Handle implicit parameters in class methods
                 if index == 0
-                    && let Some(parent_table) = symbol_table.parent.as_mut()
+                    && let Some(parent_table) = symbol_table.parent.as_ref()
                     && parent_table.scope_type == ScopeType::Class
                 {
                     // A method is a function definition or a named lambda inside a class
@@ -358,12 +353,6 @@ fn visit_parameters<'a>(
                 symbol_table.add_binding(key, value);
             }
         }
-
-        // Default values are technically declared outside the scope of the function body, so
-        // we run the parameters through the normal processor to deal with them
-        if let Some(parent_table) = symbol_table.parent.as_mut() {
-            visit_node(&parameters_node, parent_table, defs_table, imports_table);
-        }
     }
 }
 
@@ -376,7 +365,9 @@ fn visit_comprehension<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let parent_bindings = Vec::new();
+
     let mut comprehension_symbol_table =
         SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Comprehension);
 
@@ -435,6 +426,8 @@ fn visit_comprehension<'a>(
     }
 
     symbol_table.add_child(comprehension_symbol_table);
+
+    parent_bindings
 }
 
 /// Processes an if block.
@@ -444,10 +437,13 @@ fn visit_if_statement<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    // We cannot propagate conditional bindings up the tree
+    let mut parent_bindings = Vec::new();
+
     // Process the condition outside the scope of the if block
     if let Some(condition) = node.field("condition") {
-        visit_node(&condition, symbol_table, defs_table, imports_table);
+        parent_bindings.extend(visit_node(&condition, symbol_table, defs_table, imports_table));
     }
 
     if let Some(block) = node.field("consequence") {
@@ -461,6 +457,8 @@ fn visit_if_statement<'a>(
     for alt_node in node.field_children("alternative") {
         visit_node(&alt_node, symbol_table, defs_table, imports_table);
     }
+    
+    parent_bindings
 }
 
 /// Processes an elif block.
@@ -470,7 +468,9 @@ fn visit_elif_clause<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let parent_bindings = Vec::new();
+
     let mut elif_symbol_table =
         SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Elif);
 
@@ -489,6 +489,8 @@ fn visit_elif_clause<'a>(
     }
 
     symbol_table.add_child(elif_symbol_table);
+
+    parent_bindings
 }
 
 /// Processes an else block.
@@ -497,13 +499,17 @@ fn visit_else_clause<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let parent_bindings = Vec::new();
+
     if let Some(block) = node.field("body") {
         let mut else_symbol_table =
             SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Else);
         visit_node(&block, &mut else_symbol_table, defs_table, imports_table);
         symbol_table.add_child(else_symbol_table);
     }
+
+    parent_bindings
 }
 
 /// Processes a for loop.
@@ -516,7 +522,9 @@ fn visit_for_loop<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let mut parent_bindings = Vec::new();
+
     let mut loop_symbol_table =
         SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For);
 
@@ -544,7 +552,7 @@ fn visit_for_loop<'a>(
             );
 
             // Iterable processed in the parent scope since it's not conditional
-            visit_node(&right_node, symbol_table, defs_table, imports_table);
+            parent_bindings.extend(visit_node(&right_node, symbol_table, defs_table, imports_table));
         }
     }
 
@@ -561,8 +569,10 @@ fn visit_for_loop<'a>(
 
     // Else blocks execute if the loop doesn't break (or if the loop never executes at all)
     if let Some(else_node) = node.field("alternative") {
-        visit_children(&else_node, symbol_table, defs_table, imports_table);
+        parent_bindings.extend(visit_children(&else_node, symbol_table, defs_table, imports_table));
     }
+
+    parent_bindings
 }
 
 /// Processes a while loop.
@@ -571,9 +581,11 @@ fn visit_while_loop<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let mut parent_bindings = Vec::new();
+
     if let Some(condition) = node.field("condition") {
-        visit_node(&condition, symbol_table, defs_table, imports_table);
+        parent_bindings.extend(visit_node(&condition, symbol_table, defs_table, imports_table));
     }
 
     if let Some(block) = node.field("body") {
@@ -585,8 +597,10 @@ fn visit_while_loop<'a>(
 
     // Else blocks execute if the loop doesn't break (or if the loop never executes at all)
     if let Some(else_node) = node.field("alternative") {
-        visit_children(&else_node, symbol_table, defs_table, imports_table);
+        parent_bindings.extend(visit_children(&else_node, symbol_table, defs_table, imports_table));
     }
+
+    parent_bindings
 }
 
 /// Processes a try block.
@@ -602,7 +616,9 @@ fn visit_try_statement<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let parent_bindings = Vec::new();
+
     // Handle try and else blocks
     if let Some(body) = node.field("body") {
         let mut try_symbol_table =
@@ -628,6 +644,8 @@ fn visit_try_statement<'a>(
     }) {
         visit_node(&child, symbol_table, defs_table, imports_table);
     }
+
+    parent_bindings
 }
 
 /// Processes an except or exception group block.
@@ -637,7 +655,9 @@ fn visit_except_clause<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let parent_bindings = Vec::new();
+
     let mut except_symbol_table =
         SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Except);
 
@@ -683,6 +703,8 @@ fn visit_except_clause<'a>(
 
     visit_children(node, &mut except_symbol_table, defs_table, imports_table);
     symbol_table.add_child(except_symbol_table);
+
+    parent_bindings
 }
 
 /// Processes a case clause (inside a match statement).
@@ -696,7 +718,9 @@ fn visit_case_clause<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let parent_bindings = Vec::new();
+
     // Check if we have exactly one pattern that is the wildcard "_"
     let mut case_patterns = node.children().filter(|n| n.kind() == "case_pattern");
     let scope_type = match (case_patterns.next(), case_patterns.next()) {
@@ -709,13 +733,17 @@ fn visit_case_clause<'a>(
     for child in node.children() {
         match child.kind() {
             Borrowed("block") => {
-                visit_node(&child, &mut case_symbol_table, defs_table, imports_table)
+                visit_node(&child, &mut case_symbol_table, defs_table, imports_table);
             }
-            _ => visit_node(&child, symbol_table, defs_table, imports_table),
+            _ => {
+                visit_node(&child, symbol_table, defs_table, imports_table);
+            }
         }
     }
 
     symbol_table.add_child(case_symbol_table);
+
+    parent_bindings
 }
 
 /// Processes a conditional expression (x if condition else y).
@@ -726,7 +754,9 @@ fn visit_conditional_expression<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let mut parent_bindings = Vec:: new();
+
     let has_walrus_operator = |node: &Node<'a, StrDoc<SupportLang>>| {
         node.dfs().any(|child| child.kind() == "named_expression")
     };
@@ -765,8 +795,10 @@ fn visit_conditional_expression<'a>(
 
     // Always process the condition in the current scope (even if it contains a walrus operator)
     if let Some(condition) = node.child(2) {
-        visit_node(&condition, symbol_table, defs_table, imports_table);
+        parent_bindings.extend(visit_node(&condition, symbol_table, defs_table, imports_table));
     }
+
+    parent_bindings
 }
 
 /// Processes an import statement.
@@ -775,7 +807,10 @@ fn visit_import_statement<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     symbol_table: &mut SymbolTable,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    // Parent bindings
+    let mut parent_bindings = Vec::new();
+
     for child in node.children() {
         match child.kind() {
             Borrowed("dotted_name") | Borrowed("aliased_import") => {
@@ -793,13 +828,16 @@ fn visit_import_statement<'a>(
                             range,
                             BindingType::Assignment,
                         );
-                        symbol_table.add_binding(key, binding);
+                        symbol_table.add_binding(key.clone(), binding.clone());
+                        parent_bindings.push((key.clone(), binding.clone()));
                     }
                 }
             }
             _ => {}
         }
     }
+
+    parent_bindings
 }
 
 /// Processes an assignment statement (`x = ...`, `x, y = ...`, etc.).
@@ -815,7 +853,9 @@ fn visit_assignment<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let mut parent_bindings = Vec::new();
+
     // Process the RHS of the assignment
     let mut values: Vec<ParsedExpression> = Vec::new();
     if let Some(right_node) = node.field("right") {
@@ -862,11 +902,8 @@ fn visit_assignment<'a>(
                 }
             }
         }
-        visit_node(&right_node, symbol_table, defs_table, imports_table);
+        parent_bindings.extend(visit_node(&right_node, symbol_table, defs_table, imports_table));
     }
-
-    // Class-level assignments need additional aliasing
-    let is_class_level = symbol_table.scope_type == ScopeType::Class;
 
     // Process the LHS of the assignment
     if let Some(left_node) = node.field("left") {
@@ -877,26 +914,8 @@ fn visit_assignment<'a>(
                 let binding = Binding::dead_end(node_to_range(node));
                 symbol_table.add_binding(target.clone(), binding.clone());
 
-                if is_class_level && target.is_identifier() {
-                    // Add `self.{target_name}`
-                    let receiver_target = SymbolChain::new(vec![
-                        Symbol::Receiver(),
-                        Symbol::Connector(Connector::Attribute),
-                        target.clone().symbols.into_iter().next().unwrap(),
-                    ]);
-                    symbol_table.add_binding(receiver_target, binding.clone());
-
-                    // Add `{ClassName}.{target_name}` binding to the parent symbol table
-                    if let Some(class_name) = get_containing_class_name(node) {
-                        if let Some(parent_table) = symbol_table.parent.as_mut() {
-                            let class_target = SymbolChain::new(vec![
-                                Symbol::Identifier(Identifier::unresolved(class_name.clone())),
-                                Symbol::Connector(Connector::Attribute),
-                                target.clone().symbols.into_iter().next().unwrap(),
-                            ]);
-                            parent_table.add_binding(class_target, binding.clone());
-                        }
-                    }
+                if target.is_identifier() {
+                    parent_bindings.push((target, binding.clone()));
                 }
             }
         } else {
@@ -926,26 +945,8 @@ fn visit_assignment<'a>(
                     };
                     symbol_table.add_binding(target.clone(), binding.clone());
 
-                    if is_class_level && target.is_identifier() {
-                        // Add `self.{target_name}`
-                        let receiver_target = SymbolChain::new(vec![
-                            Symbol::Receiver(),
-                            Symbol::Connector(Connector::Attribute),
-                            target.clone().symbols.into_iter().next().unwrap(),
-                        ]);
-                        symbol_table.add_binding(receiver_target, binding.clone());
-
-                        // Add `{ClassName}.{target_name}` binding to the parent symbol table
-                        if let Some(class_name) = get_containing_class_name(node) {
-                            if let Some(parent_table) = symbol_table.parent.as_mut() {
-                                let class_target = SymbolChain::new(vec![
-                                    Symbol::Identifier(Identifier::unresolved(class_name.clone())),
-                                    Symbol::Connector(Connector::Attribute),
-                                    target.clone().symbols.into_iter().next().unwrap(),
-                                ]);
-                                parent_table.add_binding(class_target, binding.clone());
-                            }
-                        }
+                    if target.is_identifier() {
+                        parent_bindings.push((target, binding.clone()));
                     }
                 }
             }
@@ -953,6 +954,8 @@ fn visit_assignment<'a>(
 
         visit_node(&left_node, symbol_table, defs_table, imports_table);
     }
+
+    parent_bindings
 }
 
 /// Processes an augmented assignment (x += y).
@@ -966,7 +969,9 @@ fn visit_augmented_assignment<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let mut parent_bindings = Vec::new();
+
     if let Some(left_node) = node.field("left") {
         if let Some(left) = parse_expression(&left_node) {
             let binding = Binding::dead_end(node_to_range(node));
@@ -974,7 +979,8 @@ fn visit_augmented_assignment<'a>(
         }
     }
 
-    visit_children(node, symbol_table, defs_table, imports_table);
+    parent_bindings.extend(visit_children(node, symbol_table, defs_table, imports_table));
+    parent_bindings
 }
 
 /// Processes a type alias statement (type Point = [float, float]).
@@ -984,7 +990,9 @@ fn visit_type_alias_statement<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let mut parent_bindings = Vec::new();
+
     // Extract and process the identifier from the type alias
     if let Some(left_node) = node.child(1) {
         if let Some(target_node) = left_node.child(0) {
@@ -1000,12 +1008,14 @@ fn visit_type_alias_statement<'a>(
             if let Some(identifier) = identifier {
                 let location = node_to_range(node);
                 let binding = Binding::dead_end(location);
-                symbol_table.add_binding(identifier, binding);
+                symbol_table.add_binding(identifier.clone(), binding.clone());
+                parent_bindings.push((identifier.clone(), binding.clone()));
             }
         }
     }
 
-    visit_children(node, symbol_table, defs_table, imports_table);
+    parent_bindings.extend(visit_children(node, symbol_table, defs_table, imports_table));
+    parent_bindings
 }
 
 /// Processes a named expression (walrus operator, x := y).
@@ -1015,7 +1025,9 @@ fn visit_named_expression<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let mut parent_bindings = Vec::new();
+
     if let Some(name_node) = node.field("name") {
         if let Some(name) = parse_expression(&name_node) {
             let location = node_to_range(node);
@@ -1028,11 +1040,13 @@ fn visit_named_expression<'a>(
                 None => Binding::dead_end(location),
             };
 
-            symbol_table.add_binding(name, binding);
+            symbol_table.add_binding(name.clone(), binding.clone());
+            parent_bindings.push((name.clone(), binding.clone()));
         }
     }
 
-    visit_children(node, symbol_table, defs_table, imports_table);
+    parent_bindings.extend(visit_children(node, symbol_table, defs_table, imports_table));
+    parent_bindings
 }
 
 /// Processes a with item (with x as y: ...).
@@ -1042,7 +1056,9 @@ fn visit_with_item<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
+    let mut parent_bindings = Vec::new();
+
     if let Some(as_pattern) = node.field("value")
         && as_pattern.kind() == "as_pattern"
     {
@@ -1053,7 +1069,8 @@ fn visit_with_item<'a>(
                     // Invalid (e.g. `with expr as x, y`), therefore mark targets as dead ends
                     for target in targets.into_iter().flatten() {
                         let binding = Binding::dead_end(node_to_range(&as_pattern));
-                        symbol_table.add_binding(target, binding);
+                        symbol_table.add_binding(target.clone(), binding.clone());
+                        parent_bindings.push((target.clone(), binding.clone()));
                     }
                 } else if let Some(Some(target)) = targets.first() {
                     if let Some(value_node) = as_pattern.child(0)
@@ -1070,18 +1087,21 @@ fn visit_with_item<'a>(
                             // Value couldn't be parsed, target is a dead-end
                             Binding::dead_end(node_to_range(&as_pattern))
                         };
-                        symbol_table.add_binding(target.clone(), binding);
+                        symbol_table.add_binding(target.clone(), binding.clone());
+                        parent_bindings.push((target.clone(), binding.clone()));
                     } else {
                         // No value, target is a dead-end
                         let binding = Binding::dead_end(node_to_range(&as_pattern));
-                        symbol_table.add_binding(target.clone(), binding);
+                        symbol_table.add_binding(target.clone(), binding.clone());
+                        parent_bindings.push((target.clone(), binding.clone()));
                     }
                 }
             }
         }
     }
 
-    visit_children(node, symbol_table, defs_table, imports_table);
+    parent_bindings.extend(visit_children(node, symbol_table, defs_table, imports_table));
+    parent_bindings
 }
 
 /// Processes a delete statement (del x).
@@ -1091,7 +1111,7 @@ fn visit_deletion<'a>(
     symbol_table: &mut SymbolTable,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) {
+) -> Vec<(SymbolChain, Binding)> {
     // Unrolls deletion targets into symbol chains
     fn visit_recursive<'a>(node: &Node<'a, StrDoc<SupportLang>>, targets: &mut Vec<SymbolChain>) {
         match node.kind() {
@@ -1108,17 +1128,21 @@ fn visit_deletion<'a>(
         }
     }
 
+    let mut parent_bindings = Vec::new();
+
     if let Some(child) = node.child(1) {
         let mut targets = Vec::new();
         visit_recursive(&child, &mut targets);
 
         for target in targets {
             let binding = Binding::deletion(node_to_range(node));
-            symbol_table.add_binding(target, binding);
+            symbol_table.add_binding(target.clone(), binding.clone());
+            parent_bindings.push((target.clone(), binding.clone()));
         }
     }
 
-    visit_children(node, symbol_table, defs_table, imports_table);
+    parent_bindings.extend(visit_children(node, symbol_table, defs_table, imports_table));
+    parent_bindings
 }
 
 #[cfg(test)]
@@ -1580,7 +1604,7 @@ def outer(x):
     fn test_method_bindings() {
         println!("\n=== Testing Method Bindings ===");
         let code = r#"
-    class MyClass:
+class MyClass:
     def method1(self):
         pass
 
