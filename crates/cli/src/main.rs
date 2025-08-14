@@ -111,15 +111,14 @@ fn capture_files(
         // Maximum exclusions - skip everything we don't need
         .filter_entry(move |entry| {
             // For files, only include those with extensions that could be parsed
-            if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
-                if let Some(language) = file_type_ext_to_language(&entry) {
+            if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
+                && let Some(language) = file_type_ext_to_language(entry) {
                     if !languages_set.is_empty() {
                         return languages_set.contains(&language);
                     } else {
                         return true;
                     }
                 }
-            }
             true // allow directories to be traversed
         })
         .build();
@@ -127,8 +126,8 @@ fn capture_files(
     for result in walker {
         match result {
             Ok(entry) => {
-                if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
-                    if let Some(language) = file_type_ext_to_language(&entry) {
+                if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
+                    && let Some(language) = file_type_ext_to_language(&entry) {
                         if exclude_suggested_extensions
                             && language
                                 .exclude_extensions()
@@ -139,7 +138,6 @@ fn capture_files(
                         }
                         files.push(entry.path().to_path_buf());
                     }
-                }
             }
             Err(e) => {
                 error!("Error walking directory: {}", e);
