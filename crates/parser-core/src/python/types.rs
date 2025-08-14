@@ -201,8 +201,7 @@ pub enum ScopeType {
     Lambda,
 
     // Semi-isolated (i.e. some names leak into the parent scope, some don't)
-    Comprehension,
-    Generator,
+    Comprehension, // Includes generators
 
     // Non-isolated (i.e. names defined in the scope are accessible by the parent)
     If,
@@ -223,12 +222,127 @@ pub enum BindingType {
     Deletion,
 }
 
+/// Index type for referring to symbol tables
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SymbolTableId(pub usize);
+
+/// Container for all the symbol tables in the scope hierarchy
+#[derive(Debug, Clone)]
+pub struct SymbolTableTree {
+    tables: Vec<SymbolTable>,
+    root: SymbolTableId
+}
+
+impl SymbolTableTree {
+    pub fn new(location: Range, scope_type: ScopeType) -> Self {
+        let root_node = SymbolTable {
+            symbols: HashMap::new(),
+            parent: None,
+            children: Vec::new(),
+            location,
+            scope_type
+        };
+        Self {
+            tables: vec![root_node],
+            root: SymbolTableId(0)
+        }
+    }
+
+    /// Add a new symbol table as a child of the given parent
+    pub fn add_child(
+        &mut self,
+        parent_id: SymbolTableId,
+        location: Range,
+        scope_type: ScopeType,
+    ) -> SymbolTableId {
+        let child_id = SymbolTableId(self.tables.len());
+        
+        let child_node = SymbolTable {
+            symbols: HashMap::new(),
+            parent: Some(parent_id),
+            children: Vec::new(),
+            location,
+            scope_type,
+        };
+        
+        self.tables.push(child_node);
+        
+        // Add child to parent's children list
+        if let Some(parent) = self.tables.get_mut(parent_id.0) {
+            parent.children.push(child_id);
+        }
+        
+        child_id
+    }
+
+    /// Get a reference to a symbol table node
+    pub fn get(&self, id: SymbolTableId) -> Option<&SymbolTable> {
+        self.tables.get(id.0)
+    }
+
+    /// Get a mutable reference to a symbol table node
+    pub fn get_mut(&mut self, id: SymbolTableId) -> Option<&mut SymbolTable> {
+        self.tables.get_mut(id.0)
+    }
+
+    /// Add a binding to a specific symbol table
+    pub fn add_binding(&mut self, table_id: SymbolTableId, key: SymbolChain, binding: Binding) {
+        if let Some(table) = self.tables.get_mut(table_id.0) {
+            table.symbols.entry(key).or_default().push(binding);
+        }
+    }
+
+    /// Get the root table ID
+    pub fn root(&self) -> SymbolTableId {
+        self.root
+    }
+
+    /// Iterate over all tables in the tree
+    pub fn iter(&self) -> impl Iterator<Item = (SymbolTableId, &SymbolTable)> {
+        self.tables
+            .iter()
+            .enumerate()
+            .map(|(i, node)| (SymbolTableId(i), node))
+    }
+
+    /// Walk up the parent chain from a given table
+    pub fn ancestors(&self, mut id: SymbolTableId) -> Vec<SymbolTableId> {
+        let mut result = vec![];
+        while let Some(table) = self.get(id) {
+            if let Some(parent_id) = table.parent {
+                result.push(parent_id);
+                id = parent_id;
+            } else {
+                break;
+            }
+        }
+        result
+    }
+
+    /// Get all descendants of a table (depth-first)
+    pub fn descendants(&self, id: SymbolTableId) -> Vec<SymbolTableId> {
+        let mut result = vec![];
+        let mut stack = vec![id];
+        
+        while let Some(current_id) = stack.pop() {
+            if let Some(table) = self.get(current_id) {
+                for &child_id in table.children.iter().rev() {
+                    result.push(child_id);
+                    stack.push(child_id);
+                }
+            }
+        }
+        
+        result
+    }
+}
+
 /// Keeps track of the namespace in a scope
 #[derive(Debug, Clone)]
 pub struct SymbolTable {
     pub symbols: HashMap<SymbolChain, Vec<Binding>>,
-    pub parent: Option<Box<SymbolTable>>,
-    pub children: Vec<Box<SymbolTable>>,
+    pub parent: Option<SymbolTableId>,
+    pub children: Vec<SymbolTableId>,
     pub location: Range,
     pub scope_type: ScopeType,
 }
@@ -236,8 +350,8 @@ pub struct SymbolTable {
 impl SymbolTable {
     pub fn new(
         symbols: HashMap<SymbolChain, Vec<Binding>>,
-        parent: Option<Box<SymbolTable>>,
-        children: Vec<Box<SymbolTable>>,
+        parent: Option<SymbolTableId>,
+        children: Vec<SymbolTableId>,
         location: Range,
         scope_type: ScopeType,
     ) -> Self {
@@ -250,22 +364,8 @@ impl SymbolTable {
         }
     }
 
-    pub fn from_parent(parent: &SymbolTable, location: Range, scope_type: ScopeType) -> Self {
-        Self {
-            symbols: HashMap::new(),
-            parent: Some(Box::new(parent.clone())),
-            children: Vec::new(),
-            location,
-            scope_type,
-        }
-    }
-
     pub fn add_binding(&mut self, key: SymbolChain, value: Binding) {
         self.symbols.entry(key).or_default().push(value);
-    }
-
-    pub fn add_child(&mut self, child: SymbolTable) {
-        self.children.push(Box::new(child));
     }
 }
 
