@@ -13,6 +13,7 @@ repository = "https://gitlab.com/gitlab-org/rust/gitlab-code-parser"
 ast-grep-core = "0.39.3"
 ast-grep-config = "0.39.3"
 ast-grep-language = "0.39.3"
+ruby-prism = "1.4.0"
 serde = { version = "1.0.219", features = ["derive"] }
 once_cell = "1.21.3"
 anyhow = "1.0.98"
