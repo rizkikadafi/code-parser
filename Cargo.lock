@@ -331,7 +331,7 @@ checksum = "9555578bc9e57714c812a1f84e4fc5b4d21fcb063490c624de019f7464c91268"
 
 [[package]]
 name = "chunker"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "ast-grep-core",
  "ast-grep-language",
@@ -400,7 +400,7 @@ checksum = "b94f61472cee1439c0b966b47e3aca9ae07e45d070759512cd390ea2bebc6675"
 
 [[package]]
 name = "cli"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "ast-grep-config",
@@ -1393,7 +1393,7 @@ checksum = "b15813163c1d831bf4a13c3610c05c0d03b39feb07f7e09fa234dac9b15aaf39"
 
 [[package]]
 name = "parser-c-bindings"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "cbindgen",
  "chunker",
@@ -1401,7 +1401,7 @@ dependencies = [
 
 [[package]]
 name = "parser-core"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "ast-grep-config",
  "ast-grep-core",
@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "testing"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "gitalisk-core",
