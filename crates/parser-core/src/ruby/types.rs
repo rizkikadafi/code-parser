@@ -32,7 +32,7 @@ macro_rules! define_ruby_definition_types {
         ///
         /// This is a **subset** of `RubyFqnPartType` - every definition type
         /// can appear in an FQN, but not every FQN part is a definition.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
         pub enum RubyDefinitionType {
             $(
                 #[doc = $doc]
@@ -124,7 +124,6 @@ macro_rules! define_ruby_fqn_part_types {
         }
     };
 }
-
 /// Ruby AST node type constants from tree-sitter-ruby
 pub mod node_types {
     pub const CLASS: &str = "class";
@@ -168,6 +167,57 @@ pub mod constant_names {
     pub const PROC: &str = "Proc";
 }
 
+/// Common Ruby constants used for parsing and AST traversal
+/// These use byte strings for zero-allocation comparisons during parsing
+pub mod constants {
+    /// Ruby method names for import detection (as byte strings)
+    pub const REQUIRE: &[u8] = b"require";
+    pub const REQUIRE_RELATIVE: &[u8] = b"require_relative";
+    pub const LOAD: &[u8] = b"load";
+    pub const AUTOLOAD: &[u8] = b"autoload";
+    pub const NEW: &[u8] = b"new";
+    pub const LAMBDA: &[u8] = b"lambda";
+    pub const PROC: &[u8] = b"proc";
+
+    /// Ruby constant names (as byte strings)
+    pub const KERNEL: &[u8] = b"Kernel";
+    pub const PROC_CONST: &[u8] = b"Proc";
+
+    /// Common fallback names
+    pub const UNKNOWN: &[u8] = b"unknown";
+    pub const SELF_NAME: &[u8] = b"self";
+    pub const BLOCK: &[u8] = b"block";
+
+    /// Check if bytes match a known constant (zero-allocation comparison)
+    pub fn matches_require(bytes: &[u8]) -> bool {
+        bytes == REQUIRE
+    }
+    pub fn matches_require_relative(bytes: &[u8]) -> bool {
+        bytes == REQUIRE_RELATIVE
+    }
+    pub fn matches_load(bytes: &[u8]) -> bool {
+        bytes == LOAD
+    }
+    pub fn matches_autoload(bytes: &[u8]) -> bool {
+        bytes == AUTOLOAD
+    }
+    pub fn matches_new(bytes: &[u8]) -> bool {
+        bytes == NEW
+    }
+    pub fn matches_lambda(bytes: &[u8]) -> bool {
+        bytes == LAMBDA
+    }
+    pub fn matches_proc(bytes: &[u8]) -> bool {
+        bytes == PROC
+    }
+    pub fn matches_kernel(bytes: &[u8]) -> bool {
+        bytes == KERNEL
+    }
+    pub fn matches_proc_const(bytes: &[u8]) -> bool {
+        bytes == PROC_CONST
+    }
+}
+
 // Define the core definition types with their string representations and documentation
 define_ruby_definition_types! {
     (Class, "Class", "A Ruby class definition (`class MyClass`)"),
@@ -195,10 +245,8 @@ define_ruby_fqn_part_types! {
         (Unknown, "Unknown"),       // Fallback for unrecognized constructs
     ]
 }
-
 /// Ruby-specific FQN part with metadata
 pub type RubyFqnPart = FQNPart<RubyFqnPartType>;
-
 /// Ruby-specific FQN with rich metadata
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RubyFqn {
