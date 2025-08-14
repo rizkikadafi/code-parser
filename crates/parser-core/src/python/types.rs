@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
@@ -134,6 +135,18 @@ impl SymbolChain {
     pub fn is_identifier(&self) -> bool {
         self.symbols.len() == 1 && matches!(self.symbols[0], Symbol::Identifier(_))
     }
+
+    pub fn as_str(&self) -> String {
+        self.symbols.iter().map(|s| match s {
+            Symbol::Identifier(id) => id.clone(),
+            Symbol::Connector(con) => match con {
+                Connector::Attribute => ".".to_string(),
+                Connector::Call => "()".to_string(),
+                Connector::Index => "[]".to_string(),
+            },
+            Symbol::Receiver() => ":self:".to_string(), // Wrapped in `:` to make it unique
+        }).collect::<Vec<String>>().join("")
+    }
 }
 
 /// A partially resolved symbol chain (i.e. only a sub-chain is resolved)
@@ -141,7 +154,7 @@ impl SymbolChain {
 pub struct PartialResolution {
     pub symbol_chain: SymbolChain,
     pub index: usize, // Index of the tail of the resolved sub-chain
-    pub target: Box<ReferenceTarget<PythonTargetResolution>>,
+    pub target: Box<PythonTargetResolution>,
 }
 
 /// A resolved (or partially resolved) reference target
@@ -149,7 +162,7 @@ pub type PythonTargetResolution =
     TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, PartialResolution>;
 
 /// Python-specific reference info
-pub type PythonReferenceInfo = ReferenceInfo<PythonTargetResolution, PythonReferenceType>;
+pub type PythonReferenceInfo = ReferenceInfo<PythonTargetResolution, PythonReferenceType, (), PythonFqn>;
 
 // Resolution
 
@@ -163,7 +176,7 @@ pub enum MethodType {
 }
 
 /// Scope-creating constructs
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ScopeType {
     // Isolated (i.e. names defined in the scope aren't accessible by the parent)
     Module,
@@ -187,13 +200,6 @@ pub enum ScopeType {
     DefaultCase,
 }
 
-/// A binding either adds or removes an item from the namespace
-#[derive(Debug, Clone, PartialEq)]
-pub enum BindingType {
-    Assignment,
-    Deletion,
-}
-
 /// Keeps track of the namespace in a scope
 #[derive(Debug, Clone)]
 pub struct SymbolTable {
@@ -204,6 +210,21 @@ pub struct SymbolTable {
     pub scope_type: ScopeType,
     pub fqn: Option<PythonFqn>,
     pub references: Vec<(SymbolChain, Range)>
+}
+
+impl PartialEq for SymbolTable {
+    fn eq(&self, other: &Self) -> bool {
+        self.location == other.location && self.scope_type == other.scope_type
+    }
+}
+
+impl Eq for SymbolTable {}
+
+impl Hash for SymbolTable {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.location.hash(state);
+        self.scope_type.hash(state);
+    }
 }
 
 impl SymbolTable {
@@ -253,7 +274,7 @@ impl SymbolTable {
 }
 
 /// Represents a binding of an expression to a target in the namespace
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Binding {
     /// Value that an expression is being bound to
     pub value: BindingValue,
@@ -294,8 +315,15 @@ impl Binding {
     }
 }
 
+/// A binding either adds or removes an item from the namespace
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum BindingType {
+    Assignment,
+    Deletion,
+}
+
 /// Represents a binding value (e.g. y in `x = y`)
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub enum BindingValue {
     Definition(PythonDefinitionInfo),
     ImportedSymbol(PythonImportedSymbolInfo),
