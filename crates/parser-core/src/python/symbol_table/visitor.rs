@@ -3,12 +3,79 @@ use std::collections::HashMap;
 
 use crate::python::symbol_table::utils::*;
 use crate::python::types::{
-    Binding, BindingType, BindingValue, Connector, MethodType, ParsedExpression, PartialResolution, PythonDefinitionInfo, PythonImportedSymbolInfo, PythonTargetResolution, ScopeType, Symbol, SymbolChain, SymbolTable
+    Binding, BindingType, BindingValue, Connector, MethodType, ParsedExpression, PythonDefinitionInfo, PythonFqn, PythonImportedSymbolInfo, ScopeType, Symbol, SymbolChain, SymbolTableId, SymbolTableTree
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
+
+// Structures
+
+pub struct SymbolTableBuilder {
+    pub tree: SymbolTableTree,
+    pub current_scope: SymbolTableId,
+}
+
+impl SymbolTableBuilder {
+    pub fn new(root_location: Range, root_scope_type: ScopeType, root_fqn: Option<PythonFqn>) -> Self {
+        let tree = SymbolTableTree::new(root_location, root_scope_type, root_fqn);
+        Self {
+            tree,
+            current_scope: SymbolTableId(0),
+        }
+    }
+
+    pub fn current_scope(&self) -> SymbolTableId {
+        self.current_scope
+    }
+
+    pub fn parent_scope(&self) -> Option<SymbolTableId> {
+        self.tree.get(self.current_scope)?.parent
+    }
+
+    /// Creates a new scope (creates a child table and sets it as current)
+    pub fn create_scope(&mut self, location: Range, scope_type: ScopeType, fqn: Option<PythonFqn>) -> SymbolTableId {
+        let new_scope = self
+            .tree
+            .add_child(self.current_scope, location, scope_type, fqn);
+        self.current_scope = new_scope;
+        new_scope
+    }
+
+    /// Changes the current scope
+    pub fn enter_scope(&mut self, id: SymbolTableId) {
+        self.current_scope = id;
+    }
+
+    /// Exit the current scope (moves to parent)
+    pub fn exit_scope(&mut self) {
+        if let Some(table) = self.tree.get(self.current_scope)
+            && let Some(parent_id) = table.parent
+        {
+            self.current_scope = parent_id;
+        }
+    }
+
+    /// Add a binding to the current scope
+    pub fn add_binding(&mut self, key: SymbolChain, binding: Binding) {
+        self.tree.add_binding(self.current_scope, key, binding);
+    }
+
+    /// Add a binding to a specific scope
+    pub fn add_binding_to(&mut self, scope_id: SymbolTableId, key: SymbolChain, value: Binding) {
+        self.tree.add_binding(scope_id, key, value);
+    }
+
+    pub fn add_reference(&mut self, symbol_chain: SymbolChain, range: Range) {
+        self.tree.add_reference(self.current_scope, symbol_chain, range);
+    }
+
+    /// Consume the builder and return the completed tree
+    pub fn build(self) -> SymbolTableTree {
+        self.tree
+    }
+}
 
 // Main
 
@@ -16,36 +83,28 @@ pub fn build_symbol_table(
     ast: &AstGrep<StrDoc<SupportLang>>,
     definitions: Vec<PythonDefinitionInfo>,
     imported_symbols: Vec<PythonImportedSymbolInfo>,
-) -> SymbolTable {
+) -> SymbolTableTree {
     let defs_table = build_definition_lookup_table(definitions);
     let imports_table = build_imported_symbol_lookup_table(imported_symbols);
 
     let root = ast.root();
-    let mut root_table = SymbolTable {
-        symbols: HashMap::new(),
-        parent: None,
-        children: Vec::new(),
-        location: node_to_range(&root),
-        scope_type: ScopeType::Module,
-        fqn: None,
-        references: Vec::new()
-    };
-    visit_children(&root, &mut root_table, &defs_table, &imports_table);
+    let mut builder = SymbolTableBuilder::new(node_to_range(&root), ScopeType::Module, None);
+    visit_children(&root, &mut builder, &defs_table, &imports_table);
 
-    root_table
+    builder.build()
 }
 
 // Processors
 
 fn visit_children<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     let mut parent_bindings = Vec::new();
     for child in node.children() {
-        parent_bindings.extend(visit_node(&child, symbol_table, defs_table, imports_table));
+        parent_bindings.extend(visit_node(&child, builder, defs_table, imports_table));
     }
 
     parent_bindings
@@ -53,7 +112,7 @@ fn visit_children<'a>(
 
 fn visit_node<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
@@ -62,76 +121,68 @@ fn visit_node<'a>(
         Borrowed("import_statement")
         | Borrowed("import_from_statement")
         | Borrowed("future_import_statement") => {
-            visit_import_statement(node, symbol_table, imports_table)
+            visit_import_statement(node, builder, imports_table)
         }
 
         // Isolated scopes
         Borrowed("class_definition") => {
-            visit_class_definition(node, symbol_table, defs_table, imports_table)
+            visit_class_definition(node, builder, defs_table, imports_table)
         }
         Borrowed("function_definition") => {
-            visit_function_definition(node, symbol_table, defs_table, imports_table)
+            visit_function_definition(node, builder, defs_table, imports_table)
         }
-        Borrowed("lambda") => {
-            visit_lambda_definition(node, symbol_table, defs_table, imports_table)
-        }
+        Borrowed("lambda") => visit_lambda_definition(node, builder, defs_table, imports_table),
 
         // Semi-isolated scopes
         Borrowed("list_comprehension")
         | Borrowed("set_comprehension")
         | Borrowed("dictionary_comprehension")
         | Borrowed("generator_expression") => {
-            visit_comprehension(node, symbol_table, defs_table, imports_table)
+            visit_comprehension(node, builder, defs_table, imports_table)
         }
 
         // Non-isolated scopes
-        Borrowed("if_statement") => {
-            visit_if_statement(node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("elif_clause") => visit_elif_clause(node, symbol_table, defs_table, imports_table),
-        Borrowed("else_clause") => visit_else_clause(node, symbol_table, defs_table, imports_table),
-        Borrowed("for_statement") => visit_for_loop(node, symbol_table, defs_table, imports_table),
-        Borrowed("while_statement") => {
-            visit_while_loop(node, symbol_table, defs_table, imports_table)
-        }
-        Borrowed("try_statement") => {
-            visit_try_statement(node, symbol_table, defs_table, imports_table)
-        }
+        Borrowed("if_statement") => visit_if_statement(node, builder, defs_table, imports_table),
+        Borrowed("elif_clause") => visit_elif_clause(node, builder, defs_table, imports_table),
+        Borrowed("else_clause") => visit_else_clause(node, builder, defs_table, imports_table),
+        Borrowed("for_statement") => visit_for_loop(node, builder, defs_table, imports_table),
+        Borrowed("while_statement") => visit_while_loop(node, builder, defs_table, imports_table),
+        Borrowed("try_statement") => visit_try_statement(node, builder, defs_table, imports_table),
         Borrowed("except_clause") | Borrowed("except_group_clause") => {
-            visit_except_clause(node, symbol_table, defs_table, imports_table)
+            visit_except_clause(node, builder, defs_table, imports_table)
         }
-        Borrowed("case_clause") => visit_case_clause(node, symbol_table, defs_table, imports_table), // match expr: case x: ...
+        Borrowed("case_clause") => visit_case_clause(node, builder, defs_table, imports_table), // match expr: case x: ...
         Borrowed("conditional_expression") => {
-            visit_conditional_expression(node, symbol_table, defs_table, imports_table)
+            visit_conditional_expression(node, builder, defs_table, imports_table)
         } // x if condition else y
 
         // Assignments
-        Borrowed("assignment") => visit_assignment(node, symbol_table, defs_table, imports_table), // x = y
+        Borrowed("assignment") => visit_assignment(node, builder, defs_table, imports_table), // x = y
         Borrowed("augmented_assignment") => {
-            visit_augmented_assignment(node, symbol_table, defs_table, imports_table)
+            visit_augmented_assignment(node, builder, defs_table, imports_table)
         } // x += y
         Borrowed("type_alias_statement") => {
-            visit_type_alias_statement(node, symbol_table, defs_table, imports_table)
+            visit_type_alias_statement(node, builder, defs_table, imports_table)
         } // type x = tuple[float, float]
         Borrowed("named_expression") => {
-            visit_named_expression(node, symbol_table, defs_table, imports_table)
+            visit_named_expression(node, builder, defs_table, imports_table)
         } // x := y
-        Borrowed("with_item") => visit_with_item(node, symbol_table, defs_table, imports_table), // with x as y
+        Borrowed("with_item") => visit_with_item(node, builder, defs_table, imports_table), // with x as y
 
         // Deletions
-        Borrowed("delete_statement") => {
-            visit_deletion(node, symbol_table, defs_table, imports_table)
-        } // del x
+        Borrowed("delete_statement") => visit_deletion(node, builder, defs_table, imports_table), // del x
 
         // Calls
-        Borrowed("call") => visit_call(node, symbol_table, defs_table, imports_table),
+        Borrowed("call") => visit_call(node, builder, defs_table, imports_table),
 
         // TODO: Handle global and nonlocal keywords
-        _ => visit_children(node, symbol_table, defs_table, imports_table),
+        _ => visit_children(node, builder, defs_table, imports_table),
     };
 
     // If we're in a class, we propagate bindings up the tree
-    if symbol_table.scope_type == ScopeType::Class {
+    if let Some(symbol_table) = builder.tree.get(builder.current_scope)
+        && symbol_table.scope_type == ScopeType::Class
+    {
         return parent_bindings;
     }
 
@@ -142,15 +193,17 @@ fn visit_node<'a>(
 /// Binds the class name to its definition, and binds the 'self' receiver to the definition.
 fn visit_class_definition<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     // Parent bindings to propagate up
     let mut parent_bindings = Vec::new();
+    let parent_scope_id = builder.current_scope();
 
+    let mut class_name = String::new();
     if let Some(name_node) = node.field("name") {
-        let class_name = name_node.text().to_string();
+        class_name = name_node.text().to_string();
         let name_range = node_to_range(&name_node);
         let definition_info = defs_table.get(&name_range);
         let definition_binding = Binding::new(
@@ -161,47 +214,47 @@ fn visit_class_definition<'a>(
 
         // Create symbol table for the class scope
         let fqn = definition_info.and_then(|def_info| Some(def_info.fqn.clone()));
-        let mut class_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Class, fqn);
+        builder.create_scope(node_to_range(node), ScopeType::Class, fqn);
 
-        // Bind the class name to the class definition
+        // Bind the class name to the class definition, in the parent scope
         let key = SymbolChain::new(vec![Symbol::Identifier(class_name.clone())]);
-        symbol_table.add_binding(key, definition_binding.clone());
+        builder.add_binding_to(parent_scope_id, key, definition_binding.clone());
 
-        // Bind the receiver symbol ('self') to the class definition
+        // Bind the receiver symbol ('self') to the class definition, in the class scope
         let key = SymbolChain::new(vec![Symbol::Receiver()]);
-        class_symbol_table.add_binding(key, definition_binding.clone());
-
-        // Process the class scope
-        let child_bindings = visit_children(node, &mut class_symbol_table, defs_table, imports_table);
-
-        // Add child bindings to class scope and parent scope
-        for (symbol_chain, binding) in child_bindings {
-            // Add 'self.{symbol_chain}' binding to the class symbol table
-            let self_symbol_chain = SymbolChain::new(
-                vec![Symbol::Receiver(), Symbol::Connector(Connector::Attribute)]
-                    .into_iter()
-                    .chain(symbol_chain.symbols.clone())
-                    .collect::<Vec<_>>(),
-            );
-            class_symbol_table.add_binding(self_symbol_chain, binding.clone());
-
-            // Add '{ClassName}.{method_name}' binding to the parent symbol table
-            let class_symbol_chain = SymbolChain::new(
-                vec![
-                    Symbol::Identifier(class_name.clone()),
-                    Symbol::Connector(Connector::Attribute),
-                ]
-                .into_iter()
-                .chain(symbol_chain.symbols)
-                .collect::<Vec<_>>(),
-            );
-            symbol_table.add_binding(class_symbol_chain.clone(), binding.clone());
-            parent_bindings.push((class_symbol_chain.clone(), binding.clone())); // We want to propagate these up the tree
-        }
-
-        // Add the processed child table to the parent's children
-        symbol_table.add_child(class_symbol_table);
+        builder.add_binding(key, definition_binding.clone());
     }
+
+    // Process the class scope
+    let child_bindings = visit_children(node, builder, defs_table, imports_table);
+
+    // Add child bindings to class scope and parent scope
+    for (symbol_chain, binding) in child_bindings {
+        // Add 'self.{symbol_chain}' binding to the class scope
+        let self_symbol_chain = SymbolChain::new(
+            vec![Symbol::Receiver(), Symbol::Connector(Connector::Attribute)]
+                .into_iter()
+                .chain(symbol_chain.symbols.clone())
+                .collect::<Vec<_>>(),
+        );
+        builder.add_binding(self_symbol_chain, binding.clone());
+
+        // Add '{ClassName}.{method_name}' binding to the parent scope
+        let class_symbol_chain = SymbolChain::new(
+            vec![
+                Symbol::Identifier(class_name.clone()),
+                Symbol::Connector(Connector::Attribute),
+            ]
+            .into_iter()
+            .chain(symbol_chain.symbols.clone())
+            .collect::<Vec<_>>(),
+        );
+        builder.add_binding_to(parent_scope_id, class_symbol_chain.clone(), binding.clone());
+        parent_bindings.push((class_symbol_chain.clone(), binding.clone())); // We want to propagate these up the tree
+    }
+
+    // Exit the class scope
+    builder.exit_scope();
 
     parent_bindings
 }
@@ -214,12 +267,19 @@ fn visit_class_definition<'a>(
 ///   aren't called like normal methods (e.g. `obj.property` instead of `obj.property()`).
 fn visit_function_definition<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     // Bindings to be made in the parent scope
     let mut parent_bindings = Vec::new();
+
+    // Default values are technically declared outside the scope of the function body, so
+    // we run the parameters through the normal processor to deal with them
+    let mut fqn = None;
+    if let Some(parameters_node) = node.field("parameters") {
+        visit_node(&parameters_node, builder, defs_table, imports_table);
+    }
 
     if let Some(name_node) = node.field("name") {
         let name = name_node.text().to_string();
@@ -232,38 +292,25 @@ fn visit_function_definition<'a>(
         );
 
         // Create symbol table for the function scope
-        let fqn = definition_info.and_then(|def_info| Some(def_info.fqn.clone()));
-        let mut function_symbol_table = SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Function, fqn);
+        fqn = definition_info.and_then(|def_info| Some(def_info.fqn.clone()));
 
         // Add function definition binding to the symbol table
         let symbol_chain = SymbolChain::new(vec![Symbol::Identifier(name.clone())]);
-        if symbol_table.scope_type != ScopeType::Class {
-            symbol_table.add_binding(symbol_chain.clone(), definition_binding.clone());
-        }
+        builder.add_binding(symbol_chain.clone(), definition_binding.clone());
         parent_bindings.push((symbol_chain.clone(), definition_binding.clone()));
-
-        // Process the function parameters
-        visit_parameters(node, &mut function_symbol_table);
-
-        // Default values are technically declared outside the scope of the function body, so
-        // we run the parameters through the normal processor to deal with them
-        if let Some(parameters_node) = node.field("parameters") {
-            visit_node(&parameters_node, symbol_table, defs_table, imports_table);
-        }
-
-        // Process the function body
-        if let Some(body_node) = node.field("body") {
-            visit_children(
-                &body_node,
-                &mut function_symbol_table,
-                defs_table,
-                imports_table,
-            );
-        }
-
-        // Add the processed child table to the parent's children
-        symbol_table.add_child(function_symbol_table);
     }
+
+    builder.create_scope(node_to_range(node), ScopeType::Function, fqn);
+
+    // Process the function parameters
+    visit_parameters(node, builder);
+
+    // Process the function body
+    if let Some(body_node) = node.field("body") {
+        visit_children(&body_node, builder, defs_table, imports_table);
+    }
+
+    builder.exit_scope();
 
     parent_bindings
 }
@@ -273,37 +320,30 @@ fn visit_function_definition<'a>(
 /// - Special handling for method lambdas happens in visit_assignment.
 fn visit_lambda_definition<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     let parent_bindings = Vec::new();
 
-    // Create symbol table for the lambda scope
-    let mut lambda_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Lambda, None);
-
-    // Process the lambda parameters
-    visit_parameters(node, &mut lambda_symbol_table);
-
     // Default values are technically declared outside the scope of the function body, so
     // we run the parameters through the normal processor to deal with them
     if let Some(parameters_node) = node.field("parameters") {
-        visit_node(&parameters_node, symbol_table, defs_table, imports_table);
+        visit_node(&parameters_node, builder, defs_table, imports_table);
     }
+
+    // Create symbol table for the lambda scope
+    builder.create_scope(node_to_range(node), ScopeType::Lambda, None);
+
+    // Process the lambda parameters
+    visit_parameters(node, builder);
 
     // Process the lambda body
     if let Some(body_node) = node.field("body") {
-        visit_children(
-            &body_node,
-            &mut lambda_symbol_table,
-            defs_table,
-            imports_table,
-        );
+        visit_children(&body_node, builder, defs_table, imports_table);
     }
 
-    // Add the processed child table to the parent's children
-    symbol_table.add_child(lambda_symbol_table);
+    builder.exit_scope();
 
     parent_bindings
 }
@@ -314,7 +354,9 @@ fn visit_lambda_definition<'a>(
 ///   We bind these to the class definition or receiver.
 /// - TODO: Handle the tuple pattern parameters (def foo((x, y)): ...)
 ///   - Low priority since these were deprecated in Python 3
-fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, symbol_table: &mut SymbolTable) {
+fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, builder: &mut SymbolTableBuilder) {
+    let parent_scope_id = builder.parent_scope();
+
     if let Some(parameters_node) = node.field("parameters") {
         let range = node_to_range(node);
 
@@ -327,8 +369,9 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, symbol_table: &mut
             if let Some(parameter_name) = get_parameter_name(&parameter) {
                 // Handle implicit parameters in class methods
                 if index == 0
-                    && let Some(parent_table) = symbol_table.parent.as_ref()
-                    && parent_table.scope_type == ScopeType::Class
+                    && let Some(parent_scope_id) = parent_scope_id
+                    && let Some(parent_scope) = builder.tree.get(parent_scope_id)
+                    && parent_scope.scope_type == ScopeType::Class
                 {
                     // A method is a function definition or a named lambda inside a class
                     if !(is_lambda_method(node) || node.kind() == "function_definition") {
@@ -346,7 +389,7 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, symbol_table: &mut
                                 range,
                                 BindingType::Assignment,
                             );
-                            symbol_table.add_binding(key, value);
+                            builder.add_binding(key, value);
                         }
                         Some(MethodType::Class) => {
                             // Add 'cls' binding to the function symbol table
@@ -359,7 +402,7 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, symbol_table: &mut
                                         range,
                                         BindingType::Assignment
                                 );
-                                symbol_table.add_binding(key, value);
+                                builder.add_binding(key, value);
                             }
                         }
                         _ => {}
@@ -375,7 +418,7 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, symbol_table: &mut
                     parameter_name
                 )]);
                 let value = Binding::dead_end(range);
-                symbol_table.add_binding(key, value);
+                builder.add_binding(key, value);
             }
         }
     }
@@ -387,14 +430,12 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, symbol_table: &mut
 ///   they cannot be accessed outside the comprehension scope.
 fn visit_comprehension<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     let parent_bindings = Vec::new();
-
-    let mut comprehension_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Comprehension, None);
+    builder.create_scope(node_to_range(node), ScopeType::Comprehension, None);
 
     for for_in_clause in node.children().filter(|n| n.kind() == "for_in_clause") {
         // We process these the same way we process for loops, and with the same limitations (see
@@ -403,12 +444,7 @@ fn visit_comprehension<'a>(
         // left_node == `x` in `for x in stuff`
         if let Some(left_node) = for_in_clause.field("left") {
             let targets = parse_for_loop_targets(&left_node);
-            visit_node(
-                &left_node,
-                &mut comprehension_symbol_table,
-                defs_table,
-                imports_table,
-            );
+            visit_node(&left_node, builder, defs_table, imports_table);
 
             // right_node == `stuff` in `for x in stuff`
             if let Some(right_node) = for_in_clause.field("right") {
@@ -416,15 +452,10 @@ fn visit_comprehension<'a>(
                 for target in targets {
                     let location = node_to_range(&right_node);
                     let binding = Binding::dead_end(location);
-                    comprehension_symbol_table.add_binding(target, binding);
+                    builder.add_binding(target, binding);
                 }
 
-                visit_node(
-                    &right_node,
-                    &mut comprehension_symbol_table,
-                    defs_table,
-                    imports_table,
-                );
+                visit_node(&right_node, builder, defs_table, imports_table);
             }
         }
     }
@@ -433,24 +464,14 @@ fn visit_comprehension<'a>(
     // and if it's true at least once, the comprehension will execute –– therefore this is on the same branch
     // as the comprehension scope
     for if_clause in node.children().filter(|n| n.kind() == "if_clause") {
-        visit_node(
-            &if_clause,
-            &mut comprehension_symbol_table,
-            defs_table,
-            imports_table,
-        );
+        visit_node(&if_clause, builder, defs_table, imports_table);
     }
 
     if let Some(body) = node.field("body") {
-        visit_node(
-            &body,
-            &mut comprehension_symbol_table,
-            defs_table,
-            imports_table,
-        );
+        visit_node(&body, builder, defs_table, imports_table);
     }
 
-    symbol_table.add_child(comprehension_symbol_table);
+    builder.exit_scope();
 
     parent_bindings
 }
@@ -459,33 +480,28 @@ fn visit_comprehension<'a>(
 /// - Creates a new symbol table for the if statement body (block).
 fn visit_if_statement<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
-    // We cannot propagate conditional bindings up the tree
+    // Will always be empty b/c we cannot propagate conditional bindings up the tree
     let mut parent_bindings = Vec::new();
 
     // Process the condition outside the scope of the if block
     if let Some(condition) = node.field("condition") {
-        parent_bindings.extend(visit_node(
-            &condition,
-            symbol_table,
-            defs_table,
-            imports_table,
-        ));
+        parent_bindings.extend(visit_node(&condition, builder, defs_table, imports_table));
     }
 
+    // Process if body
     if let Some(block) = node.field("consequence") {
-        let mut if_symbol_table =
-            SymbolTable::from_parent(symbol_table, node_to_range(&block), ScopeType::If, None);
-        visit_node(&block, &mut if_symbol_table, defs_table, imports_table);
-        symbol_table.add_child(if_symbol_table);
+        builder.create_scope(node_to_range(&block), ScopeType::If, None);
+        visit_node(&block, builder, defs_table, imports_table);
+        builder.exit_scope();
     }
 
     // Handles elif and else clauses
     for alt_node in node.field_children("alternative") {
-        visit_node(&alt_node, symbol_table, defs_table, imports_table);
+        visit_node(&alt_node, builder, defs_table, imports_table);
     }
 
     parent_bindings
@@ -495,30 +511,24 @@ fn visit_if_statement<'a>(
 /// - Creates a new symbol table for the elif statement body.
 fn visit_elif_clause<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     let parent_bindings = Vec::new();
-
-    let mut elif_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Elif, None);
+    builder.create_scope(node_to_range(node), ScopeType::Elif, None);
 
     // Process the condition inside the scope of the elif block
     if let Some(condition) = node.field("condition") {
-        visit_node(
-            &condition,
-            &mut elif_symbol_table,
-            defs_table,
-            imports_table,
-        );
+        visit_node(&condition, builder, defs_table, imports_table);
     }
 
+    // Process elif body
     if let Some(block) = node.field("consequence") {
-        visit_node(&block, &mut elif_symbol_table, defs_table, imports_table);
+        visit_node(&block, builder, defs_table, imports_table);
     }
 
-    symbol_table.add_child(elif_symbol_table);
+    builder.exit_scope();
 
     parent_bindings
 }
@@ -526,17 +536,16 @@ fn visit_elif_clause<'a>(
 /// Processes an else block.
 fn visit_else_clause<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     let parent_bindings = Vec::new();
 
     if let Some(block) = node.field("body") {
-        let mut else_symbol_table =
-            SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Else, None);
-        visit_node(&block, &mut else_symbol_table, defs_table, imports_table);
-        symbol_table.add_child(else_symbol_table);
+        builder.create_scope(node_to_range(node), ScopeType::Else, None);
+        visit_node(&block, builder, defs_table, imports_table);
+        builder.exit_scope();
     }
 
     parent_bindings
@@ -549,14 +558,13 @@ fn visit_else_clause<'a>(
 /// - TODO: Find `break` statements in the loop body and treat all the code underneath as conditional
 fn visit_for_loop<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     let mut parent_bindings = Vec::new();
-
-    let mut loop_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::For, None);
+    // TODO: Exclude `else` block from node_to_range
+    let loop_scope_id = builder.create_scope(node_to_range(node), ScopeType::For, None);
 
     if let Some(left_node) = node.field("left") {
         // `x` in `for x in stuff`
@@ -566,7 +574,7 @@ fn visit_for_loop<'a>(
             for target in targets {
                 let location = node_to_range(&right_node);
                 let binding = Binding::dead_end(location);
-                loop_symbol_table.add_binding(target, binding);
+                builder.add_binding(target, binding);
 
                 // Iteration targets are marked as dead ends as a holdover until dunder methods are
                 // handled. Technically, `for target in stuff` -> `target = stuff.__iter__().__next__()`.
@@ -574,39 +582,27 @@ fn visit_for_loop<'a>(
 
             // Iteration target processed in the loop scope, since if the iterable is empty, then
             // the target never resolves
-            visit_node(
-                &left_node,
-                &mut loop_symbol_table,
-                defs_table,
-                imports_table,
-            );
+            visit_node(&left_node, builder, defs_table, imports_table);
 
             // Iterable processed in the parent scope since it's not conditional
-            parent_bindings.extend(visit_node(
-                &right_node,
-                symbol_table,
-                defs_table,
-                imports_table,
-            ));
+            builder.exit_scope();
+            parent_bindings.extend(visit_node(&right_node, builder, defs_table, imports_table));
+            builder.enter_scope(loop_scope_id);
         }
     }
 
+    // Process for loop body
     if let Some(body_node) = node.field("body") {
-        visit_node(
-            &body_node,
-            &mut loop_symbol_table,
-            defs_table,
-            imports_table,
-        );
+        visit_node(&body_node, builder, defs_table, imports_table);
     }
 
-    symbol_table.add_child(loop_symbol_table);
+    builder.exit_scope();
 
     // Else blocks execute if the loop doesn't break (or if the loop never executes at all)
     if let Some(else_node) = node.field("alternative") {
         parent_bindings.extend(visit_children(
             &else_node,
-            symbol_table,
+            builder,
             defs_table,
             imports_table,
         ));
@@ -618,33 +614,28 @@ fn visit_for_loop<'a>(
 /// Processes a while loop.
 fn visit_while_loop<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     let mut parent_bindings = Vec::new();
 
     if let Some(condition) = node.field("condition") {
-        parent_bindings.extend(visit_node(
-            &condition,
-            symbol_table,
-            defs_table,
-            imports_table,
-        ));
+        parent_bindings.extend(visit_node(&condition, builder, defs_table, imports_table));
     }
 
     if let Some(block) = node.field("body") {
-        let mut while_symbol_table =
-            SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::While, None);
-        visit_node(&block, &mut while_symbol_table, defs_table, imports_table);
-        symbol_table.add_child(while_symbol_table);
+        // TODO: Exclude `else` block from node_to_range call
+        builder.create_scope(node_to_range(node), ScopeType::While, None);
+        visit_node(&block, builder, defs_table, imports_table);
+        builder.exit_scope();
     }
 
     // Else blocks execute if the loop doesn't break (or if the loop never executes at all)
     if let Some(else_node) = node.field("alternative") {
         parent_bindings.extend(visit_children(
             &else_node,
-            symbol_table,
+            builder,
             defs_table,
             imports_table,
         ));
@@ -663,7 +654,7 @@ fn visit_while_loop<'a>(
 ///   treat each line in the try block as a control flow branch.
 fn visit_try_statement<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
@@ -671,28 +662,22 @@ fn visit_try_statement<'a>(
 
     // Handle try and else blocks
     if let Some(body) = node.field("body") {
-        let mut try_symbol_table =
-            SymbolTable::from_parent(symbol_table, node_to_range(&body), ScopeType::Try, None);
-        visit_node(&body, &mut try_symbol_table, defs_table, imports_table);
+        builder.create_scope(node_to_range(&body), ScopeType::Try, None);
+        visit_node(&body, builder, defs_table, imports_table);
 
         // else block executes if the try block does not raise an exception, so we include it in the try
         // block scope
         for else_clause in node.children().filter(|n| n.kind() == "else_clause") {
-            visit_node(
-                &else_clause,
-                &mut try_symbol_table,
-                defs_table,
-                imports_table,
-            );
+            visit_node(&else_clause, builder, defs_table, imports_table);
         }
-        symbol_table.add_child(try_symbol_table);
+        builder.exit_scope();
     }
 
-    // Handles `except`, `except*`, and `finally` clauses
+    // Handles `except`, `except*`, and `finally` clauses, ignores `else` clauses
     for child in node.children().filter(|n| {
         ["except_clause", "except_group_clause", "finally_clause"].contains(&n.kind().as_ref())
     }) {
-        visit_node(&child, symbol_table, defs_table, imports_table);
+        visit_node(&child, builder, defs_table, imports_table);
     }
 
     parent_bindings
@@ -702,14 +687,12 @@ fn visit_try_statement<'a>(
 /// - The exception types are bound to names in the case of`except x as y` patterns
 fn visit_except_clause<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     let parent_bindings = Vec::new();
-
-    let mut except_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), ScopeType::Except, None);
+    builder.create_scope(node_to_range(node), ScopeType::Except, None);
 
     // Handle as-pattern aliasing
     for as_pattern in node.children().filter(|n| n.kind() == "as_pattern") {
@@ -734,22 +717,22 @@ fn visit_except_clause<'a>(
                             node_to_range(&as_pattern),
                             BindingType::Assignment,
                         );
-                        except_symbol_table.add_binding(alias, binding);
+                        builder.add_binding(alias, binding);
                     }
                 }
                 Borrowed("except_group_clause") => {
                     // Caught exception is always an `ExceptionGroup` instance, which is a built-in, so we
                     // just mark the alias as a dead-end
                     let binding = Binding::dead_end(node_to_range(&as_pattern));
-                    except_symbol_table.add_binding(alias, binding);
+                    builder.add_binding(alias, binding);
                 }
                 _ => {}
             }
         }
     }
 
-    visit_children(node, &mut except_symbol_table, defs_table, imports_table);
-    symbol_table.add_child(except_symbol_table);
+    visit_children(node, builder, defs_table, imports_table);
+    builder.exit_scope();
 
     parent_bindings
 }
@@ -762,7 +745,7 @@ fn visit_except_clause<'a>(
 ///   - etc.
 fn visit_case_clause<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
@@ -775,20 +758,15 @@ fn visit_case_clause<'a>(
         _ => ScopeType::Case,
     };
 
-    let mut case_symbol_table =
-        SymbolTable::from_parent(symbol_table, node_to_range(node), scope_type, None);
-    for child in node.children() {
-        match child.kind() {
-            Borrowed("block") => {
-                visit_node(&child, &mut case_symbol_table, defs_table, imports_table);
-            }
-            _ => {
-                visit_node(&child, symbol_table, defs_table, imports_table);
-            }
-        }
+    builder.create_scope(node_to_range(node), scope_type, None);
+    for child in node.children().filter(|n| n.kind() == "block") {
+        visit_node(&child, builder, defs_table, imports_table);
     }
 
-    symbol_table.add_child(case_symbol_table);
+    builder.exit_scope();
+    for child in node.children().filter(|n| n.kind() != "block") {
+        visit_node(&child, builder, defs_table, imports_table);
+    }
 
     parent_bindings
 }
@@ -798,7 +776,7 @@ fn visit_case_clause<'a>(
 ///   (via a walrus operator). Otherwise, no new scopes are created.
 fn visit_conditional_expression<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
@@ -817,37 +795,30 @@ fn visit_conditional_expression<'a>(
     if needs_branch_scopes {
         // Process left branch with its own scope
         if let Some(left) = left_branch {
-            let mut if_scope =
-                SymbolTable::from_parent(symbol_table, node_to_range(&left), ScopeType::If, None);
-            visit_node(&left, &mut if_scope, defs_table, imports_table);
-            symbol_table.add_child(if_scope);
+            builder.create_scope(node_to_range(&left), ScopeType::If, None);
+            visit_node(&left, builder, defs_table, imports_table);
+            builder.exit_scope();
         }
 
         // Process right branch with its own scope
         if let Some(right) = right_branch {
-            let mut else_scope =
-                SymbolTable::from_parent(symbol_table, node_to_range(&right), ScopeType::Else, None);
-            visit_node(&right, &mut else_scope, defs_table, imports_table);
-            symbol_table.add_child(else_scope);
+            builder.create_scope(node_to_range(&right), ScopeType::Else, None);
+            visit_node(&right, builder, defs_table, imports_table);
+            builder.exit_scope();
         }
     } else {
         // Process branches without creating new scopes
         if let Some(left) = left_branch {
-            visit_node(&left, symbol_table, defs_table, imports_table);
+            visit_node(&left, builder, defs_table, imports_table);
         }
         if let Some(right) = right_branch {
-            visit_node(&right, symbol_table, defs_table, imports_table);
+            visit_node(&right, builder, defs_table, imports_table);
         }
     }
 
     // Always process the condition in the current scope (even if it contains a walrus operator)
     if let Some(condition) = node.child(2) {
-        parent_bindings.extend(visit_node(
-            &condition,
-            symbol_table,
-            defs_table,
-            imports_table,
-        ));
+        parent_bindings.extend(visit_node(&condition, builder, defs_table, imports_table));
     }
 
     parent_bindings
@@ -857,7 +828,7 @@ fn visit_conditional_expression<'a>(
 /// - Binds the imported symbol name to its `ImportedSymbolInfo`.
 fn visit_import_statement<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     // Parent bindings
@@ -877,7 +848,7 @@ fn visit_import_statement<'a>(
                         range,
                         BindingType::Assignment,
                     );
-                    symbol_table.add_binding(key.clone(), binding.clone());
+                    builder.add_binding(key.clone(), binding.clone());
                     parent_bindings.push((key.clone(), binding.clone()));
                 }
             }
@@ -898,7 +869,7 @@ fn visit_import_statement<'a>(
 /// - TODO: Handle conditional values (e.g. `x = y if condition else z`)
 fn visit_assignment<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
@@ -912,7 +883,7 @@ fn visit_assignment<'a>(
                 // x = y = z = 10
                 // We treat the target of the nested assignment as the value of this assignment
                 if let Some(right_node_target) = right_node.field("left") {
-                    let symbol_chains = parse_assignment_targets(&right_node_target, symbol_table);
+                    let symbol_chains = parse_assignment_targets(&right_node_target, builder);
                     for symbol_chain in symbol_chains {
                         if let Some(symbol_chain) = symbol_chain {
                             values.push(ParsedExpression::SymbolChain(symbol_chain));
@@ -950,23 +921,19 @@ fn visit_assignment<'a>(
                 }
             }
         }
-        parent_bindings.extend(visit_node(
-            &right_node,
-            symbol_table,
-            defs_table,
-            imports_table,
-        ));
+        parent_bindings.extend(visit_node(&right_node, builder, defs_table, imports_table));
     }
 
     // Process the LHS of the assignment
     if let Some(left_node) = node.field("left") {
-        let targets = parse_assignment_targets(&left_node, symbol_table);
+        let targets = parse_assignment_targets(&left_node, builder);
 
         if targets.len() != values.len() {
             for target in targets.into_iter().flatten() {
                 let binding = Binding::dead_end(node_to_range(node));
-                symbol_table.add_binding(target.clone(), binding.clone());
+                builder.add_binding(target.clone(), binding.clone());
 
+                // Attribute, index, etc. assignments don't register as class variables
                 if target.is_identifier() {
                     parent_bindings.push((target, binding.clone()));
                 }
@@ -996,7 +963,7 @@ fn visit_assignment<'a>(
                         }
                         ParsedExpression::Ignored() => Binding::dead_end(node_to_range(node)),
                     };
-                    symbol_table.add_binding(target.clone(), binding.clone());
+                    builder.add_binding(target.clone(), binding.clone());
 
                     if target.is_identifier() {
                         parent_bindings.push((target, binding.clone()));
@@ -1005,7 +972,7 @@ fn visit_assignment<'a>(
             }
         }
 
-        visit_node(&left_node, symbol_table, defs_table, imports_table);
+        visit_node(&left_node, builder, defs_table, imports_table);
     }
 
     parent_bindings
@@ -1019,7 +986,7 @@ fn visit_assignment<'a>(
 ///   - etc.
 fn visit_augmented_assignment<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
@@ -1029,15 +996,11 @@ fn visit_augmented_assignment<'a>(
         && let Some(left) = parse_expression(&left_node)
     {
         let binding = Binding::dead_end(node_to_range(node));
-        symbol_table.add_binding(left, binding);
+        builder.add_binding(left, binding);
     }
 
-    parent_bindings.extend(visit_children(
-        node,
-        symbol_table,
-        defs_table,
-        imports_table,
-    ));
+    parent_bindings.extend(visit_children(node, builder, defs_table, imports_table));
+
     parent_bindings
 }
 
@@ -1045,7 +1008,7 @@ fn visit_augmented_assignment<'a>(
 /// - We bind the type alias to a dead end, since it'll never be assigned to a callable.
 fn visit_type_alias_statement<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
@@ -1067,17 +1030,13 @@ fn visit_type_alias_statement<'a>(
         if let Some(identifier) = identifier {
             let location = node_to_range(node);
             let binding = Binding::dead_end(location);
-            symbol_table.add_binding(identifier.clone(), binding.clone());
+            builder.add_binding(identifier.clone(), binding.clone());
             parent_bindings.push((identifier.clone(), binding.clone()));
         }
     }
 
-    parent_bindings.extend(visit_children(
-        node,
-        symbol_table,
-        defs_table,
-        imports_table,
-    ));
+    parent_bindings.extend(visit_children(node, builder, defs_table, imports_table));
+
     parent_bindings
 }
 
@@ -1085,7 +1044,7 @@ fn visit_type_alias_statement<'a>(
 /// - TODO: Handle bindings to lambdas.
 fn visit_named_expression<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
@@ -1104,16 +1063,12 @@ fn visit_named_expression<'a>(
             None => Binding::dead_end(location),
         };
 
-        symbol_table.add_binding(name.clone(), binding.clone());
+        builder.add_binding(name.clone(), binding.clone());
         parent_bindings.push((name.clone(), binding.clone()));
     }
 
-    parent_bindings.extend(visit_children(
-        node,
-        symbol_table,
-        defs_table,
-        imports_table,
-    ));
+    parent_bindings.extend(visit_children(node, builder, defs_table, imports_table));
+
     parent_bindings
 }
 
@@ -1121,7 +1076,7 @@ fn visit_named_expression<'a>(
 /// - Binds targets to expressions in the `as` statements.
 fn visit_with_item<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
@@ -1132,12 +1087,12 @@ fn visit_with_item<'a>(
         && let Some(alias_node) = as_pattern.field("alias")
         && let Some(alias) = alias_node.child(0)
     {
-        let targets = parse_assignment_targets(&alias, symbol_table);
+        let targets = parse_assignment_targets(&alias, builder);
         if targets.len() > 1 {
             // Invalid (e.g. `with expr as x, y`), therefore mark targets as dead ends
             for target in targets.into_iter().flatten() {
                 let binding = Binding::dead_end(node_to_range(&as_pattern));
-                symbol_table.add_binding(target.clone(), binding.clone());
+                builder.add_binding(target.clone(), binding.clone());
                 parent_bindings.push((target.clone(), binding.clone()));
             }
         } else if let Some(Some(target)) = targets.first() {
@@ -1155,23 +1110,19 @@ fn visit_with_item<'a>(
                     // Value couldn't be parsed, target is a dead-end
                     Binding::dead_end(node_to_range(&as_pattern))
                 };
-                symbol_table.add_binding(target.clone(), binding.clone());
+                builder.add_binding(target.clone(), binding.clone());
                 parent_bindings.push((target.clone(), binding.clone()));
             } else {
                 // No value, target is a dead-end
                 let binding = Binding::dead_end(node_to_range(&as_pattern));
-                symbol_table.add_binding(target.clone(), binding.clone());
+                builder.add_binding(target.clone(), binding.clone());
                 parent_bindings.push((target.clone(), binding.clone()));
             }
         }
     }
 
-    parent_bindings.extend(visit_children(
-        node,
-        symbol_table,
-        defs_table,
-        imports_table,
-    ));
+    parent_bindings.extend(visit_children(node, builder, defs_table, imports_table));
+
     parent_bindings
 }
 
@@ -1179,7 +1130,7 @@ fn visit_with_item<'a>(
 /// - Binds symbol chains to dead ends.
 fn visit_deletion<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
@@ -1207,17 +1158,13 @@ fn visit_deletion<'a>(
 
         for target in targets {
             let binding = Binding::deletion(node_to_range(node));
-            symbol_table.add_binding(target.clone(), binding.clone());
+            builder.add_binding(target.clone(), binding.clone());
             parent_bindings.push((target.clone(), binding.clone()));
         }
     }
 
-    parent_bindings.extend(visit_children(
-        node,
-        symbol_table,
-        defs_table,
-        imports_table,
-    ));
+    parent_bindings.extend(visit_children(node, builder, defs_table, imports_table));
+
     parent_bindings
 }
 
@@ -1225,16 +1172,16 @@ fn visit_deletion<'a>(
 /// - Parses it and adds to the symbol table.
 fn visit_call<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     if let Some(symbol_chain) = parse_expression(node) {
         let range = node_to_range(node);
-        symbol_table.add_reference(symbol_chain, range);
+        builder.add_reference(symbol_chain, range);
     }
 
-    visit_children(node, symbol_table, defs_table, imports_table)
+    visit_children(node, builder, defs_table, imports_table)
 }
 
 #[cfg(test)]
@@ -1249,14 +1196,13 @@ mod tests {
         AstGrep::new(code, SupportLang::Python)
     }
 
-    // Helper function to count total bindings in a table (including children)
-    fn count_bindings(table: &SymbolTable) -> usize {
+    // Helper function to count total bindings in a tree (including all children)
+    fn count_bindings(tree: &SymbolTableTree) -> usize {
         let mut count = 0;
-        for bindings in table.symbols.values() {
-            count += bindings.len();
-        }
-        for child in &table.children {
-            count += count_bindings(child);
+        for (_, table) in tree.iter() {
+            for bindings in table.symbols.values() {
+                count += bindings.len();
+            }
         }
         count
     }
@@ -1268,11 +1214,14 @@ mod tests {
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 0);
-        assert_eq!(table.children.len(), 0);
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 0);
+        assert_eq!(root_table.children.len(), 0);
         println!("✓ Empty module test passed");
     }
 
@@ -1283,11 +1232,14 @@ mod tests {
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 2);
-        assert_eq!(table.children.len(), 0);
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 2);
+        assert_eq!(root_table.children.len(), 0);
 
         // Check that both x and y are in the symbol table
         let x_key = SymbolChain::new(vec![Symbol::Identifier(
@@ -1299,15 +1251,15 @@ mod tests {
 
         println!(
             "Checking for 'x' in symbols: {}",
-            table.symbols.contains_key(&x_key)
+            root_table.symbols.contains_key(&x_key)
         );
         println!(
             "Checking for 'y' in symbols: {}",
-            table.symbols.contains_key(&y_key)
+            root_table.symbols.contains_key(&y_key)
         );
 
-        assert!(table.symbols.contains_key(&x_key));
-        assert!(table.symbols.contains_key(&y_key));
+        assert!(root_table.symbols.contains_key(&x_key));
+        assert!(root_table.symbols.contains_key(&y_key));
         println!("✓ Simple assignment test passed");
     }
 
@@ -1322,19 +1274,26 @@ def foo(x, y):
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // foo
-        assert_eq!(table.children.len(), 1); // function scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // foo
+        assert_eq!(root_table.children.len(), 1); // function scope
 
         // Check function scope
-        let func_scope = &table.children[0];
+        let func_scope_id = root_table.children[0];
+        let func_scope = tree
+            .get(func_scope_id)
+            .expect("Function scope should exist");
+
         println!(
             "Function scope - type: {:?}, symbols: {}",
             func_scope.scope_type,
@@ -1358,30 +1317,39 @@ class MyClass:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 3); // MyClass, MyClass.x, MyClass.__init__
-        assert_eq!(table.children.len(), 1); // class scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 3); // MyClass, MyClass.x, MyClass.__init__
+        assert_eq!(root_table.children.len(), 1); // class scope
 
         // Check class scope
-        let class_scope = &table.children[0];
+        let class_scope_id = root_table.children[0];
+        let class_scope = tree.get(class_scope_id).expect("Class scope should exist");
+
         println!(
             "Class scope - type: {:?}, children: {}",
             class_scope.scope_type,
             class_scope.children.len()
         );
         assert_eq!(class_scope.scope_type, ScopeType::Class);
-        assert_eq!(class_scope.symbols.len(), 4); // x, self, self.x, self.__init__
+        assert_eq!(class_scope.symbols.len(), 5); // x, __init__, self, self.x, self.__init__
         assert_eq!(class_scope.children.len(), 1); // __init__ method scope
 
         // Check method scope
-        let method_scope = &class_scope.children[0];
+        let method_scope_id = class_scope.children[0];
+        let method_scope = tree
+            .get(method_scope_id)
+            .expect("Method scope should exist");
+
         println!("Method scope - type: {:?}", method_scope.scope_type);
         assert_eq!(method_scope.scope_type, ScopeType::Function);
         println!("✓ Class definition test passed");
@@ -1399,19 +1367,24 @@ if x > 5:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // x
-        assert_eq!(table.children.len(), 1); // if scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // x
+        assert_eq!(root_table.children.len(), 1); // if scope
 
         // Check if scope
-        let if_scope = &table.children[0];
+        let if_scope_id = root_table.children[0];
+        let if_scope = tree.get(if_scope_id).expect("If scope should exist");
+
         println!(
             "If scope - type: {:?}, symbols: {}",
             if_scope.scope_type,
@@ -1437,34 +1410,42 @@ else:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // x
-        assert_eq!(table.children.len(), 3); // if, elif, else scopes
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // x
+        assert_eq!(root_table.children.len(), 3); // if, elif, else scopes
 
         // Check scope types
-        println!("Child 0 scope type: {:?}", table.children[0].scope_type);
-        println!("Child 1 scope type: {:?}", table.children[1].scope_type);
-        println!("Child 2 scope type: {:?}", table.children[2].scope_type);
+        for (i, &child_id) in root_table.children.iter().enumerate() {
+            let child = tree.get(child_id).expect("Child scope should exist");
+            println!("Child {} scope type: {:?}", i, child.scope_type);
+        }
 
-        assert_eq!(table.children[0].scope_type, ScopeType::If);
-        assert_eq!(table.children[1].scope_type, ScopeType::Elif);
-        assert_eq!(table.children[2].scope_type, ScopeType::Else);
+        let if_scope = tree.get(root_table.children[0]).unwrap();
+        let elif_scope = tree.get(root_table.children[1]).unwrap();
+        let else_scope = tree.get(root_table.children[2]).unwrap();
+
+        assert_eq!(if_scope.scope_type, ScopeType::If);
+        assert_eq!(elif_scope.scope_type, ScopeType::Elif);
+        assert_eq!(else_scope.scope_type, ScopeType::Else);
 
         // Check symbols in each scope
-        println!("If scope symbols: {}", table.children[0].symbols.len());
-        println!("Elif scope symbols: {}", table.children[1].symbols.len());
-        println!("Else scope symbols: {}", table.children[2].symbols.len());
+        println!("If scope symbols: {}", if_scope.symbols.len());
+        println!("Elif scope symbols: {}", elif_scope.symbols.len());
+        println!("Else scope symbols: {}", else_scope.symbols.len());
 
-        assert_eq!(table.children[0].symbols.len(), 1); // a
-        assert_eq!(table.children[1].symbols.len(), 1); // b
-        assert_eq!(table.children[2].symbols.len(), 1); // c
+        assert_eq!(if_scope.symbols.len(), 1); // a
+        assert_eq!(elif_scope.symbols.len(), 1); // b
+        assert_eq!(else_scope.symbols.len(), 1); // c
         println!("✓ If-elif-else test passed");
     }
 
@@ -1480,19 +1461,24 @@ for item in items:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // items
-        assert_eq!(table.children.len(), 1); // for scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // items
+        assert_eq!(root_table.children.len(), 1); // for scope
 
         // Check for scope
-        let for_scope = &table.children[0];
+        let for_scope_id = root_table.children[0];
+        let for_scope = tree.get(for_scope_id).expect("For scope should exist");
+
         println!(
             "For scope - type: {:?}, symbols: {}",
             for_scope.scope_type,
@@ -1515,19 +1501,24 @@ while i < 10:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // i
-        assert_eq!(table.children.len(), 1); // while scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // i
+        assert_eq!(root_table.children.len(), 1); // while scope
 
         // Check while scope
-        let while_scope = &table.children[0];
+        let while_scope_id = root_table.children[0];
+        let while_scope = tree.get(while_scope_id).expect("While scope should exist");
+
         println!(
             "While scope - type: {:?}, symbols: {}",
             while_scope.scope_type,
@@ -1551,19 +1542,24 @@ except ZeroDivisionError as e:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 0);
-        assert_eq!(table.children.len(), 2); // try and except scopes
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 0);
+        assert_eq!(root_table.children.len(), 2); // try and except scopes
 
         // Check try scope
-        let try_scope = &table.children[0];
+        let try_scope_id = root_table.children[0];
+        let try_scope = tree.get(try_scope_id).expect("Try scope should exist");
+
         println!(
             "Try scope - type: {:?}, symbols: {}",
             try_scope.scope_type,
@@ -1573,7 +1569,11 @@ except ZeroDivisionError as e:
         assert_eq!(try_scope.symbols.len(), 2); // x, y
 
         // Check except scope
-        let except_scope = &table.children[1];
+        let except_scope_id = root_table.children[1];
+        let except_scope = tree
+            .get(except_scope_id)
+            .expect("Except scope should exist");
+
         println!(
             "Except scope - type: {:?}, symbols: {}",
             except_scope.scope_type,
@@ -1594,19 +1594,26 @@ result = f(10, 20)
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 2); // f, result
-        assert_eq!(table.children.len(), 1); // lambda scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 2); // f, result
+        assert_eq!(root_table.children.len(), 1); // lambda scope
 
         // Check lambda scope
-        let lambda_scope = &table.children[0];
+        let lambda_scope_id = root_table.children[0];
+        let lambda_scope = tree
+            .get(lambda_scope_id)
+            .expect("Lambda scope should exist");
+
         println!(
             "Lambda scope - type: {:?}, symbols: {}",
             lambda_scope.scope_type,
@@ -1624,19 +1631,26 @@ result = f(10, 20)
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 0);
-        assert_eq!(table.children.len(), 1); // comprehension scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 0);
+        assert_eq!(root_table.children.len(), 1); // comprehension scope
 
         // Check comprehension scope
-        let comp_scope = &table.children[0];
+        let comp_scope_id = root_table.children[0];
+        let comp_scope = tree
+            .get(comp_scope_id)
+            .expect("Comprehension scope should exist");
+
         println!(
             "Comprehension scope - type: {:?}, symbols: {}",
             comp_scope.scope_type,
@@ -1660,19 +1674,24 @@ def outer(x):
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // outer
-        assert_eq!(table.children.len(), 1); // outer function scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // outer
+        assert_eq!(root_table.children.len(), 1); // outer function scope
 
         // Check outer function scope
-        let outer_scope = &table.children[0];
+        let outer_scope_id = root_table.children[0];
+        let outer_scope = tree.get(outer_scope_id).expect("Outer scope should exist");
+
         println!(
             "Outer function scope - type: {:?}, symbols: {}, children: {}",
             outer_scope.scope_type,
@@ -1684,7 +1703,9 @@ def outer(x):
         assert_eq!(outer_scope.children.len(), 1); // inner function scope
 
         // Check inner function scope
-        let inner_scope = &outer_scope.children[0];
+        let inner_scope_id = outer_scope.children[0];
+        let inner_scope = tree.get(inner_scope_id).expect("Inner scope should exist");
+
         println!(
             "Inner function scope - type: {:?}, symbols: {}",
             inner_scope.scope_type,
@@ -1714,19 +1735,24 @@ class MyClass:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.scope_type, ScopeType::Module);
         // Should have MyClass and the three methods as MyClass.method1, etc.
-        assert_eq!(table.symbols.len(), 4); // MyClass, MyClass.method1, MyClass.method2, MyClass.method3
-        assert_eq!(table.children.len(), 1); // class scope
+        assert_eq!(root_table.symbols.len(), 4); // MyClass, MyClass.method1, MyClass.method2, MyClass.method3
+        assert_eq!(root_table.children.len(), 1); // class scope
 
-        let class_scope = &table.children[0];
+        let class_scope_id = root_table.children[0];
+        let class_scope = tree.get(class_scope_id).expect("Class scope should exist");
+
         println!(
             "Class scope - type: {:?}, symbols: {}, children: {}",
             class_scope.scope_type,
@@ -1734,8 +1760,7 @@ class MyClass:
             class_scope.children.len()
         );
         assert_eq!(class_scope.scope_type, ScopeType::Class);
-        // Should have self, self.method1, self.method2, self.method3
-        assert_eq!(class_scope.symbols.len(), 4); // self, self.method1, self.method2, self.method3
+        assert_eq!(class_scope.symbols.len(), 7); // self, self.method1, self.method2, self.method3, method1, method2, method3
         assert_eq!(class_scope.children.len(), 3); // three method scopes
         println!("✓ Method bindings test passed");
     }
@@ -1753,18 +1778,21 @@ del y, z
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
-        let total_bindings = count_bindings(&table);
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        let total_bindings = count_bindings(&tree);
+
         println!(
             "Module scope - symbols: {}, total bindings: {}",
-            table.symbols.len(),
+            root_table.symbols.len(),
             total_bindings
         );
 
-        assert_eq!(table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.scope_type, ScopeType::Module);
         // x, y, z should each have two bindings (assignment and deletion)
-        assert_eq!(table.symbols.len(), 3);
+        assert_eq!(root_table.symbols.len(), 3);
         assert_eq!(total_bindings, 6); // 3 assignments + 3 deletions
         println!("✓ Deletion test passed");
     }
@@ -1779,18 +1807,23 @@ if (x := 10) > 5:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // x (from walrus)
-        assert_eq!(table.children.len(), 1); // if scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // x (from walrus)
+        assert_eq!(root_table.children.len(), 1); // if scope
 
-        let if_scope = &table.children[0];
+        let if_scope_id = root_table.children[0];
+        let if_scope = tree.get(if_scope_id).expect("If scope should exist");
+
         println!(
             "If scope - type: {:?}, symbols: {}",
             if_scope.scope_type,
@@ -1811,16 +1844,19 @@ with open('file.txt') as f:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 2); // f, content
-        assert_eq!(table.children.len(), 0); // with doesn't create a new scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 2); // f, content
+        assert_eq!(root_table.children.len(), 0); // with doesn't create a new scope
         println!("✓ With statement test passed");
     }
 
@@ -1840,41 +1876,43 @@ match value:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // value
-        assert_eq!(table.children.len(), 3); // three case scopes
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // value
+        assert_eq!(root_table.children.len(), 3); // three case scopes
 
         // Check case scopes
-        println!(
-            "Case 0 scope - type: {:?}, symbols: {}",
-            table.children[0].scope_type,
-            table.children[0].symbols.len()
-        );
-        assert_eq!(table.children[0].scope_type, ScopeType::Case);
-        assert_eq!(table.children[0].symbols.len(), 1); // x
+        for (i, &case_id) in root_table.children.iter().enumerate() {
+            let case_scope = tree.get(case_id).expect("Case scope should exist");
+            println!(
+                "Case {} scope - type: {:?}, symbols: {}",
+                i,
+                case_scope.scope_type,
+                case_scope.symbols.len()
+            );
+        }
 
-        println!(
-            "Case 1 scope - type: {:?}, symbols: {}",
-            table.children[1].scope_type,
-            table.children[1].symbols.len()
-        );
-        assert_eq!(table.children[1].scope_type, ScopeType::Case);
-        assert_eq!(table.children[1].symbols.len(), 1); // y
+        let case0 = tree.get(root_table.children[0]).unwrap();
+        let case1 = tree.get(root_table.children[1]).unwrap();
+        let case2 = tree.get(root_table.children[2]).unwrap();
 
-        println!(
-            "Case 2 scope - type: {:?}, symbols: {}",
-            table.children[2].scope_type,
-            table.children[2].symbols.len()
-        );
-        assert_eq!(table.children[2].scope_type, ScopeType::DefaultCase);
-        assert_eq!(table.children[2].symbols.len(), 1); // z
+        assert_eq!(case0.scope_type, ScopeType::Case);
+        assert_eq!(case0.symbols.len(), 1); // x
+
+        assert_eq!(case1.scope_type, ScopeType::Case);
+        assert_eq!(case1.symbols.len(), 1); // y
+
+        assert_eq!(case2.scope_type, ScopeType::DefaultCase);
+        assert_eq!(case2.symbols.len(), 1); // z
         println!("✓ Match statement test passed");
     }
 
@@ -1885,17 +1923,20 @@ match value:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
-        let total_bindings = count_bindings(&table);
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        let total_bindings = count_bindings(&tree);
+
         println!(
             "Module scope - symbols: {}, total bindings: {}",
-            table.symbols.len(),
+            root_table.symbols.len(),
             total_bindings
         );
 
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 3); // x, y, z
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 3); // x, y, z
         assert_eq!(total_bindings, 3); // one binding for each
         println!("✓ Chained assignment test passed");
     }
@@ -1907,17 +1948,20 @@ match value:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
-        let total_bindings = count_bindings(&table);
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        let total_bindings = count_bindings(&tree);
+
         println!(
             "Module scope - symbols: {}, total bindings: {}",
-            table.symbols.len(),
+            root_table.symbols.len(),
             total_bindings
         );
 
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 2); // x, y
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 2); // x, y
         assert_eq!(total_bindings, 2);
         println!("✓ Multiple assignment test passed");
     }
@@ -1929,34 +1973,43 @@ match value:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // result
-        assert_eq!(table.children.len(), 2); // if and else branches
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // result
+        assert_eq!(root_table.children.len(), 2); // if and else branches
 
         // Check if branch
+        let if_branch_id = root_table.children[0];
+        let if_branch = tree.get(if_branch_id).expect("If branch should exist");
+
         println!(
             "If branch scope - type: {:?}, symbols: {}",
-            table.children[0].scope_type,
-            table.children[0].symbols.len()
+            if_branch.scope_type,
+            if_branch.symbols.len()
         );
-        assert_eq!(table.children[0].scope_type, ScopeType::If);
-        assert_eq!(table.children[0].symbols.len(), 1); // x
+        assert_eq!(if_branch.scope_type, ScopeType::If);
+        assert_eq!(if_branch.symbols.len(), 1); // x
 
         // Check else branch
+        let else_branch_id = root_table.children[1];
+        let else_branch = tree.get(else_branch_id).expect("Else branch should exist");
+
         println!(
             "Else branch scope - type: {:?}, symbols: {}",
-            table.children[1].scope_type,
-            table.children[1].symbols.len()
+            else_branch.scope_type,
+            else_branch.symbols.len()
         );
-        assert_eq!(table.children[1].scope_type, ScopeType::Else);
-        assert_eq!(table.children[1].symbols.len(), 1); // y
+        assert_eq!(else_branch.scope_type, ScopeType::Else);
+        assert_eq!(else_branch.symbols.len(), 1); // y
         println!("✓ Conditional expression with walrus test passed");
     }
 
@@ -1967,18 +2020,25 @@ match value:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
+
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
 
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 0);
-        assert_eq!(table.children.len(), 1); // generator scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 0);
+        assert_eq!(root_table.children.len(), 1); // generator scope
 
-        let gen_scope = &table.children[0];
+        let gen_scope_id = root_table.children[0];
+        let gen_scope = tree
+            .get(gen_scope_id)
+            .expect("Generator scope should exist");
+
         println!(
             "Generator scope - type: {:?}, symbols: {}",
             gen_scope.scope_type,
@@ -1996,17 +2056,20 @@ match value:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
-        let total_bindings = count_bindings(&table);
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        let total_bindings = count_bindings(&tree);
+
         println!(
             "Module scope - symbols: {}, total bindings: {}",
-            table.symbols.len(),
+            root_table.symbols.len(),
             total_bindings
         );
 
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // Point
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // Point
         assert_eq!(total_bindings, 1);
         println!("✓ Type alias test passed");
     }

@@ -1,9 +1,10 @@
 use std::borrow::Cow::Borrowed;
 use std::collections::HashMap;
 
+use crate::python::symbol_table::visitor::SymbolTableBuilder;
 use crate::python::types::{
     Binding, Connector, MethodType, PythonDefinitionInfo, PythonImportedSymbolInfo,
-    Symbol, SymbolChain, SymbolTable,
+    Symbol, SymbolChain
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
@@ -264,20 +265,20 @@ pub fn parse_for_loop_targets<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<S
 
 pub fn parse_assignment_targets<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
-    symbol_table: &mut SymbolTable,
+    builder: &mut SymbolTableBuilder,
 ) -> Vec<Option<SymbolChain>> {
     fn parse_recursive<'a>(
         node: &Node<'a, StrDoc<SupportLang>>,
         root_node: &Node<'a, StrDoc<SupportLang>>,
         symbol_chains: &mut Vec<Option<SymbolChain>>,
-        symbol_table: &mut SymbolTable,
+        builder: &mut SymbolTableBuilder,
         should_append: bool,
     ) {
         match node.kind() {
             // x, y = ...
             Borrowed("pattern_list") => {
                 for child in node.children() {
-                    parse_recursive(&child, root_node, symbol_chains, symbol_table, true);
+                    parse_recursive(&child, root_node, symbol_chains, builder, true);
                 }
             }
             // *rest = ..., (x, y) = ..., [x, y] = ...
@@ -287,7 +288,7 @@ pub fn parse_assignment_targets<'a>(
                 // TODO: We ignore these assignments, for now, by treating them as dead-end bindings
 
                 for child in node.children() {
-                    parse_recursive(&child, root_node, symbol_chains, symbol_table, false);
+                    parse_recursive(&child, root_node, symbol_chains, builder, false);
                 }
 
                 symbol_chains.push(None);
@@ -300,14 +301,14 @@ pub fn parse_assignment_targets<'a>(
                     symbol_chains.push(symbol_chain);
                 } else if let Some(symbol_chain) = symbol_chain {
                     let binding = Binding::dead_end(node_to_range(root_node));
-                    symbol_table.add_binding(symbol_chain, binding);
+                    builder.add_binding(symbol_chain, binding);
                 }
             }
         }
     }
 
     let mut symbol_chains = Vec::new();
-    parse_recursive(node, node, &mut symbol_chains, symbol_table, true);
+    parse_recursive(node, node, &mut symbol_chains, builder, true);
 
     symbol_chains
 }

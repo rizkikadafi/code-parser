@@ -19,7 +19,8 @@ macro_rules! define_languages {
             $variant:ident {
                 name: $name:literal,
                 extensions: [$($ext:literal),+],
-                names: [$($lang_name:literal),+]
+                names: [$($lang_name:literal),+],
+                exclude_extensions: [$($exclude_ext:literal),*]
             }
         ),+ $(,)?
     ) => {
@@ -32,6 +33,7 @@ macro_rules! define_languages {
         $(
             paste::paste! {
                 const [<$variant:upper _EXTENSIONS>]: &[&str] = &[$($ext),+];
+                const [<$variant:upper _EXCLUDE_EXTENSIONS>]: &[&str] = &[$($exclude_ext),*];
             }
         )+
 
@@ -52,6 +54,13 @@ macro_rules! define_languages {
             pub const fn file_extensions(&self) -> &'static [&'static str] {
                 match self {
                     $(SupportedLanguage::$variant => paste::paste! { [<$variant:upper _EXTENSIONS>] }),+
+                }
+            }
+
+            /// File path patterns to exclude for this language
+            pub const fn exclude_extensions(&self) -> &'static [&'static str] {
+                match self {
+                    $(SupportedLanguage::$variant => paste::paste! { [<$variant:upper _EXCLUDE_EXTENSIONS>] }),+
                 }
             }
         }
@@ -156,37 +165,44 @@ define_languages! {
         // names that are associated with the language
         // eg. for typescript, we have both "typescript" and "javascript"
         // since the typescript parser can parse both javascript and typescript files
-        names: ["ruby"]
+        names: ["ruby"],
+        exclude_extensions: []
     },
     Python {
         name: "python",
         extensions: ["py"],
-        names: ["python"]
+        names: ["python"],
+        exclude_extensions: []
     },
     TypeScript {
         name: "typescript",
         extensions: ["js", "ts"],
-        names: ["typescript", "javascript"]
+        names: ["typescript", "javascript"],
+        exclude_extensions: ["min.js"]
     },
     Kotlin {
         name: "kotlin",
         extensions: ["kt", "kts"],
-        names: ["kotlin"]
+        names: ["kotlin"],
+        exclude_extensions: []
     },
     CSharp {
         name: "csharp",
         extensions: ["cs"],
-        names: ["csharp"]
+        names: ["csharp"],
+        exclude_extensions: []
     },
     Java {
         name: "java",
         extensions: ["java"],
-        names: ["java"]
+        names: ["java"],
+        exclude_extensions: []
     },
     Rust {
         name: "rust",
         extensions: ["rs"],
-        names: ["rust"]
+        names: ["rust"],
+        exclude_extensions: []
     }
 }
 
@@ -469,6 +485,13 @@ language: Ruby
 
         let result = detect_language_from_path("test.");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_exclude_extensions() {
+        // TypeScript should exclude minified JS files
+        let ts_excludes = SupportedLanguage::TypeScript.exclude_extensions();
+        assert!(ts_excludes.contains(&"min.js"));
     }
 
     #[test]

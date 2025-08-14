@@ -442,8 +442,10 @@ impl TypeScriptExpression {
 
     pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
         let mut expression = Self::new();
+
         match node.kind().as_ref() {
             "call_expression" | "new_expression" => {
+                // Skip calls that are part of assignments/declarations - those are handled by the assignment path
                 if !ExpressionSymbolUtils::is_require_or_import_call(node)
                     && !ExpressionSymbolUtils::is_nested_in_chain(node)
                 {
@@ -453,6 +455,24 @@ impl TypeScriptExpression {
 
                     // Process LHS to find assignment/declaration targets
                     expression.process_lhs(node);
+                }
+            }
+            "assignment_expression" | "augmented_assignment_expression" => {
+                // Only capture assignments that DON'T contain calls/new expressions
+                if !Self::assignment_contains_call_or_new(node) {
+                    expression.range = node_to_range(node);
+                    expression.string = node.text().to_string();
+                    Self::process_assignment_expression(node, &mut expression);
+                }
+            }
+            "variable_declarator" => {
+                // Only process variable declarations that DON'T contain calls/new expressions
+                if let Some(value_node) = node.field("value")
+                    && !Self::node_contains_call_or_new(&value_node)
+                {
+                    expression.range = node_to_range(node);
+                    expression.string = node.text().to_string();
+                    Self::process_variable_declaration(node, &value_node, &mut expression);
                 }
             }
             _ => {}
@@ -753,6 +773,121 @@ impl TypeScriptExpression {
         }
     }
 
+    // ASSIGNMENT PROCESSING
+
+    /// Check if an assignment contains call or new expressions on the RHS
+    fn assignment_contains_call_or_new(node: &Node<StrDoc<SupportLang>>) -> bool {
+        if let Some(right_node) = node.field("right") {
+            Self::node_contains_call_or_new(&right_node)
+        } else {
+            false
+        }
+    }
+
+    /// Check if a node contains call or new expressions
+    fn node_contains_call_or_new(node: &Node<StrDoc<SupportLang>>) -> bool {
+        if matches!(node.kind().as_ref(), "call_expression" | "new_expression") {
+            return true;
+        }
+
+        // Recursively check all children
+        for child in node.children() {
+            if Self::node_contains_call_or_new(&child) {
+                return true;
+            }
+        }
+
+        false
+    }
+
+    /// Process assignment expressions like: x = 5, y = obj.prop, z = { destructure }, etc.
+    fn process_assignment_expression(
+        node: &Node<StrDoc<SupportLang>>,
+        expression: &mut TypeScriptExpression,
+    ) {
+        let mut symbols = vec![];
+
+        // Extract assignment target (LHS)
+        if let Some(left_node) = node.field("left") {
+            let operator = ExpressionSymbolUtils::extract_assignment_operator(node);
+            let mut target_symbols = vec![];
+            Self::extract_targets(&left_node, &mut target_symbols, &operator);
+            expression.assigment_target_symbols.extend(target_symbols);
+        }
+
+        // Extract RHS symbols (identifiers, member access, but not calls - those are handled separately)
+        if let Some(right_node) = node.field("right") {
+            Self::extract_assignment_rhs_symbols(&right_node, &mut symbols);
+        }
+
+        expression.symbols = symbols;
+    }
+
+    /// Process variable declarations like: const x = value, let { id } = obj, etc.
+    fn process_variable_declaration(
+        declarator_node: &Node<StrDoc<SupportLang>>,
+        value_node: &Node<StrDoc<SupportLang>>,
+        expression: &mut TypeScriptExpression,
+    ) {
+        let mut symbols = vec![];
+
+        // Extract variable name/pattern (LHS)
+        if let Some(name_node) = declarator_node.field("name") {
+            let mut target_symbols = vec![];
+            Self::extract_targets(&name_node, &mut target_symbols, "=");
+            expression.assigment_target_symbols.extend(target_symbols);
+        }
+
+        // Extract RHS symbols (identifiers, member access, but not calls - those are handled separately)
+        Self::extract_assignment_rhs_symbols(value_node, &mut symbols);
+
+        expression.symbols = symbols;
+    }
+
+    /// Extract symbols from RHS of assignments (identifiers, member access, etc.)
+    fn extract_assignment_rhs_symbols(
+        node: &Node<StrDoc<SupportLang>>,
+        results: &mut Vec<ExpressionSymbolInfo>,
+    ) {
+        match node.kind().as_ref() {
+            "identifier" => {
+                // Simple identifier reference like: z = x
+                results.push(ExpressionSymbolInfo {
+                    range: node_to_range(node),
+                    name: node.text().to_string(),
+                    symbol_type: TypeScriptSymbolType::Identifier,
+                    metadata: None,
+                });
+            }
+            "member_expression" => {
+                // Member access like: z = obj.property
+                ExpressionSymbolUtils::extract_member_chain_symbols(
+                    node,
+                    results,
+                    ExpressionModifiers::default(),
+                    true,
+                );
+            }
+            "subscript_expression" => {
+                // Subscript access like: z = obj[key]
+                ExpressionSymbolUtils::extract_member_chain_symbols(
+                    node,
+                    results,
+                    ExpressionModifiers::default(),
+                    true,
+                );
+            }
+            "object" | "array" => {
+                // Object/array literals like: z = { a: 1 } or z = [1, 2, 3]
+                // We don't extract symbols from literals
+            }
+            _ => {
+                // For other node types (literals, calls, etc.), we don't extract symbols
+                // Calls and new expressions are handled by their own code path
+            }
+        }
+    }
+
     // LHS PROCESSING
 
     /// Extract assignment or declaration targets from a node (both simple and destructured)
@@ -833,52 +968,7 @@ impl TypeScriptExpression {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use ast_grep_core::AstGrep;
-
-    pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptExpression> {
-        // let mut expressions = vec![];
-        // let mut stack = vec![ast.root()];
-        ast.root()
-            .dfs()
-            .map(|node| TypeScriptExpression::from_node(&node))
-            .filter(|expression| expression.valid())
-            .collect()
-    }
-
-    fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        traverse_ast(&parse_result.ast)
-    }
-
-    fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
-        for expression in expressions {
-            println!("Expression: {:?}", expression.string);
-            println!("Assignments: {:?}", expression.assigment_target_symbols);
-            let assignment_target_names = expression
-                .assigment_target_symbols
-                .iter()
-                .map(|s| s.name.clone())
-                .collect::<Vec<_>>();
-            println!("Expression assigned_to: [{assignment_target_names:?}]");
-            println!(
-                "Expression range: [sl={}, sc={}, el={}, ec={}]",
-                expression.range.start.line,
-                expression.range.start.column,
-                expression.range.end.line,
-                expression.range.end.column,
-            );
-            for symbol in &expression.symbols {
-                println!(
-                    "Symbol type: {:?}, name: {:?}, range[{:?}], metadata: {:?}",
-                    symbol.symbol_type, symbol.name, symbol.range, symbol.metadata
-                );
-            }
-            println!("--------------------------------");
-        }
-    }
+    use crate::typescript::references::tests::{get_expressions, print_expressions};
 
     #[test]
     fn test_expression_modifiers() {
@@ -921,7 +1011,7 @@ mod tests {
         "#;
         let expressions = get_expressions(code);
         print_expressions(&expressions);
-        assert_eq!(expressions.len(), 4);
+        assert_eq!(expressions.len(), 6);
     }
 
     #[test]
@@ -947,7 +1037,22 @@ mod tests {
         "#;
         let expressions = get_expressions(code);
         print_expressions(&expressions);
-        assert_eq!(expressions.len(), 6);
+        assert_eq!(expressions.len(), 10);
+    }
+
+    #[test]
+    fn test_multiple_assignments() {
+        let code: &'static str = r#"
+        // Variable declarations
+        let x = new DatabaseConnection();
+        y = x.connect();
+        x.disconnect();
+        z = x;
+        z.connect();
+        "#;
+        let expressions = get_expressions(code);
+        print_expressions(&expressions);
+        assert_eq!(expressions.len(), 5);
     }
 
     #[test]
@@ -955,6 +1060,6 @@ mod tests {
         let code = include_str!("../fixtures/typescript/references/complex.ts");
         let expressions = get_expressions(code);
         print_expressions(&expressions);
-        assert_eq!(expressions.len(), 103);
+        assert_eq!(expressions.len(), 121);
     }
 }

@@ -3,6 +3,7 @@
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
+use rust_lapper::{Interval, Lapper};
 use serde::{Deserialize, Serialize};
 
 /// Represents a position in source code (line, column)
@@ -71,6 +72,22 @@ impl Range {
     pub const fn byte_length(&self) -> usize {
         self.byte_offset.1.saturating_sub(self.byte_offset.0)
     }
+
+    /// Check if this range is completely contained within another range
+    pub fn is_contained_within(&self, other: Range) -> bool {
+        // Check byte offset containment for accuracy
+        self.byte_offset.0 >= other.byte_offset.0 && self.byte_offset.1 <= other.byte_offset.1
+    }
+}
+
+impl std::fmt::Display for Range {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "[sl={}, sc={}, el={}, ec={}](br={:?})",
+            self.start.line, self.start.column, self.end.line, self.end.column, self.byte_offset
+        )
+    }
 }
 
 pub fn compare_positions(p1: &Position, p2: &Position) -> std::cmp::Ordering {
@@ -90,6 +107,108 @@ pub fn node_to_range(node: &Node<StrDoc<SupportLang>>) -> Range {
         Position::new(end_pos.line(), end_pos.column(node)),
         (byte_range.start, byte_range.end),
     )
+}
+
+/// Trait for entities that occupy a byte `Range` in a document
+pub trait HasRange {
+    fn range(&self) -> Range;
+}
+
+pub struct IntervalTree<T: HasRange + Clone + Eq + Send + Sync> {
+    lapper: Lapper<u64, T>,
+}
+
+impl<T: HasRange + Clone + Eq + Send + Sync> IntervalTree<T> {
+    pub fn new(items: Vec<(Range, T)>) -> Self {
+        let intervals: Vec<Interval<u64, T>> = items
+            .into_iter()
+            .map(|(range, symbol)| Interval {
+                start: range.byte_offset.0 as u64,
+                stop: range.byte_offset.1 as u64,
+                val: symbol,
+            })
+            .collect();
+
+        Self {
+            lapper: Lapper::new(intervals),
+        }
+    }
+
+    // Find the nearest symbol that contains the given range
+    pub fn find_containing(&self, start: u64, end: u64) -> Option<&T> {
+        self.lapper
+            .find(start, end)
+            .map(|interval| &interval.val)
+            .find(|item| {
+                let item_range = item.range();
+                // The item contains the given range if:
+                // 1. It's not the same range (to avoid self-containment)
+                // 2. The item starts before or at the given start
+                // 3. The item ends after or at the given end
+                !(item_range.byte_offset.0 == start as usize
+                    && item_range.byte_offset.1 == end as usize)
+                    && item_range.byte_offset.0 <= start as usize
+                    && item_range.byte_offset.1 >= end as usize
+            })
+    }
+
+    // Find all symbols contained within a given range
+    pub fn find_contained(&self, start: u64, end: u64) -> Vec<&T> {
+        self.lapper
+            .find(start, end)
+            .map(|interval| &interval.val)
+            .filter(|item| {
+                let item_range = item.range();
+                !(item_range.byte_offset.0 == start as usize
+                    && item_range.byte_offset.1 == end as usize)
+            })
+            .collect()
+    }
+
+    // Find all symbols that contain the given range
+    pub fn find_all_containing(&self, start: u64, end: u64) -> Vec<&T> {
+        self.lapper
+            .find(start, end)
+            .map(|interval| &interval.val)
+            .filter(|item| {
+                let item_range = item.range();
+                let item_start = item_range.byte_offset.0 as u64;
+                let item_end = item_range.byte_offset.1 as u64;
+
+                // The item contains the given range if:
+                // 1. It's not the exact same range (to avoid self-containment)
+                // 2. The item starts before or at the given start
+                // 3. The item ends after or at the given end
+                // 4. The item is strictly larger (not equal in both start and end)
+                !(item_start == start && item_end == end) && item_start <= start && item_end >= end
+            })
+            .collect()
+    }
+
+    // Find the most immediate parent (smallest containing symbol)
+    pub fn find_immediate_parent(&self, start: u64, end: u64) -> Option<&T> {
+        self.find_all_containing(start, end)
+            .into_iter()
+            .min_by_key(|item| {
+                let range = item.range();
+                range.byte_offset.1 - range.byte_offset.0
+            })
+    }
+
+    pub fn find_immediate_children(&self, start: u64, end: u64) -> Vec<&T> {
+        self.lapper
+            .find(start, end)
+            .map(|interval| &interval.val)
+            .filter(|item| {
+                let item_range = item.range();
+                let item_start = item_range.byte_offset.0 as u64;
+                let item_end = item_range.byte_offset.1 as u64;
+
+                // Item must be contained within the given range (not equal)
+                item_start >= start && item_end <= end && !(item_start == start && item_end == end)
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -158,5 +277,76 @@ mod tests {
         assert_eq!(POS.column, 2);
         assert_eq!(RANGE.line_span(), 3);
         assert_eq!(RANGE.byte_length(), 10);
+    }
+
+    #[test]
+    fn interval_tree_test_find_immediate_children() {
+        #[derive(Clone, Eq, PartialEq)]
+        struct TestItem {
+            range: Range,
+            name: String,
+        }
+
+        impl HasRange for TestItem {
+            fn range(&self) -> Range {
+                self.range
+            }
+        }
+
+        fn make_range(start: u64, end: u64) -> Range {
+            Range {
+                start: Position { line: 0, column: 0 },
+                end: Position { line: 0, column: 0 },
+                byte_offset: (start as usize, end as usize),
+            }
+        }
+
+        let index = IntervalTree::new(vec![
+            (
+                make_range(0, 100),
+                TestItem {
+                    range: make_range(0, 100),
+                    name: "parent".to_string(),
+                },
+            ),
+            (
+                make_range(10, 30),
+                TestItem {
+                    range: make_range(10, 30),
+                    name: "child1".to_string(),
+                },
+            ),
+            (
+                make_range(40, 60),
+                TestItem {
+                    range: make_range(40, 60),
+                    name: "child2".to_string(),
+                },
+            ),
+            (
+                make_range(70, 90),
+                TestItem {
+                    range: make_range(70, 90),
+                    name: "child3".to_string(),
+                },
+            ),
+        ]);
+
+        // Find children within the parent range
+        let children = index.find_immediate_children(0, 100);
+        assert_eq!(children.len(), 3);
+        let names: Vec<&str> = children.iter().map(|c| c.name.as_str()).collect();
+        assert!(names.contains(&"child1"));
+        assert!(names.contains(&"child2"));
+        assert!(names.contains(&"child3"));
+
+        // Find children within a smaller range
+        let children = index.find_immediate_children(5, 35);
+        assert_eq!(children.len(), 1);
+        assert_eq!(children[0].name, "child1");
+
+        // No children when range is too small
+        let children = index.find_immediate_children(15, 25);
+        assert_eq!(children.len(), 0);
     }
 }

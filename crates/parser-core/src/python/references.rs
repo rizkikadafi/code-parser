@@ -1,7 +1,7 @@
 use std::{any, collections::HashSet};
 
 use crate::{python::types::{
-    Binding, BindingValue, Connector, PartialResolution, PythonReferenceInfo, PythonReferenceType, PythonTargetResolution, Symbol, SymbolChain, SymbolTable
+    Binding, BindingValue, Connector, PartialResolution, PythonReferenceInfo, PythonReferenceType, PythonTargetResolution, Symbol, SymbolChain, SymbolTable, SymbolTableTree
 }, references::ReferenceTarget};
 use crate::utils::Range;
 
@@ -25,57 +25,57 @@ impl<'a> SymbolTableIterator<'a> {
     }
 }
 
-impl<'a> Iterator for SymbolTableIterator<'a> {
-    type Item = &'a SymbolTable;
+// impl<'a> Iterator for SymbolTableIterator<'a> {
+//     type Item = &'a SymbolTable;
 
-    fn next(&mut self) -> Option<Self::Item> {
-        self.stack.pop().map(|table| {
-            // Add children to stack in reverse order for depth-first traversal
-            for child in table.children.iter().rev() {
-                self.stack.push(child);
-            }
-            table
-        })
-    }
-}
+//     fn next(&mut self) -> Option<Self::Item> {
+//         self.stack.pop().map(|table| {
+//             // Add children to stack in reverse order for depth-first traversal
+//             for child in table.children.iter().rev() {
+//                 self.stack.push(child);
+//             }
+//             table
+//         })
+//     }
+// }
 
 // Main
 
 /// Resolves references
 pub fn find_references(
-    root_symbol_table: &SymbolTable
+    symbol_table_tree: &SymbolTableTree
 ) -> Vec<PythonReferenceInfo> {
     let mut references = Vec::new();
 
-    for symbol_table in traverse_symbol_table_tree(root_symbol_table) {
-        for (reference_chain, reference_location) in &symbol_table.references {
-            let targets = resolve_reference(&reference_chain, &reference_location, symbol_table);
-            let reference = PythonReferenceInfo {
-                name: reference_chain.as_str(),
-                range: reference_location.clone(),
-                target: if targets.len() > 1 {
-                    ReferenceTarget::Ambiguous(targets)
-                } else if targets.len() == 1 { // TODO: We can have just one ambiguous target
-                    ReferenceTarget::Resolved(targets[0].clone())
-                } else {
-                    ReferenceTarget::Unresolved()
-                },
-                reference_type: PythonReferenceType::Call,
-                metadata: None,
-                scope: symbol_table.fqn.clone()
-            };
-            references.push(reference);
-        }
-    }
+    // for symbol_table in traverse_symbol_table_tree(root_symbol_table) {
+    //     for (reference_chain, reference_location) in &symbol_table.references {
+    //         let targets = resolve_reference(&reference_chain, &reference_location, symbol_table);
+    //         let reference = PythonReferenceInfo {
+    //             name: reference_chain.as_str(),
+    //             range: reference_location.clone(),
+    //             target: if targets.len() > 1 {
+    //                 ReferenceTarget::Ambiguous(targets)
+    //             } else if targets.len() == 1 { // TODO: We can have just one ambiguous target
+    //                 ReferenceTarget::Resolved(targets[0].clone())
+    //             } else {
+    //                 ReferenceTarget::Unresolved()
+    //             },
+    //             reference_type: PythonReferenceType::Call,
+    //             metadata: None,
+    //             scope: symbol_table.fqn.clone()
+    //         };
+    //         references.push(reference);
+    //     }
+    // }
 
     references
 }
 
 // Helpers
 
-fn traverse_symbol_table_tree(symbol_table: &SymbolTable) -> impl Iterator<Item = &SymbolTable> {
-    SymbolTableIterator::new(symbol_table)
-}
+// fn traverse_symbol_table_tree(symbol_table: &SymbolTable) -> impl Iterator<Item = &SymbolTable> {
+//     SymbolTableIterator::new(symbol_table)
+// }
 
 fn resolve_reference(symbol_chain: &SymbolChain, location: &Range, scope: &SymbolTable) -> Vec<PythonTargetResolution> {
     // Pop the last `Call` symbol
@@ -162,7 +162,7 @@ fn find_bindings<'a>(symbol_chain: &'a SymbolChain, location: &'a Range, scope: 
         if bindings.is_empty() {
             // Move up the scope tree, following LEGB rule
             current_location = &scope.location;
-            current_scope = scope.parent.as_deref();
+            // current_scope = scope.parent.as_deref();
             continue;
             
             // TODO: Special case for scopes that are *inside* a class. If the base of the symbol chain is not a Receiver,

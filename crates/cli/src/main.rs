@@ -1,8 +1,11 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod stats;
+use stats::Stats;
+
 use clap::Parser;
-use ignore::WalkBuilder;
+use ignore::{DirEntry, WalkBuilder};
 use parser_core::parser::{
     GenericParser, LanguageParser, ParseResult, SupportedLanguage, detect_language_from_extension,
     supported_language_from_str,
@@ -35,6 +38,9 @@ enum Commands {
 
         #[clap(long, default_value = "")]
         languages: String,
+
+        #[clap(long, default_value_t = false)]
+        exclude_suggested_extensions: bool,
     },
 }
 
@@ -50,18 +56,36 @@ fn main() -> anyhow::Result<()> {
             directory,
             threads,
             languages,
+            exclude_suggested_extensions,
         } => {
             info!("Analyzing files in {:?}", directory);
             info!("Threads: {:?}", threads);
 
-            analyze_files(&directory, threads, &languages);
+            let files = capture_files(&directory, &languages, exclude_suggested_extensions);
+            analyze_files(&files, threads);
         }
     }
 
     Ok(())
 }
 
-fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
+fn file_type_ext_to_language(entry: &DirEntry) -> Option<SupportedLanguage> {
+    if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
+        let language = detect_language_from_extension(ext);
+        if let Ok(language) = language {
+            return Some(language);
+        } else {
+            return None;
+        }
+    }
+    None
+}
+
+fn capture_files(
+    directory: &Path,
+    languages: &str,
+    exclude_suggested_extensions: bool,
+) -> Vec<PathBuf> {
     let mut files = Vec::new();
     // Split comma-separated languages and filter out empty strings
     let languages_set: HashSet<SupportedLanguage> = languages
@@ -70,6 +94,14 @@ fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
         .filter(|s| !s.is_empty())
         .map(|s| supported_language_from_str(s).unwrap())
         .collect();
+
+    if exclude_suggested_extensions {
+        let excluded_list = languages_set
+            .iter()
+            .flat_map(|l| l.exclude_extensions().iter().copied())
+            .collect::<Vec<&str>>();
+        info!("Excluding extensions: {:?}", excluded_list);
+    }
 
     if !languages.is_empty() {
         info!("Languages: {:?}", languages_set);
@@ -82,19 +114,14 @@ fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
         // Maximum exclusions - skip everything we don't need
         .filter_entry(move |entry| {
             // For files, only include those with extensions that could be parsed
-            if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
-                if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
-                    let language = detect_language_from_extension(ext);
-                    if let Ok(language) = language {
-                        if !languages_set.is_empty() {
-                            return languages_set.contains(&language);
-                        } else {
-                            return true;
-                        }
-                    }
-                    return false;
+            if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
+                && let Some(language) = file_type_ext_to_language(entry)
+            {
+                if !languages_set.is_empty() {
+                    return languages_set.contains(&language);
+                } else {
+                    return true;
                 }
-                return false;
             }
             true // allow directories to be traversed
         })
@@ -103,7 +130,17 @@ fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
     for result in walker {
         match result {
             Ok(entry) => {
-                if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
+                if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
+                    && let Some(language) = file_type_ext_to_language(&entry)
+                {
+                    if exclude_suggested_extensions
+                        && language
+                            .exclude_extensions()
+                            .iter()
+                            .any(|suffix| entry.path().ends_with(suffix))
+                    {
+                        continue;
+                    }
                     files.push(entry.path().to_path_buf());
                 }
             }
@@ -116,9 +153,7 @@ fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
     files
 }
 
-fn analyze_files(directory: &Path, threads: usize, languages: &str) {
-    let files = capture_files(directory, languages);
-
+fn analyze_files(files: &[PathBuf], threads: usize) {
     if files.is_empty() {
         info!("No files found to analyze");
         return;
@@ -134,27 +169,36 @@ fn analyze_files(directory: &Path, threads: usize, languages: &str) {
 
     let mut handles = vec![];
     for chunk in file_chunks.into_iter() {
-        let handle = thread::spawn(move || {
-            analyze_file_chunk(chunk);
-        });
+        let handle = thread::spawn(move || analyze_file_chunk(chunk));
         handles.push(handle);
     }
 
-    // Wait for all threads to complete
+    // Wait for all threads to complete and collect results
+    let mut global_stats = Stats::default();
     for handle in handles {
-        if let Err(e) = handle.join() {
-            error!("Thread panicked: {:?}", e);
+        match handle.join() {
+            Ok(Ok(chunk_stats)) => {
+                global_stats += chunk_stats;
+            }
+            Ok(Err(e)) => {
+                error!("Thread returned error: {:?}", e);
+            }
+            Err(e) => {
+                error!("Thread panicked: {:?}", e);
+            }
         }
     }
 
     let analyze_time_end = std::time::Instant::now();
     let analyze_time = analyze_time_end.duration_since(analyze_time_start);
     info!("Analyzed {} files in {:?}", files.len(), analyze_time);
+    info!("Global stats: {:?}", global_stats);
 }
 
-fn analyze_file_chunk(files: Vec<PathBuf>) {
+fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
     let mut parsers: HashMap<SupportedLanguage, GenericParser> = HashMap::new();
     let analyzers = Analyzers::new();
+    let mut chunk_stats = Stats::default();
 
     for file in files {
         let file_path = file.to_str().unwrap();
@@ -172,8 +216,12 @@ fn analyze_file_chunk(files: Vec<PathBuf>) {
         let matches = rule_manager
             .execute_rules(&parse_result.ast, Some(file_path))
             .unwrap();
-        analyze_file(matches, &parse_result, language, &analyzers);
+
+        let file_stats = analyze_file(matches, &parse_result, language, &analyzers)?;
+        chunk_stats += file_stats;
     }
+
+    Ok(chunk_stats)
 }
 
 fn analyze_file(
@@ -181,78 +229,36 @@ fn analyze_file(
     parse_result: &ParseResult,
     supported_language: SupportedLanguage,
     analyzers: &Analyzers,
-) {
+) -> Result<Stats, anyhow::Error> {
     match supported_language {
-        SupportedLanguage::Ruby => {
-            match analyzers.ruby.analyze(&matches, parse_result) {
-                Ok(_analysis_result) => {
-                    // println!("Analysis result: {:?}", analysis_result);
-                }
-                Err(e) => {
-                    error!("Error analyzing file: {:?}", e);
-                }
-            }
-        }
-        SupportedLanguage::Python => {
-            match analyzers.python.analyze(&matches, parse_result) {
-                Ok(_analysis_result) => {
-                    // println!("Analysis result: {:?}", analysis_result);
-                }
-                Err(e) => {
-                    error!("Error analyzing file: {:?}", e);
-                }
-            }
-        }
-        SupportedLanguage::Java => {
-            match analyzers.java.analyze(parse_result) {
-                Ok(_analysis_result) => {
-                    // println!("Analysis result: {:?}", analysis_result);
-                }
-                Err(e) => {
-                    error!("Error analyzing file: {:?}", e);
-                }
-            }
-        }
-        SupportedLanguage::Kotlin => {
-            match analyzers.kotlin.analyze(parse_result) {
-                Ok(_analysis_result) => {
-                    // println!("Analysis result: {:?}", analysis_result);
-                }
-                Err(e) => {
-                    error!("Error analyzing file: {:?}", e);
-                }
-            }
-        }
-        SupportedLanguage::CSharp => {
-            match analyzers.csharp.analyze(parse_result) {
-                Ok(_analysis_result) => {
-                    // println!("Analysis result: {:?}", analysis_result);
-                }
-                Err(e) => {
-                    error!("Error analyzing file: {:?}", e);
-                }
-            }
-        }
-        SupportedLanguage::Rust => {
-            match analyzers.rust.analyze(&matches, parse_result) {
-                Ok(_analysis_result) => {
-                    // println!("Analysis result: {:?}", analysis_result);
-                }
-                Err(e) => {
-                    error!("Error analyzing file: {:?}", e);
-                }
-            }
-        }
-        SupportedLanguage::TypeScript => {
-            match analyzers.typescript.analyze(parse_result) {
-                Ok(_analysis_result) => {
-                    // println!("Analysis result: {:?}", analysis_result);
-                }
-                Err(e) => {
-                    error!("Error analyzing file: {:?}", e);
-                }
-            }
-        }
+        SupportedLanguage::Ruby => match analyzers.ruby.analyze(&matches, parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::Python => match analyzers.python.analyze(&matches, parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::Java => match analyzers.java.analyze(parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::Kotlin => match analyzers.kotlin.analyze(parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::CSharp => match analyzers.csharp.analyze(parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::Rust => match analyzers.rust.analyze(&matches, parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::TypeScript => match analyzers.typescript.analyze(parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
     }
 }
 
