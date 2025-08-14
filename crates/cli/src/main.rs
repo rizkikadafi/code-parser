@@ -209,8 +209,21 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
             .or_insert_with(|| ParserType::for_language(language));
         let parser = parsers.get(&language).unwrap();
 
-        let file_content = std::fs::read_to_string(&file).unwrap();
-        let parse_result = parser.parse(&file_content, Some(file_path)).unwrap();
+        let file_content = match std::fs::read_to_string(&file) {
+            Ok(content) => content,
+            Err(e) => {
+                error!("Failed to read file {}: {}", file_path, e);
+                continue;
+            }
+        };
+
+        let parse_result = match parser.parse(&file_content, Some(file_path)) {
+            Ok(result) => result,
+            Err(e) => {
+                error!("Failed to parse file {}: {}", file_path, e);
+                continue;
+            }
+        };
 
         // Get the AST for rule execution - we need to handle both AST-grep and Ruby results
         let matches = match &parse_result {
@@ -242,11 +255,14 @@ fn analyze_file(
     match supported_language {
         SupportedLanguage::Ruby => {
             if let UnifiedParseResult::Ruby(ruby_result) = parse_result {
-                info!(
-                    "Not supported yet {:?} {:?}",
-                    file_content, ruby_result.file_path
-                );
-                Ok(Stats::default())
+                let analyzer = parser_core::ruby::analyzer::RubyAnalyzer::new();
+                match analyzer.analyze_with_prism(file_content, &ruby_result.ast) {
+                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+                    Err(e) => {
+                        error!("Error analyzing Ruby file: {:?}", e);
+                        Ok(Stats::default())
+                    }
+                }
             } else {
                 Ok(Stats::default())
             }
