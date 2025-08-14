@@ -532,7 +532,7 @@ fn visit_if_statement<'a>(
             }
             Borrowed("else_clause") => {
                 // Process else body
-                if let Some(block) = node.field("body") {
+                if let Some(block) = alt_node.field("body") {
                     let else_scope_id = builder.create_scope(node_to_range(&alt_node), ScopeType::Else, None);
                     visit_node(&block, builder, defs_table, imports_table);
                     builder.exit_scope();
@@ -732,7 +732,7 @@ fn visit_try_statement<'a>(
                     }
                 }
 
-                visit_children(node, builder, defs_table, imports_table);
+                visit_children(&child, builder, defs_table, imports_table);
                 builder.exit_scope();
                 scope_ids.push(except_scope_id);
                 last_conditional_node = Some(child);
