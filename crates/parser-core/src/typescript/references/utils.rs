@@ -820,10 +820,7 @@ mod tests {
                             .map(|p| p.name().unwrap_or_else(|| "unnamed".to_string()))
                             .unwrap_or_else(|| "none".to_string());
 
-                        println!(
-                            "  Visiting symbol: {} (parent: {})",
-                            symbol_name, parent_name
-                        );
+                        println!("  Visiting symbol: {symbol_name} (parent: {parent_name})");
 
                         // Check scope chain
                         let scope_chain = context.get_scope_chain_for(symbol);
@@ -831,7 +828,7 @@ mod tests {
                             .iter()
                             .map(|s| s.name().unwrap_or_else(|| "unnamed".to_string()))
                             .collect();
-                        println!("    Scope chain: {:?}", chain_names);
+                        println!("    Scope chain: {chain_names:?}");
 
                         // Look for method definitions in class scopes
                         if let TypeScriptSymbol::Definition(def) = symbol
@@ -854,8 +851,7 @@ mod tests {
                                     .borrow_mut()
                                     .push((symbol_name.clone(), method_names.clone()));
                                 println!(
-                                    "    Class {} contains methods: {:?}",
-                                    symbol_name, method_names
+                                    "    Class {symbol_name} contains methods: {method_names:?}"
                                 );
                             }
                         }

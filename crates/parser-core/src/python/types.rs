@@ -230,7 +230,7 @@ pub struct SymbolTableId(pub usize);
 #[derive(Debug, Clone)]
 pub struct SymbolTableTree {
     tables: Vec<SymbolTable>,
-    root: SymbolTableId
+    root: SymbolTableId,
 }
 
 impl SymbolTableTree {
@@ -240,11 +240,11 @@ impl SymbolTableTree {
             parent: None,
             children: Vec::new(),
             location,
-            scope_type
+            scope_type,
         };
         Self {
             tables: vec![root_node],
-            root: SymbolTableId(0)
+            root: SymbolTableId(0),
         }
     }
 
@@ -256,7 +256,7 @@ impl SymbolTableTree {
         scope_type: ScopeType,
     ) -> SymbolTableId {
         let child_id = SymbolTableId(self.tables.len());
-        
+
         let child_node = SymbolTable {
             symbols: HashMap::new(),
             parent: Some(parent_id),
@@ -264,14 +264,14 @@ impl SymbolTableTree {
             location,
             scope_type,
         };
-        
+
         self.tables.push(child_node);
-        
+
         // Add child to parent's children list
         if let Some(parent) = self.tables.get_mut(parent_id.0) {
             parent.children.push(child_id);
         }
-        
+
         child_id
     }
 
@@ -323,7 +323,7 @@ impl SymbolTableTree {
     pub fn descendants(&self, id: SymbolTableId) -> Vec<SymbolTableId> {
         let mut result = vec![];
         let mut stack = vec![id];
-        
+
         while let Some(current_id) = stack.pop() {
             if let Some(table) = self.get(current_id) {
                 for &child_id in table.children.iter().rev() {
@@ -332,7 +332,7 @@ impl SymbolTableTree {
                 }
             }
         }
-        
+
         result
     }
 }

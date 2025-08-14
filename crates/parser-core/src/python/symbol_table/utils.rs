@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use crate::python::symbol_table::visitor::SymbolTableBuilder;
 use crate::python::types::{
     Binding, Connector, Identifier, MethodType, PythonDefinitionInfo, PythonImportedSymbolInfo,
-    Symbol, SymbolChain
+    Symbol, SymbolChain,
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;

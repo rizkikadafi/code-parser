@@ -47,7 +47,7 @@ pub fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
             .iter()
             .map(|s| s.name.clone())
             .collect::<Vec<_>>();
-        println!("Expression assigned_to: [{:?}]", assignment_target_names);
+        println!("Expression assigned_to: [{assignment_target_names:?}]");
         println!("Expression range: {}", expression.range);
         for symbol in &expression.symbols {
             println!(
