@@ -1,3 +1,5 @@
+use std::cmp::{max, min};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use ast_grep_core::{Node, tree_sitter::StrDoc};
@@ -5,17 +7,55 @@ use ast_grep_language::SupportLang;
 use smallvec::{SmallVec, smallvec};
 
 use crate::kotlin::imports::extract_import_declaration;
+use crate::kotlin::symbols::conversion::{definition_to_symbol, import_to_symbol};
+use crate::kotlin::symbols::table::KotlinSymbolTable;
+use crate::kotlin::symbols::types::{Symbol, SymbolData, SymbolOrigin, SymbolType};
 use crate::kotlin::types::{
-    AstNode, AstRootNode, KotlinDefinitionInfo, KotlinDefinitionType, KotlinDefinitions, KotlinFqn,
-    KotlinFqnPart, KotlinFqnPartType, KotlinImports, KotlinNodeFqnMap, node_types,
+    AstNode, AstParseResult, AstRootNode, KotlinDefinitionInfo, KotlinDefinitionType, KotlinFqn,
+    KotlinFqnPart, KotlinFqnPartType, KotlinNodeFqnMap, node_types,
 };
-use crate::kotlin::utils::{get_child_by_any_kind, get_child_by_kind};
+use crate::kotlin::utils::{get_child_by_any_kind, get_child_by_kind, get_children_by_kind};
 use crate::utils::{Range, node_to_range};
 
 const LAMBDA_TYPES: &[&str] = &[
     node_types::LAMBDA_LITERAL,
     node_types::ANONYMOUS_FUNCTION,
     node_types::CALLABLE_REFERENCE,
+];
+
+const REFERENCE_PARENT_TYPES: &[&str] = &[
+    node_types::JUMP_EXPRESSION,
+    node_types::PROPERTY,
+    node_types::FUNCTION_VALUE_PARAMETERS,
+    node_types::FUNCTION_BODY,
+    node_types::STATEMENTS,
+    node_types::PREFIX_EXPRESSION,
+    node_types::VALUE_ARGUMENT,
+    node_types::MULTIPLICATIVE_EXPRESSION,
+    node_types::ADDITIVE_EXPRESSION,
+    node_types::WHEN_SUBJECT,
+    node_types::WHEN_ENTRY,
+    node_types::WHEN_CONDITION,
+    node_types::CONTROL_STRUCTURE_BODY,
+    node_types::POSTFIX_EXPRESSION,
+    node_types::EQUALITY_EXPRESSION,
+    node_types::ASSIGNMENT,
+    node_types::CONJUNCTION_EXPRESSION,
+    node_types::ELVIS_EXPRESSION,
+    node_types::INDEXING_SUFFIX,
+    node_types::CHECK_EXPRESSION,
+    node_types::IF_EXPRESSION,
+    node_types::FOR_STATEMENT,
+    node_types::WHILE_STATEMENT,
+    node_types::DO_WHILE_STATEMENT,
+    node_types::RANGE_EXPRESSION,
+    node_types::COMPARISON_EXPRESSION,
+    node_types::INTERPOLATED_EXPRESSION,
+    node_types::AS_EXPRESSION,
+    node_types::SOURCE_FILE,
+    node_types::STRING_LITERAL,
+    node_types::DISJUNCTION_EXPRESSION,
+    node_types::PARENTHESIZED_EXPRESSION,
 ];
 
 pub mod node_names {
@@ -26,12 +66,12 @@ pub mod node_names {
 /// Use SmallVec for scope stack since Kotlin nesting is typically shallow
 type ScopeStack = SmallVec<[KotlinFqnPart; 8]>;
 
-fn process_simple_node<'a>(
+fn parse_simple_node<'a>(
     node: AstNode<'a>,
     name_node: AstNode<'a>,
     node_type: KotlinFqnPartType,
     current_scope: &mut ScopeStack,
-    definitions: &mut KotlinDefinitions,
+    parse_result: &mut AstParseResult,
 ) -> Option<KotlinFqnPart> {
     let range = node_to_range(&node);
 
@@ -39,117 +79,298 @@ fn process_simple_node<'a>(
     let fqn_part = KotlinFqnPart::new(node_type, name_node.text().to_string(), range);
 
     fqn_parts.push(fqn_part.clone());
-    definitions.push(KotlinDefinitionInfo::new(
+
+    let definition = KotlinDefinitionInfo::new(
         KotlinDefinitionType::from_fqn_part_type(&fqn_part.node_type).unwrap(),
         fqn_part.node_name.clone(),
         Arc::new(fqn_parts),
         range,
-    ));
+    );
 
+    let parent_scope = parse_result.symbol_table.get_scope(range.byte_offset.0);
+    parse_result
+        .symbol_table
+        .add_symbol(definition_to_symbol(&definition, &parent_scope));
+    parse_result.symbol_table.create_scope(
+        range.byte_offset.0,
+        range.byte_offset.1,
+        Some(parent_scope),
+    );
+
+    parse_result.definitions.push(definition);
     Some(fqn_part)
 }
 
-fn process_property_declaration_node<'a>(
-    node: Node<'a, StrDoc<SupportLang>>,
+fn parse_property_declaration_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut ScopeStack,
-    definitions: &mut KotlinDefinitions,
+    parse_result: &mut AstParseResult,
 ) -> Option<KotlinFqnPart> {
-    if get_child_by_any_kind(&node, LAMBDA_TYPES).is_some()
+    if get_child_by_any_kind(node, LAMBDA_TYPES).is_some()
         && let Some(variable_declaration) =
-            get_child_by_kind(&node, node_types::VARIABLE_DECLARATION)
+            get_child_by_kind(node, node_types::VARIABLE_DECLARATION)
         && let Some(simple_identifier) =
             get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
     {
-        return process_simple_node(
-            node,
+        return parse_simple_node(
+            node.clone(),
             simple_identifier,
             KotlinFqnPartType::Lambda,
             current_scope,
-            definitions,
+            parse_result,
         );
     }
 
-    // Ignore properties inside functions, lambdas, and constructors.
-    if let Some(scope) = current_scope.last()
-        && (scope.node_type == KotlinFqnPartType::Function
-            || scope.node_type == KotlinFqnPartType::Lambda
-            || scope.node_type == KotlinFqnPartType::Constructor)
-    {
-        return None;
-    }
-
-    if let Some(variable_declaration) = get_child_by_kind(&node, node_types::VARIABLE_DECLARATION)
+    if let Some(variable_declaration) = get_child_by_kind(node, node_types::VARIABLE_DECLARATION)
         && let Some(simple_identifier) =
             get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER)
     {
-        process_simple_node(
-            node,
-            simple_identifier,
+        let mut node_range = node_to_range(node);
+
+        // Getters and setters are parsed as separate nodes, so we need to merge them into the property node.
+        if let Some(next_node) = node.next() {
+            if next_node.kind() == node_types::GETTER {
+                let getter_node_range = node_to_range(&next_node);
+                node_range.byte_offset.0 =
+                    min(node_range.byte_offset.0, getter_node_range.byte_offset.0);
+                node_range.byte_offset.1 =
+                    max(node_range.byte_offset.1, getter_node_range.byte_offset.1);
+
+                if let Some(setter_node) = next_node.next()
+                    && setter_node.kind() == node_types::SETTER
+                {
+                    let setter_node_range = node_to_range(&setter_node);
+                    node_range.byte_offset.0 =
+                        min(node_range.byte_offset.0, setter_node_range.byte_offset.0);
+                    node_range.byte_offset.1 =
+                        max(node_range.byte_offset.1, setter_node_range.byte_offset.1);
+                }
+            }
+
+            if next_node.kind() == node_types::SETTER {
+                let setter_node_range = node_to_range(&next_node);
+                node_range.byte_offset.0 =
+                    min(node_range.byte_offset.0, setter_node_range.byte_offset.0);
+                node_range.byte_offset.1 =
+                    max(node_range.byte_offset.1, setter_node_range.byte_offset.1);
+            }
+        }
+
+        let fqn_part = KotlinFqnPart::new(
             KotlinFqnPartType::Property,
-            current_scope,
-            definitions,
+            simple_identifier.text().to_string(),
+            node_range,
         );
+
+        let mut fqn_parts = current_scope.clone();
+        fqn_parts.push(fqn_part.clone());
+
+        let definition = KotlinDefinitionInfo::new(
+            KotlinDefinitionType::Property,
+            fqn_part.node_name.clone(),
+            Arc::new(fqn_parts),
+            node_range,
+        );
+
+        let extension_type = parse_type_from_children(node);
+        let property_type = parse_type_from_children(&variable_declaration);
+
+        let parent_scope = parse_result
+            .symbol_table
+            .get_scope(node_range.byte_offset.0);
+
+        let extension_type = match extension_type {
+            Some(type_name) => parse_result
+                .symbol_table
+                .deep_lookup(&parent_scope, &type_name)
+                .map(|symbol| SymbolType::Symbol(symbol.id))
+                .or(Some(SymbolType::Unresolved(type_name))),
+            None => None,
+        };
+
+        let property_type = match property_type {
+            Some(type_name) => parse_result
+                .symbol_table
+                .deep_lookup(&parent_scope, &type_name)
+                .map(|symbol| SymbolType::Symbol(symbol.id))
+                .unwrap_or_else(|| SymbolType::Unresolved(type_name)),
+            None => SymbolType::Unknown,
+        };
+
+        let mut symbol = definition_to_symbol(&definition, &parent_scope);
+
+        // Only count properties inside functions, lambdas and constructors as definitions.
+        if let Some(scope) = current_scope.last() {
+            if !matches!(
+                scope.node_type,
+                KotlinFqnPartType::Function
+                    | KotlinFqnPartType::Lambda
+                    | KotlinFqnPartType::Constructor
+            ) {
+                parse_result.definitions.push(definition);
+            } else {
+                // If the property is inside a function, lambda or constructor, it's not a definition we're interested in.
+                symbol.origin = SymbolOrigin::Other;
+            }
+        } else {
+            parse_result.definitions.push(definition);
+        }
+
+        symbol.set_extension_type(extension_type);
+        if !matches!(property_type, SymbolType::Unknown) {
+            symbol.set_property_type(property_type);
+        } else if let Some(initializer) = node.children().last() {
+            let initializer = parse_expression_node(&initializer, parse_result);
+            symbol.set_initializer(initializer);
+        }
+
+        parse_result.symbol_table.add_symbol(symbol.clone());
+        let scope = parse_result.symbol_table.create_scope(
+            node_range.byte_offset.0,
+            node_range.byte_offset.1,
+            Some(parent_scope),
+        );
+        parse_result
+            .symbol_table
+            .associate_symbol_to_scope(symbol.id, scope);
     }
 
     None
 }
 
-fn process_class_parameter_node<'a>(
-    node: AstNode<'a>,
-    current_scope: &mut ScopeStack,
-    definitions: &mut KotlinDefinitions,
-) -> Option<KotlinFqnPart> {
-    if get_child_by_any_kind(&node, LAMBDA_TYPES).is_some() {
-        return process_simple_node(
-            node.clone(),
-            get_child_by_kind(&node, node_types::SIMPLE_IDENTIFIER).unwrap(),
-            KotlinFqnPartType::Lambda,
-            current_scope,
-            definitions,
-        );
-    }
+fn parse_when_subject_node<'a>(node: &AstNode<'a>, parse_result: &mut AstParseResult) {
+    let variable_declaration = match get_child_by_kind(node, node_types::VARIABLE_DECLARATION) {
+        Some(n) => n,
+        None => return, // If when subject is not a variable declaration, it will be handled when parsing expression nodes.
+    };
 
-    process_simple_node(
-        node.clone(),
-        get_child_by_kind(&node, node_types::SIMPLE_IDENTIFIER).unwrap(),
-        KotlinFqnPartType::Property,
-        current_scope,
-        definitions,
+    let simple_identifier =
+        match get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER) {
+            Some(n) => n,
+            None => return,
+        };
+
+    let node_range = node_to_range(node);
+    let scope = parse_result
+        .symbol_table
+        .get_scope(node_range.byte_offset.0);
+
+    let mut symbol = Symbol::new(
+        simple_identifier.text().to_string(),
+        node_range,
+        scope.clone(),
+        SymbolOrigin::Other,
+        SymbolData::Property {
+            property_type: SymbolType::Unknown,
+            extension_of: None,
+            initializer: None,
+        },
     );
 
-    None
+    let variable_type = match parse_type_from_children(&variable_declaration) {
+        Some(type_name) => parse_result
+            .symbol_table
+            .deep_lookup(&scope, &type_name)
+            .map(|symbol| SymbolType::Symbol(symbol.id))
+            .or(Some(SymbolType::Unresolved(type_name))),
+        None => None,
+    };
+
+    if let Some(variable_type) = variable_type {
+        symbol.set_property_type(variable_type);
+    } else {
+        let equal_sign = match variable_declaration.next() {
+            Some(n) => n,
+            None => return,
+        };
+
+        let initializer = match equal_sign.next() {
+            Some(n) => n,
+            None => return,
+        };
+
+        let initializer = parse_expression_node(&initializer, parse_result);
+        symbol.set_initializer(initializer);
+    }
+
+    parse_result.symbol_table.add_symbol(symbol);
 }
 
-fn process_named_node<'a>(
-    node: Node<'a, StrDoc<SupportLang>>,
-    node_name: &str,
-    node_type: KotlinFqnPartType,
+fn parse_class_parameter_node<'a>(
+    node: &AstNode<'a>,
     current_scope: &mut ScopeStack,
-    definitions: &mut KotlinDefinitions,
+    parse_result: &mut AstParseResult,
 ) -> Option<KotlinFqnPart> {
-    let mut fqn_parts = current_scope.clone();
-    let fqn_part = KotlinFqnPart::new(node_type, node_name.to_string(), node_to_range(&node));
+    if get_child_by_any_kind(node, LAMBDA_TYPES).is_some() {
+        return parse_simple_node(
+            node.clone(),
+            get_child_by_kind(node, node_types::SIMPLE_IDENTIFIER).unwrap(),
+            KotlinFqnPartType::Lambda,
+            current_scope,
+            parse_result,
+        );
+    }
 
+    let name_node = get_child_by_kind(node, node_types::SIMPLE_IDENTIFIER)?;
+
+    let node_range = node_to_range(node);
+
+    let mut fqn_parts = current_scope.clone();
+    let fqn_part = KotlinFqnPart::new(
+        KotlinFqnPartType::Property,
+        name_node.text().to_string(),
+        node_range,
+    );
     fqn_parts.push(fqn_part.clone());
-    definitions.push(KotlinDefinitionInfo::new(
+
+    let definition = KotlinDefinitionInfo::new(
         KotlinDefinitionType::from_fqn_part_type(&fqn_part.node_type).unwrap(),
         fqn_part.node_name.clone(),
         Arc::new(fqn_parts),
-        node_to_range(&node),
-    ));
+        node_range,
+    );
 
-    Some(fqn_part)
+    let parent_scope = parse_result
+        .symbol_table
+        .get_scope(node_range.byte_offset.0);
+
+    let property_type = match parse_type_from_children(node) {
+        Some(type_name) => parse_result
+            .symbol_table
+            .deep_lookup(&parent_scope, &type_name)
+            .map(|symbol| SymbolType::Symbol(symbol.id))
+            .unwrap_or_else(|| SymbolType::Unresolved(type_name)),
+        None => return None, // A class parameter always has a type
+    };
+
+    let mut symbol = definition_to_symbol(&definition, &parent_scope);
+    symbol.set_property_type(property_type);
+
+    parse_result.symbol_table.add_symbol(symbol.clone());
+    let scope = parse_result.symbol_table.create_scope(
+        node_range.byte_offset.0,
+        node_range.byte_offset.1,
+        Some(parent_scope),
+    );
+    parse_result
+        .symbol_table
+        .associate_symbol_to_scope(symbol.id, scope);
+
+    // Class parameters represent properties on the class when declared with val/var
+    parse_result.definitions.push(definition);
+
+    None
 }
 
-fn process_class_declaration_node<'a>(
-    node: Node<'a, StrDoc<SupportLang>>,
+fn parse_class_declaration_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut ScopeStack,
-    definitions: &mut KotlinDefinitions,
+    parse_result: &mut AstParseResult,
 ) -> Option<KotlinFqnPart> {
     let mut fqn_parts = current_scope.clone();
     let mut class_type = KotlinFqnPartType::Class;
 
-    if let Some(modifiers) = get_child_by_kind(&node, node_types::MODIFIERS)
+    if let Some(modifiers) = get_child_by_kind(node, node_types::MODIFIERS)
         && let Some(class_modifier) = get_child_by_kind(&modifiers, node_types::CLASS_MODIFIER)
     {
         if class_modifier.text() == "data" {
@@ -161,11 +382,11 @@ fn process_class_declaration_node<'a>(
         }
     }
 
-    if get_child_by_kind(&node, node_types::ENUM_CLASS_BODY).is_some() {
+    if get_child_by_kind(node, node_types::ENUM_CLASS_BODY).is_some() {
         class_type = KotlinFqnPartType::Enum;
     }
 
-    let class_name_node = get_child_by_kind(&node, node_types::TYPE_IDENTIFIER)?;
+    let class_name_node = get_child_by_kind(node, node_types::TYPE_IDENTIFIER)?;
     let class_keyword_length = class_name_node.range().start - node.range().start;
 
     let class_keyword = node.text()[0..class_keyword_length].to_string();
@@ -176,91 +397,882 @@ fn process_class_declaration_node<'a>(
     }
 
     let class_name = class_name_node.text().to_string();
+    let class_range = node_to_range(node);
 
-    let fqn_part = KotlinFqnPart::new(class_type, class_name.clone(), node_to_range(&node));
+    let fqn_part = KotlinFqnPart::new(class_type, class_name.clone(), class_range);
 
     fqn_parts.push(fqn_part.clone());
-    definitions.push(KotlinDefinitionInfo::new(
+
+    let definition = KotlinDefinitionInfo::new(
         KotlinDefinitionType::from_fqn_part_type(&fqn_part.node_type).unwrap(),
         fqn_part.node_name.clone(),
         Arc::new(fqn_parts),
-        node_to_range(&node),
-    ));
+        class_range,
+    );
+
+    // Associate the class symbol to the scope.
+    let parent_scope = parse_result
+        .symbol_table
+        .get_scope(class_range.byte_offset.0);
+    let mut class_symbol = definition_to_symbol(&definition, &parent_scope);
+
+    let super_types = parse_super_types_node(node, parse_result);
+    class_symbol.set_super_types(super_types);
+
+    parse_result.symbol_table.add_symbol(class_symbol.clone());
+
+    // Create a new scope for the class.
+    let scope = parse_result.symbol_table.create_scope(
+        class_range.byte_offset.0,
+        class_range.byte_offset.1,
+        Some(parent_scope),
+    );
+    parse_result
+        .symbol_table
+        .associate_symbol_to_scope(class_symbol.id, scope);
+
+    parse_result.definitions.push(definition);
 
     Some(fqn_part)
 }
 
+fn parse_object_declaration_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &mut ScopeStack,
+    parse_result: &mut AstParseResult,
+) -> Option<KotlinFqnPart> {
+    let object_name_node = get_child_by_kind(node, node_types::TYPE_IDENTIFIER)?;
+    let object_name = object_name_node.text().to_string();
+    let object_range = node_to_range(node);
+
+    let mut fqn_parts = current_scope.clone();
+    let fqn_part = KotlinFqnPart::new(KotlinFqnPartType::Object, object_name.clone(), object_range);
+    fqn_parts.push(fqn_part.clone());
+
+    let definition = KotlinDefinitionInfo::new(
+        KotlinDefinitionType::Object,
+        fqn_part.node_name.clone(),
+        Arc::new(fqn_parts),
+        object_range,
+    );
+
+    let parent_scope = parse_result
+        .symbol_table
+        .get_scope(object_range.byte_offset.0);
+    let mut object_symbol = definition_to_symbol(&definition, &parent_scope);
+
+    let super_types = parse_super_types_node(node, parse_result);
+    object_symbol.set_super_types(super_types);
+
+    parse_result.symbol_table.add_symbol(object_symbol.clone());
+
+    let scope = parse_result.symbol_table.create_scope(
+        object_range.byte_offset.0,
+        object_range.byte_offset.1,
+        Some(parent_scope),
+    );
+    parse_result
+        .symbol_table
+        .associate_symbol_to_scope(object_symbol.id, scope);
+
+    parse_result.definitions.push(definition);
+
+    Some(fqn_part)
+}
+
+fn parse_companion_object_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &mut ScopeStack,
+    parse_result: &mut AstParseResult,
+) -> Option<KotlinFqnPart> {
+    let companion_object_name = node_names::COMPANION_OBJECT;
+    let companion_object_range = node_to_range(node);
+
+    let mut fqn_parts = current_scope.clone();
+    let fqn_part = KotlinFqnPart::new(
+        KotlinFqnPartType::CompanionObject,
+        companion_object_name.to_string(),
+        companion_object_range,
+    );
+    fqn_parts.push(fqn_part.clone());
+
+    let definition = KotlinDefinitionInfo::new(
+        KotlinDefinitionType::CompanionObject,
+        fqn_part.node_name.clone(),
+        Arc::new(fqn_parts),
+        companion_object_range,
+    );
+
+    let parent_scope = parse_result
+        .symbol_table
+        .get_scope(companion_object_range.byte_offset.0);
+    let mut companion_object_symbol = definition_to_symbol(&definition, &parent_scope);
+
+    let super_types = parse_super_types_node(node, parse_result);
+    companion_object_symbol.set_super_types(super_types);
+
+    parse_result
+        .symbol_table
+        .add_symbol(companion_object_symbol.clone());
+
+    let scope = parse_result.symbol_table.create_scope(
+        companion_object_range.byte_offset.0,
+        companion_object_range.byte_offset.1,
+        Some(parent_scope),
+    );
+    parse_result
+        .symbol_table
+        .associate_symbol_to_scope(companion_object_symbol.id, scope);
+
+    parse_result.definitions.push(definition);
+
+    Some(fqn_part)
+}
+
+fn parse_function_declaration_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &mut ScopeStack,
+    parse_result: &mut AstParseResult,
+) -> Option<KotlinFqnPart> {
+    let function_name_node = get_child_by_kind(node, node_types::SIMPLE_IDENTIFIER)?;
+    let function_name = function_name_node.text().to_string();
+    let function_range = node_to_range(node);
+
+    let mut fqn_parts = current_scope.clone();
+    let fqn_part = KotlinFqnPart::new(
+        KotlinFqnPartType::Function,
+        function_name.clone(),
+        function_range,
+    );
+    fqn_parts.push(fqn_part.clone());
+
+    let definition = KotlinDefinitionInfo::new(
+        KotlinDefinitionType::Function,
+        fqn_part.node_name.clone(),
+        Arc::new(fqn_parts),
+        function_range,
+    );
+
+    let parent_scope = parse_result
+        .symbol_table
+        .get_scope(function_range.byte_offset.0);
+    let mut function_symbol = definition_to_symbol(&definition, &parent_scope);
+
+    let (extension_type, return_type) = parse_function_extension_and_return_type_node(node);
+    let extension_type = match extension_type {
+        Some(type_name) => parse_result
+            .symbol_table
+            .deep_lookup(&parent_scope, &type_name)
+            .map(|symbol| SymbolType::Symbol(symbol.id))
+            .or(Some(SymbolType::Unresolved(type_name))),
+        None => None,
+    };
+
+    let return_type = match return_type {
+        Some(type_name) => parse_result
+            .symbol_table
+            .deep_lookup(&parent_scope, &type_name)
+            .map(|symbol| SymbolType::Symbol(symbol.id))
+            .or(Some(SymbolType::Unresolved(type_name))),
+        None => None,
+    };
+
+    function_symbol.set_extension_type(extension_type);
+    if let Some(return_type) = return_type {
+        function_symbol.set_return_type(return_type);
+    } else if let Some(function_body) = get_child_by_kind(node, node_types::FUNCTION_BODY) {
+        if get_child_by_kind(&function_body, node_types::STATEMENTS).is_some() {
+            function_symbol.set_return_type(SymbolType::Unit);
+        } else if let Some(expression) = function_body.children().last() {
+            let initializer = parse_expression_node(&expression, parse_result);
+            function_symbol.set_initializer(initializer);
+        }
+    }
+
+    parse_result
+        .symbol_table
+        .add_symbol(function_symbol.clone());
+
+    let scope = parse_result.symbol_table.create_scope(
+        function_range.byte_offset.0,
+        function_range.byte_offset.1,
+        Some(parent_scope),
+    );
+    parse_result
+        .symbol_table
+        .associate_symbol_to_scope(function_symbol.id, scope);
+
+    parse_result.definitions.push(definition);
+
+    Some(fqn_part)
+}
+
+fn parse_function_extension_and_return_type_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+) -> (Option<String>, Option<String>) {
+    let mut extension_type: Option<String> = None;
+    let mut return_type: Option<String> = None;
+    let mut passed_parameters = false;
+
+    for child in node.children() {
+        if child.kind().as_ref() == node_types::FUNCTION_VALUE_PARAMETERS {
+            passed_parameters = true;
+            continue;
+        }
+
+        let extracted_type = parse_type_node(&child);
+
+        if let Some(type_str) = extracted_type {
+            if !passed_parameters {
+                extension_type = Some(type_str);
+            } else {
+                return_type = Some(type_str);
+            }
+        }
+    }
+
+    (extension_type, return_type)
+}
+
+fn parse_function_value_parameters_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    parse_result: &mut AstParseResult,
+) {
+    let scope = parse_result.symbol_table.get_scope(node.range().start);
+
+    for parameter in get_children_by_kind(node, node_types::PARAMETER) {
+        let parameter_name = match get_child_by_kind(&parameter, node_types::SIMPLE_IDENTIFIER) {
+            Some(node) => node.text().to_string(),
+            None => continue,
+        };
+
+        let parameter_range = node_to_range(&parameter);
+
+        let parameter_type = parse_type_from_children(&parameter);
+        let resolve_parameter_type = match parameter_type {
+            Some(type_name) => parse_result
+                .symbol_table
+                .deep_lookup(&scope, &type_name)
+                .map(|symbol| SymbolType::Symbol(symbol.id))
+                .unwrap_or_else(|| SymbolType::Unresolved(type_name)),
+            None => continue, // Parameters should always have a type.
+        };
+
+        let parameter_symbol = Symbol::parameter(
+            parameter_name,
+            parameter_range,
+            scope.clone(),
+            resolve_parameter_type,
+        );
+        parse_result.symbol_table.add_symbol(parameter_symbol);
+    }
+}
+
+fn parse_secondary_constructor_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &mut ScopeStack,
+    parse_result: &mut AstParseResult,
+) -> Option<KotlinFqnPart> {
+    let constructor_name = node_names::CONSTRUCTOR;
+    let constructor_range = node_to_range(node);
+
+    let mut fqn_parts = current_scope.clone();
+    let fqn_part = KotlinFqnPart::new(
+        KotlinFqnPartType::Constructor,
+        constructor_name.to_string(),
+        constructor_range,
+    );
+    fqn_parts.push(fqn_part.clone());
+
+    let definition = KotlinDefinitionInfo::new(
+        KotlinDefinitionType::Constructor,
+        fqn_part.node_name.clone(),
+        Arc::new(fqn_parts),
+        constructor_range,
+    );
+
+    let parent_scope = parse_result
+        .symbol_table
+        .get_scope(constructor_range.byte_offset.0);
+    parse_result.symbol_table.create_scope(
+        constructor_range.byte_offset.0,
+        constructor_range.byte_offset.1,
+        Some(parent_scope),
+    );
+
+    parse_result.definitions.push(definition);
+
+    Some(fqn_part)
+}
+
+fn parse_primary_constructor_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &mut ScopeStack,
+    parse_result: &mut AstParseResult,
+) {
+    let constructor_name = node_names::CONSTRUCTOR;
+    let constructor_range = node_to_range(node);
+
+    let mut fqn_parts = current_scope.clone();
+    let fqn_part = KotlinFqnPart::new(
+        KotlinFqnPartType::Constructor,
+        constructor_name.to_string(),
+        constructor_range,
+    );
+    fqn_parts.push(fqn_part.clone());
+
+    let definition = KotlinDefinitionInfo::new(
+        KotlinDefinitionType::Constructor,
+        fqn_part.node_name.clone(),
+        Arc::new(fqn_parts),
+        constructor_range,
+    );
+
+    parse_result.definitions.push(definition);
+}
+
+fn parse_super_types_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    parse_result: &mut AstParseResult,
+) -> Vec<SymbolType> {
+    let mut resolved_super_types = Vec::new();
+
+    if let Some(delegation_specifier) = get_child_by_kind(node, node_types::DELEGATION_SPECIFIER) {
+        // Extract interface super types
+        for user_type in get_children_by_kind(&delegation_specifier, node_types::USER_TYPE) {
+            let type_identifier = match get_child_by_kind(&user_type, node_types::TYPE_IDENTIFIER) {
+                Some(node) => node,
+                None => continue,
+            };
+
+            // Look up super types in the root scope where they should be defined
+            let symbol_scope = parse_result
+                .symbol_table
+                .get_scope(type_identifier.range().start);
+            if let Some(symbol) = parse_result
+                .symbol_table
+                .deep_lookup(&symbol_scope, &type_identifier.text())
+            {
+                resolved_super_types.push(SymbolType::Symbol(symbol.id));
+            } else {
+                resolved_super_types
+                    .push(SymbolType::Unresolved(type_identifier.text().to_string()));
+            }
+        }
+
+        // Extract constructor super types
+        for constructor in get_children_by_kind(&delegation_specifier, "constructor_invocation") {
+            let user_type = match get_child_by_kind(&constructor, "user_type") {
+                Some(node) => node,
+                None => continue,
+            };
+
+            let type_identifier = match get_child_by_kind(&user_type, "type_identifier") {
+                Some(node) => node,
+                None => continue,
+            };
+
+            // Look up super types in the root scope where they should be defined
+            let symbol_scope = parse_result
+                .symbol_table
+                .get_scope(type_identifier.range().start);
+            if let Some(symbol) = parse_result
+                .symbol_table
+                .deep_lookup(&symbol_scope, &type_identifier.text())
+            {
+                resolved_super_types.push(SymbolType::Symbol(symbol.id));
+            } else {
+                resolved_super_types
+                    .push(SymbolType::Unresolved(type_identifier.text().to_string()));
+            }
+        }
+    }
+
+    resolved_super_types
+}
+
+fn parse_type_from_children(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
+    if let Some(function_type) = get_child_by_kind(node, node_types::FUNCTION_TYPE) {
+        return Some(function_type.text().to_string()); // FIXME: Properly handle lambda types.
+    }
+
+    let type_node = match get_child_by_kind(node, node_types::NULLABLE_TYPE) {
+        Some(nullable_type) => nullable_type,
+        None => node.clone(),
+    };
+
+    match get_child_by_kind(&type_node, node_types::USER_TYPE) {
+        Some(user_type) => get_child_by_kind(&user_type, node_types::TYPE_IDENTIFIER)
+            .map(|type_identifier| type_identifier.text().to_string()),
+        None => None,
+    }
+}
+
+fn parse_type_node(node: &Node<StrDoc<SupportLang>>) -> Option<String> {
+    match node.kind().as_ref() {
+        node_types::USER_TYPE => match get_child_by_kind(node, node_types::TYPE_IDENTIFIER) {
+            Some(type_identifier) => return Some(type_identifier.text().to_string()),
+            None => None,
+        },
+        node_types::NULLABLE_TYPE => {
+            if let Some(user_type) = get_child_by_kind(node, node_types::USER_TYPE) {
+                get_child_by_kind(&user_type, node_types::TYPE_IDENTIFIER)
+                    .map(|type_identifier| type_identifier.text().to_string())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
+    None
+}
+
+fn parse_expression_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    parse_result: &mut AstParseResult,
+) -> Option<SymbolType> {
+    match node.kind().as_ref() {
+        // f(...)
+        node_types::CALL_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
+            if let Some(target) = node.children().next() {
+                match target.kind().as_ref() {
+                    node_types::NAVIGATION_EXPRESSION => {
+                        return parse_navigation_expression_as_call_target(&target, parse_result);
+                    }
+                    _ => {
+                        // Ensure any nested expressions in call arguments are also parsed
+                        for child in node.children().skip(1) {
+                            parse_expression_subtree(&child, parse_result);
+                        }
+                        // For direct identifier calls, resolve the identifier to a symbol
+                        // without creating an intermediate identifier reference node.
+                        let receiver = match target.kind().as_ref() {
+                            node_types::SIMPLE_IDENTIFIER | node_types::INTERPOLATED_IDENTIFIER => {
+                                SymbolType::Unresolved(target.text().to_string())
+                            }
+                            _ => parse_expression_node(&target, parse_result)?,
+                        };
+
+                        let name = target.text().to_string();
+                        let data = SymbolData::Call { receiver };
+                        return Some(create_expression_symbol(parse_result, name, data, node));
+                    }
+                }
+            }
+            None
+        }
+        // a.b.c
+        node_types::NAVIGATION_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
+            let mut children = node.children();
+            let first = children.next()?;
+            let mut current = parse_expression_node(&first, parse_result)?;
+
+            for child in children {
+                match child.kind().as_ref() {
+                    // .b or .c part
+                    node_types::NAVIGATION_SUFFIX => {
+                        if let Some(ident) =
+                            get_child_by_kind(&child, node_types::SIMPLE_IDENTIFIER)
+                        {
+                            let member = SymbolType::Unresolved(ident.text().to_string());
+                            let name = ident.text().to_string();
+                            let data = SymbolData::MemberAccess {
+                                receiver: current,
+                                member,
+                            };
+                            current = create_expression_symbol(parse_result, name, data, &child);
+                        }
+                    }
+                    // Nested expressions inside navigation; fold them into the chain
+                    _ => {
+                        if let Some(next) = parse_expression_node(&child, parse_result) {
+                            current = next;
+                        }
+                    }
+                }
+            }
+
+            Some(current)
+        }
+        // a[b]
+        node_types::INDEXING_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
+            if let Some(target) = node.children().next() {
+                let receiver = parse_expression_node(&target, parse_result)?;
+                let name = target.text().to_string();
+                let data = SymbolData::Index { receiver };
+                return Some(create_expression_symbol(parse_result, name, data, node));
+            }
+            None
+        }
+        // (expr)
+        node_types::PARENTHESIZED_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
+            if let Some(child) = node.children().next() {
+                return parse_expression_node(&child, parse_result);
+            }
+            None
+        }
+        // jump_expression can wrap `this`, `return`, etc. Drill into its child expression
+        node_types::JUMP_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+            if let Some(child) = node.children().next() {
+                return parse_expression_node(&child, parse_result);
+            }
+            None
+        }
+        // a plus b plus c -> a.plus(b).plus(c)
+        node_types::INFIX_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
+            let mut children = node.children();
+            let caller = children.next()?;
+            let function = children.next()?; // expected simple_identifier
+            let argument = children.next()?;
+
+            parse_expression_node(&argument, parse_result);
+
+            let receiver = parse_expression_node(&caller, parse_result)?;
+            if function.kind().as_ref() != node_types::SIMPLE_IDENTIFIER {
+                return None;
+            }
+
+            let member = SymbolType::Unresolved(function.text().to_string());
+            let name = function.text().to_string();
+            let data = SymbolData::MemberCall { receiver, member };
+            Some(create_expression_symbol(parse_result, name, data, node))
+        }
+        node_types::INTERPOLATION_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+
+            if let Some(child) = node.children().next() {
+                return parse_expression_node(&child, parse_result);
+            }
+            None
+        }
+        // base identifier and interpolated identifier
+        node_types::SIMPLE_IDENTIFIER | node_types::INTERPOLATED_IDENTIFIER => {
+            parse_result.visited_nodes.insert(node.node_id());
+
+            // Try to resolve against current scope, falling back to unresolved
+            let data = SymbolData::Identifier {
+                receiver: SymbolType::Unresolved(node.text().to_string()),
+            };
+
+            // Use unique internal name so we don't overwrite real symbols like properties
+            let name = node.text().to_string();
+            Some(create_expression_symbol(parse_result, name, data, node))
+        }
+        // this
+        node_types::THIS_EXPRESSION => {
+            parse_result.visited_nodes.insert(node.node_id());
+            Some(create_expression_symbol(
+                parse_result,
+                "this".to_string(),
+                SymbolData::This,
+                node,
+            ))
+        }
+        _ => None,
+    }
+}
+
+fn parse_expression_subtree<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    parse_result: &mut AstParseResult,
+) {
+    for child in node.children() {
+        let parsed = parse_expression_node(&child, parse_result);
+        if parsed.is_none() {
+            // Recurse into wrappers/containers (e.g., value_arguments)
+            parse_expression_subtree(&child, parse_result);
+        }
+    }
+}
+
+fn parse_navigation_expression_as_call_target<'b>(
+    nav_node: &Node<'b, StrDoc<SupportLang>>,
+    parse_result: &mut AstParseResult,
+) -> Option<SymbolType> {
+    let mut children = nav_node.children();
+    let first = children.next()?;
+    let mut current = parse_expression_node(&first, parse_result)?;
+
+    // Collect identifiers from suffixes in order
+    let mut suffix_idents: Vec<Node<StrDoc<SupportLang>>> = Vec::new();
+    let mut other_children: Vec<Node<StrDoc<SupportLang>>> = Vec::new();
+    for child in children {
+        if child.kind().as_ref() == node_types::NAVIGATION_SUFFIX {
+            if let Some(ident) = get_child_by_kind(&child, node_types::SIMPLE_IDENTIFIER) {
+                suffix_idents.push(ident);
+            }
+        } else {
+            other_children.push(child);
+        }
+    }
+
+    // Re-collect to know length
+    let mut children = nav_node.children();
+    let _ = children.next(); // skip first
+    let mut idents: Vec<Node<StrDoc<SupportLang>>> = Vec::new();
+    for child in children {
+        if child.kind().as_ref() == node_types::NAVIGATION_SUFFIX
+            && let Some(ident) = get_child_by_kind(&child, node_types::SIMPLE_IDENTIFIER)
+        {
+            idents.push(ident);
+        }
+    }
+
+    let total = idents.len();
+    for (i, ident) in idents.into_iter().enumerate() {
+        let member = SymbolType::Unresolved(ident.text().to_string());
+        if i + 1 == total {
+            // Last -> MemberCall
+            let name = ident.text().to_string();
+            let data = SymbolData::MemberCall {
+                receiver: current,
+                member,
+            };
+            current = create_expression_symbol(parse_result, name, data, &ident);
+        } else {
+            // Intermediate -> MemberAccess
+            let name = ident.text().to_string();
+            let data = SymbolData::MemberAccess {
+                receiver: current,
+                member,
+            };
+            current = create_expression_symbol(parse_result, name, data, &ident);
+        }
+    }
+
+    Some(current)
+}
+
+fn create_expression_symbol(
+    parse_result: &mut AstParseResult,
+    name: String,
+    data: SymbolData,
+    at_node: &Node<StrDoc<SupportLang>>,
+) -> SymbolType {
+    let range = node_to_range(at_node);
+    let scope = parse_result.symbol_table.get_scope(range.byte_offset.0);
+    let symbol = Symbol::new(name, range, scope, SymbolOrigin::Other, data);
+    let symbol_id = symbol.id;
+
+    parse_result.symbol_table.add_expression_symbol(symbol);
+    parse_result.references.push(symbol_id);
+
+    SymbolType::Symbol(symbol_id)
+}
+
+fn parse_try_expression_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    parse_result: &mut AstParseResult,
+) {
+    let try_node_range = node_to_range(node);
+    let parent_scope = parse_result
+        .symbol_table
+        .get_scope(try_node_range.byte_offset.0);
+
+    if let Some(statements) = get_child_by_kind(node, node_types::STATEMENTS) {
+        let statements_range = node_to_range(&statements);
+        parse_result.symbol_table.create_scope(
+            statements_range.byte_offset.0,
+            statements_range.byte_offset.1,
+            Some(parent_scope.clone()),
+        );
+    }
+
+    if let Some(catch_block) = get_child_by_kind(node, node_types::CATCH_BLOCK) {
+        let catch_block_range = node_to_range(&catch_block);
+        parse_result.symbol_table.create_scope(
+            catch_block_range.byte_offset.0,
+            catch_block_range.byte_offset.1,
+            Some(parent_scope.clone()),
+        );
+    }
+
+    if let Some(finally_block) = get_child_by_kind(node, node_types::FINALLY_BLOCK) {
+        let finally_block_range = node_to_range(&finally_block);
+        parse_result.symbol_table.create_scope(
+            finally_block_range.byte_offset.0,
+            finally_block_range.byte_offset.1,
+            Some(parent_scope.clone()),
+        );
+    }
+}
+
+fn parse_for_statement_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    parse_result: &mut AstParseResult,
+) {
+    if let Some(variable_declaration) = get_child_by_kind(node, node_types::VARIABLE_DECLARATION) {
+        let simple_identifier =
+            match get_child_by_kind(&variable_declaration, node_types::SIMPLE_IDENTIFIER) {
+                Some(n) => n,
+                None => return,
+            };
+
+        let node_range = node_to_range(node);
+        let scope = parse_result
+            .symbol_table
+            .get_scope(node_range.byte_offset.0);
+
+        let mut symbol = Symbol::new(
+            simple_identifier.text().to_string(),
+            node_range,
+            scope.clone(),
+            SymbolOrigin::Other,
+            SymbolData::Property {
+                property_type: SymbolType::Unknown,
+                extension_of: None,
+                initializer: None,
+            },
+        );
+
+        let variable_type = match parse_type_from_children(&variable_declaration) {
+            Some(type_name) => parse_result
+                .symbol_table
+                .deep_lookup(&scope, &type_name)
+                .map(|symbol| SymbolType::Symbol(symbol.id))
+                .or(Some(SymbolType::Unresolved(type_name))),
+            None => None,
+        };
+
+        if let Some(variable_type) = variable_type {
+            symbol.set_property_type(variable_type);
+        }
+
+        parse_result.symbol_table.add_symbol(symbol);
+    }
+
+    parse_expression_subtree(node, parse_result);
+}
+
+fn parse_scope_creation_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    parse_result: &mut AstParseResult,
+) {
+    let node_range = node_to_range(node);
+
+    let parent_scope = parse_result
+        .symbol_table
+        .get_scope(node_range.byte_offset.0);
+
+    parse_result.symbol_table.create_scope(
+        node_range.byte_offset.0,
+        node_range.byte_offset.1,
+        Some(parent_scope),
+    );
+}
+
+fn parse_reference_expression_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    parse_result: &mut AstParseResult,
+) {
+    if let Some(parent) = node.parent()
+        && REFERENCE_PARENT_TYPES.contains(&parent.kind().as_ref())
+    {
+        parse_expression_node(node, parse_result);
+    }
+}
+
 // Process a node and returns the FQN part if the node creates a scope
 // Passes the current scope and the node_fqn_map because some node may create multiple fqn parts (ex: destructuring declarations)
-fn process_node<'a>(
-    node: Node<'a, StrDoc<SupportLang>>,
+fn parse_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut ScopeStack,
-    definitions: &mut KotlinDefinitions,
+    parse_result: &mut AstParseResult,
 ) -> Option<KotlinFqnPart> {
     match node.kind().as_ref() {
-        node_types::CLASS => process_class_declaration_node(node, current_scope, definitions),
-        node_types::OBJECT => process_simple_node(
-            node.clone(),
-            get_child_by_kind(&node, node_types::TYPE_IDENTIFIER).unwrap(),
-            KotlinFqnPartType::Object,
-            current_scope,
-            definitions,
-        ),
-        node_types::FUNCTION => process_simple_node(
-            node.clone(),
-            get_child_by_kind(&node, node_types::SIMPLE_IDENTIFIER).unwrap(),
-            KotlinFqnPartType::Function,
-            current_scope,
-            definitions,
-        ),
+        node_types::CLASS => parse_class_declaration_node(node, current_scope, parse_result),
+        node_types::OBJECT => parse_object_declaration_node(node, current_scope, parse_result),
+        node_types::FUNCTION => parse_function_declaration_node(node, current_scope, parse_result),
+        node_types::FUNCTION_VALUE_PARAMETERS => {
+            parse_function_value_parameters_node(node, parse_result);
+            None
+        }
         node_types::CLASS_PARAMETER => {
-            process_class_parameter_node(node, current_scope, definitions)
+            parse_class_parameter_node(node, current_scope, parse_result)
         }
         node_types::ENUM_ENTRY => {
-            process_simple_node(
+            parse_simple_node(
                 node.clone(),
-                get_child_by_kind(&node, node_types::SIMPLE_IDENTIFIER).unwrap(),
+                get_child_by_kind(node, node_types::SIMPLE_IDENTIFIER).unwrap(),
                 KotlinFqnPartType::EnumEntry,
                 current_scope,
-                definitions,
+                parse_result,
             );
             None
         }
-        node_types::PROPERTY => process_property_declaration_node(node, current_scope, definitions),
-        node_types::COMPANION_OBJECT => process_named_node(
-            node.clone(),
-            node_names::COMPANION_OBJECT,
-            KotlinFqnPartType::CompanionObject,
-            current_scope,
-            definitions,
-        ),
+        node_types::PROPERTY => parse_property_declaration_node(node, current_scope, parse_result),
+        node_types::COMPANION_OBJECT => parse_companion_object_node(node, current_scope, parse_result),
         node_types::PRIMARY_CONSTRUCTOR => {
-            process_named_node(
-                node,
-                node_names::CONSTRUCTOR,
-                KotlinFqnPartType::Constructor,
-                current_scope,
-                definitions,
-            );
+            parse_primary_constructor_node(node, current_scope, parse_result);
             None
         }
-        node_types::SECONDARY_CONSTRUCTOR => process_named_node(
+        node_types::SECONDARY_CONSTRUCTOR => parse_secondary_constructor_node(
             node,
-            node_names::CONSTRUCTOR,
-            KotlinFqnPartType::Constructor,
             current_scope,
-            definitions,
+            parse_result,
         ),
+        node_types::TRY_EXPRESSION => {
+            parse_try_expression_node(node, parse_result);
+            None
+        },
+        node_types::WHEN_SUBJECT => {
+            parse_when_subject_node(node, parse_result);
+            None
+        },
+        node_types::WHEN_EXPRESSION // when expression can contain a variable declaration before the when block.
+        | node_types::CONTROL_STRUCTURE_BODY => {
+            parse_scope_creation_node(node, parse_result);
+            None
+        }
+        node_types::FOR_STATEMENT => {
+            parse_for_statement_node(node, parse_result);
+            None
+        }
+        node_types::CALL_EXPRESSION
+        | node_types::INDEXING_EXPRESSION
+        | node_types::PARENTHESIZED_EXPRESSION
+        | node_types::THIS_EXPRESSION
+        | node_types::INFIX_EXPRESSION
+        | node_types::SIMPLE_IDENTIFIER
+        | node_types::NAVIGATION_EXPRESSION
+        | node_types::INTERPOLATED_IDENTIFIER
+        | node_types::INTERPOLATION_EXPRESSION => {
+            parse_reference_expression_node(node, parse_result);
+            None
+        }
         _ => None,
     }
 }
 
 /// Build FQN and node indices by traversing the AST
 /// This function handles the core logic of building FQNs for all nodes in the AST
-pub fn extract_ast_information(ast: &AstRootNode) -> (KotlinDefinitions, KotlinImports) {
+pub(in crate::kotlin) fn parse_ast_information(ast: &AstRootNode) -> AstParseResult {
     // a map of ranges to nodes with their fqns
-    let mut definitions = Vec::with_capacity(128);
-    let mut imports = Vec::with_capacity(32);
+    let definitions = Vec::with_capacity(128);
+    let imports = Vec::with_capacity(32);
+    let symbol_table = KotlinSymbolTable::new();
+    let references = Vec::new();
+    let visited_nodes = HashSet::new();
+
+    let mut parse_result = AstParseResult {
+        definitions,
+        imports,
+        symbol_table,
+        references,
+        visited_nodes,
+    };
 
     // a stack of fqn parts for the current scope
     let mut current_scope: ScopeStack = smallvec![];
@@ -282,11 +1294,18 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (KotlinDefinitions, KotlinI
 
     while let Some(node_option) = stack.pop() {
         if let Some(node) = node_option {
+            if !parse_result.visited_nodes.insert(node.node_id()) {
+                continue;
+            }
+
             let node_kind = node.kind();
 
             if node_kind == node_types::IMPORT_HEADER {
                 if let Some(import) = extract_import_declaration(&node) {
-                    imports.push(import);
+                    parse_result
+                        .symbol_table
+                        .add_symbol(import_to_symbol(&import));
+                    parse_result.imports.push(import);
                 }
                 continue;
             }
@@ -302,7 +1321,7 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (KotlinDefinitions, KotlinI
 
             let children: Vec<_> = node.children().collect();
 
-            if let Some(new_scope) = process_node(node, &mut current_scope, &mut definitions) {
+            if let Some(new_scope) = parse_node(&node, &mut current_scope, &mut parse_result) {
                 current_scope.push(new_scope);
                 stack.push(None);
             }
@@ -314,7 +1333,7 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (KotlinDefinitions, KotlinI
         }
     }
 
-    (definitions, imports)
+    parse_result
 }
 
 /// Helper function to add children to stack in reverse order
@@ -348,7 +1367,7 @@ pub fn kotlin_fqn_to_string(fqn: &KotlinFqn) -> String {
 mod tests {
     use super::*;
     use crate::{
-        kotlin::types::KotlinImportType,
+        kotlin::types::{KotlinDefinitions, KotlinImportType, KotlinImports},
         parser::{GenericParser, LanguageParser, SupportedLanguage},
     };
 
@@ -371,7 +1390,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 4);
 
@@ -423,7 +1442,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 9);
 
@@ -504,7 +1523,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 4);
 
@@ -544,7 +1563,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 3);
 
@@ -583,7 +1602,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 3);
 
@@ -618,7 +1637,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 2);
 
@@ -648,7 +1667,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 3);
 
@@ -678,7 +1697,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 3);
 
@@ -707,7 +1726,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 3);
 
@@ -753,7 +1772,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 6);
 
@@ -808,7 +1827,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 2);
 
@@ -845,7 +1864,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 5);
 
@@ -893,7 +1912,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 5);
 
@@ -934,7 +1953,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 1);
 
@@ -957,7 +1976,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 1);
 
@@ -987,7 +2006,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 6);
 
@@ -1039,7 +2058,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 3);
 
@@ -1078,7 +2097,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 2);
 
@@ -1124,7 +2143,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { definitions, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(definitions.len(), 6);
 
@@ -1162,7 +2181,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
         let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
 
-        let (_, imports) = extract_ast_information(&parse_result.ast);
+        let AstParseResult { imports, .. } = parse_ast_information(&parse_result.ast);
 
         assert_eq!(imports.len(), 3);
 
@@ -1235,5 +2254,34 @@ mod tests {
             import_type, expected_type,
             "Import type for import {path} does not match expected value"
         );
+    }
+
+    #[test]
+    fn test_dump_symbol_table() {
+        let kotlin_code = r#"
+        package demo
+
+        import kotlin.io.println
+
+        data class User(val name: String) : Disposable {
+            fun getName() = name
+        }
+
+        fun main() {
+            when (val u = User("n")) {
+                is User -> u.getName()
+                else -> return
+            }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Kotlin);
+        let parse_result = parser.parse(kotlin_code, Some("test.kt")).unwrap();
+
+        let AstParseResult { symbol_table, .. } = parse_ast_information(&parse_result.ast);
+        let dump = symbol_table.dump();
+        println!("{dump}");
+
+        assert!(!dump.is_empty());
     }
 }
