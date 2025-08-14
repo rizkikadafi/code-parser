@@ -1350,6 +1350,8 @@ def foo(x, y):
         println!("\n=== Testing Class Definition ===");
         let code = r#"
 class MyClass:
+    x = 20
+
     def __init__(self):
         self.value = 10
 "#;
@@ -1364,7 +1366,7 @@ class MyClass:
             table.children.len()
         );
         assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 2); // MyClass and MyClass.__init__
+        assert_eq!(table.symbols.len(), 3); // MyClass, MyClass.x, MyClass.__init__
         assert_eq!(table.children.len(), 1); // class scope
 
         // Check class scope
@@ -1375,6 +1377,7 @@ class MyClass:
             class_scope.children.len()
         );
         assert_eq!(class_scope.scope_type, ScopeType::Class);
+        assert_eq!(class_scope.symbols.len(), 4); // x, self, self.x, self.__init__
         assert_eq!(class_scope.children.len(), 1); // __init__ method scope
 
         // Check method scope
