@@ -7,7 +7,7 @@ use crate::typescript::references::types::{
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportedSymbolInfo,
 };
-use crate::utils::{HasRange, Range, IntervalTree};
+use crate::utils::{IntervalTree, Range};
 use ast_grep_core::AstGrep;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
@@ -204,13 +204,13 @@ fn resolve_simple_call(
 mod tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::utils::IntervalTree;
     use crate::references::ReferenceTarget;
     use crate::typescript::ast::parse_ast;
     use crate::typescript::definitions::find_definitions;
     use crate::typescript::references::utils::{
         crawl_scope, expression_index, find_shared_scope_expressions, fold_expressions,
     };
+    use crate::utils::IntervalTree;
 
     fn print_references(references: &Vec<TypeScriptReferenceInfo>) {
         let mut unresolved_refs = vec![];

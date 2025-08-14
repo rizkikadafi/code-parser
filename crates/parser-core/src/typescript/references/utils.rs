@@ -1,7 +1,7 @@
-use crate::utils::{HasRange, IntervalTree};
 use crate::typescript::references::types::{
     TypeScriptExpression, TypeScriptSymbol, TypeScriptSymbolType,
 };
+use crate::utils::{HasRange, IntervalTree};
 use std::collections::HashSet;
 
 pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(

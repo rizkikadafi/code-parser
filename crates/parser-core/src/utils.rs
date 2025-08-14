@@ -3,8 +3,8 @@
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
-use serde::{Deserialize, Serialize};
 use rust_lapper::{Interval, Lapper};
+use serde::{Deserialize, Serialize};
 
 /// Represents a position in source code (line, column)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -211,7 +211,6 @@ impl<T: HasRange + Clone + Eq + Send + Sync> IntervalTree<T> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,19 +281,18 @@ mod tests {
 
     #[test]
     fn interval_tree_test_find_immediate_children() {
-
         #[derive(Clone, Eq, PartialEq)]
         struct TestItem {
             range: Range,
             name: String,
         }
-    
+
         impl HasRange for TestItem {
             fn range(&self) -> Range {
                 self.range
             }
         }
-    
+
         fn make_range(start: u64, end: u64) -> Range {
             Range {
                 start: Position { line: 0, column: 0 },
@@ -302,7 +300,7 @@ mod tests {
                 byte_offset: (start as usize, end as usize),
             }
         }
-    
+
         let index = IntervalTree::new(vec![
             (
                 make_range(0, 100),
