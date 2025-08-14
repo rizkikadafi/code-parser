@@ -52,10 +52,10 @@ impl SymbolTableBuilder {
 
     /// Exit the current scope (moves to parent)
     pub fn exit_scope(&mut self) {
-        if let Some(table) = self.tree.get(self.current_scope) {
-            if let Some(parent_id) = table.parent {
-                self.current_scope = parent_id;
-            }
+        if let Some(table) = self.tree.get(self.current_scope)
+            && let Some(parent_id) = table.parent
+        {
+            self.current_scope = parent_id;
         }
     }
 
@@ -362,55 +362,53 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, builder: &mut Symb
 
             if let Some(parameter_name) = get_parameter_name(&parameter) {
                 // Handle implicit parameters in class methods
-                if index == 0 {
-                    if let Some(parent_scope_id) = parent_scope_id {
-                        if let Some(parent_scope) = builder.tree.get(parent_scope_id)
-                            && parent_scope.scope_type == ScopeType::Class
-                        {
-                            // A method is a function definition or a named lambda inside a class
-                            if !(is_lambda_method(node) || node.kind() == "function_definition") {
-                                continue;
-                            }
-
-                            match get_method_type(node) {
-                                Some(MethodType::Instance) | Some(MethodType::Property) => {
-                                    // Add 'self' binding to the function symbol table
-                                    let key = SymbolChain::new(vec![Symbol::Identifier(
-                                        Identifier::unresolved(parameter_name.clone()),
-                                    )]);
-                                    let value = Binding::new(
-                                        Some(PythonTargetResolution::PartialResolution(
-                                            SymbolChain::new(vec![Symbol::Receiver()]),
-                                        )),
-                                        range,
-                                        BindingType::Assignment,
-                                    );
-                                    builder.add_binding(key, value);
-                                }
-                                Some(MethodType::Class) => {
-                                    // Add 'cls' binding to the function symbol table
-                                    if let Some(class_name) = get_containing_class_name(node) {
-                                        let key = SymbolChain::new(vec![Symbol::Identifier(
-                                            Identifier::unresolved(parameter_name.clone()),
-                                        )]);
-                                        let value = Binding::new(
-                                            Some(PythonTargetResolution::PartialResolution(
-                                                SymbolChain::new(vec![Symbol::Identifier(
-                                                    Identifier::unresolved(class_name.clone()),
-                                                )]),
-                                            )),
-                                            range,
-                                            BindingType::Assignment,
-                                        );
-                                        builder.add_binding(key, value);
-                                    }
-                                }
-                                _ => {}
-                            }
-
-                            continue;
-                        }
+                if index == 0
+                    && let Some(parent_scope_id) = parent_scope_id
+                    && let Some(parent_scope) = builder.tree.get(parent_scope_id)
+                    && parent_scope.scope_type == ScopeType::Class
+                {
+                    // A method is a function definition or a named lambda inside a class
+                    if !(is_lambda_method(node) || node.kind() == "function_definition") {
+                        continue;
                     }
+
+                    match get_method_type(node) {
+                        Some(MethodType::Instance) | Some(MethodType::Property) => {
+                            // Add 'self' binding to the function symbol table
+                            let key = SymbolChain::new(vec![Symbol::Identifier(
+                                Identifier::unresolved(parameter_name.clone()),
+                            )]);
+                            let value = Binding::new(
+                                Some(PythonTargetResolution::PartialResolution(SymbolChain::new(
+                                    vec![Symbol::Receiver()],
+                                ))),
+                                range,
+                                BindingType::Assignment,
+                            );
+                            builder.add_binding(key, value);
+                        }
+                        Some(MethodType::Class) => {
+                            // Add 'cls' binding to the function symbol table
+                            if let Some(class_name) = get_containing_class_name(node) {
+                                let key = SymbolChain::new(vec![Symbol::Identifier(
+                                    Identifier::unresolved(parameter_name.clone()),
+                                )]);
+                                let value = Binding::new(
+                                    Some(PythonTargetResolution::PartialResolution(
+                                        SymbolChain::new(vec![Symbol::Identifier(
+                                            Identifier::unresolved(class_name.clone()),
+                                        )]),
+                                    )),
+                                    range,
+                                    BindingType::Assignment,
+                                );
+                                builder.add_binding(key, value);
+                            }
+                        }
+                        _ => {}
+                    }
+
+                    continue;
                 }
 
                 // We bind all other parameters to "dead ends" because we cannot
