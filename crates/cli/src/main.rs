@@ -36,7 +36,7 @@ enum Commands {
         #[clap(long, default_value = "")]
         languages: String,
 
-        #[clap(long, default_value_t = true)]
+        #[clap(long, default_value_t = false)]
         exclude_suggested_extensions: bool,
     },
 }
@@ -112,13 +112,14 @@ fn capture_files(
         .filter_entry(move |entry| {
             // For files, only include those with extensions that could be parsed
             if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
-                && let Some(language) = file_type_ext_to_language(entry) {
-                    if !languages_set.is_empty() {
-                        return languages_set.contains(&language);
-                    } else {
-                        return true;
-                    }
+                && let Some(language) = file_type_ext_to_language(entry)
+            {
+                if !languages_set.is_empty() {
+                    return languages_set.contains(&language);
+                } else {
+                    return true;
                 }
+            }
             true // allow directories to be traversed
         })
         .build();
@@ -127,17 +128,18 @@ fn capture_files(
         match result {
             Ok(entry) => {
                 if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
-                    && let Some(language) = file_type_ext_to_language(&entry) {
-                        if exclude_suggested_extensions
-                            && language
-                                .exclude_extensions()
-                                .iter()
-                                .any(|suffix| entry.path().ends_with(suffix))
-                        {
-                            continue;
-                        }
-                        files.push(entry.path().to_path_buf());
+                    && let Some(language) = file_type_ext_to_language(&entry)
+                {
+                    if exclude_suggested_extensions
+                        && language
+                            .exclude_extensions()
+                            .iter()
+                            .any(|suffix| entry.path().ends_with(suffix))
+                    {
+                        continue;
                     }
+                    files.push(entry.path().to_path_buf());
+                }
             }
             Err(e) => {
                 error!("Error walking directory: {}", e);
