@@ -161,7 +161,7 @@ fn visit_node<'a>(
         Borrowed("for_statement") => visit_for_loop(node, builder, defs_table, imports_table),
         Borrowed("while_statement") => visit_while_loop(node, builder, defs_table, imports_table),
         Borrowed("try_statement") => visit_try_statement(node, builder, defs_table, imports_table),
-        Borrowed("case_clause") => visit_case_clause(node, builder, defs_table, imports_table), // match expr: case x: ...
+        Borrowed("match_statement") => visit_match_statement(node, builder, defs_table, imports_table),
         Borrowed("conditional_expression") => {
             visit_conditional_expression(node, builder, defs_table, imports_table)
         } // x if condition else y
@@ -763,13 +763,14 @@ fn visit_try_statement<'a>(
     parent_bindings
 }
 
-/// Processes a case clause (inside a match statement).
-/// - Creates a symbol table for the case block.
+/// Processes the cases inside a match statement.
+/// - Creates a symbol table for each case block.
+/// - Creates a scope group for the case scopes.
 /// - TODO: Handle bindings for all the case patterns, e.g. for `match expr(): ...`:
 ///   - `case x` -> `x = expr()`
 ///   - `case [x, y]` -> `x = None, y = None`
 ///   - etc.
-fn visit_case_clause<'a>(
+fn visit_match_statement<'a>(
     node: &Node<'a, StrDoc<SupportLang>>,
     builder: &mut SymbolTableBuilder,
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
@@ -777,21 +778,43 @@ fn visit_case_clause<'a>(
 ) -> Vec<(SymbolChain, Binding)> {
     let parent_bindings = Vec::new();
 
-    // Check if we have exactly one pattern that is the wildcard "_"
-    let mut case_patterns = node.children().filter(|n| n.kind() == "case_pattern");
-    let scope_type = match (case_patterns.next(), case_patterns.next()) {
-        (Some(first), None) if first.text() == "_" => ScopeType::DefaultCase,
-        _ => ScopeType::Case,
-    };
-
-    builder.create_scope(node_to_range(node), scope_type, None);
-    for child in node.children().filter(|n| n.kind() == "block") {
-        visit_node(&child, builder, defs_table, imports_table);
+    // Process subject (`expr()` in `match expr(): ...`) in parent scope since it's not conditional
+    if let Some(subject_node) = node.field("subject") {
+        visit_node(&subject_node, builder, defs_table, imports_table);
     }
 
-    builder.exit_scope();
-    for child in node.children().filter(|n| n.kind() != "block") {
-        visit_node(&child, builder, defs_table, imports_table);
+    // Process body of the match statement
+    if let Some(body_node) = node.field("body") {
+        let mut scope_ids = Vec::new();
+        for child in body_node.children() {
+            match child.kind() {
+                Borrowed("case_clause") => {
+                    // Check if we have exactly one pattern that is the wildcard "_"
+                    let mut case_patterns = child.children().filter(|n| n.kind() == "case_pattern");
+                    let scope_type = match (case_patterns.next(), case_patterns.next()) {
+                        (Some(first), None) if first.text() == "_" => ScopeType::DefaultCase,
+                        _ => ScopeType::Case,
+                    };
+
+                    // Process body of the case statement as its own scope since it's conditional
+                    let case_scope_id = builder.create_scope(node_to_range(&child), scope_type, None);
+                    for case_child in child.children().filter(|n| n.kind() == "block") {
+                        visit_node(&case_child, builder, defs_table, imports_table);
+                    }
+
+                    // Process non-body nodes (none should exist) in parent scope
+                    builder.exit_scope();
+                    for case_child in node.children().filter(|n| n.kind() != "block") {
+                        visit_node(&case_child, builder, defs_table, imports_table);
+                    }
+
+                    scope_ids.push(case_scope_id);
+                }
+                _ => {}
+            }
+        }
+
+        builder.add_scope_group(ScopeGroup::new(node_to_range(&body_node), scope_ids, ScopeGroupType::Match));
     }
 
     parent_bindings
