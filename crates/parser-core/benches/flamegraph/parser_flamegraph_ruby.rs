@@ -4,6 +4,7 @@ use parser_core::{
     ruby::analyzer::RubyAnalyzer,
     rules::{RuleManager, run_rules},
 };
+use ruby_prism::parse;
 
 fn main() {
     let complex_ruby_code = r#"
@@ -521,25 +522,18 @@ end
 "#;
 
     // This exercises all components: Rules -> FQN -> Definition Extraction -> Analysis
-    let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-    let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-    let analyzer = RubyAnalyzer::new();
 
-    let parse_result = parser
-        .parse(complex_ruby_code, Some("complex_ruby_benchmark.rb"))
-        .unwrap();
+    let parse_result = parse(complex_ruby_code.as_bytes());
 
     println!("Starting Ruby definition extraction flamegraph benchmark...");
     println!("Code size: {} characters", complex_ruby_code.len());
     println!("Running 1000 iterations of the full definition extraction pipeline...");
 
-    let matches = run_rules(
-        &parse_result.ast,
-        Some("complex_ruby_benchmark.rb"),
-        &rule_manager,
-    );
+    let analyzer = RubyAnalyzer::new();
 
-    let analysis_result = analyzer.analyze(&matches, &parse_result).unwrap();
+    let analysis_result = analyzer
+        .analyze_with_prism(complex_ruby_code, &parse_result)
+        .unwrap();
 
     let _definition_count = analysis_result.definitions.len();
     let _counts_by_type = analysis_result.count_definitions_by_type();
