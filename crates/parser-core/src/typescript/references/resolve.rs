@@ -4,21 +4,36 @@ use crate::typescript::references::types::{
     TypeScriptReferenceInfo, TypeScriptReferenceType, TypeScriptSymbol, TypeScriptSymbolType,
     TypeScriptTargetResolution,
 };
-use crate::typescript::references::utils::expression_index;
 use crate::typescript::types::{
-    TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptImportedSymbolInfo,
+    TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportedSymbolInfo,
 };
 use crate::utils::Range;
 
+use crate::typescript::references::lookup::ByteRangeSpatialIndex;
 use ast_grep_core::AstGrep;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 
+pub fn find_containing_fqn(
+    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+    range: Range,
+) -> Option<TypeScriptFqn> {
+    let expr_start = range.byte_offset.0 as u64;
+    let expr_end = range.byte_offset.1 as u64;
+    let containing_scope = symbol_index.find_containing(expr_start, expr_end);
+    if let Some(TypeScriptSymbol::Definition(containing_scope)) = containing_scope {
+        Some(containing_scope.fqn.clone())
+    } else {
+        None
+    }
+}
+
 pub fn find_references(
     definitions: &[TypeScriptDefinitionInfo],
     _imports: &[TypeScriptImportedSymbolInfo],
     expression: &TypeScriptExpression,
+    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
 ) -> Vec<TypeScriptReferenceInfo> {
     let mut references = vec![];
 
@@ -27,6 +42,7 @@ pub fn find_references(
         .symbols
         .iter()
         .find(|s| s.symbol_type == TypeScriptSymbolType::MethodCall);
+
     if let Some(head) = head {
         let symbol = head;
         let definition = definitions.iter().find(|d| d.name == symbol.name);
@@ -40,7 +56,7 @@ pub fn find_references(
                     )),
                     TypeScriptReferenceType::MethodCall,
                     None,
-                    Some(definition.fqn.clone()),
+                    find_containing_fqn(symbol_index, expression.range),
                 ));
             }
         } else {
@@ -74,7 +90,7 @@ pub fn find_references(
                     )),
                     TypeScriptReferenceType::ConstructorCall,
                     None,
-                    Some(definition.fqn.clone()),
+                    find_containing_fqn(symbol_index, expression.range),
                 ));
             }
         } else {
@@ -110,14 +126,14 @@ pub fn resolve_references<'a>(
         symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
     }
 
-    let _expression_scope_index = expression_index(expressions);
     let symbol_lookup_table = build_lookup_table(&symbols);
+    let symbol_index = ByteRangeSpatialIndex::new(symbols);
 
     let mut references = vec![];
 
     let mut exprs_to_remove = vec![];
     for expr in expressions {
-        if let Some(reference) = resolve_simple_call(expr, &symbol_lookup_table) {
+        if let Some(reference) = resolve_simple_call(expr, &symbol_lookup_table, &symbol_index) {
             references.push(reference);
             exprs_to_remove.push(expr.range);
         }
@@ -131,7 +147,7 @@ pub fn resolve_references<'a>(
         .collect();
 
     for expr in expressions {
-        references.extend(find_references(definitions, imports, &expr));
+        references.extend(find_references(definitions, imports, &expr, &symbol_index));
     }
 
     references
@@ -156,6 +172,7 @@ fn build_lookup_table(
 fn resolve_simple_call(
     expression: &TypeScriptExpression,
     symbol_table: &HashMap<String, Vec<TypeScriptSymbol>>,
+    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
 ) -> Option<TypeScriptReferenceInfo> {
     let head = expression.symbols.first();
     if let Some(head) = head
@@ -177,7 +194,7 @@ fn resolve_simple_call(
                     )),
                     TypeScriptReferenceType::FunctionCall,
                     None,
-                    Some(definition.fqn.clone()),
+                    find_containing_fqn(symbol_index, expression.range),
                 ));
             }
         }
@@ -233,6 +250,8 @@ mod tests {
                 "Resolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
                 r.name, r.range.start.line, r.range.end.line, r.reference_type
             );
+            println!("Resolved reference TARGET {:?}", r.target);
+            println!("Resolved reference SCOPE {:?}", r.scope);
         }
     }
 
