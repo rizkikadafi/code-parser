@@ -1,8 +1,7 @@
-use crate::typescript::references::lookup::ByteRangeSpatialIndex;
+use crate::utils::{HasRange, IntervalTree};
 use crate::typescript::references::types::{
     TypeScriptExpression, TypeScriptSymbol, TypeScriptSymbolType,
 };
-use crate::typescript::types::HasRange;
 use std::collections::HashSet;
 
 pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
@@ -57,15 +56,15 @@ pub fn fold_expressions<T: HasRange + Clone + Eq + Send + Sync>(
 
 pub fn expression_index(
     expressions: &[TypeScriptExpression],
-) -> ByteRangeSpatialIndex<TypeScriptExpression> {
-    ByteRangeSpatialIndex::new(expressions.iter().map(|e| (e.range, e.clone())).collect())
+) -> IntervalTree<TypeScriptExpression> {
+    IntervalTree::new(expressions.iter().map(|e| (e.range, e.clone())).collect())
 }
 
 /// Get all expressions that are in the same containing scope as the given expression
 pub fn get_expressions_in_containing_scope(
     expression: &TypeScriptExpression,
-    expression_index: &ByteRangeSpatialIndex<TypeScriptExpression>,
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+    expression_index: &IntervalTree<TypeScriptExpression>,
+    symbol_index: &IntervalTree<TypeScriptSymbol>,
 ) -> Vec<TypeScriptExpression> {
     let expr_start = expression.range.byte_offset.0 as u64;
     let expr_end = expression.range.byte_offset.1 as u64;
@@ -92,8 +91,8 @@ pub fn get_expressions_in_containing_scope(
 /// Would yield: [x = new DatabaseConnection(), x.connect()] and [x = new DatabaseConnection(), x.disconnect()]
 pub fn find_shared_scope_expressions(
     expressions: &[TypeScriptExpression],
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
-    _expression_index: &ByteRangeSpatialIndex<TypeScriptExpression>,
+    symbol_index: &IntervalTree<TypeScriptSymbol>,
+    _expression_index: &IntervalTree<TypeScriptExpression>,
 ) -> Vec<Vec<TypeScriptExpression>> {
     let mut scope_groups = std::collections::HashMap::<
         String,
@@ -244,7 +243,7 @@ pub type ScopeCrawlCallback = fn(
 /// Enhanced scope crawling function with better context tracking
 pub fn crawl_scope<F>(
     expression: &TypeScriptExpression,
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+    symbol_index: &IntervalTree<TypeScriptSymbol>,
     callback: F,
 ) -> Option<TypeScriptSymbol>
 where
@@ -301,7 +300,7 @@ where
 /// Build a comprehensive scope hierarchy for the given expression
 fn build_scope_hierarchy(
     expression: &TypeScriptExpression,
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+    symbol_index: &IntervalTree<TypeScriptSymbol>,
     scope_context: &mut ScopeContext,
 ) {
     let expr_start = expression.range.byte_offset.0 as u64;
@@ -786,7 +785,7 @@ mod tests {
         for i in &imports {
             symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
         }
-        let symbol_index = ByteRangeSpatialIndex::new(symbols);
+        let symbol_index = IntervalTree::new(symbols);
 
         let visited_scopes = Rc::new(RefCell::new(Vec::new()));
         let found_relationships = Rc::new(RefCell::new(Vec::new()));
