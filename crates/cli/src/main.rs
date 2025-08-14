@@ -41,10 +41,14 @@ enum Commands {
 
         #[clap(long, default_value_t = false)]
         exclude_suggested_extensions: bool,
+
+        /// Optional path to output stats in JSON format
+        #[clap(long)]
+        stats_output: Option<PathBuf>,
     },
 }
 
-// Entrypoint for the xtask CLI - A utility for performing project tasks.
+// Entrypoint for the parser CLI - A utility for performing project tasks.
 // Usage: cargo run --package xtask -- <command>
 // For help: cargo run --package xtask -- --help
 fn main() -> anyhow::Result<()> {
@@ -57,12 +61,19 @@ fn main() -> anyhow::Result<()> {
             threads,
             languages,
             exclude_suggested_extensions,
+            stats_output,
         } => {
             info!("Analyzing files in {:?}", directory);
             info!("Threads: {:?}", threads);
 
             let files = capture_files(&directory, &languages, exclude_suggested_extensions);
-            analyze_files(&files, threads);
+            let stats = analyze_files(&files, threads);
+
+            if let Some(output_path) = stats_output {
+                let json_output = stats.to_json()?;
+                std::fs::write(&output_path, json_output)?;
+                info!("Stats written to {:?}", output_path);
+            }
         }
     }
 
@@ -153,10 +164,10 @@ fn capture_files(
     files
 }
 
-fn analyze_files(files: &[PathBuf], threads: usize) {
+fn analyze_files(files: &[PathBuf], threads: usize) -> Stats {
     if files.is_empty() {
         info!("No files found to analyze");
-        return;
+        return Stats::default();
     }
 
     let analyze_time_start = std::time::Instant::now();
@@ -193,6 +204,8 @@ fn analyze_files(files: &[PathBuf], threads: usize) {
     let analyze_time = analyze_time_end.duration_since(analyze_time_start);
     info!("Analyzed {} files in {:?}", files.len(), analyze_time);
     info!("Global stats: {:?}", global_stats);
+
+    global_stats
 }
 
 fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {

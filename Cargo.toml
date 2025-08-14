@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/parser-core", "crates/chunker", "crates/parser-c-bindings", "crates/xtask", "crates/cli"]
+members = ["crates/parser-core", "crates/chunker", "crates/parser-c-bindings", "crates/cli", "crates/testing"]
 
 [workspace.package]
 version = "0.14.1"
@@ -22,8 +22,7 @@ toml = "0.9.5"
 ignore = "0.4.23"
 tracing = "0.1.41"
 tracing-subscriber = "0.3.19"
-criterion = { version = "0.7.0", features = ["html_reports"] }
-flamegraph = "0.6.8"
+
 thiserror = "2.0.12"
 serde_json = "1.0.142"
 tempfile = "3.20.0"
@@ -35,6 +34,7 @@ tokio = { version = "1.47.1", features = ["rt-multi-thread", "macros"] }
 zip = "4.3.0"
 cbindgen = "0.29.0"
 rust-lapper = "=1.2.0"
+gitalisk-core = { git = "https://gitlab.com/gitlab-org/rust/gitalisk.git", tag = "v0.5.1" }
 
 num_cpus = "1.17.0"
 mimalloc = "0.1.47"

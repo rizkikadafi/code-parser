@@ -1,0 +1,22 @@
+[project]
+name = "parser-core"
+
+[[scenarios.hyperfine]]
+id = "parser_ruby_gitlab_release_4_threads"
+command = "./target/release/parser-cli analyze --directory output/gdk/gitlab --threads 4 --languages ruby --stats-output=parser-ruby-stats.json"
+setup = "cargo run --package testing --bin download-repos"
+description = "Parses all Ruby files in GitLab main repository with 4 threads"
+custom_output_file = "parser-ruby-stats.json"
+warmup = 1
+min_runs = 3
+max_runs = 3
+
+[[scenarios.hyperfine]]
+id = "parser_typescript_gitlab_release_4_threads"
+command = "./target/release/parser-cli analyze --directory output/gdk/gitlab --threads 4 --languages typescript --stats-output=parser-typescript-stats.json"
+setup = "cargo run --package testing --bin download-repos"
+description = "Parses all TypeScript/JavaScript files in GitLab main repository with 4 threads"
+custom_output_file = "parser-typescript-stats.json"
+warmup = 1
+min_runs = 3
+max_runs = 3
