@@ -1,3 +1,13 @@
+## [0.14.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.14.0...v0.14.1) (2025-08-14)
+
+### :bug: Fixes
+
+* **bindings/go:** stop using os.Root ([7c8027a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/7c8027a1ab1e91727981f82fd9e2b110208f268c)) by James Fargher
+
+### :repeat: Chore
+
+* **ci:** fix command to push go tag ([9b089ec](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/9b089ecedddf544a0f26d077e908bdf867b1df32)) by Bohdan Parkhomchuk
+
 ## [0.14.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.13.0...v0.14.0) (2025-08-14)
 
 ### :sparkles: Features

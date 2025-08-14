@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/parser-core", "crates/chunker", "crates/parser-c-bindings", "crates/xtask", "crates/cli"]
 
 [workspace.package]
-version = "0.14.0"
+version = "0.14.1"
 license = "MIT"
 authors = ["GitLab Inc."]
 description = "A single, efficient, and extensible static code‑analysis library written in Rust."
