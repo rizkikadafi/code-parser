@@ -120,22 +120,23 @@
       "@semantic-release/exec",
       {
         "verifyReleaseCmd": "echo ${nextRelease.version} > .VERSION",
-        "prepareCmd": "./scripts/semantic-release-prepare.sh ${nextRelease.version}"
+        "prepareCmd": "./scripts/semantic-release-prepare.sh ${nextRelease.version}",
+        "successCmd": "./scripts/semantic-release-finish.sh ${nextRelease.gitTag}"
       }
     ],
     [
       "@semantic-release/git",
       {
         "assets": [
+          "bindings/go/cmd/libparser-download/main.go",
+          "Cargo.lock",
+          "Cargo.toml",
+          "CHANGELOG.md",
+          "crates/*/Cargo.toml",
           "package.json",
           "package-lock.json",
-          "CHANGELOG.md",
-          "Cargo.toml",
-          "Cargo.lock",
-          "crates/*/Cargo.toml",
           "packages/*/package.json",
-          "lib/**/*",
-          "include/**/*"
+          "VERSION"
         ],
         "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
       }
