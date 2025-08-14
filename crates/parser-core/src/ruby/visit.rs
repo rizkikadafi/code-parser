@@ -87,9 +87,7 @@ impl<'a> RubyAstVisitor<'a> {
         let range = self.offset_to_range(start_offset, end_offset);
 
         let name_string = String::from_utf8_lossy(name).to_string();
-        if let Some(definition) =
-            create_definition_from_fqn(node_type, name_string.clone(), fqn, range)
-        {
+        if let Some(definition) = create_definition_from_fqn(node_type, &name_string, fqn, range) {
             self.definitions.push(definition);
         }
     }
