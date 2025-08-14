@@ -3,8 +3,8 @@ use std::collections::HashMap;
 
 use crate::python::symbol_table::visitor::SymbolTableBuilder;
 use crate::python::types::{
-    Binding, Connector, MethodType, PythonDefinitionInfo, PythonImportedSymbolInfo,
-    Symbol, SymbolChain
+    Binding, Connector, MethodType, PythonDefinitionInfo, PythonImportedSymbolInfo, Symbol,
+    SymbolChain,
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;

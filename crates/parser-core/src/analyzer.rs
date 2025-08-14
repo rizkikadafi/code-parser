@@ -21,12 +21,7 @@ pub struct Analyzer<FqnType, DefinitionType = (), ImportType = ()> {
 ///
 /// Contains all definitions found during analysis with methods for filtering
 /// and accessing the results.
-pub struct AnalysisResult<
-    FqnType,
-    DefinitionType = (),
-    ImportType = (),
-    ReferenceType = (),
-> {
+pub struct AnalysisResult<FqnType, DefinitionType = (), ImportType = (), ReferenceType = ()> {
     /// All definitions found in the code
     pub definitions: Vec<DefinitionInfo<DefinitionType, FqnType>>,
     /// All imported symbols found in the code

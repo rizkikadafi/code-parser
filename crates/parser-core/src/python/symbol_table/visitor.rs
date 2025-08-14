@@ -3,7 +3,9 @@ use std::collections::HashMap;
 
 use crate::python::symbol_table::utils::*;
 use crate::python::types::{
-    Binding, BindingType, BindingValue, Connector, MethodType, ParsedExpression, PythonDefinitionInfo, PythonFqn, PythonImportedSymbolInfo, ScopeType, Symbol, SymbolChain, SymbolTableId, SymbolTableTree
+    Binding, BindingValue, Connector, MethodType, ParsedExpression,
+    PythonDefinitionInfo, PythonFqn, PythonImportedSymbolInfo, ScopeType, Symbol, SymbolChain,
+    SymbolTableId, SymbolTableTree,
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
@@ -18,7 +20,11 @@ pub struct SymbolTableBuilder {
 }
 
 impl SymbolTableBuilder {
-    pub fn new(root_location: Range, root_scope_type: ScopeType, root_fqn: Option<PythonFqn>) -> Self {
+    pub fn new(
+        root_location: Range,
+        root_scope_type: ScopeType,
+        root_fqn: Option<PythonFqn>,
+    ) -> Self {
         let tree = SymbolTableTree::new(root_location, root_scope_type, root_fqn);
         Self {
             tree,
@@ -35,7 +41,12 @@ impl SymbolTableBuilder {
     }
 
     /// Creates a new scope (creates a child table and sets it as current)
-    pub fn create_scope(&mut self, location: Range, scope_type: ScopeType, fqn: Option<PythonFqn>) -> SymbolTableId {
+    pub fn create_scope(
+        &mut self,
+        location: Range,
+        scope_type: ScopeType,
+        fqn: Option<PythonFqn>,
+    ) -> SymbolTableId {
         let new_scope = self
             .tree
             .add_child(self.current_scope, location, scope_type, fqn);
@@ -68,7 +79,8 @@ impl SymbolTableBuilder {
     }
 
     pub fn add_reference(&mut self, symbol_chain: SymbolChain, range: Range) {
-        self.tree.add_reference(self.current_scope, symbol_chain, range);
+        self.tree
+            .add_reference(self.current_scope, symbol_chain, range);
     }
 
     /// Consume the builder and return the completed tree
@@ -207,9 +219,10 @@ fn visit_class_definition<'a>(
         let name_range = node_to_range(&name_node);
         let definition_info = defs_table.get(&name_range);
         let definition_binding = Binding::new(
-            definition_info.map(|def_info| BindingValue::Definition(def_info.clone())).unwrap_or(BindingValue::DeadEnd()),
-            name_range,
-            BindingType::Assignment,
+            definition_info
+                .map(|def_info| BindingValue::Definition(def_info.clone()))
+                .unwrap_or(BindingValue::DeadEnd()),
+            name_range
         );
 
         // Create symbol table for the class scope
@@ -286,9 +299,10 @@ fn visit_function_definition<'a>(
         let name_range = node_to_range(&name_node);
         let definition_info = defs_table.get(&name_range);
         let definition_binding = Binding::new(
-            definition_info.map(|def_info| BindingValue::Definition(def_info.clone())).unwrap_or(BindingValue::DeadEnd()),
-            name_range,
-            BindingType::Assignment,
+            definition_info
+                .map(|def_info| BindingValue::Definition(def_info.clone()))
+                .unwrap_or(BindingValue::DeadEnd()),
+            name_range
         );
 
         // Create symbol table for the function scope
@@ -381,26 +395,27 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, builder: &mut Symb
                     match get_method_type(node) {
                         Some(MethodType::Instance) | Some(MethodType::Property) => {
                             // Add 'self' binding to the function symbol table
-                            let key = SymbolChain::new(vec![Symbol::Identifier(
-                                parameter_name.clone(),
-                            )]);
+                            let key =
+                                SymbolChain::new(vec![Symbol::Identifier(parameter_name.clone())]);
                             let value = Binding::new(
-                                BindingValue::SymbolChain(SymbolChain::new(vec![Symbol::Receiver()])),
-                                range,
-                                BindingType::Assignment,
+                                BindingValue::SymbolChain(SymbolChain::new(vec![
+                                    Symbol::Receiver(),
+                                ])),
+                                range
                             );
                             builder.add_binding(key, value);
                         }
                         Some(MethodType::Class) => {
                             // Add 'cls' binding to the function symbol table
                             if let Some(class_name) = get_containing_class_name(node) {
-                                let key = SymbolChain::new(vec![Symbol::Identifier(parameter_name.clone())]);
+                                let key = SymbolChain::new(vec![Symbol::Identifier(
+                                    parameter_name.clone(),
+                                )]);
                                 let value = Binding::new(
-                                    BindingValue::SymbolChain(
-                                        SymbolChain::new(vec![Symbol::Identifier(class_name.clone())])
-                                    ),
-                                        range,
-                                        BindingType::Assignment
+                                    BindingValue::SymbolChain(SymbolChain::new(vec![
+                                        Symbol::Identifier(class_name.clone()),
+                                    ])),
+                                    range
                                 );
                                 builder.add_binding(key, value);
                             }
@@ -414,9 +429,7 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, builder: &mut Symb
                 // We bind all other parameters to "dead ends" because we cannot
                 // resolve them further without inspecting specific function calls
                 // and/or making assumptions about runtime behavior
-                let key = SymbolChain::new(vec![Symbol::Identifier(
-                    parameter_name
-                )]);
+                let key = SymbolChain::new(vec![Symbol::Identifier(parameter_name)]);
                 let value = Binding::dead_end(range);
                 builder.add_binding(key, value);
             }
@@ -714,8 +727,7 @@ fn visit_except_clause<'a>(
 
                         let binding = Binding::new(
                             value,
-                            node_to_range(&as_pattern),
-                            BindingType::Assignment,
+                            node_to_range(&as_pattern)
                         );
                         builder.add_binding(alias, binding);
                     }
@@ -845,8 +857,7 @@ fn visit_import_statement<'a>(
                     let key = SymbolChain::new(vec![Symbol::Identifier(name.clone())]);
                     let binding = Binding::new(
                         BindingValue::ImportedSymbol(imported_symbol_info.clone()),
-                        range,
-                        BindingType::Assignment,
+                        range
                     );
                     builder.add_binding(key.clone(), binding.clone());
                     parent_bindings.push((key.clone(), binding.clone()));
@@ -944,18 +955,14 @@ fn visit_assignment<'a>(
                     let binding = match value {
                         ParsedExpression::SymbolChain(symbol_chain) => Binding::new(
                             BindingValue::SymbolChain(symbol_chain),
-                            node_to_range(node),
-                            BindingType::Assignment,
+                            node_to_range(node)
                         ),
                         ParsedExpression::Lambda() => {
                             let name_range = node_to_range(&left_node);
                             if let Some(definition_info) = defs_table.get(&name_range) {
                                 Binding::new(
-                                    BindingValue::Definition(
-                                        definition_info.clone()
-                                    ),
-                                    node_to_range(node),
-                                    BindingType::Assignment,
+                                    BindingValue::Definition(definition_info.clone()),
+                                    node_to_range(node)
                                 )
                             } else {
                                 Binding::dead_end(node_to_range(node))
@@ -1057,8 +1064,7 @@ fn visit_named_expression<'a>(
         let binding = match node.field("value").and_then(|n| parse_expression(&n)) {
             Some(value) => Binding::new(
                 BindingValue::SymbolChain(value),
-                location,
-                BindingType::Assignment,
+                location
             ),
             None => Binding::dead_end(location),
         };
@@ -1103,8 +1109,7 @@ fn visit_with_item<'a>(
                     // Bind target to value
                     Binding::new(
                         BindingValue::SymbolChain(value),
-                        node_to_range(&as_pattern),
-                        BindingType::Assignment,
+                        node_to_range(&as_pattern)
                     )
                 } else {
                     // Value couldn't be parsed, target is a dead-end
@@ -1157,7 +1162,7 @@ fn visit_deletion<'a>(
         visit_recursive(&child, &mut targets);
 
         for target in targets {
-            let binding = Binding::deletion(node_to_range(node));
+            let binding = Binding::dead_end(node_to_range(node));
             builder.add_binding(target.clone(), binding.clone());
             parent_bindings.push((target.clone(), binding.clone()));
         }
@@ -1242,12 +1247,8 @@ mod tests {
         assert_eq!(root_table.children.len(), 0);
 
         // Check that both x and y are in the symbol table
-        let x_key = SymbolChain::new(vec![Symbol::Identifier(
-            "x".to_string(),
-        )]);
-        let y_key = SymbolChain::new(vec![Symbol::Identifier(
-            "y".to_string(),
-        )]);
+        let x_key = SymbolChain::new(vec![Symbol::Identifier("x".to_string())]);
+        let y_key = SymbolChain::new(vec![Symbol::Identifier("y".to_string())]);
 
         println!(
             "Checking for 'x' in symbols: {}",
