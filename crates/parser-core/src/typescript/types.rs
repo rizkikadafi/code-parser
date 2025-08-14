@@ -216,8 +216,3 @@ pub mod ts_import_node_types {
 
 pub type TypeScriptScopeStack = SmallVec<[TypeScriptFqnPart; 8]>;
 pub type TypeScriptImportedSymbolInfoVec = SmallVec<[TypeScriptImportedSymbolInfo; 8]>;
-
-/// Trait for entities that occupy a byte `Range` in a document
-pub trait HasRange {
-    fn range(&self) -> Range;
-}
