@@ -1,3 +1,9 @@
+## [0.15.2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.15.1...v0.15.2) (2025-08-14)
+
+### :repeat: Chore
+
+* **bindings/go:** add license file ([2b15971](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/2b159719314638b42210e7c6de53e0b73096ea26)) by James Fargher
+
 ## [0.15.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.15.0...v0.15.1) (2025-08-14)
 
 ### :bug: Fixes
