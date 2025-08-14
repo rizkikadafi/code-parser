@@ -18,7 +18,7 @@ echo "$NEW_VERSION" > VERSION
 echo "✅ Updated VERSION file"
 
 # Update go bindings download tool
-sed -i.bak "s/^const Version = \".*\"/const Version = \"$NEW_VERSION\"/" "bindings/go/cmd/download/main.go"
-echo "✅ Updated bindings/go/cmd/download/main.go"
+sed -i.bak "s/^const Version = \".*\"/const Version = \"$NEW_VERSION\"/" "bindings/go/cmd/libparser-download/main.go"
+echo "✅ Updated bindings/go/cmd/libparser-download/main.go"
 
 echo "🎉 All packages updated to $NEW_VERSION!" 
