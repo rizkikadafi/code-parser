@@ -1,3 +1,31 @@
+## [0.15.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.14.1...v0.15.0) (2025-08-14)
+
+### :sparkles: Features
+
+* **cli:** adding parsing statistics to cli --analyze ([eb151cd](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/eb151cd939a439510d7ea95522a0d9d4be66e3e7)) by Michael Usachenko
+* **kotlin:** parse Kotlin same file references ([c224e6c](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/c224e6cfeaf167cb8ef29663651bc0a7275494b1)) by Jean-Gabriel Doyon
+* **parser:** added excluded extensions field for SupportedLanguage ([5e89d84](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/5e89d84cc3345fcf66aba36a9ad17ed918e34876)) by Michael Usachenko
+* **ruby:** add expressions and references ([94bd645](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/94bd645a872dec28eb0a6fe8f79b7f68b13e876d)) by Michael Angelo Rivera
+* **ruby:** add ruby to parser cli ([8adda0e](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/8adda0e14177bf9562af7e366ea95244c90137bb)) by Michael Angelo Rivera
+* **ruby:** introduce prism parser ([c735dc5](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/c735dc58895de4dad6cd563b5786c76ec0c02155)) by michaelangeloio
+* **ruby:** introduce prism visitor ([98a5735](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/98a57355fc61809c9eacfe4ce2bba9cc396f9c57)) by michaelangeloio
+* **ruby:** switch definitions and fqn to prism ([383c531](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/383c531f77d93dca7bd426be2a196ec0c10b3348)) by michaelangeloio
+
+### :bug: Fixes
+
+* **py:** designed scope hierarchy to be more memory efficient ([2c8769b](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/2c8769b28c8d871b68c8afc5740fcd11c30885a3)) by Jonathan Shobrook
+
+### :white_check_mark: Tests
+
+* switch to new benchmarking framework ([5672e68](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/5672e6846e1f4b7b11138fc2fe9654c4fa4b761e)) by michaelangeloio
+
+### :repeat: Chore
+
+* **deps:** update rust crate clap to v4.5.45 ([ce90e85](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/ce90e858b1534e2acaae7a5ecba3c6b1b3e9c7dc)) by GitLab Renovate Bot
+* **deps:** update rust crate reqwest to v0.12.23 ([3e04c4f](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/3e04c4f6020326f5990a62ef36a6986634b26afa)) by GitLab Renovate Bot
+* **deps:** update rust crate thiserror to v2.0.14 ([5340f92](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/5340f92f8eda6eba4413d5e5fe284e947ca0d085)) by GitLab Renovate Bot
+* **utils:** exposing interval tree generic as a proper utility ([dec1b55](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/dec1b550aa182767905585609982dfb40521682c)) by Michael Usachenko
+
 ## [0.14.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.14.0...v0.14.1) (2025-08-14)
 
 ### :bug: Fixes
