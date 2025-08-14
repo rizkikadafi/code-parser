@@ -842,19 +842,25 @@ fn visit_conditional_expression<'a>(
         || right_branch.as_ref().is_some_and(has_walrus_operator);
 
     if needs_branch_scopes {
+        let mut scope_ids = Vec::new();
+
         // Process left branch with its own scope
         if let Some(left) = left_branch {
-            builder.create_scope(node_to_range(&left), ScopeType::If, None);
+            let if_scope_id = builder.create_scope(node_to_range(&left), ScopeType::If, None);
             visit_node(&left, builder, defs_table, imports_table);
             builder.exit_scope();
+            scope_ids.push(if_scope_id);
         }
 
         // Process right branch with its own scope
         if let Some(right) = right_branch {
-            builder.create_scope(node_to_range(&right), ScopeType::Else, None);
+            let else_scope_id = builder.create_scope(node_to_range(&right), ScopeType::Else, None);
             visit_node(&right, builder, defs_table, imports_table);
             builder.exit_scope();
+            scope_ids.push(else_scope_id);
         }
+
+        builder.add_scope_group(ScopeGroup::new(node_to_range(node), scope_ids, ScopeGroupType::If));
     } else {
         // Process branches without creating new scopes
         if let Some(left) = left_branch {
