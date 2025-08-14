@@ -3,9 +3,7 @@ use std::collections::HashMap;
 
 use crate::python::symbol_table::utils::*;
 use crate::python::types::{
-    Binding, BindingValue, Connector, MethodType, ParsedExpression,
-    PythonDefinitionInfo, PythonFqn, PythonImportedSymbolInfo, ScopeType, Symbol, SymbolChain,
-    SymbolTableId, SymbolTableTree,
+    Binding, BindingValue, Connector, MethodType, ParsedExpression, PythonDefinitionInfo, PythonFqn, PythonImportedSymbolInfo, ScopeGroup, ScopeGroupType, ScopeType, Symbol, SymbolChain, SymbolTableId, SymbolTableTree
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
@@ -83,6 +81,10 @@ impl SymbolTableBuilder {
             .add_reference(self.current_scope, symbol_chain, range);
     }
 
+    pub fn add_scope_group(&mut self, scope_group: ScopeGroup) {
+        self.tree.add_conditional(self.current_scope, scope_group);
+    }
+
     /// Consume the builder and return the completed tree
     pub fn build(self) -> SymbolTableTree {
         self.tree
@@ -155,8 +157,6 @@ fn visit_node<'a>(
 
         // Non-isolated scopes
         Borrowed("if_statement") => visit_if_statement(node, builder, defs_table, imports_table),
-        Borrowed("elif_clause") => visit_elif_clause(node, builder, defs_table, imports_table),
-        Borrowed("else_clause") => visit_else_clause(node, builder, defs_table, imports_table),
         Borrowed("for_statement") => visit_for_loop(node, builder, defs_table, imports_table),
         Borrowed("while_statement") => visit_while_loop(node, builder, defs_table, imports_table),
         Borrowed("try_statement") => visit_try_statement(node, builder, defs_table, imports_table),
@@ -499,6 +499,7 @@ fn visit_if_statement<'a>(
 ) -> Vec<(SymbolChain, Binding)> {
     // Will always be empty b/c we cannot propagate conditional bindings up the tree
     let mut parent_bindings = Vec::new();
+    let mut scope_ids = Vec::new();
 
     // Process the condition outside the scope of the if block
     if let Some(condition) = node.field("condition") {
@@ -507,59 +508,53 @@ fn visit_if_statement<'a>(
 
     // Process if body
     if let Some(block) = node.field("consequence") {
-        builder.create_scope(node_to_range(&block), ScopeType::If, None);
+        let if_scope_id = builder.create_scope(node_to_range(&block), ScopeType::If, None);
         visit_node(&block, builder, defs_table, imports_table);
         builder.exit_scope();
+        scope_ids.push(if_scope_id);
     }
 
     // Handles elif and else clauses
     for alt_node in node.field_children("alternative") {
-        visit_node(&alt_node, builder, defs_table, imports_table);
+        match alt_node.kind() {
+            Borrowed("elif_clause") => {
+                let elif_scope_id = builder.create_scope(node_to_range(&alt_node), ScopeType::Elif, None);
+                
+                // Process the condition inside the scope of the elif block
+                if let Some(condition) = alt_node.field("condition") {
+                    visit_node(&condition, builder, defs_table, imports_table);
+                }
+
+                // Process elif body
+                if let Some(block) = alt_node.field("consequence") {
+                    visit_node(&block, builder, defs_table, imports_table);
+                }
+
+                builder.exit_scope();
+                scope_ids.push(elif_scope_id);
+            }
+            Borrowed("else_clause") => {
+                // Process else body
+                if let Some(block) = node.field("body") {
+                    let else_scope_id = builder.create_scope(node_to_range(&alt_node), ScopeType::Else, None);
+                    visit_node(&block, builder, defs_table, imports_table);
+                    builder.exit_scope();
+                    scope_ids.push(else_scope_id);
+                }
+            }
+            _ => {
+                visit_node(&alt_node, builder, defs_table, imports_table);
+            }
+        }
     }
 
-    parent_bindings
-}
-
-/// Processes an elif block.
-/// - Creates a new symbol table for the elif statement body.
-fn visit_elif_clause<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
-    builder: &mut SymbolTableBuilder,
-    defs_table: &HashMap<Range, PythonDefinitionInfo>,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) -> Vec<(SymbolChain, Binding)> {
-    let parent_bindings = Vec::new();
-    builder.create_scope(node_to_range(node), ScopeType::Elif, None);
-
-    // Process the condition inside the scope of the elif block
-    if let Some(condition) = node.field("condition") {
-        visit_node(&condition, builder, defs_table, imports_table);
-    }
-
-    // Process elif body
-    if let Some(block) = node.field("consequence") {
-        visit_node(&block, builder, defs_table, imports_table);
-    }
-
-    builder.exit_scope();
-
-    parent_bindings
-}
-
-/// Processes an else block.
-fn visit_else_clause<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
-    builder: &mut SymbolTableBuilder,
-    defs_table: &HashMap<Range, PythonDefinitionInfo>,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) -> Vec<(SymbolChain, Binding)> {
-    let parent_bindings = Vec::new();
-
-    if let Some(block) = node.field("body") {
-        builder.create_scope(node_to_range(node), ScopeType::Else, None);
-        visit_node(&block, builder, defs_table, imports_table);
-        builder.exit_scope();
-    }
+    // Group together branches into one control flow group
+    let scope_group = ScopeGroup {
+        location: node_to_range(&node),
+        scope_ids,
+        group_type: ScopeGroupType::If
+    };
+    builder.add_scope_group(scope_group);
 
     parent_bindings
 }
