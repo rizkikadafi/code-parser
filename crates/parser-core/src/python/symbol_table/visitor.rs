@@ -5,7 +5,7 @@ use crate::python::symbol_table::utils::*;
 use crate::python::types::{
     Binding, BindingValue, Connector, MethodType, ParsedExpression, PythonDefinitionInfo, PythonFqn, PythonImportedSymbolInfo, ScopeGroup, ScopeGroupType, ScopeType, Symbol, SymbolChain, SymbolTableId, SymbolTableTree
 };
-use crate::utils::{Range, node_to_range};
+use crate::utils::{Range, Position, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
@@ -549,12 +549,7 @@ fn visit_if_statement<'a>(
     }
 
     // Group together branches into one control flow group
-    let scope_group = ScopeGroup {
-        location: node_to_range(&node),
-        scope_ids,
-        group_type: ScopeGroupType::If
-    };
-    builder.add_scope_group(scope_group);
+    builder.add_scope_group(ScopeGroup::new(node_to_range(node), scope_ids, ScopeGroupType::If));
 
     parent_bindings
 }
@@ -571,41 +566,43 @@ fn visit_for_loop<'a>(
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     let mut parent_bindings = Vec::new();
-    // TODO: Exclude `else` block from node_to_range
-    let loop_scope_id = builder.create_scope(node_to_range(node), ScopeType::For, None);
 
-    if let Some(left_node) = node.field("left") {
-        // `x` in `for x in stuff`
-        let targets = parse_for_loop_targets(&left_node);
-        if let Some(right_node) = node.field("right") {
-            // `stuff` in `for x in stuff`
-            for target in targets {
-                let location = node_to_range(&right_node);
-                let binding = Binding::dead_end(location);
-                builder.add_binding(target, binding);
-
-                // Iteration targets are marked as dead ends as a holdover until dunder methods are
-                // handled. Technically, `for target in stuff` -> `target = stuff.__iter__().__next__()`.
-            }
-
-            // Iteration target processed in the loop scope, since if the iterable is empty, then
-            // the target never resolves
-            visit_node(&left_node, builder, defs_table, imports_table);
-
-            // Iterable processed in the parent scope since it's not conditional
-            builder.exit_scope();
-            parent_bindings.extend(visit_node(&right_node, builder, defs_table, imports_table));
-            builder.enter_scope(loop_scope_id);
-        }
-    }
-
-    // Process for loop body
     if let Some(body_node) = node.field("body") {
+        let for_scope_id = builder.create_scope(node_to_range(&body_node), ScopeType::For, None);
+
+        if let Some(left_node) = node.field("left") {
+            // `x` in `for x in stuff`
+            let targets = parse_for_loop_targets(&left_node);
+            if let Some(right_node) = node.field("right") {
+                // `stuff` in `for x in stuff`
+                for target in targets {
+                    // TODO: Ensure binding location is *inside* the for loop body
+                    let location = node_to_range(&right_node);
+                    let binding = Binding::dead_end(location);
+                    builder.add_binding(target, binding);
+
+                    // Iteration targets are marked as dead ends as a holdover until dunder methods are
+                    // handled. Technically, `for target in stuff` -> `target = stuff.__iter__().__next__()`.
+                }
+
+                // Iteration target processed in the loop scope, since if the iterable is empty, then
+                // the target never resolves
+                visit_node(&left_node, builder, defs_table, imports_table);
+
+                // Iterable processed in the parent scope since it's not conditional
+                builder.exit_scope();
+                parent_bindings.extend(visit_node(&right_node, builder, defs_table, imports_table));
+                builder.enter_scope(for_scope_id);
+            }
+        }
+
+        // Process the loop body
         visit_node(&body_node, builder, defs_table, imports_table);
+
+        builder.exit_scope();
+        builder.add_scope_group(ScopeGroup::new(node_to_range(&body_node), vec![for_scope_id], ScopeGroupType::Loop));
     }
-
-    builder.exit_scope();
-
+    
     // Else blocks execute if the loop doesn't break (or if the loop never executes at all)
     if let Some(else_node) = node.field("alternative") {
         parent_bindings.extend(visit_children(
@@ -628,15 +625,21 @@ fn visit_while_loop<'a>(
 ) -> Vec<(SymbolChain, Binding)> {
     let mut parent_bindings = Vec::new();
 
+    // Process the condition in the parent scope because it's not conditional
     if let Some(condition) = node.field("condition") {
         parent_bindings.extend(visit_node(&condition, builder, defs_table, imports_table));
     }
 
+    // Process the while loop body (this is conditional)
     if let Some(block) = node.field("body") {
-        // TODO: Exclude `else` block from node_to_range call
-        builder.create_scope(node_to_range(node), ScopeType::While, None);
+        let while_scope_id = builder.create_scope(node_to_range(&block), ScopeType::While, None);
         visit_node(&block, builder, defs_table, imports_table);
         builder.exit_scope();
+        builder.add_scope_group(ScopeGroup::new(
+            node_to_range(&block),
+            vec![while_scope_id],
+            ScopeGroupType::Loop
+        ));
     }
 
     // Else blocks execute if the loop doesn't break (or if the loop never executes at all)

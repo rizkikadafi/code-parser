@@ -430,6 +430,16 @@ pub struct ScopeGroup {
     pub group_type: ScopeGroupType
 }
 
+impl ScopeGroup {
+    pub fn new(location: Range, scope_ids: Vec<SymbolTableId>, group_type: ScopeGroupType) -> Self {
+        Self {
+            location,
+            scope_ids,
+            group_type
+        }
+    }
+}
+
 /// Represents an assignment value (i.e. RHS of `var = ...`)
 #[derive(Debug, Clone, PartialEq)]
 pub enum ParsedExpression {
