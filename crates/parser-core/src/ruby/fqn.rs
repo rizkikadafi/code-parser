@@ -206,7 +206,7 @@ end
         let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
 
         let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
-            let (definitions, _) =
+            let (definitions, _imports, _references) =
                 extract_definitions_and_references_from_prism(ruby_code, &prism_parse_result.ast);
             definitions
         } else {
