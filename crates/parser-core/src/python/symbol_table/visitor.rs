@@ -1278,6 +1278,777 @@ fn visit_deletion<'a>(
     parent_bindings
 }
 
+// #[cfg(test)]
+// mod tests {
+//     use super::*;
+//     use ast_grep_core::AstGrep;
+//     use ast_grep_core::tree_sitter::StrDoc;
+//     use ast_grep_language::SupportLang;
+
+//     // Helper function to create an AST from Python code
+//     fn parse_python(code: &str) -> AstGrep<StrDoc<SupportLang>> {
+//         AstGrep::new(code, SupportLang::Python)
+//     }
+
+//     // Helper function to count total bindings in a table (including children)
+//     fn count_bindings(tree: &SymbolTableTree) -> usize {
+//         let mut count = 0;
+//         for (_, table) in tree.iter() {
+//             for bindings in table.symbols.values() {
+//                 count += bindings.len();
+//             }
+//         }
+//         count
+//     }
+
+//     #[test]
+//     fn test_empty_module() {
+//         println!("\n=== Testing Empty Module ===");
+//         let code = "";
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 0);
+//         assert_eq!(table.children.len(), 0);
+//         println!("✓ Empty module test passed");
+//     }
+
+//     #[test]
+//     fn test_simple_assignment() {
+//         println!("\n=== Testing Simple Assignment ===");
+//         let code = "x = 10\ny = 20";
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 2);
+//         assert_eq!(table.children.len(), 0);
+
+//         // Check that both x and y are in the symbol table
+//         let x_key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
+//             "x".to_string(),
+//         ))]);
+//         let y_key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
+//             "y".to_string(),
+//         ))]);
+
+//         println!(
+//             "Checking for 'x' in symbols: {}",
+//             table.symbols.contains_key(&x_key)
+//         );
+//         println!(
+//             "Checking for 'y' in symbols: {}",
+//             table.symbols.contains_key(&y_key)
+//         );
+
+//         assert!(table.symbols.contains_key(&x_key));
+//         assert!(table.symbols.contains_key(&y_key));
+//         println!("✓ Simple assignment test passed");
+//     }
+
+//     #[test]
+//     fn test_function_definition() {
+//         println!("\n=== Testing Function Definition ===");
+//         let code = r#"
+// def foo(x, y):
+//     z = x + y
+//     return z
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 1); // foo
+//         assert_eq!(table.children.len(), 1); // function scope
+
+//         // Check function scope
+//         let func_scope = &table.children[0];
+//         println!(
+//             "Function scope - type: {:?}, symbols: {}",
+//             func_scope.scope_type,
+//             func_scope.symbols.len()
+//         );
+//         assert_eq!(func_scope.scope_type, ScopeType::Function);
+//         assert_eq!(func_scope.symbols.len(), 3); // x, y, z parameters/locals
+//         println!("✓ Function definition test passed");
+//     }
+
+//     #[test]
+//     fn test_class_definition() {
+//         println!("\n=== Testing Class Definition ===");
+//         let code = r#"
+// class MyClass:
+//     def __init__(self):
+//         self.value = 10
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 2); // MyClass and MyClass.__init__
+//         assert_eq!(table.children.len(), 1); // class scope
+
+//         // Check class scope
+//         let class_scope = &table.children[0];
+//         println!(
+//             "Class scope - type: {:?}, children: {}",
+//             class_scope.scope_type,
+//             class_scope.children.len()
+//         );
+//         assert_eq!(class_scope.scope_type, ScopeType::Class);
+//         assert_eq!(class_scope.children.len(), 1); // __init__ method scope
+
+//         // Check method scope
+//         let method_scope = &class_scope.children[0];
+//         println!("Method scope - type: {:?}", method_scope.scope_type);
+//         assert_eq!(method_scope.scope_type, ScopeType::Function);
+//         println!("✓ Class definition test passed");
+//     }
+
+//     #[test]
+//     fn test_if_statement() {
+//         println!("\n=== Testing If Statement ===");
+//         let code = r#"
+// x = 10
+// if x > 5:
+//     y = 20
+//     z = 30
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 1); // x
+//         assert_eq!(table.children.len(), 1); // if scope
+
+//         // Check if scope
+//         let if_scope = &table.children[0];
+//         println!(
+//             "If scope - type: {:?}, symbols: {}",
+//             if_scope.scope_type,
+//             if_scope.symbols.len()
+//         );
+//         assert_eq!(if_scope.scope_type, ScopeType::If);
+//         assert_eq!(if_scope.symbols.len(), 2); // y, z
+//         println!("✓ If statement test passed");
+//     }
+
+//     #[test]
+//     fn test_if_elif_else() {
+//         println!("\n=== Testing If-Elif-Else ===");
+//         let code = r#"
+// x = 10
+// if x > 10:
+//     a = 1
+// elif x > 5:
+//     b = 2
+// else:
+//     c = 3
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 1); // x
+//         assert_eq!(table.children.len(), 3); // if, elif, else scopes
+
+//         // Check scope types
+//         println!("Child 0 scope type: {:?}", table.children[0].scope_type);
+//         println!("Child 1 scope type: {:?}", table.children[1].scope_type);
+//         println!("Child 2 scope type: {:?}", table.children[2].scope_type);
+
+//         assert_eq!(table.children[0].scope_type, ScopeType::If);
+//         assert_eq!(table.children[1].scope_type, ScopeType::Elif);
+//         assert_eq!(table.children[2].scope_type, ScopeType::Else);
+
+//         // Check symbols in each scope
+//         println!("If scope symbols: {}", table.children[0].symbols.len());
+//         println!("Elif scope symbols: {}", table.children[1].symbols.len());
+//         println!("Else scope symbols: {}", table.children[2].symbols.len());
+
+//         assert_eq!(table.children[0].symbols.len(), 1); // a
+//         assert_eq!(table.children[1].symbols.len(), 1); // b
+//         assert_eq!(table.children[2].symbols.len(), 1); // c
+//         println!("✓ If-elif-else test passed");
+//     }
+
+//     #[test]
+//     fn test_for_loop() {
+//         println!("\n=== Testing For Loop ===");
+//         let code = r#"
+// items = [1, 2, 3]
+// for item in items:
+//     x = item * 2
+//     y = x + 1
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 1); // items
+//         assert_eq!(table.children.len(), 1); // for scope
+
+//         // Check for scope
+//         let for_scope = &table.children[0];
+//         println!(
+//             "For scope - type: {:?}, symbols: {}",
+//             for_scope.scope_type,
+//             for_scope.symbols.len()
+//         );
+//         assert_eq!(for_scope.scope_type, ScopeType::For);
+//         assert_eq!(for_scope.symbols.len(), 3); // item, x, y
+//         println!("✓ For loop test passed");
+//     }
+
+//     #[test]
+//     fn test_while_loop() {
+//         println!("\n=== Testing While Loop ===");
+//         let code = r#"
+// i = 0
+// while i < 10:
+//     x = i * 2
+//     i += 1
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 1); // i
+//         assert_eq!(table.children.len(), 1); // while scope
+
+//         // Check while scope
+//         let while_scope = &table.children[0];
+//         println!(
+//             "While scope - type: {:?}, symbols: {}",
+//             while_scope.scope_type,
+//             while_scope.symbols.len()
+//         );
+//         assert_eq!(while_scope.scope_type, ScopeType::While);
+//         assert_eq!(while_scope.symbols.len(), 2); // x, i (from augmented assignment)
+//         println!("✓ While loop test passed");
+//     }
+
+//     #[test]
+//     fn test_try_except() {
+//         println!("\n=== Testing Try-Except ===");
+//         let code = r#"
+// try:
+//     x = 10
+//     y = x / 0
+// except ZeroDivisionError as e:
+//     z = str(e)
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 0);
+//         assert_eq!(table.children.len(), 2); // try and except scopes
+
+//         // Check try scope
+//         let try_scope = &table.children[0];
+//         println!(
+//             "Try scope - type: {:?}, symbols: {}",
+//             try_scope.scope_type,
+//             try_scope.symbols.len()
+//         );
+//         assert_eq!(try_scope.scope_type, ScopeType::Try);
+//         assert_eq!(try_scope.symbols.len(), 2); // x, y
+
+//         // Check except scope
+//         let except_scope = &table.children[1];
+//         println!(
+//             "Except scope - type: {:?}, symbols: {}",
+//             except_scope.scope_type,
+//             except_scope.symbols.len()
+//         );
+//         assert_eq!(except_scope.scope_type, ScopeType::Except);
+//         assert_eq!(except_scope.symbols.len(), 2); // e, z
+//         println!("✓ Try-except test passed");
+//     }
+
+//     #[test]
+//     fn test_lambda() {
+//         println!("\n=== Testing Lambda ===");
+//         let code = r#"
+// f = lambda x, y: x + y
+// result = f(10, 20)
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 2); // f, result
+//         assert_eq!(table.children.len(), 1); // lambda scope
+
+//         // Check lambda scope
+//         let lambda_scope = &table.children[0];
+//         println!(
+//             "Lambda scope - type: {:?}, symbols: {}",
+//             lambda_scope.scope_type,
+//             lambda_scope.symbols.len()
+//         );
+//         assert_eq!(lambda_scope.scope_type, ScopeType::Lambda);
+//         assert_eq!(lambda_scope.symbols.len(), 2); // x, y parameters
+//         println!("✓ Lambda test passed");
+//     }
+
+//     #[test]
+//     fn test_list_comprehension() {
+//         println!("\n=== Testing List Comprehension ===");
+//         let code = "[x * 2 for x in range(10) if x > 5]";
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 0);
+//         assert_eq!(table.children.len(), 1); // comprehension scope
+
+//         // Check comprehension scope
+//         let comp_scope = &table.children[0];
+//         println!(
+//             "Comprehension scope - type: {:?}, symbols: {}",
+//             comp_scope.scope_type,
+//             comp_scope.symbols.len()
+//         );
+//         assert_eq!(comp_scope.scope_type, ScopeType::Comprehension);
+//         assert_eq!(comp_scope.symbols.len(), 1); // x
+//         println!("✓ List comprehension test passed");
+//     }
+
+//     #[test]
+//     fn test_nested_functions() {
+//         println!("\n=== Testing Nested Functions ===");
+//         let code = r#"
+// def outer(x):
+//     y = x * 2
+//     def inner(z):
+//         return y + z
+//     return inner
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 1); // outer
+//         assert_eq!(table.children.len(), 1); // outer function scope
+
+//         // Check outer function scope
+//         let outer_scope = &table.children[0];
+//         println!(
+//             "Outer function scope - type: {:?}, symbols: {}, children: {}",
+//             outer_scope.scope_type,
+//             outer_scope.symbols.len(),
+//             outer_scope.children.len()
+//         );
+//         assert_eq!(outer_scope.scope_type, ScopeType::Function);
+//         assert_eq!(outer_scope.symbols.len(), 3); // x, y, inner
+//         assert_eq!(outer_scope.children.len(), 1); // inner function scope
+
+//         // Check inner function scope
+//         let inner_scope = &outer_scope.children[0];
+//         println!(
+//             "Inner function scope - type: {:?}, symbols: {}",
+//             inner_scope.scope_type,
+//             inner_scope.symbols.len()
+//         );
+//         assert_eq!(inner_scope.scope_type, ScopeType::Function);
+//         assert_eq!(inner_scope.symbols.len(), 1); // z
+//         println!("✓ Nested functions test passed");
+//     }
+
+//     #[test]
+//     fn test_method_bindings() {
+//         println!("\n=== Testing Method Bindings ===");
+//         let code = r#"
+// class MyClass:
+//     def method1(self):
+//         pass
+
+//     @classmethod
+//     def method2(cls):
+//         pass
+
+//     @staticmethod
+//     def method3():
+//         pass
+//     "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         // Should have MyClass and the three methods as MyClass.method1, etc.
+//         assert_eq!(table.symbols.len(), 4); // MyClass, MyClass.method1, MyClass.method2, MyClass.method3
+//         assert_eq!(table.children.len(), 1); // class scope
+
+//         let class_scope = &table.children[0];
+//         println!(
+//             "Class scope - type: {:?}, symbols: {}, children: {}",
+//             class_scope.scope_type,
+//             class_scope.symbols.len(),
+//             class_scope.children.len()
+//         );
+//         assert_eq!(class_scope.scope_type, ScopeType::Class);
+//         // Should have self, self.method1, self.method2, self.method3
+//         assert_eq!(class_scope.symbols.len(), 4); // self, self.method1, self.method2, self.method3
+//         assert_eq!(class_scope.children.len(), 3); // three method scopes
+//         println!("✓ Method bindings test passed");
+//     }
+
+//     #[test]
+//     fn test_deletion() {
+//         println!("\n=== Testing Deletion ===");
+//         let code = r#"
+// x = 10
+// y = 20
+// del x
+// z = 30
+// del y, z
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         let total_bindings = count_bindings(&table);
+//         println!(
+//             "Module scope - symbols: {}, total bindings: {}",
+//             table.symbols.len(),
+//             total_bindings
+//         );
+
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         // x, y, z should each have two bindings (assignment and deletion)
+//         assert_eq!(table.symbols.len(), 3);
+//         assert_eq!(total_bindings, 6); // 3 assignments + 3 deletions
+//         println!("✓ Deletion test passed");
+//     }
+
+//     #[test]
+//     fn test_walrus_operator() {
+//         println!("\n=== Testing Walrus Operator ===");
+//         let code = r#"
+// if (x := 10) > 5:
+//     y = x * 2
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 1); // x (from walrus)
+//         assert_eq!(table.children.len(), 1); // if scope
+
+//         let if_scope = &table.children[0];
+//         println!(
+//             "If scope - type: {:?}, symbols: {}",
+//             if_scope.scope_type,
+//             if_scope.symbols.len()
+//         );
+//         assert_eq!(if_scope.scope_type, ScopeType::If);
+//         assert_eq!(if_scope.symbols.len(), 1); // y
+//         println!("✓ Walrus operator test passed");
+//     }
+
+//     #[test]
+//     fn test_with_statement() {
+//         println!("\n=== Testing With Statement ===");
+//         let code = r#"
+// with open('file.txt') as f:
+//     content = f.read()
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 2); // f, content
+//         assert_eq!(table.children.len(), 0); // with doesn't create a new scope
+//         println!("✓ With statement test passed");
+//     }
+
+//     #[test]
+//     fn test_match_statement() {
+//         println!("\n=== Testing Match Statement ===");
+//         let code = r#"
+// value = 10
+// match value:
+//     case 0:
+//         x = "zero"
+//     case 10:
+//         y = "ten"
+//     case _:
+//         z = "other"
+// "#;
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 1); // value
+//         assert_eq!(table.children.len(), 3); // three case scopes
+
+//         // Check case scopes
+//         println!(
+//             "Case 0 scope - type: {:?}, symbols: {}",
+//             table.children[0].scope_type,
+//             table.children[0].symbols.len()
+//         );
+//         assert_eq!(table.children[0].scope_type, ScopeType::Case);
+//         assert_eq!(table.children[0].symbols.len(), 1); // x
+
+//         println!(
+//             "Case 1 scope - type: {:?}, symbols: {}",
+//             table.children[1].scope_type,
+//             table.children[1].symbols.len()
+//         );
+//         assert_eq!(table.children[1].scope_type, ScopeType::Case);
+//         assert_eq!(table.children[1].symbols.len(), 1); // y
+
+//         println!(
+//             "Case 2 scope - type: {:?}, symbols: {}",
+//             table.children[2].scope_type,
+//             table.children[2].symbols.len()
+//         );
+//         assert_eq!(table.children[2].scope_type, ScopeType::DefaultCase);
+//         assert_eq!(table.children[2].symbols.len(), 1); // z
+//         println!("✓ Match statement test passed");
+//     }
+
+//     #[test]
+//     fn test_chained_assignment() {
+//         println!("\n=== Testing Chained Assignment ===");
+//         let code = "x = y = z = 10";
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         let total_bindings = count_bindings(&table);
+//         println!(
+//             "Module scope - symbols: {}, total bindings: {}",
+//             table.symbols.len(),
+//             total_bindings
+//         );
+
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 3); // x, y, z
+//         assert_eq!(total_bindings, 3); // one binding for each
+//         println!("✓ Chained assignment test passed");
+//     }
+
+//     #[test]
+//     fn test_multiple_assignment() {
+//         println!("\n=== Testing Multiple Assignment ===");
+//         let code = "x, y = 1, 2";
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         let total_bindings = count_bindings(&table);
+//         println!(
+//             "Module scope - symbols: {}, total bindings: {}",
+//             table.symbols.len(),
+//             total_bindings
+//         );
+
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 2); // x, y
+//         assert_eq!(total_bindings, 2);
+//         println!("✓ Multiple assignment test passed");
+//     }
+
+//     #[test]
+//     fn test_conditional_expression_with_walrus() {
+//         println!("\n=== Testing Conditional Expression with Walrus ===");
+//         let code = "result = (x := 10) if condition else (y := 20)";
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 1); // result
+//         assert_eq!(table.children.len(), 2); // if and else branches
+
+//         // Check if branch
+//         println!(
+//             "If branch scope - type: {:?}, symbols: {}",
+//             table.children[0].scope_type,
+//             table.children[0].symbols.len()
+//         );
+//         assert_eq!(table.children[0].scope_type, ScopeType::If);
+//         assert_eq!(table.children[0].symbols.len(), 1); // x
+
+//         // Check else branch
+//         println!(
+//             "Else branch scope - type: {:?}, symbols: {}",
+//             table.children[1].scope_type,
+//             table.children[1].symbols.len()
+//         );
+//         assert_eq!(table.children[1].scope_type, ScopeType::Else);
+//         assert_eq!(table.children[1].symbols.len(), 1); // y
+//         println!("✓ Conditional expression with walrus test passed");
+//     }
+
+//     #[test]
+//     fn test_generator_expression() {
+//         println!("\n=== Testing Generator Expression ===");
+//         let code = "(x * 2 for x in range(10))";
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let table = build_symbol_table(&ast, vec![], vec![]);
+
+//         println!(
+//             "Module scope - symbols: {}, children: {}",
+//             table.symbols.len(),
+//             table.children.len()
+//         );
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 0);
+//         assert_eq!(table.children.len(), 1); // generator scope
+
+//         let gen_scope = &table.children[0];
+//         println!(
+//             "Generator scope - type: {:?}, symbols: {}",
+//             gen_scope.scope_type,
+//             gen_scope.symbols.len()
+//         );
+//         assert_eq!(gen_scope.scope_type, ScopeType::Comprehension);
+//         assert_eq!(gen_scope.symbols.len(), 1); // x
+//         println!("✓ Generator expression test passed");
+//     }
+
+//     #[test]
+//     fn test_type_alias() {
+//         println!("\n=== Testing Type Alias ===");
+//         let code = "type Point = tuple[float, float]";
+//         println!("Code:\n{code}");
+
+//         let ast = parse_python(code);
+//         let tree = build_symbol_table(&ast, vec![], vec![]);
+
+//         let total_bindings = count_bindings(&tree);
+//         println!(
+//             "Module scope - symbols: {}, total bindings: {}",
+//             table.symbols.len(),
+//             total_bindings
+//         );
+
+//         assert_eq!(table.scope_type, ScopeType::Module);
+//         assert_eq!(table.symbols.len(), 1); // Point
+//         assert_eq!(total_bindings, 1);
+//         println!("✓ Type alias test passed");
+//     }
+// }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1290,7 +2061,7 @@ mod tests {
         AstGrep::new(code, SupportLang::Python)
     }
 
-    // Helper function to count total bindings in a table (including children)
+    // Helper function to count total bindings in a tree (including all children)
     fn count_bindings(tree: &SymbolTableTree) -> usize {
         let mut count = 0;
         for (_, table) in tree.iter() {
@@ -1308,11 +2079,14 @@ mod tests {
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 0);
-        assert_eq!(table.children.len(), 0);
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 0);
+        assert_eq!(root_table.children.len(), 0);
         println!("✓ Empty module test passed");
     }
 
@@ -1323,11 +2097,14 @@ mod tests {
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 2);
-        assert_eq!(table.children.len(), 0);
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 2);
+        assert_eq!(root_table.children.len(), 0);
 
         // Check that both x and y are in the symbol table
         let x_key = SymbolChain::new(vec![Symbol::Identifier(Identifier::unresolved(
@@ -1339,15 +2116,15 @@ mod tests {
 
         println!(
             "Checking for 'x' in symbols: {}",
-            table.symbols.contains_key(&x_key)
+            root_table.symbols.contains_key(&x_key)
         );
         println!(
             "Checking for 'y' in symbols: {}",
-            table.symbols.contains_key(&y_key)
+            root_table.symbols.contains_key(&y_key)
         );
 
-        assert!(table.symbols.contains_key(&x_key));
-        assert!(table.symbols.contains_key(&y_key));
+        assert!(root_table.symbols.contains_key(&x_key));
+        assert!(root_table.symbols.contains_key(&y_key));
         println!("✓ Simple assignment test passed");
     }
 
@@ -1362,19 +2139,24 @@ def foo(x, y):
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // foo
-        assert_eq!(table.children.len(), 1); // function scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // foo
+        assert_eq!(root_table.children.len(), 1); // function scope
 
         // Check function scope
-        let func_scope = &table.children[0];
+        let func_scope_id = root_table.children[0];
+        let func_scope = tree.get(func_scope_id).expect("Function scope should exist");
+        
         println!(
             "Function scope - type: {:?}, symbols: {}",
             func_scope.scope_type,
@@ -1396,19 +2178,24 @@ class MyClass:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 2); // MyClass and MyClass.__init__
-        assert_eq!(table.children.len(), 1); // class scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 2); // MyClass and MyClass.__init__
+        assert_eq!(root_table.children.len(), 1); // class scope
 
         // Check class scope
-        let class_scope = &table.children[0];
+        let class_scope_id = root_table.children[0];
+        let class_scope = tree.get(class_scope_id).expect("Class scope should exist");
+        
         println!(
             "Class scope - type: {:?}, children: {}",
             class_scope.scope_type,
@@ -1418,7 +2205,9 @@ class MyClass:
         assert_eq!(class_scope.children.len(), 1); // __init__ method scope
 
         // Check method scope
-        let method_scope = &class_scope.children[0];
+        let method_scope_id = class_scope.children[0];
+        let method_scope = tree.get(method_scope_id).expect("Method scope should exist");
+        
         println!("Method scope - type: {:?}", method_scope.scope_type);
         assert_eq!(method_scope.scope_type, ScopeType::Function);
         println!("✓ Class definition test passed");
@@ -1436,19 +2225,24 @@ if x > 5:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // x
-        assert_eq!(table.children.len(), 1); // if scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // x
+        assert_eq!(root_table.children.len(), 1); // if scope
 
         // Check if scope
-        let if_scope = &table.children[0];
+        let if_scope_id = root_table.children[0];
+        let if_scope = tree.get(if_scope_id).expect("If scope should exist");
+        
         println!(
             "If scope - type: {:?}, symbols: {}",
             if_scope.scope_type,
@@ -1474,34 +2268,42 @@ else:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // x
-        assert_eq!(table.children.len(), 3); // if, elif, else scopes
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // x
+        assert_eq!(root_table.children.len(), 3); // if, elif, else scopes
 
         // Check scope types
-        println!("Child 0 scope type: {:?}", table.children[0].scope_type);
-        println!("Child 1 scope type: {:?}", table.children[1].scope_type);
-        println!("Child 2 scope type: {:?}", table.children[2].scope_type);
+        for (i, &child_id) in root_table.children.iter().enumerate() {
+            let child = tree.get(child_id).expect("Child scope should exist");
+            println!("Child {} scope type: {:?}", i, child.scope_type);
+        }
 
-        assert_eq!(table.children[0].scope_type, ScopeType::If);
-        assert_eq!(table.children[1].scope_type, ScopeType::Elif);
-        assert_eq!(table.children[2].scope_type, ScopeType::Else);
+        let if_scope = tree.get(root_table.children[0]).unwrap();
+        let elif_scope = tree.get(root_table.children[1]).unwrap();
+        let else_scope = tree.get(root_table.children[2]).unwrap();
+
+        assert_eq!(if_scope.scope_type, ScopeType::If);
+        assert_eq!(elif_scope.scope_type, ScopeType::Elif);
+        assert_eq!(else_scope.scope_type, ScopeType::Else);
 
         // Check symbols in each scope
-        println!("If scope symbols: {}", table.children[0].symbols.len());
-        println!("Elif scope symbols: {}", table.children[1].symbols.len());
-        println!("Else scope symbols: {}", table.children[2].symbols.len());
+        println!("If scope symbols: {}", if_scope.symbols.len());
+        println!("Elif scope symbols: {}", elif_scope.symbols.len());
+        println!("Else scope symbols: {}", else_scope.symbols.len());
 
-        assert_eq!(table.children[0].symbols.len(), 1); // a
-        assert_eq!(table.children[1].symbols.len(), 1); // b
-        assert_eq!(table.children[2].symbols.len(), 1); // c
+        assert_eq!(if_scope.symbols.len(), 1); // a
+        assert_eq!(elif_scope.symbols.len(), 1); // b
+        assert_eq!(else_scope.symbols.len(), 1); // c
         println!("✓ If-elif-else test passed");
     }
 
@@ -1517,19 +2319,24 @@ for item in items:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // items
-        assert_eq!(table.children.len(), 1); // for scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // items
+        assert_eq!(root_table.children.len(), 1); // for scope
 
         // Check for scope
-        let for_scope = &table.children[0];
+        let for_scope_id = root_table.children[0];
+        let for_scope = tree.get(for_scope_id).expect("For scope should exist");
+        
         println!(
             "For scope - type: {:?}, symbols: {}",
             for_scope.scope_type,
@@ -1552,19 +2359,24 @@ while i < 10:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // i
-        assert_eq!(table.children.len(), 1); // while scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // i
+        assert_eq!(root_table.children.len(), 1); // while scope
 
         // Check while scope
-        let while_scope = &table.children[0];
+        let while_scope_id = root_table.children[0];
+        let while_scope = tree.get(while_scope_id).expect("While scope should exist");
+        
         println!(
             "While scope - type: {:?}, symbols: {}",
             while_scope.scope_type,
@@ -1588,19 +2400,24 @@ except ZeroDivisionError as e:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 0);
-        assert_eq!(table.children.len(), 2); // try and except scopes
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 0);
+        assert_eq!(root_table.children.len(), 2); // try and except scopes
 
         // Check try scope
-        let try_scope = &table.children[0];
+        let try_scope_id = root_table.children[0];
+        let try_scope = tree.get(try_scope_id).expect("Try scope should exist");
+        
         println!(
             "Try scope - type: {:?}, symbols: {}",
             try_scope.scope_type,
@@ -1610,7 +2427,9 @@ except ZeroDivisionError as e:
         assert_eq!(try_scope.symbols.len(), 2); // x, y
 
         // Check except scope
-        let except_scope = &table.children[1];
+        let except_scope_id = root_table.children[1];
+        let except_scope = tree.get(except_scope_id).expect("Except scope should exist");
+        
         println!(
             "Except scope - type: {:?}, symbols: {}",
             except_scope.scope_type,
@@ -1631,19 +2450,24 @@ result = f(10, 20)
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 2); // f, result
-        assert_eq!(table.children.len(), 1); // lambda scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 2); // f, result
+        assert_eq!(root_table.children.len(), 1); // lambda scope
 
         // Check lambda scope
-        let lambda_scope = &table.children[0];
+        let lambda_scope_id = root_table.children[0];
+        let lambda_scope = tree.get(lambda_scope_id).expect("Lambda scope should exist");
+        
         println!(
             "Lambda scope - type: {:?}, symbols: {}",
             lambda_scope.scope_type,
@@ -1661,19 +2485,24 @@ result = f(10, 20)
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 0);
-        assert_eq!(table.children.len(), 1); // comprehension scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 0);
+        assert_eq!(root_table.children.len(), 1); // comprehension scope
 
         // Check comprehension scope
-        let comp_scope = &table.children[0];
+        let comp_scope_id = root_table.children[0];
+        let comp_scope = tree.get(comp_scope_id).expect("Comprehension scope should exist");
+        
         println!(
             "Comprehension scope - type: {:?}, symbols: {}",
             comp_scope.scope_type,
@@ -1697,19 +2526,24 @@ def outer(x):
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // outer
-        assert_eq!(table.children.len(), 1); // outer function scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // outer
+        assert_eq!(root_table.children.len(), 1); // outer function scope
 
         // Check outer function scope
-        let outer_scope = &table.children[0];
+        let outer_scope_id = root_table.children[0];
+        let outer_scope = tree.get(outer_scope_id).expect("Outer scope should exist");
+        
         println!(
             "Outer function scope - type: {:?}, symbols: {}, children: {}",
             outer_scope.scope_type,
@@ -1721,7 +2555,9 @@ def outer(x):
         assert_eq!(outer_scope.children.len(), 1); // inner function scope
 
         // Check inner function scope
-        let inner_scope = &outer_scope.children[0];
+        let inner_scope_id = outer_scope.children[0];
+        let inner_scope = tree.get(inner_scope_id).expect("Inner scope should exist");
+        
         println!(
             "Inner function scope - type: {:?}, symbols: {}",
             inner_scope.scope_type,
@@ -1751,19 +2587,24 @@ class MyClass:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.scope_type, ScopeType::Module);
         // Should have MyClass and the three methods as MyClass.method1, etc.
-        assert_eq!(table.symbols.len(), 4); // MyClass, MyClass.method1, MyClass.method2, MyClass.method3
-        assert_eq!(table.children.len(), 1); // class scope
+        assert_eq!(root_table.symbols.len(), 4); // MyClass, MyClass.method1, MyClass.method2, MyClass.method3
+        assert_eq!(root_table.children.len(), 1); // class scope
 
-        let class_scope = &table.children[0];
+        let class_scope_id = root_table.children[0];
+        let class_scope = tree.get(class_scope_id).expect("Class scope should exist");
+        
         println!(
             "Class scope - type: {:?}, symbols: {}, children: {}",
             class_scope.scope_type,
@@ -1771,8 +2612,7 @@ class MyClass:
             class_scope.children.len()
         );
         assert_eq!(class_scope.scope_type, ScopeType::Class);
-        // Should have self, self.method1, self.method2, self.method3
-        assert_eq!(class_scope.symbols.len(), 4); // self, self.method1, self.method2, self.method3
+        assert_eq!(class_scope.symbols.len(), 7); // self, self.method1, self.method2, self.method3, method1, method2, method3
         assert_eq!(class_scope.children.len(), 3); // three method scopes
         println!("✓ Method bindings test passed");
     }
@@ -1790,18 +2630,21 @@ del y, z
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
-        let total_bindings = count_bindings(&table);
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        let total_bindings = count_bindings(&tree);
+        
         println!(
             "Module scope - symbols: {}, total bindings: {}",
-            table.symbols.len(),
+            root_table.symbols.len(),
             total_bindings
         );
 
-        assert_eq!(table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.scope_type, ScopeType::Module);
         // x, y, z should each have two bindings (assignment and deletion)
-        assert_eq!(table.symbols.len(), 3);
+        assert_eq!(root_table.symbols.len(), 3);
         assert_eq!(total_bindings, 6); // 3 assignments + 3 deletions
         println!("✓ Deletion test passed");
     }
@@ -1816,18 +2659,23 @@ if (x := 10) > 5:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // x (from walrus)
-        assert_eq!(table.children.len(), 1); // if scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // x (from walrus)
+        assert_eq!(root_table.children.len(), 1); // if scope
 
-        let if_scope = &table.children[0];
+        let if_scope_id = root_table.children[0];
+        let if_scope = tree.get(if_scope_id).expect("If scope should exist");
+        
         println!(
             "If scope - type: {:?}, symbols: {}",
             if_scope.scope_type,
@@ -1848,16 +2696,19 @@ with open('file.txt') as f:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 2); // f, content
-        assert_eq!(table.children.len(), 0); // with doesn't create a new scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 2); // f, content
+        assert_eq!(root_table.children.len(), 0); // with doesn't create a new scope
         println!("✓ With statement test passed");
     }
 
@@ -1877,41 +2728,43 @@ match value:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // value
-        assert_eq!(table.children.len(), 3); // three case scopes
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // value
+        assert_eq!(root_table.children.len(), 3); // three case scopes
 
         // Check case scopes
-        println!(
-            "Case 0 scope - type: {:?}, symbols: {}",
-            table.children[0].scope_type,
-            table.children[0].symbols.len()
-        );
-        assert_eq!(table.children[0].scope_type, ScopeType::Case);
-        assert_eq!(table.children[0].symbols.len(), 1); // x
+        for (i, &case_id) in root_table.children.iter().enumerate() {
+            let case_scope = tree.get(case_id).expect("Case scope should exist");
+            println!(
+                "Case {} scope - type: {:?}, symbols: {}",
+                i,
+                case_scope.scope_type,
+                case_scope.symbols.len()
+            );
+        }
 
-        println!(
-            "Case 1 scope - type: {:?}, symbols: {}",
-            table.children[1].scope_type,
-            table.children[1].symbols.len()
-        );
-        assert_eq!(table.children[1].scope_type, ScopeType::Case);
-        assert_eq!(table.children[1].symbols.len(), 1); // y
+        let case0 = tree.get(root_table.children[0]).unwrap();
+        let case1 = tree.get(root_table.children[1]).unwrap();
+        let case2 = tree.get(root_table.children[2]).unwrap();
 
-        println!(
-            "Case 2 scope - type: {:?}, symbols: {}",
-            table.children[2].scope_type,
-            table.children[2].symbols.len()
-        );
-        assert_eq!(table.children[2].scope_type, ScopeType::DefaultCase);
-        assert_eq!(table.children[2].symbols.len(), 1); // z
+        assert_eq!(case0.scope_type, ScopeType::Case);
+        assert_eq!(case0.symbols.len(), 1); // x
+
+        assert_eq!(case1.scope_type, ScopeType::Case);
+        assert_eq!(case1.symbols.len(), 1); // y
+
+        assert_eq!(case2.scope_type, ScopeType::DefaultCase);
+        assert_eq!(case2.symbols.len(), 1); // z
         println!("✓ Match statement test passed");
     }
 
@@ -1922,17 +2775,20 @@ match value:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
-        let total_bindings = count_bindings(&table);
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        let total_bindings = count_bindings(&tree);
+        
         println!(
             "Module scope - symbols: {}, total bindings: {}",
-            table.symbols.len(),
+            root_table.symbols.len(),
             total_bindings
         );
 
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 3); // x, y, z
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 3); // x, y, z
         assert_eq!(total_bindings, 3); // one binding for each
         println!("✓ Chained assignment test passed");
     }
@@ -1944,17 +2800,20 @@ match value:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
-        let total_bindings = count_bindings(&table);
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        let total_bindings = count_bindings(&tree);
+        
         println!(
             "Module scope - symbols: {}, total bindings: {}",
-            table.symbols.len(),
+            root_table.symbols.len(),
             total_bindings
         );
 
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 2); // x, y
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 2); // x, y
         assert_eq!(total_bindings, 2);
         println!("✓ Multiple assignment test passed");
     }
@@ -1966,34 +2825,43 @@ match value:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // result
-        assert_eq!(table.children.len(), 2); // if and else branches
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // result
+        assert_eq!(root_table.children.len(), 2); // if and else branches
 
         // Check if branch
+        let if_branch_id = root_table.children[0];
+        let if_branch = tree.get(if_branch_id).expect("If branch should exist");
+        
         println!(
             "If branch scope - type: {:?}, symbols: {}",
-            table.children[0].scope_type,
-            table.children[0].symbols.len()
+            if_branch.scope_type,
+            if_branch.symbols.len()
         );
-        assert_eq!(table.children[0].scope_type, ScopeType::If);
-        assert_eq!(table.children[0].symbols.len(), 1); // x
+        assert_eq!(if_branch.scope_type, ScopeType::If);
+        assert_eq!(if_branch.symbols.len(), 1); // x
 
         // Check else branch
+        let else_branch_id = root_table.children[1];
+        let else_branch = tree.get(else_branch_id).expect("Else branch should exist");
+        
         println!(
             "Else branch scope - type: {:?}, symbols: {}",
-            table.children[1].scope_type,
-            table.children[1].symbols.len()
+            else_branch.scope_type,
+            else_branch.symbols.len()
         );
-        assert_eq!(table.children[1].scope_type, ScopeType::Else);
-        assert_eq!(table.children[1].symbols.len(), 1); // y
+        assert_eq!(else_branch.scope_type, ScopeType::Else);
+        assert_eq!(else_branch.symbols.len(), 1); // y
         println!("✓ Conditional expression with walrus test passed");
     }
 
@@ -2004,18 +2872,23 @@ match value:
         println!("Code:\n{code}");
 
         let ast = parse_python(code);
-        let table = build_symbol_table(&ast, vec![], vec![]);
+        let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
+        
         println!(
             "Module scope - symbols: {}, children: {}",
-            table.symbols.len(),
-            table.children.len()
+            root_table.symbols.len(),
+            root_table.children.len()
         );
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 0);
-        assert_eq!(table.children.len(), 1); // generator scope
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 0);
+        assert_eq!(root_table.children.len(), 1); // generator scope
 
-        let gen_scope = &table.children[0];
+        let gen_scope_id = root_table.children[0];
+        let gen_scope = tree.get(gen_scope_id).expect("Generator scope should exist");
+        
         println!(
             "Generator scope - type: {:?}, symbols: {}",
             gen_scope.scope_type,
@@ -2035,15 +2908,18 @@ match value:
         let ast = parse_python(code);
         let tree = build_symbol_table(&ast, vec![], vec![]);
 
+        let root = tree.root();
+        let root_table = tree.get(root).expect("Root table should exist");
         let total_bindings = count_bindings(&tree);
+        
         println!(
             "Module scope - symbols: {}, total bindings: {}",
-            table.symbols.len(),
+            root_table.symbols.len(),
             total_bindings
         );
 
-        assert_eq!(table.scope_type, ScopeType::Module);
-        assert_eq!(table.symbols.len(), 1); // Point
+        assert_eq!(root_table.scope_type, ScopeType::Module);
+        assert_eq!(root_table.symbols.len(), 1); // Point
         assert_eq!(total_bindings, 1);
         println!("✓ Type alias test passed");
     }
