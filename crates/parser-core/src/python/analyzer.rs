@@ -3,7 +3,6 @@ use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::python::definitions::find_definitions;
 use crate::python::fqn::{build_fqn_index, python_fqn_to_string};
 use crate::python::imports::find_imports;
-// use crate::python::symbol_table::visitor::build_symbol_table;
 use crate::python::types::{PythonDefinitionType, PythonFqn, PythonImportType};
 use crate::rules::MatchWithNodes;
 

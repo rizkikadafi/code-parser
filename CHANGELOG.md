@@ -1,3 +1,19 @@
+## [0.14.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.13.0...v0.14.0) (2025-08-14)
+
+### :sparkles: Features
+
+* **py:** added symbol table builder ([59a650b](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/59a650b84380880a4fd729ba2509e3a757eea791)) by Jonathan Shobrook
+* **ts:** basic intra-file reference resolution + infra for scope-aware resolution ([6142173](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/61421733031248b3ea131ebe2ed616276d289e3e)) by Michael Usachenko
+
+### :bug: Fixes
+
+* **ts:** assign correct scope to ts references during resolution ([42b159c](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/42b159c468ca0dace011ace5704cd41df77d1dad)) by Michael Usachenko
+
+### :repeat: Chore
+
+* **csharp:** add missing implementations ([2ed8590](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/2ed8590fad1362a137a1b8acf20ca45c83571060)) by Bohdan Parkhomchuk
+* **release:** push go binding release tag ([862bd63](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/862bd63ff7a453952ac90d68ac3b4866242b6a2a)) by James Fargher
+
 ## [0.13.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.12.0...v0.13.0) (2025-08-12)
 
 ### :sparkles: Features

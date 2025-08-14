@@ -12,14 +12,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path"
 	"path/filepath"
 	"runtime"
 	"time"
 )
 
 // version is auto-updated by scripts/semantic-release-prepare.sh
-const Version = "0.12.0"
+const Version = "0.14.0"
 
 func main() {
 	// Initialize structured logger
@@ -52,12 +51,12 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("mkdirall: %w", err)
 	}
 
-	root, err := os.OpenRoot(targetDir)
+	root, err := filepath.Abs(targetDir)
 	if err != nil {
 		return fmt.Errorf("open root: %w", err)
 	}
 
-	if _, err := root.Stat(path.Join("lib", "libparser_c_bindings.a")); err == nil {
+	if _, err := os.Stat(filepath.Join(root, "lib", "libparser_c_bindings.a")); err == nil {
 		slog.Info("File already exists, skipping download")
 		return nil
 	}
@@ -79,7 +78,7 @@ func run(ctx context.Context) error {
 	return nil
 }
 
-func downloadAndExtract(ctx context.Context, url string, root *os.Root) (retErr error) {
+func downloadAndExtract(ctx context.Context, url string, root string) (retErr error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 
@@ -142,15 +141,16 @@ func downloadAndExtract(ctx context.Context, url string, root *os.Root) (retErr 
 	return nil
 }
 
-func extractTarHeader(tarReader *tar.Reader, header *tar.Header, root *os.Root) (retErr error) {
+func extractTarHeader(tarReader *tar.Reader, header *tar.Header, root string) (retErr error) {
+	targetPath := filepath.Join(root, header.Name)
 	switch header.Typeflag {
 	case tar.TypeDir:
-		err := root.Mkdir(header.Name, 0755)
+		err := os.Mkdir(targetPath, 0755)
 		if err != nil && !errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("mkdirall: %q: %w", header.Name, err)
+			return fmt.Errorf("mkdirall: %q: %w", targetPath, err)
 		}
 	case tar.TypeReg:
-		outFile, err := root.Create(header.Name)
+		outFile, err := os.Create(targetPath)
 		if err != nil {
 			return fmt.Errorf("create file: %w", err)
 		}

@@ -1,6 +1,12 @@
+use std::sync::Arc;
+
 use smallvec::SmallVec;
 
-use crate::{definitions::DefinitionInfo, fqn::FQNPart, imports::ImportedSymbolInfo};
+use crate::{
+    definitions::{DefinitionInfo, DefinitionTypeInfo},
+    fqn::FQNPart,
+    imports::{ImportTypeInfo, ImportedSymbolInfo},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CSharpFqnPartType {
@@ -27,7 +33,7 @@ pub enum CSharpFqnPartType {
 
 pub type CSharpFqnPart = FQNPart<CSharpFqnPartType>;
 
-pub type CSharpFqn = SmallVec<[CSharpFqnPart; 16]>;
+pub type CSharpFqn = Arc<SmallVec<[CSharpFqnPart; 16]>>;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CSharpImportType {
@@ -39,7 +45,7 @@ pub enum CSharpImportType {
     GlobalAlias,  // global using Console = System.Console;
 }
 
-impl crate::imports::ImportTypeInfo for CSharpImportType {
+impl ImportTypeInfo for CSharpImportType {
     fn as_str(&self) -> &str {
         match self {
             CSharpImportType::Default => "Default",
@@ -52,7 +58,8 @@ impl crate::imports::ImportTypeInfo for CSharpImportType {
     }
 }
 
-pub type CSharpImportedSymbols = Vec<ImportedSymbolInfo<CSharpImportType, CSharpFqn>>;
+pub type CSharpImportedSymbolInfo = ImportedSymbolInfo<CSharpImportType, CSharpFqn>;
+pub type CSharpImports = Vec<CSharpImportedSymbolInfo>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CSharpDefinitionType {
@@ -98,6 +105,31 @@ impl CSharpDefinitionType {
             CSharpFqnPartType::Indexer => Some(Self::Indexer),
             CSharpFqnPartType::Event => Some(Self::Event),
             CSharpFqnPartType::Namespace => None,
+        }
+    }
+}
+
+impl DefinitionTypeInfo for CSharpDefinitionType {
+    fn as_str(&self) -> &str {
+        match self {
+            CSharpDefinitionType::Class => "Class",
+            CSharpDefinitionType::InstanceMethod => "InstanceMethod",
+            CSharpDefinitionType::StaticMethod => "StaticMethod",
+            CSharpDefinitionType::ExtensionMethod => "ExtensionMethod",
+            CSharpDefinitionType::Property => "Property",
+            CSharpDefinitionType::Constructor => "Constructor",
+            CSharpDefinitionType::Finalizer => "Finalizer",
+            CSharpDefinitionType::Interface => "Interface",
+            CSharpDefinitionType::Enum => "Enum",
+            CSharpDefinitionType::Struct => "Struct",
+            CSharpDefinitionType::Record => "Record",
+            CSharpDefinitionType::Delegate => "Delegate",
+            CSharpDefinitionType::Lambda => "Lambda",
+            CSharpDefinitionType::Operator => "Operator",
+            CSharpDefinitionType::Field => "Field",
+            CSharpDefinitionType::AnonymousType => "AnonymousType",
+            CSharpDefinitionType::Indexer => "Indexer",
+            CSharpDefinitionType::Event => "Event",
         }
     }
 }
