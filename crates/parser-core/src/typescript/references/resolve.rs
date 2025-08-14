@@ -347,7 +347,10 @@ mod tests {
         let definitions = find_definitions(&node_fqn_map);
         for d in &definitions {
             println!("definition name: {:?}", d.name);
-            println!("definition range: [{}, {}]", d.range.start.line, d.range.end.line);
+            println!(
+                "definition range: [{}, {}]",
+                d.range.start.line, d.range.end.line
+            );
             println!("definition type: {:?}", d.definition_type);
             println!("definition fqn: {:?}", d.fqn);
             println!("--------------------------------");

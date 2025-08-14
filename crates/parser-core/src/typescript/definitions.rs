@@ -7,20 +7,18 @@ use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 
-pub fn find_definitions(
-    js_node_fqn_map: &TypeScriptNodeFqnMap,
-) -> Vec<TypeScriptDefinitionInfo> {
+pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScriptDefinitionInfo> {
     let mut definitions = Vec::new();
     for (_range, (node, fqn)) in js_node_fqn_map.iter() {
         let last_fqn_part = fqn.last().unwrap();
         let definition_type = last_fqn_part.node_type;
-        
+
         let name = if definition_type == TypeScriptDefinitionType::Program {
             "Program".to_string()
         } else {
             node.text().to_string()
         };
-    
+
         definitions.push(TypeScriptDefinitionInfo::new(
             definition_type,
             name,
@@ -180,7 +178,6 @@ fn handle_program_node<'a>(
     current_scope: &mut TypeScriptScopeStack,
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
 ) -> Option<TypeScriptFqnPart> {
-    
     let mut fqn_parts = current_scope.to_owned();
     let node_name = "Program".to_string();
 
