@@ -2,7 +2,7 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use clap::Parser;
-use ignore::WalkBuilder;
+use ignore::{DirEntry, WalkBuilder};
 use parser_core::parser::{
     GenericParser, LanguageParser, ParseResult, SupportedLanguage, detect_language_from_extension,
     supported_language_from_str,
@@ -35,6 +35,9 @@ enum Commands {
 
         #[clap(long, default_value = "")]
         languages: String,
+
+        #[clap(long, default_value_t = false)]
+        exclude_suggested_extensions: bool,
     },
 }
 
@@ -50,18 +53,36 @@ fn main() -> anyhow::Result<()> {
             directory,
             threads,
             languages,
+            exclude_suggested_extensions,
         } => {
             info!("Analyzing files in {:?}", directory);
             info!("Threads: {:?}", threads);
 
-            analyze_files(&directory, threads, &languages);
+            let files = capture_files(&directory, &languages, exclude_suggested_extensions);
+            analyze_files(&files, threads);
         }
     }
 
     Ok(())
 }
 
-fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
+fn file_type_ext_to_language(entry: &DirEntry) -> Option<SupportedLanguage> {
+    if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
+        let language = detect_language_from_extension(ext);
+        if let Ok(language) = language {
+            return Some(language);
+        } else {
+            return None;
+        }
+    }
+    None
+}
+
+fn capture_files(
+    directory: &Path,
+    languages: &str,
+    exclude_suggested_extensions: bool,
+) -> Vec<PathBuf> {
     let mut files = Vec::new();
     // Split comma-separated languages and filter out empty strings
     let languages_set: HashSet<SupportedLanguage> = languages
@@ -70,6 +91,14 @@ fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
         .filter(|s| !s.is_empty())
         .map(|s| supported_language_from_str(s).unwrap())
         .collect();
+
+    if exclude_suggested_extensions {
+        let excluded_list = languages_set
+            .iter()
+            .flat_map(|l| l.exclude_extensions().iter().copied())
+            .collect::<Vec<&str>>();
+        info!("Excluding extensions: {:?}", excluded_list);
+    }
 
     if !languages.is_empty() {
         info!("Languages: {:?}", languages_set);
@@ -82,19 +111,14 @@ fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
         // Maximum exclusions - skip everything we don't need
         .filter_entry(move |entry| {
             // For files, only include those with extensions that could be parsed
-            if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
-                if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
-                    let language = detect_language_from_extension(ext);
-                    if let Ok(language) = language {
-                        if !languages_set.is_empty() {
-                            return languages_set.contains(&language);
-                        } else {
-                            return true;
-                        }
-                    }
-                    return false;
+            if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
+                && let Some(language) = file_type_ext_to_language(entry)
+            {
+                if !languages_set.is_empty() {
+                    return languages_set.contains(&language);
+                } else {
+                    return true;
                 }
-                return false;
             }
             true // allow directories to be traversed
         })
@@ -103,7 +127,17 @@ fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
     for result in walker {
         match result {
             Ok(entry) => {
-                if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
+                if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
+                    && let Some(language) = file_type_ext_to_language(&entry)
+                {
+                    if exclude_suggested_extensions
+                        && language
+                            .exclude_extensions()
+                            .iter()
+                            .any(|suffix| entry.path().ends_with(suffix))
+                    {
+                        continue;
+                    }
                     files.push(entry.path().to_path_buf());
                 }
             }
@@ -116,9 +150,7 @@ fn capture_files(directory: &Path, languages: &str) -> Vec<PathBuf> {
     files
 }
 
-fn analyze_files(directory: &Path, threads: usize, languages: &str) {
-    let files = capture_files(directory, languages);
-
+fn analyze_files(files: &[PathBuf], threads: usize) {
     if files.is_empty() {
         info!("No files found to analyze");
         return;
