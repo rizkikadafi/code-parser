@@ -1,7 +1,11 @@
 use ruby_prism::{ParseResult, parse};
 
 use crate::analyzer::{AnalysisResult, Analyzer};
+use crate::references::ReferenceInfo;
 use crate::ruby::fqn::ruby_fqn_to_string;
+use crate::ruby::references::types::{
+    RubyExpressionMetadata, RubyReferenceType, RubyTargetResolution,
+};
 use crate::ruby::types::RubyFqn;
 use crate::ruby::types::{RubyDefinitionType, RubyImportType};
 use crate::ruby::visit::extract_definitions_and_references_from_prism;
@@ -10,7 +14,12 @@ use crate::ruby::visit::extract_definitions_and_references_from_prism;
 pub type RubyAnalyzer = Analyzer<RubyFqn, RubyDefinitionType, RubyImportType>;
 
 /// Type alias for Ruby-specific analysis result with references
-pub type RubyAnalysisResult = AnalysisResult<RubyFqn, RubyDefinitionType, RubyImportType>;
+pub type RubyAnalysisResult = AnalysisResult<
+    RubyFqn,
+    RubyDefinitionType,
+    RubyImportType,
+    ReferenceInfo<RubyTargetResolution, RubyReferenceType, RubyExpressionMetadata, RubyFqn>,
+>;
 
 impl RubyAnalyzer {
     /// Analyze Ruby code using ruby-prism parser for fast definition and expression extraction
@@ -21,11 +30,11 @@ impl RubyAnalyzer {
     ) -> crate::Result<RubyAnalysisResult> {
         // Extract definitions, references, and imports using the prism-based visitor
         // References are now created directly during AST traversal for better memory efficiency
-        let (definitions, imports) =
+        let (definitions, imports, references) =
             extract_definitions_and_references_from_prism(code, parse_result);
 
         // No conversion needed - references are already in the correct format
-        Ok(AnalysisResult::new(definitions, imports, vec![]))
+        Ok(AnalysisResult::new(definitions, imports, references))
     }
 
     /// Convenience method to parse and analyze Ruby code in one step
@@ -833,6 +842,51 @@ Authentication.authenticate(user)
                 "No references found (this may be expected if expressions aren't extracted yet)"
             );
         }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_analyzer_v2_with_expressions() -> crate::Result<()> {
+        let analyzer = RubyAnalyzer::new();
+        let code = r#"
+class Profile
+  def settings
+    # ...
+  end
+end
+
+class User
+  def profile
+    some_var = Profile.new
+    some_var.settings()
+  end
+end
+"#;
+
+        let result = analyzer.parse_and_analyze(code)?;
+
+        // Should find both definitions and references
+        assert!(!result.definitions.is_empty(), "Should find definitions");
+        assert!(!result.references.is_empty(), "Should find references");
+
+        // Should find assignment and call references
+        let has_assignment = result.references.iter().any(|r| {
+            r.reference_type == crate::ruby::references::types::RubyReferenceType::Assignment
+        });
+        let has_call = result
+            .references
+            .iter()
+            .any(|r| r.reference_type == crate::ruby::references::types::RubyReferenceType::Call);
+
+        assert!(has_assignment, "Should find assignment references");
+        assert!(has_call, "Should find call references");
+
+        println!(
+            "Found {} definitions and {} references",
+            result.definitions.len(),
+            result.references.len()
+        );
 
         Ok(())
     }

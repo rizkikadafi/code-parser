@@ -1,26 +1,59 @@
 //! Ruby visitor implementation using ruby-prism for extracting definitions and references
 
 use crate::imports::{ImportIdentifier, ImportedSymbolInfo};
+use crate::references::{ReferenceInfo, ReferenceTarget};
 use crate::ruby::definitions::{RubyDefinitionInfo, create_definition_from_fqn};
 use crate::ruby::imports::RubyImportedSymbolInfo;
+use crate::ruby::references::expressions::{
+    RubyExpressionSymbol, RubySymbolType, extract_symbol_chain_from_node_with_cache,
+};
+use crate::ruby::references::types::{
+    RubyExpressionMetadata, RubyReferenceInfo, RubyReferenceType, RubyTargetResolution,
+};
 use crate::ruby::types::{RubyFqn, RubyFqnPart, RubyFqnPartType, RubyImportType, constants};
 use crate::ruby::utils::LineOffsetCache;
-
 use crate::utils::Range;
 use ruby_prism::{ParseResult, Visit};
 use smallvec::SmallVec;
+use std::sync::Arc;
+
+/// Type alias for the extraction result tuple
+type ExtractionResult = (
+    Vec<RubyDefinitionInfo>,
+    Vec<RubyImportedSymbolInfo>,
+    Vec<RubyReferenceInfo>,
+);
 
 /// Extract definitions, references, and imports from Ruby Prism AST using the Visit trait
 pub fn extract_definitions_and_references_from_prism(
     source_code: &str,
     parse_result: &ParseResult<'_>,
-) -> (Vec<RubyDefinitionInfo>, Vec<RubyImportedSymbolInfo>) {
-    let mut extractor = RubyAstVisitor::new(source_code);
+) -> ExtractionResult {
+    // Fast capacity estimation based on source code size
+    let (estimated_definitions, estimated_references) = estimate_capacity_from_source(source_code);
+
+    let mut extractor =
+        RubyAstVisitor::with_capacity(source_code, estimated_definitions, estimated_references);
 
     // Visit the program node to extract all definitions, expressions, and imports
     extractor.visit(&parse_result.node());
 
-    (extractor.definitions, extractor.imports)
+    (
+        extractor.definitions,
+        extractor.imports,
+        extractor.references,
+    )
+}
+
+fn estimate_capacity_from_source(source_code: &str) -> (usize, usize) {
+    // Simple heuristic based on file size - much faster than AST traversal
+    let file_size = source_code.len();
+
+    // Rough estimates based on typical Ruby code patterns
+    let estimated_definitions = (file_size / 500).max(8); // ~1 definition per 500 chars
+    let estimated_references = (file_size / 100).max(16); // ~1 reference per 100 chars
+
+    (estimated_definitions, estimated_references)
 }
 
 /// Context for tracking the type of call currently being visited
@@ -35,6 +68,9 @@ enum CallContext {
 /// Visitor implementation for extracting definitions and references from ruby-prism AST
 pub struct RubyAstVisitor<'a> {
     definitions: Vec<RubyDefinitionInfo>,
+    references: Vec<
+        ReferenceInfo<RubyTargetResolution, RubyReferenceType, RubyExpressionMetadata, RubyFqn>,
+    >,
     imports: Vec<RubyImportedSymbolInfo>,
     current_scope: SmallVec<[RubyFqnPart; 8]>,
     source_code: &'a str,
@@ -44,9 +80,26 @@ pub struct RubyAstVisitor<'a> {
 }
 
 impl<'a> RubyAstVisitor<'a> {
+    pub fn with_capacity(
+        source_code: &'a str,
+        estimated_definitions: usize,
+        estimated_references: usize,
+    ) -> Self {
+        Self {
+            definitions: Vec::with_capacity(estimated_definitions),
+            references: Vec::with_capacity(estimated_references),
+            imports: Vec::new(),
+            current_scope: SmallVec::new(),
+            source_code,
+            line_cache: LineOffsetCache::new(source_code),
+            call_context_stack: SmallVec::new(),
+        }
+    }
+
     pub fn new(source_code: &'a str) -> Self {
         Self {
             definitions: Vec::new(),
+            references: Vec::new(),
             imports: Vec::new(),
             current_scope: SmallVec::new(),
             source_code,
@@ -107,6 +160,10 @@ impl<'a> RubyAstVisitor<'a> {
         self.current_scope.pop();
     }
 
+    fn create_scope_reference(&self) -> RubyFqn {
+        RubyFqn::new(self.current_scope.clone())
+    }
+
     /// Push a call context onto the stack
     fn push_call_context(&mut self, context: CallContext) {
         self.call_context_stack.push(context);
@@ -125,6 +182,51 @@ impl<'a> RubyAstVisitor<'a> {
     /// Check if we're currently in a lambda call context  
     fn in_lambda_call_context(&self) -> bool {
         self.call_context_stack.contains(&CallContext::LambdaCall)
+    }
+
+    /// Create a reference directly from symbol chain, avoiding intermediate expression allocation
+    fn create_reference_from_symbols(
+        &self,
+        symbols: SmallVec<[RubyExpressionSymbol; 4]>,
+        assignment_target: Option<RubyExpressionSymbol>,
+        range: Range,
+    ) -> ReferenceInfo<RubyTargetResolution, RubyReferenceType, RubyExpressionMetadata, RubyFqn>
+    {
+        // Determine the reference type based on assignment
+        let reference_type = if assignment_target.is_some() {
+            RubyReferenceType::Assignment
+        } else {
+            RubyReferenceType::Call
+        };
+
+        // Create the reference name efficiently
+        let name = if symbols.len() == 1 {
+            symbols[0].name.to_string()
+        } else {
+            symbols
+                .iter()
+                .map(|s| s.name.as_ref())
+                .collect::<SmallVec<[&str; 4]>>()
+                .join(".")
+        };
+
+        // Create metadata with the symbols for later resolution
+        let metadata = Some(RubyExpressionMetadata {
+            assignment_target,
+            symbols,
+        });
+
+        // Create unresolved reference target - will be resolved later in the indexer
+        let target = ReferenceTarget::Unresolved();
+
+        ReferenceInfo::new(
+            name,
+            range,
+            target,
+            reference_type,
+            metadata,
+            Some(self.create_scope_reference()),
+        )
     }
 
     /// Check if a node value may contain nested definitions that need traversal
@@ -498,6 +600,7 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
         let location = node.location();
         let start_offset = location.start_offset();
         let end_offset = location.end_offset();
+        let range = self.offset_to_range(start_offset, end_offset);
 
         // Check if this is a lambda or proc assignment
         let value = node.value();
@@ -505,6 +608,24 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
             self.create_definition(RubyFqnPartType::Lambda, name, start_offset, end_offset);
         } else if self.is_proc_assignment(&value) {
             self.create_definition(RubyFqnPartType::Proc, name, start_offset, end_offset);
+        }
+
+        let name_arc = Arc::from(String::from_utf8_lossy(name).as_ref());
+        let assignment_target = Some(RubyExpressionSymbol::new(
+            RubySymbolType::Constant,
+            name_arc,
+            node.name_loc().start_offset(),
+            node.name_loc().end_offset(),
+            &self.line_cache,
+        ));
+
+        // Extract symbols and create reference directly
+        let mut symbols = SmallVec::new();
+        extract_symbol_chain_from_node_with_cache(&node.value(), &mut symbols, &self.line_cache);
+
+        if !symbols.is_empty() {
+            let reference = self.create_reference_from_symbols(symbols, assignment_target, range);
+            self.references.push(reference);
         }
 
         // Only visit the value if it can contain nested definitions (lambdas, blocks, etc.)
@@ -519,10 +640,11 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
 
     fn visit_local_variable_write_node(&mut self, node: &ruby_prism::LocalVariableWriteNode) {
         let name = node.name().as_slice();
+        let name_arc = String::from_utf8_lossy(name).into();
         let location = node.location();
         let start_offset = location.start_offset();
         let end_offset = location.end_offset();
-        let _ = self.offset_to_range(start_offset, end_offset);
+        let range = self.offset_to_range(start_offset, end_offset);
 
         // Check if this is a lambda or proc assignment
         let value = node.value();
@@ -530,6 +652,22 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
             self.create_definition(RubyFqnPartType::Lambda, name, start_offset, end_offset);
         } else if self.is_proc_assignment(&value) {
             self.create_definition(RubyFqnPartType::Proc, name, start_offset, end_offset);
+        }
+
+        let assignment_target = Some(RubyExpressionSymbol::new(
+            RubySymbolType::Identifier,
+            name_arc,
+            node.name_loc().start_offset(),
+            node.name_loc().end_offset(),
+            &self.line_cache,
+        ));
+
+        let mut symbols = SmallVec::new();
+        extract_symbol_chain_from_node_with_cache(&node.value(), &mut symbols, &self.line_cache);
+
+        if !symbols.is_empty() {
+            let reference = self.create_reference_from_symbols(symbols, assignment_target, range);
+            self.references.push(reference);
         }
 
         // Only visit the value if it can contain nested definitions (lambdas, blocks, etc.)
@@ -554,6 +692,25 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
             self.create_definition(RubyFqnPartType::Lambda, name, start_offset, end_offset);
         } else if self.is_proc_assignment(&value) {
             self.create_definition(RubyFqnPartType::Proc, name, start_offset, end_offset);
+        }
+
+        // Always create expression info for tracking
+        let name_arc = String::from_utf8_lossy(name).into();
+        let assignment_target = Some(RubyExpressionSymbol::new(
+            RubySymbolType::InstanceVariable,
+            name_arc,
+            node.name_loc().start_offset(),
+            node.name_loc().end_offset(),
+            &self.line_cache,
+        ));
+
+        let mut symbols = SmallVec::new();
+        extract_symbol_chain_from_node_with_cache(&node.value(), &mut symbols, &self.line_cache);
+
+        if !symbols.is_empty() {
+            let range = self.offset_to_range(start_offset, end_offset);
+            let reference = self.create_reference_from_symbols(symbols, assignment_target, range);
+            self.references.push(reference);
         }
 
         // Only visit the value if it can contain nested definitions (lambdas, blocks, etc.)
@@ -581,6 +738,42 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
             self.create_definition(RubyFqnPartType::Proc, name, start_offset, end_offset);
         }
 
+        // Always create expression info for tracking
+        let name_arc = String::from_utf8_lossy(name).into();
+        let assignment_target = Some(RubyExpressionSymbol::new(
+            RubySymbolType::ClassVariable,
+            name_arc,
+            node.name_loc().start_offset(),
+            node.name_loc().end_offset(),
+            &self.line_cache,
+        ));
+
+        let mut symbols = SmallVec::new();
+        extract_symbol_chain_from_node_with_cache(&node.value(), &mut symbols, &self.line_cache);
+
+        // Always create a reference for assignments, even if RHS has no symbols (e.g., literals)
+        let range = self.offset_to_range(start_offset, end_offset);
+        if !symbols.is_empty() {
+            let reference = self.create_reference_from_symbols(symbols, assignment_target, range);
+            self.references.push(reference);
+        } else {
+            // Create reference for literal assignments (e.g., @@count = 0)
+            let metadata = Some(RubyExpressionMetadata {
+                symbols: SmallVec::new(),
+                assignment_target: assignment_target.clone(),
+            });
+            let target = ReferenceTarget::Unresolved();
+            let reference = ReferenceInfo::new(
+                "".into(), // Empty name for literal assignments
+                range,
+                target,
+                RubyReferenceType::Assignment,
+                metadata,
+                Some(self.create_scope_reference()),
+            );
+            self.references.push(reference);
+        }
+
         // Only visit the value if it can contain nested definitions (lambdas, blocks, etc.)
         // This avoids double-walking simple RHS expressions
         if self.value_may_contain_definitions(&value) {
@@ -606,6 +799,42 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
             self.create_definition(RubyFqnPartType::Proc, name, start_offset, end_offset);
         }
 
+        // Always create expression info for tracking
+        let name_arc = String::from_utf8_lossy(name).into();
+        let assignment_target = Some(RubyExpressionSymbol::new(
+            RubySymbolType::GlobalVariable,
+            name_arc,
+            node.name_loc().start_offset(),
+            node.name_loc().end_offset(),
+            &self.line_cache,
+        ));
+
+        let mut symbols = SmallVec::new();
+        extract_symbol_chain_from_node_with_cache(&node.value(), &mut symbols, &self.line_cache);
+
+        // Always create a reference for assignments, even if RHS has no symbols (e.g., literals)
+        let range = self.offset_to_range(start_offset, end_offset);
+        if !symbols.is_empty() {
+            let reference = self.create_reference_from_symbols(symbols, assignment_target, range);
+            self.references.push(reference);
+        } else {
+            // Create reference for literal assignments (e.g., $var = 0)
+            let metadata = Some(RubyExpressionMetadata {
+                symbols: SmallVec::new(),
+                assignment_target: assignment_target.clone(),
+            });
+            let target = ReferenceTarget::Unresolved();
+            let reference = ReferenceInfo::new(
+                "".into(), // Empty name for literal assignments
+                range,
+                target,
+                RubyReferenceType::Assignment,
+                metadata,
+                Some(self.create_scope_reference()),
+            );
+            self.references.push(reference);
+        }
+
         // Only visit the value if it can contain nested definitions (lambdas, blocks, etc.)
         // This avoids double-walking simple RHS expressions
         if self.value_may_contain_definitions(&value) {
@@ -617,6 +846,16 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
     }
 
     fn visit_call_node(&mut self, node: &ruby_prism::CallNode) {
+        let mut symbols = SmallVec::new();
+        extract_symbol_chain_from_node_with_cache(&node.as_node(), &mut symbols, &self.line_cache);
+
+        if !symbols.is_empty() {
+            let location = node.location();
+            let range = self.offset_to_range(location.start_offset(), location.end_offset());
+            let reference = self.create_reference_from_symbols(symbols, None, range);
+            self.references.push(reference);
+        }
+
         // Handle standalone Proc.new calls
         let name_bytes = node.name().as_slice();
         if constants::matches_new(name_bytes) {
@@ -751,7 +990,8 @@ end
 "#;
 
         let result = parse(code.as_bytes());
-        let (definitions, _imports) = extract_definitions_and_references_from_prism(code, &result);
+        let (definitions, _references, _imports) =
+            extract_definitions_and_references_from_prism(code, &result);
 
         assert!(
             !definitions.is_empty(),
@@ -792,7 +1032,8 @@ end
 "#;
 
         let result = parse(code.as_bytes());
-        let (definitions, _imports) = extract_definitions_and_references_from_prism(code, &result);
+        let (definitions, _references, _imports) =
+            extract_definitions_and_references_from_prism(code, &result);
 
         let lambda_defs: Vec<_> = definitions
             .iter()

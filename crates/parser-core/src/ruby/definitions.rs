@@ -55,7 +55,7 @@ mod definition_tests {
         let parser = ParserType::for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, None).unwrap();
         let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
-            let (definitions, _) =
+            let (definitions, _imports, _references) =
                 extract_definitions_and_references_from_prism(code, &prism_parse_result.ast);
             definitions
         } else {
@@ -735,7 +735,7 @@ end
         let parser = ParserType::for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, None).unwrap();
         let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
-            let (definitions, _) =
+            let (definitions, _imports, _references) =
                 extract_definitions_and_references_from_prism(code, &prism_parse_result.ast);
             definitions
         } else {
@@ -797,7 +797,7 @@ proc_variable = Proc.new { |data| data.process }
         let parser = ParserType::for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, None).unwrap();
         let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
-            let (definitions, _) =
+            let (definitions, _imports, _references) =
                 extract_definitions_and_references_from_prism(code, &prism_parse_result.ast);
             definitions
         } else {
@@ -907,7 +907,7 @@ end
         let parser = ParserType::for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, None).unwrap();
         let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
-            let (definitions, _) =
+            let (definitions, _imports, _references) =
                 extract_definitions_and_references_from_prism(code, &prism_parse_result.ast);
             definitions
         } else {
@@ -960,7 +960,7 @@ def single_method; end
         let parser = ParserType::for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(code, None).unwrap();
         let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
-            let (definitions, _) =
+            let (definitions, _imports, _references) =
                 extract_definitions_and_references_from_prism(code, &prism_parse_result.ast);
             definitions
         } else {
@@ -1020,7 +1020,7 @@ end
         let parser = ParserType::for_language(SupportedLanguage::Ruby);
         let parse_result = parser.parse(ruby_code, None).unwrap();
         let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
-            let (definitions, _) =
+            let (definitions, _imports, _references) =
                 extract_definitions_and_references_from_prism(ruby_code, &prism_parse_result.ast);
             definitions
         } else {
