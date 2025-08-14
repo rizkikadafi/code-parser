@@ -214,7 +214,7 @@ mod tests {
         crawl_scope, expression_index, find_shared_scope_expressions, fold_expressions,
     };
 
-    fn print_references(references: &Vec<TypeScriptReferenceInfo>) {
+    fn print_references(references: &Vec<TypeScriptReferenceInfo>) -> (usize, usize, usize) {
         let mut unresolved_refs = vec![];
         let mut ambiguous_refs = vec![];
         let mut resolved_refs = vec![];
@@ -233,19 +233,19 @@ mod tests {
             }
         }
 
-        for r in unresolved_refs {
+        for r in &unresolved_refs {
             println!(
                 "Unresolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
                 r.name, r.range.start.line, r.range.end.line, r.reference_type
             );
         }
-        for r in ambiguous_refs {
+        for r in &ambiguous_refs {
             println!(
                 "Ambiguous reference: NAME({:?})[sl={}, el={}] (type={:?})",
                 r.name, r.range.start.line, r.range.end.line, r.reference_type
             );
         }
-        for r in resolved_refs {
+        for r in &resolved_refs {
             println!(
                 "Resolved reference: NAME({:?})[sl={}, el={}] (type={:?})",
                 r.name, r.range.start.line, r.range.end.line, r.reference_type
@@ -253,6 +253,12 @@ mod tests {
             println!("Resolved reference TARGET {:?}", r.target);
             println!("Resolved reference SCOPE {:?}", r.scope);
         }
+
+        (
+            unresolved_refs.len(),
+            ambiguous_refs.len(),
+            resolved_refs.len(),
+        )
     }
 
     #[test]
@@ -330,6 +336,22 @@ mod tests {
         let references =
             resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
         print_references(&references);
+    }
+
+    #[test]
+    fn test_gfm_auto_complete_references() {
+        let code = include_str!("../fixtures/javascript/references/gfm_auto_complete.js");
+        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
+        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
+        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let definitions = find_definitions(&node_fqn_map);
+        let references =
+            resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
+        let (unresolved_refs, ambiguous_refs, resolved_refs) = print_references(&references);
+        println!("references count: {:?}", references.len());
+        println!("unresolved_refs: {:?}", unresolved_refs);
+        println!("ambiguous_refs: {:?}", ambiguous_refs);
+        println!("resolved_refs: {:?}", resolved_refs);
     }
 
     #[test]
