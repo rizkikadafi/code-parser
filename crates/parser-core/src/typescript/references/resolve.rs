@@ -418,7 +418,7 @@ mod tests {
 
         println!("Found {} expression chains", expression_chains.len());
         for (i, chain) in expression_chains.iter().enumerate() {
-            println!("Chain {}:", i);
+            println!("Chain {i}:");
             for (j, expr) in chain.iter().enumerate() {
                 let head = expr.symbols.first().unwrap();
                 println!("  [{}]: {}", j, head.name);
@@ -458,7 +458,7 @@ mod tests {
             .collect();
 
         let shared_names: Vec<_> = assignment_target_names.intersection(&use_names).collect();
-        println!("Shared variable names: {:?}", shared_names);
+        println!("Shared variable names: {shared_names:?}");
         assert!(
             !shared_names.is_empty(),
             "Should have shared variable names between assignment and use in chain"
@@ -539,7 +539,7 @@ mod tests {
 
         println!("Found {} expression chains", expression_chains.len());
         for (i, chain) in expression_chains.iter().enumerate() {
-            println!("Chain {}:", i);
+            println!("Chain {i}:");
             for (j, expr) in chain.iter().enumerate() {
                 if j == 0 {
                     println!(
@@ -601,11 +601,8 @@ mod tests {
             })
         });
 
-        println!(
-            "Has database class instantiation: {}",
-            has_class_instantiation
-        );
-        println!("Has database method calls: {}", has_method_calls);
+        println!("Has database class instantiation: {has_class_instantiation}");
+        println!("Has database method calls: {has_method_calls}");
 
         // Verify we have the expected patterns
         assert!(
@@ -697,7 +694,7 @@ mod tests {
                             .map(|p| p.name().unwrap_or_else(|| "unnamed".to_string()))
                             .unwrap_or_else(|| "none".to_string());
 
-                        println!("  Scope: {} (parent: {})", symbol_name, parent_name);
+                        println!("  Scope: {symbol_name} (parent: {parent_name})");
 
                         // Show the scope chain to understand containment
                         let scope_chain = context.get_scope_chain_for(symbol);
@@ -705,7 +702,7 @@ mod tests {
                             .iter()
                             .map(|s| s.name().unwrap_or_else(|| "unnamed".to_string()))
                             .collect();
-                        println!("    Chain: {:?}", chain_names);
+                        println!("    Chain: {chain_names:?}");
 
                         // If this is a class, show its methods
                         if let TypeScriptSymbol::Definition(def) = symbol
@@ -724,7 +721,7 @@ mod tests {
                                     .collect();
 
                             if !method_names.is_empty() {
-                                println!("    Available methods: {:?}", method_names);
+                                println!("    Available methods: {method_names:?}");
 
                                 // Check if any method in the expression matches available methods
                                 for expr_symbol in &_expr.symbols {
@@ -793,7 +790,7 @@ mod tests {
 
         println!("Found {} expression chains", expression_chains.len());
         for (i, chain) in expression_chains.iter().enumerate() {
-            println!("Chain {}:", i);
+            println!("Chain {i}:");
             for (j, expr) in chain.iter().enumerate() {
                 if j == 0 {
                     println!(
