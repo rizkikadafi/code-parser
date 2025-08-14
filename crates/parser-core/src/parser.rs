@@ -232,24 +232,20 @@ pub fn load_rules_from_yaml(yaml: &str, lang: SupportedLanguage) -> Vec<RuleConf
 
 /// Result of parsing operations
 #[derive(Clone)]
-pub struct ParseResult<'a> {
+pub struct ParseResult<'a, T = AstGrep<StrDoc<SupportLang>>> {
     /// The language that was parsed
     pub language: SupportedLanguage,
 
     /// File path (if available)
     pub file_path: Option<Cow<'a, str>>,
 
-    /// The AST grep instance for further rule matching
-    pub ast: AstGrep<StrDoc<SupportLang>>,
+    /// The AST instance for further analysis
+    pub ast: T,
 }
 
-impl<'a> ParseResult<'a> {
+impl<'a, T> ParseResult<'a, T> {
     /// Create a new ParseResult
-    pub fn new(
-        language: SupportedLanguage,
-        file_path: Option<&'a str>,
-        ast: AstGrep<StrDoc<SupportLang>>,
-    ) -> Self {
+    pub fn new(language: SupportedLanguage, file_path: Option<&'a str>, ast: T) -> Self {
         Self {
             language,
             file_path: file_path.map(Cow::Borrowed),
@@ -258,12 +254,18 @@ impl<'a> ParseResult<'a> {
     }
 }
 
+/// Type alias for backwards compatibility
+pub type DefaultParseResult<'a> = ParseResult<'a, AstGrep<StrDoc<SupportLang>>>;
+
 /// Core trait for language parsers
-pub trait LanguageParser {
-    fn parse<'a>(&self, code: &str, file_path: Option<&'a str>) -> Result<ParseResult<'a>>;
+pub trait LanguageParser<T = AstGrep<StrDoc<SupportLang>>> {
+    fn parse<'a>(&self, code: &'a str, file_path: Option<&'a str>) -> Result<ParseResult<'a, T>>;
 
     fn language(&self) -> SupportedLanguage;
+}
 
+/// Extension trait for parsers that use ast-grep
+pub trait AstGrepParser: LanguageParser<AstGrep<StrDoc<SupportLang>>> {
     fn parse_ast(&self, code: &str) -> Result<AstGrep<StrDoc<SupportLang>>> {
         let ast = self.language().to_support_lang().ast_grep(code);
 
@@ -297,8 +299,12 @@ impl GenericParser {
     }
 }
 
-impl LanguageParser for GenericParser {
-    fn parse<'a>(&self, code: &str, file_path: Option<&'a str>) -> Result<ParseResult<'a>> {
+impl LanguageParser<AstGrep<StrDoc<SupportLang>>> for GenericParser {
+    fn parse<'a>(
+        &self,
+        code: &'a str,
+        file_path: Option<&'a str>,
+    ) -> Result<ParseResult<'a, AstGrep<StrDoc<SupportLang>>>> {
         let ast = self.parse_ast(code)?;
 
         Ok(ParseResult::new(self.language, file_path, ast))
@@ -306,6 +312,81 @@ impl LanguageParser for GenericParser {
 
     fn language(&self) -> SupportedLanguage {
         self.language
+    }
+}
+
+impl AstGrepParser for GenericParser {}
+
+/// Create a specialized parser for Ruby that uses ruby_prism instead of ast-grep
+pub fn create_ruby_parser() -> crate::ruby::parser::RubyParser {
+    crate::ruby::parser::RubyParser::new()
+}
+
+/// Create a parser based on the language type
+pub enum ParserType {
+    AstGrep(GenericParser),
+    Ruby(crate::ruby::parser::RubyParser),
+}
+
+/// Unified parse result that can hold either AST-grep or Ruby prism results
+pub enum UnifiedParseResult<'a> {
+    AstGrep(
+        ParseResult<
+            'a,
+            ast_grep_core::AstGrep<
+                ast_grep_core::tree_sitter::StrDoc<ast_grep_language::SupportLang>,
+            >,
+        >,
+    ),
+    Ruby(ParseResult<'a, ruby_prism::ParseResult<'a>>),
+}
+
+impl ParserType {
+    pub fn for_language(language: SupportedLanguage) -> Self {
+        match language {
+            SupportedLanguage::Ruby => Self::Ruby(create_ruby_parser()),
+            _ => Self::AstGrep(GenericParser::new(language)),
+        }
+    }
+
+    pub fn language(&self) -> SupportedLanguage {
+        match self {
+            Self::AstGrep(parser) => parser.language(),
+            Self::Ruby(parser) => parser.language(),
+        }
+    }
+
+    pub fn parse<'a>(
+        &self,
+        code: &'a str,
+        file_path: Option<&'a str>,
+    ) -> Result<UnifiedParseResult<'a>> {
+        match self {
+            Self::AstGrep(parser) => {
+                let result = parser.parse(code, file_path)?;
+                Ok(UnifiedParseResult::AstGrep(result))
+            }
+            Self::Ruby(parser) => {
+                let result = parser.parse(code, file_path)?;
+                Ok(UnifiedParseResult::Ruby(result))
+            }
+        }
+    }
+}
+
+impl<'a> UnifiedParseResult<'a> {
+    pub fn language(&self) -> SupportedLanguage {
+        match self {
+            Self::AstGrep(result) => result.language,
+            Self::Ruby(result) => result.language,
+        }
+    }
+
+    pub fn file_path(&self) -> Option<&str> {
+        match self {
+            Self::AstGrep(result) => result.file_path.as_deref(),
+            Self::Ruby(result) => result.file_path.as_deref(),
+        }
     }
 }
 
@@ -628,5 +709,48 @@ language: Ruby
         // Test error case
         assert!(supported_language_from_str("unknown").is_err());
         assert!(supported_language_from_str("").is_err());
+    }
+
+    #[test]
+    fn test_parser_type_creation() {
+        let ruby_parser = ParserType::for_language(SupportedLanguage::Ruby);
+        assert_eq!(ruby_parser.language(), SupportedLanguage::Ruby);
+        assert!(matches!(ruby_parser, ParserType::Ruby(_)));
+
+        let python_parser = ParserType::for_language(SupportedLanguage::Python);
+        assert_eq!(python_parser.language(), SupportedLanguage::Python);
+        assert!(matches!(python_parser, ParserType::AstGrep(_)));
+    }
+
+    #[test]
+    fn test_create_ruby_parser() {
+        let parser = create_ruby_parser();
+        assert_eq!(parser.language(), SupportedLanguage::Ruby);
+    }
+
+    #[test]
+    fn test_ruby_parser_integration() -> Result<()> {
+        let parser_type = ParserType::for_language(SupportedLanguage::Ruby);
+        let code = "class Test\n  def hello\n    puts 'world'\n  end\nend";
+        let result = parser_type.parse(code, Some("test.rb"))?;
+
+        assert_eq!(result.language(), SupportedLanguage::Ruby);
+        assert_eq!(result.file_path(), Some("test.rb"));
+        assert!(matches!(result, UnifiedParseResult::Ruby(_)));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_unified_parser_python() -> Result<()> {
+        let parser_type = ParserType::for_language(SupportedLanguage::Python);
+        let code = "class Test:\n    def hello(self):\n        print('world')";
+        let result = parser_type.parse(code, Some("test.py"))?;
+
+        assert_eq!(result.language(), SupportedLanguage::Python);
+        assert_eq!(result.file_path(), Some("test.py"));
+        assert!(matches!(result, UnifiedParseResult::AstGrep(_)));
+
+        Ok(())
     }
 }
