@@ -6,7 +6,6 @@ use rustc_hash::FxHashMap;
 /// Represents a Ruby definition found in the code
 /// This is now a type alias using the generic DefinitionInfo with Ruby-specific types
 pub type RubyDefinitionInfo = DefinitionInfo<RubyDefinitionType, RubyFqn>;
-
 /// Map that stores definitions by their node ranges
 /// This is populated during FQN traversal and used by the analyzer
 pub type RubyDefinitionsMap = FxHashMap<Range, RubyDefinitionInfo>;
@@ -15,12 +14,17 @@ pub type RubyDefinitionsMap = FxHashMap<Range, RubyDefinitionInfo>;
 /// This is called during FQN traversal when we encounter nodes that represent definitions
 pub fn create_definition_from_fqn(
     fqn_part_type: RubyFqnPartType,
-    name: String,
+    name: &str,
     fqn: RubyFqn,
     range: Range,
 ) -> Option<RubyDefinitionInfo> {
     if let Ok(definition_type) = RubyDefinitionType::try_from(fqn_part_type) {
-        Some(RubyDefinitionInfo::new(definition_type, name, fqn, range))
+        Some(RubyDefinitionInfo::new(
+            definition_type,
+            name.to_string(),
+            fqn,
+            range,
+        ))
     } else {
         None
     }
@@ -36,10 +40,11 @@ pub fn extract_definitions_from_map(
 
 #[cfg(test)]
 mod definition_tests {
+
     use super::*;
-    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::ruby::fqn::{build_fqn_and_node_indices, ruby_fqn_to_string};
-    use crate::rules::{RuleManager, run_rules};
+    use crate::parser::{ParserType, SupportedLanguage, UnifiedParseResult};
+    use crate::ruby::fqn::ruby_fqn_to_string;
+    use crate::ruby::visit::extract_definitions_and_references_from_prism;
 
     /// Helper function to test a definition type with a code snippet
     fn test_definition_extraction(
@@ -47,23 +52,15 @@ mod definition_tests {
         expected_definitions: Vec<(&str, RubyDefinitionType, &str)>, // (name, type, expected_fqn)
         description: &str,
     ) {
-        println!("\n=== Testing: {description} ===");
-        println!("Code snippet:\n{code}");
-
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-
-        let (_ruby_node_fqn_map, _, definitions_map, _) =
-            build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = extract_definitions_from_map(&definitions_map);
-
-        println!("Found {} definitions:", definitions.len());
-        for def in &definitions {
-            let fqn_str = ruby_fqn_to_string(&def.fqn);
-            println!("  {:?}: {} -> {}", def.definition_type, def.name, fqn_str);
-        }
+        let parser = ParserType::for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, None).unwrap();
+        let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
+            let (definitions, _) =
+                extract_definitions_and_references_from_prism(code, &prism_parse_result.ast);
+            definitions
+        } else {
+            panic!("Expected Ruby parse result");
+        };
 
         assert_eq!(
             definitions.len(),
@@ -230,12 +227,12 @@ end
                 (
                     "call",
                     RubyDefinitionType::Method,
-                    "ServiceLayer::BaseService::call",
+                    "ServiceLayer::BaseService#call",
                 ),
                 (
                     "configure",
                     RubyDefinitionType::SingletonMethod,
-                    "ServiceLayer::.configure",
+                    "ServiceLayer::configure",
                 ),
             ],
             "Module with mixed definitions",
@@ -259,11 +256,11 @@ end
 "#,
             vec![
                 ("Calculator", RubyDefinitionType::Class, "Calculator"),
-                ("add", RubyDefinitionType::Method, "Calculator::add"),
+                ("add", RubyDefinitionType::Method, "Calculator#add"),
                 (
                     "subtract",
                     RubyDefinitionType::Method,
-                    "Calculator::subtract",
+                    "Calculator#subtract",
                 ),
             ],
             "Basic instance methods",
@@ -284,11 +281,11 @@ end
 "#,
             vec![
                 ("User", RubyDefinitionType::Class, "User"),
-                ("initialize", RubyDefinitionType::Method, "User::initialize"),
+                ("initialize", RubyDefinitionType::Method, "User#initialize"),
                 (
                     "update_profile",
                     RubyDefinitionType::Method,
-                    "User::update_profile",
+                    "User#update_profile",
                 ),
             ],
             "Methods with complex parameter signatures",
@@ -317,17 +314,17 @@ end
                 (
                     "public_method",
                     RubyDefinitionType::Method,
-                    "SecureService::public_method",
+                    "SecureService#public_method",
                 ),
                 (
                     "private_method",
                     RubyDefinitionType::Method,
-                    "SecureService::private_method",
+                    "SecureService#private_method",
                 ),
                 (
                     "protected_method",
                     RubyDefinitionType::Method,
-                    "SecureService::protected_method",
+                    "SecureService#protected_method",
                 ),
             ],
             "Methods with visibility modifiers",
@@ -354,12 +351,12 @@ end
                 (
                     "find_by_email",
                     RubyDefinitionType::SingletonMethod,
-                    "User::.find_by_email",
+                    "User::find_by_email",
                 ),
                 (
                     "create_with_defaults",
                     RubyDefinitionType::SingletonMethod,
-                    "User::.create_with_defaults",
+                    "User::create_with_defaults",
                 ),
             ],
             "Class methods with self keyword",
@@ -384,14 +381,10 @@ end
                 (
                     "special_method",
                     RubyDefinitionType::SingletonMethod,
-                    "user::.special_method",
+                    "user::special_method",
                 ),
                 ("Service", RubyDefinitionType::Module, "Service"),
-                (
-                    "call",
-                    RubyDefinitionType::SingletonMethod,
-                    "Service::.call",
-                ),
+                ("call", RubyDefinitionType::SingletonMethod, "Service::call"),
             ],
             "Singleton methods on objects and modules",
         );
@@ -420,12 +413,12 @@ end
                 (
                     "establish_connection",
                     RubyDefinitionType::Method,
-                    "DatabaseConnection::establish_connection",
+                    "DatabaseConnection#establish_connection",
                 ),
                 (
                     "close_connection",
                     RubyDefinitionType::Method,
-                    "DatabaseConnection::close_connection",
+                    "DatabaseConnection#close_connection",
                 ),
             ],
             "Class methods using class << self syntax",
@@ -603,22 +596,22 @@ end
                 (
                     "index",
                     RubyDefinitionType::Method,
-                    "Api::V1::UsersController::index",
+                    "Api::V1::UsersController#index",
                 ),
                 (
                     "show",
                     RubyDefinitionType::Method,
-                    "Api::V1::UsersController::show",
+                    "Api::V1::UsersController#show",
                 ),
                 (
                     "authenticate",
                     RubyDefinitionType::SingletonMethod,
-                    "Api::V1::UsersController::.authenticate",
+                    "Api::V1::UsersController::authenticate",
                 ),
                 (
                     "find_user",
                     RubyDefinitionType::Method,
-                    "Api::V1::UsersController::find_user",
+                    "Api::V1::UsersController#find_user",
                 ),
                 (
                     "SERIALIZER",
@@ -692,7 +685,7 @@ end
                 ("C", RubyDefinitionType::Module, "A::B::C"),
                 ("D", RubyDefinitionType::Class, "A::B::C::D"),
                 ("E", RubyDefinitionType::Class, "A::B::C::D::E"),
-                ("f", RubyDefinitionType::Method, "A::B::C::D::E::f"),
+                ("f", RubyDefinitionType::Method, "A::B::C::D::E#f"),
             ],
             "Deep nesting of definitions",
         );
@@ -739,20 +732,21 @@ module TestModule
 end
 "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-
-        let (_ruby_node_fqn_map, _, definitions_map, _) =
-            build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = extract_definitions_from_map(&definitions_map);
+        let parser = ParserType::for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, None).unwrap();
+        let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
+            let (definitions, _) =
+                extract_definitions_and_references_from_prism(code, &prism_parse_result.ast);
+            definitions
+        } else {
+            panic!("Expected Ruby parse result");
+        };
 
         let problematic_constants = definitions
             .iter()
             .filter(|d| {
                 matches!(
-                    d.name.as_str(),
+                    d.name.as_ref(),
                     "MY_CONSTANT" | "SERVICE" | "CONFIG" | "NUMBERS" | "API_URL"
                 )
             })
@@ -800,14 +794,15 @@ LAMBDA_CONSTANT = lambda { |x| x * 2 }
 proc_variable = Proc.new { |data| data.process }
 "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-
-        let (_ruby_node_fqn_map, _, definitions_map, _) =
-            build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = extract_definitions_from_map(&definitions_map);
+        let parser = ParserType::for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, None).unwrap();
+        let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
+            let (definitions, _) =
+                extract_definitions_and_references_from_prism(code, &prism_parse_result.ast);
+            definitions
+        } else {
+            panic!("Expected Ruby parse result");
+        };
 
         for def in &definitions {
             let start_byte = def.range.byte_offset.0;
@@ -909,14 +904,15 @@ module Outer
 end
 "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-
-        let (_ruby_node_fqn_map, _, definitions_map, _) =
-            build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = extract_definitions_from_map(&definitions_map);
+        let parser = ParserType::for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, None).unwrap();
+        let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
+            let (definitions, _) =
+                extract_definitions_and_references_from_prism(code, &prism_parse_result.ast);
+            definitions
+        } else {
+            panic!("Expected Ruby parse result");
+        };
 
         // Verify that nested definitions don't overlap incorrectly
         for (i, def1) in definitions.iter().enumerate() {
@@ -961,14 +957,15 @@ module SingleMod; end
 def single_method; end
 "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-
-        let (_ruby_node_fqn_map, _, definitions_map, _) =
-            build_fqn_and_node_indices(&parse_result.ast);
-        let definitions = extract_definitions_from_map(&definitions_map);
+        let parser = ParserType::for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, None).unwrap();
+        let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
+            let (definitions, _) =
+                extract_definitions_and_references_from_prism(code, &prism_parse_result.ast);
+            definitions
+        } else {
+            panic!("Expected Ruby parse result");
+        };
 
         for def in &definitions {
             let start_byte = def.range.byte_offset.0;
@@ -1020,14 +1017,15 @@ def single_method; end
 end
 "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let parse_result = parser.parse(ruby_code, Some("test.rb")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-        let _matches = run_rules(&parse_result.ast, Some("test.rb"), &rule_manager);
-        let (_ruby_node_fqn_map, _, definitions_map, _) =
-            build_fqn_and_node_indices(&parse_result.ast);
-
-        let definitions = extract_definitions_from_map(&definitions_map);
+        let parser = ParserType::for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(ruby_code, None).unwrap();
+        let definitions = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
+            let (definitions, _) =
+                extract_definitions_and_references_from_prism(ruby_code, &prism_parse_result.ast);
+            definitions
+        } else {
+            panic!("Expected Ruby parse result");
+        };
 
         assert!(!definitions.is_empty(), "Should find definitions");
 

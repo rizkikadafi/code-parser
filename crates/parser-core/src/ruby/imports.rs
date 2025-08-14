@@ -1,148 +1,32 @@
-use crate::imports::{ImportIdentifier, ImportedSymbolInfo};
-use crate::ruby::types::{
-    RubyFqn, RubyFqnPart, RubyImportType, constant_names, method_names, node_types,
-};
-use crate::utils::node_to_range;
-use ast_grep_core::Node;
-use ast_grep_core::tree_sitter::StrDoc;
-use ast_grep_language::SupportLang;
-use smallvec::SmallVec;
+use crate::imports::ImportedSymbolInfo;
+use crate::ruby::types::{RubyFqn, RubyImportType};
 
 pub type RubyImportedSymbolInfo = ImportedSymbolInfo<RubyImportType, RubyFqn>;
-
-type ScopeStack = SmallVec<[RubyFqnPart; 8]>;
-
-pub fn detect_import_call(
-    node: &Node<StrDoc<SupportLang>>,
-    current_scope: &ScopeStack,
-) -> Option<RubyImportedSymbolInfo> {
-    let method_node = node.field(node_types::METHOD)?;
-    let method_name = method_node.text();
-
-    // Handle calls with explicit receiver (e.g., Kernel.require)
-    if let Some(receiver) = node.field(node_types::RECEIVER) {
-        if receiver.kind().as_ref() == node_types::CONSTANT
-            && receiver.text() == constant_names::KERNEL
-        {
-            return match method_name.as_ref() {
-                method_names::REQUIRE => {
-                    extract_path_import(node, current_scope, RubyImportType::Require)
-                }
-                method_names::LOAD => {
-                    extract_path_import(node, current_scope, RubyImportType::Load)
-                }
-                _ => None,
-            };
-        }
-        return None;
-    }
-
-    // Handle direct method calls
-    match method_name.as_ref() {
-        method_names::REQUIRE => extract_path_import(node, current_scope, RubyImportType::Require),
-        method_names::REQUIRE_RELATIVE => {
-            extract_path_import(node, current_scope, RubyImportType::RequireRelative)
-        }
-        method_names::LOAD => extract_path_import(node, current_scope, RubyImportType::Load),
-        method_names::AUTOLOAD => extract_autoload_import(node, current_scope),
-        _ => None,
-    }
-}
-
-fn extract_path_import(
-    node: &Node<StrDoc<SupportLang>>,
-    current_scope: &ScopeStack,
-    import_type: RubyImportType,
-) -> Option<RubyImportedSymbolInfo> {
-    let arguments = node
-        .field(node_types::ARGUMENTS)
-        .or_else(|| node.field(node_types::ARGUMENT_LIST))?;
-
-    let first_arg = arguments.children().find(|child| {
-        matches!(
-            child.kind().as_ref(),
-            node_types::STRING | node_types::IDENTIFIER
-        )
-    })?;
-
-    let import_path = first_arg.text().into_owned();
-    let range = node_to_range(&first_arg);
-
-    let scope = if current_scope.is_empty() {
-        None
-    } else {
-        Some(RubyFqn::new(current_scope.clone()))
-    };
-
-    Some(RubyImportedSymbolInfo {
-        import_type,
-        import_path: import_path.clone(),
-        identifier: Some(ImportIdentifier {
-            name: import_path,
-            alias: None,
-        }),
-        range,
-        scope,
-    })
-}
-
-fn extract_autoload_import(
-    node: &Node<StrDoc<SupportLang>>,
-    current_scope: &ScopeStack,
-) -> Option<RubyImportedSymbolInfo> {
-    let arguments = node
-        .field(node_types::ARGUMENTS)
-        .or_else(|| node.field(node_types::ARGUMENT_LIST))?;
-
-    // Find the symbol and string arguments, skipping punctuation
-    let symbol_arg = arguments
-        .children()
-        .find(|child| child.kind().as_ref() == node_types::SIMPLE_SYMBOL)?;
-    let string_arg = arguments
-        .children()
-        .find(|child| child.kind().as_ref() == node_types::STRING)?;
-
-    // Extract constant name and import path
-    let constant_name = symbol_arg.text().into_owned();
-    let import_path = string_arg.text().into_owned();
-    let path_node = string_arg.clone();
-
-    let range = node_to_range(&path_node);
-
-    let scope = if current_scope.is_empty() {
-        None
-    } else {
-        Some(RubyFqn::new(current_scope.clone()))
-    };
-
-    Some(RubyImportedSymbolInfo {
-        import_type: RubyImportType::Autoload,
-        import_path,
-        identifier: Some(ImportIdentifier {
-            name: constant_name,
-            alias: None,
-        }),
-        range,
-        scope,
-    })
-}
 
 #[cfg(test)]
 mod import_tests {
     use super::*;
     use crate::imports::ImportIdentifier;
-    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    use crate::ruby::fqn::build_fqn_and_node_indices;
+    use crate::parser::{ParserType, SupportedLanguage, UnifiedParseResult};
+    use crate::ruby::analyzer::RubyAnalyzer;
     use crate::ruby::types::RubyImportType;
-
+    // use crate::ruby::visit::extract_definitions_and_references_from_prism;
     fn test_import_extraction(
         code: &str,
         expected_imported_symbols: Vec<(RubyImportType, &str, ImportIdentifier)>, // (import_type, import_path, identifier)
     ) {
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let parse_result = parser.parse(code, Some("test.rb")).unwrap();
+        let parser = ParserType::for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(code, None).unwrap();
+        let ruby_analyzer = RubyAnalyzer::new();
 
-        let (_, _, _, imported_symbols) = build_fqn_and_node_indices(&parse_result.ast);
+        let imported_symbols = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
+            let analysis_result = ruby_analyzer
+                .analyze_with_prism(code, &prism_parse_result.ast)
+                .unwrap();
+            analysis_result.imports
+        } else {
+            panic!("Expected Ruby parse result");
+        };
 
         assert_eq!(
             imported_symbols.len(),
@@ -526,10 +410,18 @@ def top_level_method
 end
         "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let parse_result = parser.parse(ruby_code, Some("test_scopes.rb")).unwrap();
+        let parser = ParserType::for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(ruby_code, None).unwrap();
+        let ruby_analyzer = RubyAnalyzer::new();
 
-        let (_, _, _, imported_symbols) = build_fqn_and_node_indices(&parse_result.ast);
+        let imported_symbols = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
+            let analysis_result = ruby_analyzer
+                .analyze_with_prism(ruby_code, &prism_parse_result.ast)
+                .unwrap();
+            analysis_result.imports
+        } else {
+            panic!("Expected Ruby parse result");
+        };
 
         let find_import_by_path = |path: &str| -> &RubyImportedSymbolInfo {
             imported_symbols
@@ -543,7 +435,7 @@ end
                 Some(scope) => scope
                     .parts
                     .iter()
-                    .map(|part| part.node_name.clone())
+                    .map(|part| part.node_name.to_string())
                     .collect(),
                 None => vec![],
             }
@@ -595,13 +487,18 @@ class MyClass
 end
         "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
-        let parse_result = parser
-            .parse(ruby_code, Some("test_fqn_imports.rb"))
-            .unwrap();
+        let parser = ParserType::for_language(SupportedLanguage::Ruby);
+        let parse_result = parser.parse(ruby_code, None).unwrap();
+        let ruby_analyzer = RubyAnalyzer::new();
 
-        let (_, _, _, fqn_imports) =
-            crate::ruby::fqn::build_fqn_and_node_indices(&parse_result.ast);
+        let fqn_imports = if let UnifiedParseResult::Ruby(prism_parse_result) = parse_result {
+            let analysis_result = ruby_analyzer
+                .analyze_with_prism(ruby_code, &prism_parse_result.ast)
+                .unwrap();
+            analysis_result.imports
+        } else {
+            panic!("Expected Ruby parse result");
+        };
 
         // Helper to find exact import match
         let find_exact_import = |expected_type: RubyImportType, expected_path: &str| {
