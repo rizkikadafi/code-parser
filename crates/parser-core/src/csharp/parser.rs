@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use crate::csharp::types::{
-    CSharpDefinitionInfo, CSharpDefinitionType, CSharpDefinitions, CSharpFqnPart,
-    CSharpFqnPartType, CSharpImportType, CSharpImportedSymbols,
+    CSharpDefinitionInfo, CSharpDefinitionType, CSharpDefinitions, CSharpFqn, CSharpFqnPart,
+    CSharpFqnPartType, CSharpImportType, CSharpImports,
 };
 use crate::imports::{ImportIdentifier, ImportedSymbolInfo};
 use crate::utils::node_to_range;
@@ -27,7 +29,7 @@ fn push_children_reverse<'a>(
 fn process_using_directive(
     node: &Node<StrDoc<SupportLang>>,
     current_scope: &ScopeStack,
-) -> Option<ImportedSymbolInfo<CSharpImportType, SmallVec<[CSharpFqnPart; 16]>>> {
+) -> Option<ImportedSymbolInfo<CSharpImportType, CSharpFqn>> {
     let node_text_cow = node.text();
     let node_text = node_text_cow.as_ref();
 
@@ -95,7 +97,7 @@ fn process_using_directive(
         if current_scope.is_empty() {
             None
         } else {
-            Some(current_scope.clone())
+            Some(Arc::new(current_scope.clone()))
         },
     ))
 }
@@ -258,7 +260,7 @@ fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
     node_to_fqn_part(node, kind_str)
 }
 
-pub fn parse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> (CSharpDefinitions, CSharpImportedSymbols) {
+pub fn parse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> (CSharpDefinitions, CSharpImports) {
     // a collection of fqn definitions
     let mut fqn_definitions = Vec::with_capacity(128);
 
@@ -315,7 +317,7 @@ pub fn parse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> (CSharpDefinitions, CSha
                     fqn_definitions.push(CSharpDefinitionInfo::new(
                         definition_type,
                         last_fqn_part.node_name.clone(),
-                        current_scope.clone(),
+                        Arc::new(current_scope.clone()),
                         last_fqn_part.range,
                     ));
                 }
