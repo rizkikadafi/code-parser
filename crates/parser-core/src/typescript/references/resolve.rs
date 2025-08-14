@@ -254,7 +254,11 @@ mod tests {
             println!("Resolved reference SCOPE {:?}", r.scope);
         }
 
-        (unresolved_refs.len(), ambiguous_refs.len(), resolved_refs.len())
+        (
+            unresolved_refs.len(),
+            ambiguous_refs.len(),
+            resolved_refs.len(),
+        )
     }
 
     #[test]

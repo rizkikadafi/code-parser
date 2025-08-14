@@ -1,4 +1,7 @@
-use parser_core::{AnalysisResult, references::{ReferenceInfo, ReferenceTarget}};
+use parser_core::{
+    AnalysisResult,
+    references::{ReferenceInfo, ReferenceTarget},
+};
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Stats {
@@ -9,18 +12,19 @@ pub struct Stats {
     imports: usize,
 }
 
-
 // Local trait to extract the target from a reference type
 pub trait HasReferenceTarget {
     type Target;
     fn target(&self) -> &ReferenceTarget<Self::Target>;
 }
 
-impl<TargetResolutionType, ReferenceType, Metadata, FqnType>
-    HasReferenceTarget for ReferenceInfo<TargetResolutionType, ReferenceType, Metadata, FqnType>
+impl<TargetResolutionType, ReferenceType, Metadata, FqnType> HasReferenceTarget
+    for ReferenceInfo<TargetResolutionType, ReferenceType, Metadata, FqnType>
 {
     type Target = TargetResolutionType;
-    fn target(&self) -> &ReferenceTarget<Self::Target> { &self.target }
+    fn target(&self) -> &ReferenceTarget<Self::Target> {
+        &self.target
+    }
 }
 
 impl Stats {
@@ -30,15 +34,15 @@ impl Stats {
     where
         RefType: HasReferenceTarget,
     {
-        let (resolved, ambiguous, unresolved) = analysis_result
-            .references
-            .iter()
-            .fold((0usize, 0usize, 0usize), |(res, amb, unres), r| match r.target() {
+        let (resolved, ambiguous, unresolved) = analysis_result.references.iter().fold(
+            (0usize, 0usize, 0usize),
+            |(res, amb, unres), r| match r.target() {
                 ReferenceTarget::Resolved(_) => (res + 1, amb, unres),
                 ReferenceTarget::Ambiguous(_) => (res, amb + 1, unres),
                 ReferenceTarget::Unresolved() => (res, amb, unres + 1),
-            });
-    
+            },
+        );
+
         Stats {
             definitions: analysis_result.definitions.len(),
             imports: analysis_result.imports.len(),

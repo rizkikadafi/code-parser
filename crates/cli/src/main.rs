@@ -2,7 +2,7 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod stats;
-use stats::{Stats};
+use stats::Stats;
 
 use clap::Parser;
 use ignore::{DirEntry, WalkBuilder};
@@ -169,9 +169,7 @@ fn analyze_files(files: &[PathBuf], threads: usize) {
 
     let mut handles = vec![];
     for chunk in file_chunks.into_iter() {
-        let handle = thread::spawn(move || {
-            analyze_file_chunk(chunk)
-        });
+        let handle = thread::spawn(move || analyze_file_chunk(chunk));
         handles.push(handle);
     }
 
@@ -226,7 +224,6 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
     Ok(chunk_stats)
 }
 
-
 fn analyze_file(
     matches: Vec<MatchWithNodes>,
     parse_result: &ParseResult,
@@ -234,48 +231,34 @@ fn analyze_file(
     analyzers: &Analyzers,
 ) -> Result<Stats, anyhow::Error> {
     match supported_language {
-        SupportedLanguage::Ruby => {
-            match analyzers.ruby.analyze(&matches, parse_result) {
-                Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-                Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-            }
-        }
-        SupportedLanguage::Python => {
-            match analyzers.python.analyze(&matches, parse_result) {
-                Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-                Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-            }
-        }
-        SupportedLanguage::Java => {
-            match analyzers.java.analyze(parse_result) {
-                Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-                Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-            }
-        }
-        SupportedLanguage::Kotlin => {
-            match analyzers.kotlin.analyze(parse_result) {
-                Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-                Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-            }
-        }
-        SupportedLanguage::CSharp => {
-            match analyzers.csharp.analyze(parse_result) {
-                Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-                Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-            }
-        }
-        SupportedLanguage::Rust => {
-            match analyzers.rust.analyze(&matches, parse_result) {
-                Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-                Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-            }
-        }
-        SupportedLanguage::TypeScript => {
-            match analyzers.typescript.analyze(parse_result) {
-                Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-                Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-            }
-        }
+        SupportedLanguage::Ruby => match analyzers.ruby.analyze(&matches, parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::Python => match analyzers.python.analyze(&matches, parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::Java => match analyzers.java.analyze(parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::Kotlin => match analyzers.kotlin.analyze(parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::CSharp => match analyzers.csharp.analyze(parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::Rust => match analyzers.rust.analyze(&matches, parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
+        SupportedLanguage::TypeScript => match analyzers.typescript.analyze(parse_result) {
+            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
+        },
     }
 }
 
