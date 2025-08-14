@@ -139,6 +139,7 @@ fn visit_node<'a>(
         }
 
         // Isolated scopes
+        // TODO: Handle global and nonlocal keywords
         Borrowed("class_definition") => {
             visit_class_definition(node, builder, defs_table, imports_table)
         }
@@ -160,9 +161,6 @@ fn visit_node<'a>(
         Borrowed("for_statement") => visit_for_loop(node, builder, defs_table, imports_table),
         Borrowed("while_statement") => visit_while_loop(node, builder, defs_table, imports_table),
         Borrowed("try_statement") => visit_try_statement(node, builder, defs_table, imports_table),
-        Borrowed("except_clause") | Borrowed("except_group_clause") => {
-            visit_except_clause(node, builder, defs_table, imports_table)
-        }
         Borrowed("case_clause") => visit_case_clause(node, builder, defs_table, imports_table), // match expr: case x: ...
         Borrowed("conditional_expression") => {
             visit_conditional_expression(node, builder, defs_table, imports_table)
@@ -187,7 +185,6 @@ fn visit_node<'a>(
         // Calls
         Borrowed("call") => visit_call(node, builder, defs_table, imports_table),
 
-        // TODO: Handle global and nonlocal keywords
         _ => visit_children(node, builder, defs_table, imports_table),
     };
 
@@ -670,10 +667,14 @@ fn visit_try_statement<'a>(
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
     let parent_bindings = Vec::new();
+    let mut scope_ids = Vec::new();
+
+    // IMPORTANT: The range of the try scope only covers the try body, but we also store bindings from
+    // the else clause in the same scope. These bindings occur outside the range of the try body.
 
     // Handle try and else blocks
     if let Some(body) = node.field("body") {
-        builder.create_scope(node_to_range(&body), ScopeType::Try, None);
+        let try_scope_id = builder.create_scope(node_to_range(&body), ScopeType::Try, None);
         visit_node(&body, builder, defs_table, imports_table);
 
         // else block executes if the try block does not raise an exception, so we include it in the try
@@ -682,67 +683,82 @@ fn visit_try_statement<'a>(
             visit_node(&else_clause, builder, defs_table, imports_table);
         }
         builder.exit_scope();
+        scope_ids.push(try_scope_id);
     }
 
-    // Handles `except`, `except*`, and `finally` clauses, ignores `else` clauses
-    for child in node.children().filter(|n| {
-        ["except_clause", "except_group_clause", "finally_clause"].contains(&n.kind().as_ref())
-    }) {
-        visit_node(&child, builder, defs_table, imports_table);
-    }
+    // Process except and finally blocks
+    let mut last_conditional_node = None;
+    for child in node.children() {
+        match child.kind() {
+            Borrowed("block") | Borrowed("else_clause") => {
+                last_conditional_node = Some(child);
+            }
+            Borrowed("except_clause") | Borrowed("except_group_clause") => {
+                let except_scope_id = builder.create_scope(node_to_range(&child), ScopeType::Except, None);
 
-    parent_bindings
-}
-
-/// Processes an except or exception group block.
-/// - The exception types are bound to names in the case of`except x as y` patterns
-fn visit_except_clause<'a>(
-    node: &Node<'a, StrDoc<SupportLang>>,
-    builder: &mut SymbolTableBuilder,
-    defs_table: &HashMap<Range, PythonDefinitionInfo>,
-    imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
-) -> Vec<(SymbolChain, Binding)> {
-    let parent_bindings = Vec::new();
-    builder.create_scope(node_to_range(node), ScopeType::Except, None);
-
-    // Handle as-pattern aliasing
-    for as_pattern in node.children().filter(|n| n.kind() == "as_pattern") {
-        if let Some(alias_node) = as_pattern.field("alias")
-            && let Some(alias_node) = alias_node.child(0)
-            && let Some(alias) = parse_expression(&alias_node)
-        {
-            match node.kind() {
-                Borrowed("except_clause") => {
-                    if let Some(value_node) = as_pattern.child(0)
-                        && value_node.kind() != "as_pattern_target"
+                // Handle as-pattern aliasing
+                for as_pattern in child.children().filter(|n| n.kind() == "as_pattern") {
+                    if let Some(alias_node) = as_pattern.field("alias")
+                        && let Some(alias_node) = alias_node.child(0)
+                        && let Some(alias) = parse_expression(&alias_node)
                     {
-                        let value = if let Some(mut value_chain) = parse_expression(&value_node) {
-                            value_chain.symbols.push(Symbol::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
-                            BindingValue::SymbolChain(value_chain)
-                        } else {
-                            BindingValue::DeadEnd()
-                        };
+                        match child.kind() {
+                            Borrowed("except_clause") => {
+                                if let Some(value_node) = as_pattern.child(0)
+                                    && value_node.kind() != "as_pattern_target"
+                                {
+                                    let value = if let Some(mut value_chain) = parse_expression(&value_node) {
+                                        value_chain.symbols.push(Symbol::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
+                                        BindingValue::SymbolChain(value_chain)
+                                    } else {
+                                        BindingValue::DeadEnd()
+                                    };
 
-                        let binding = Binding::new(
-                            value,
-                            node_to_range(&as_pattern)
-                        );
-                        builder.add_binding(alias, binding);
+                                    let binding = Binding::new(
+                                        value,
+                                        node_to_range(&as_pattern)
+                                    );
+                                    builder.add_binding(alias, binding);
+                                }
+                            }
+                            Borrowed("except_group_clause") => {
+                                // Caught exception is always an `ExceptionGroup` instance, which is a built-in, so we
+                                // just mark the alias as a dead-end
+                                let binding = Binding::dead_end(node_to_range(&as_pattern));
+                                builder.add_binding(alias, binding);
+                            }
+                            _ => {}
+                        }
                     }
                 }
-                Borrowed("except_group_clause") => {
-                    // Caught exception is always an `ExceptionGroup` instance, which is a built-in, so we
-                    // just mark the alias as a dead-end
-                    let binding = Binding::dead_end(node_to_range(&as_pattern));
-                    builder.add_binding(alias, binding);
-                }
-                _ => {}
+
+                visit_children(node, builder, defs_table, imports_table);
+                builder.exit_scope();
+                scope_ids.push(except_scope_id);
+                last_conditional_node = Some(child);
             }
+            Borrowed("finally_clause") => {
+                visit_node(&child, builder, defs_table, imports_table);
+            }
+            _ => {}
         }
     }
 
-    visit_children(node, builder, defs_table, imports_table);
-    builder.exit_scope();
+    // Add scope group
+    let group_location = if let Some(last_node) = last_conditional_node {
+        // We exclude the `finally` clause from the group range, since it's not conditional
+        let start_pos = node.start_pos();
+        let end_pos = last_node.end_pos();
+        
+        Range::new(
+            Position::new(start_pos.line(), start_pos.column(node)),
+            Position::new(end_pos.line(), end_pos.column(&last_node)),
+            (node.range().start, last_node.range().end),
+        )
+    } else {
+        node_to_range(node)
+    };
+    builder.add_scope_group(ScopeGroup::new(group_location, scope_ids, ScopeGroupType::Try));
 
     parent_bindings
 }
