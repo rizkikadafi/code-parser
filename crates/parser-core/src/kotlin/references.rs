@@ -27,6 +27,10 @@ pub(in crate::kotlin) fn resolve_references(
         }
 
         let symbol = resolver.symbol_table.get_symbol(*reference).unwrap();
+        let scope_definition_node = resolver
+            .symbol_table
+            .get_scope_definition_node(&symbol.scope);
+
         resolved_references.push(KotlinReferenceInfo {
             name: symbol.name.clone(),
             range: symbol.range,
@@ -37,7 +41,7 @@ pub(in crate::kotlin) fn resolve_references(
                 _ => KotlinReferenceType::PropertyReference,
             },
             target: target.unwrap(),
-            scope: None,
+            scope: scope_definition_node.map(|d| d.fqn.clone()),
             metadata: None,
         });
     }

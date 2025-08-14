@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 
-use crate::kotlin::symbols::types::{Scope, Symbol, SymbolId};
+use crate::kotlin::{
+    symbols::types::{Scope, Symbol, SymbolId, SymbolOrigin},
+    types::KotlinDefinitionInfo,
+};
 
 // Symbol scope
 pub(in crate::kotlin) struct SymbolScope {
@@ -155,6 +158,27 @@ impl KotlinSymbolTable {
 
     pub fn get_associated_scope_of_symbol(&self, symbol_id: SymbolId) -> Option<Scope> {
         self.symbol_associated_scope.get(&symbol_id).cloned()
+    }
+
+    pub fn get_scope_definition_node(
+        &self,
+        starting_scope: &Scope,
+    ) -> Option<&KotlinDefinitionInfo> {
+        let mut current_scope: Option<Scope> = Some(starting_scope.clone());
+
+        while let Some(scope) = current_scope {
+            if let Some(symbol_id) = self.get_scope_associated_symbol(&scope) {
+                let symbol = self.get_symbol(symbol_id).unwrap();
+
+                if let SymbolOrigin::Definition(definition) = &symbol.origin {
+                    return Some(definition);
+                }
+            }
+
+            current_scope = self.get_parent_scope(&scope);
+        }
+
+        None
     }
 
     // Produce a human-readable dump of all scopes and symbols for debugging/tests
