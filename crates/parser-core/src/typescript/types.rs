@@ -39,6 +39,7 @@ pub enum TypeScriptDefinitionType {
     Namespace,
     Type,
     Enum,
+    Program,
 }
 
 impl TypeScriptDefinitionType {
@@ -61,6 +62,7 @@ impl TypeScriptDefinitionType {
             TypeScriptDefinitionType::Namespace => "Namespace",
             TypeScriptDefinitionType::Type => "Type",
             TypeScriptDefinitionType::Enum => "Enum",
+            TypeScriptDefinitionType::Program => "Program",
         }
     }
 
@@ -83,27 +85,8 @@ impl TypeScriptDefinitionType {
             "type_alias_declaration" => Some(TypeScriptDefinitionType::Type),
             "internal_module" => Some(TypeScriptDefinitionType::Namespace),
             "enum_declaration" => Some(TypeScriptDefinitionType::Enum),
+            "program" => Some(TypeScriptDefinitionType::Program),
             _ => None,
-        }
-    }
-
-    pub fn to_node_kind(&self) -> &str {
-        match self {
-            TypeScriptDefinitionType::Class => "class",
-            TypeScriptDefinitionType::NamedClassExpression => "class",
-            TypeScriptDefinitionType::Method => "method_definition",
-            TypeScriptDefinitionType::Function => "function_declaration",
-            TypeScriptDefinitionType::NamedArrowFunction => "arrow_function",
-            TypeScriptDefinitionType::NamedFunctionExpression => "function_expression",
-            TypeScriptDefinitionType::NamedGeneratorFunctionExpression => "generator_function",
-            TypeScriptDefinitionType::NamedGeneratorFunctionDeclaration => {
-                "generator_function_declaration"
-            }
-            TypeScriptDefinitionType::NamedCallExpression => "call_expression",
-            TypeScriptDefinitionType::Interface => "interface_declaration",
-            TypeScriptDefinitionType::Namespace => "internal_module",
-            TypeScriptDefinitionType::Type => "type_alias_declaration",
-            TypeScriptDefinitionType::Enum => "enum_declaration",
         }
     }
 }

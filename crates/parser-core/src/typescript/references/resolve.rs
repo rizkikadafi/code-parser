@@ -19,7 +19,8 @@ pub fn find_containing_fqn(
 ) -> Option<TypeScriptFqn> {
     let expr_start = range.byte_offset.0 as u64;
     let expr_end = range.byte_offset.1 as u64;
-    let containing_scope = symbol_index.find_containing(expr_start, expr_end);
+    // Use find_immediate_parent to get the most specific (smallest) containing scope
+    let containing_scope = symbol_index.find_immediate_parent(expr_start, expr_end);
     if let Some(TypeScriptSymbol::Definition(containing_scope)) = containing_scope {
         Some(containing_scope.fqn.clone())
     } else {
@@ -250,6 +251,7 @@ mod tests {
             );
             println!("Resolved reference TARGET {:?}", r.target);
             println!("Resolved reference SCOPE {:?}", r.scope);
+            println!("--------------------------------");
         }
 
         (
@@ -343,6 +345,13 @@ mod tests {
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
+        for d in &definitions {
+            println!("definition name: {:?}", d.name);
+            println!("definition range: [{}, {}]", d.range.start.line, d.range.end.line);
+            println!("definition type: {:?}", d.definition_type);
+            println!("definition fqn: {:?}", d.fqn);
+            println!("--------------------------------");
+        }
         let references =
             resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
         let (unresolved_refs, ambiguous_refs, resolved_refs) = print_references(&references);

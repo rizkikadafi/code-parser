@@ -7,14 +7,23 @@ use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 
-pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScriptDefinitionInfo> {
+pub fn find_definitions(
+    js_node_fqn_map: &TypeScriptNodeFqnMap,
+) -> Vec<TypeScriptDefinitionInfo> {
     let mut definitions = Vec::new();
     for (_range, (node, fqn)) in js_node_fqn_map.iter() {
         let last_fqn_part = fqn.last().unwrap();
         let definition_type = last_fqn_part.node_type;
+        
+        let name = if definition_type == TypeScriptDefinitionType::Program {
+            "Program".to_string()
+        } else {
+            node.text().to_string()
+        };
+    
         definitions.push(TypeScriptDefinitionInfo::new(
             definition_type,
-            node.text().to_string(),
+            name,
             fqn.clone(),
             last_fqn_part.range,
         ));
@@ -36,6 +45,13 @@ pub fn process_definition_node<'a>(
     let def_type = def_type.unwrap();
 
     match def_type {
+        TypeScriptDefinitionType::Program => {
+            let node_kind = node.kind();
+            if node_kind == "program" {
+                return handle_program_node(&node, current_scope, node_fqn_map);
+            }
+        }
+
         // Handle anonymous classes with a name assignment E.g with `const foo = class {}`
         TypeScriptDefinitionType::NamedClassExpression => {
             if let Some(parent) = node.parent() {
@@ -159,6 +175,30 @@ fn compute_definition_metadata<'a>(
     None
 }
 
+fn handle_program_node<'a>(
+    node: &Node<'a, StrDoc<SupportLang>>,
+    current_scope: &mut TypeScriptScopeStack,
+    node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
+) -> Option<TypeScriptFqnPart> {
+    
+    let mut fqn_parts = current_scope.to_owned();
+    let node_name = "Program".to_string();
+
+    let new_part = TypeScriptFqnPart::new(
+        TypeScriptDefinitionType::Program,
+        node_name,
+        node_to_range(node),
+    );
+
+    fqn_parts.push(new_part.clone());
+
+    let name_range = node_to_range(node);
+    let fqn = TypeScriptFqn::new(fqn_parts);
+    node_fqn_map.insert(name_range, (node.clone(), fqn));
+
+    Some(new_part)
+}
+
 /// Helper function to create and insert FQN parts for a named node
 fn handle_named_definition_node<'a>(
     name_node: &Node<'a, StrDoc<SupportLang>>,
@@ -203,8 +243,9 @@ mod definition_tests {
         println!("\n=== Testing: {description} ===");
         println!("Code snippet:\n{code}");
 
+        let path = "test.ts";
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
+        let parse_result = parser.parse(code, Some(path)).unwrap();
         let (typescript_node_fqn_map, _, _) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&typescript_node_fqn_map);
 

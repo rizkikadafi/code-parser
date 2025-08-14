@@ -74,7 +74,7 @@ mod tests {
         for def in definitions {
             println!("Definition: {:?}", typescript_fqn_to_string(&def.fqn));
         }
-        assert_eq!(result.definitions.len(), 33, "Should find 33 definitions");
+        assert_eq!(result.definitions.len(), 34, "Should find 34 definitions");
 
         // Check named call expressions
         let named_call_exprs =
@@ -95,8 +95,8 @@ mod tests {
         let class_def_range = class_def.range;
         let class_def_fqn = typescript_fqn_to_string(&class_def.fqn);
         assert_eq!(
-            class_def_fqn, "BaseAuthController",
-            "Class definition FQN should be BaseAuthController"
+            class_def_fqn, "Program::BaseAuthController",
+            "Class definition FQN should be Program::BaseAuthController"
         );
         assert_eq!(
             class_def.name, "BaseAuthController",
@@ -118,8 +118,8 @@ mod tests {
         let class_def_2_fqn = typescript_fqn_to_string(&class_def_2.fqn);
         let class_def_2_range = class_def_2.range;
         assert_eq!(
-            class_def_2_fqn, "JwtController::findForGitClient",
-            "Class definition FQN should be JwtController::findForGitClient"
+            class_def_2_fqn, "Program::JwtController::findForGitClient",
+            "Class definition FQN should be Program::JwtController::findForGitClient"
         );
         assert_eq!(
             class_def_2.name, "findForGitClient",
@@ -167,7 +167,7 @@ mod tests {
             println!("Definition: {:?}", def.name);
         }
         println!("Total # of Definitions: {:?}", result.definitions.len());
-        assert_eq!(result.definitions.len(), 40, "Should find 40 definitions");
+        assert_eq!(result.definitions.len(), 41, "Should find 41 definitions");
 
         // make sure we find all functions
         let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
@@ -181,8 +181,8 @@ mod tests {
         let nested_def_fqn = typescript_fqn_to_string(&nested_def.fqn);
         let nested_def_range = nested_def.range;
         assert_eq!(
-            nested_def_fqn, "withNestedDeclaration::nested",
-            "Nested definition FQN should be withNestedDeclaration::nested"
+            nested_def_fqn, "Program::withNestedDeclaration::nested",
+            "Nested definition FQN should be Program::withNestedDeclaration::nested"
         );
         assert_eq!(
             nested_def.name, "nested",
@@ -206,8 +206,8 @@ mod tests {
         let mixed_nesting_def_fqn = typescript_fqn_to_string(&mixed_nesting_def.fqn);
         let mixed_nesting_def_range = mixed_nesting_def.range;
         assert_eq!(
-            mixed_nesting_def_fqn, "mixedNesting",
-            "Mixed nesting definition FQN should be mixedNesting"
+            mixed_nesting_def_fqn, "Program::mixedNesting",
+            "Mixed nesting definition FQN should be Program::mixedNesting"
         );
         assert_eq!(
             mixed_nesting_def.name, "mixedNesting",
@@ -285,7 +285,7 @@ mod tests {
             .map(|def| def.definition_type)
             .collect::<std::collections::HashSet<_>>();
         println!("Unique Types: {:?}", unique_types.len());
-        assert_eq!(unique_types.len(), 7, "Should find 7 unique types");
+        assert_eq!(unique_types.len(), 8, "Should find 8 unique types");
         println!("Unique Types: {unique_types:?}");
 
         Ok(())
@@ -387,8 +387,8 @@ mod tests {
         let type_def_fqn = typescript_fqn_to_string(&type_def.fqn);
         let type_def_range = type_def.range;
         assert_eq!(
-            type_def_fqn, "MyNamespace::Nested::NestedType",
-            "Type definition FQN should be MyNamespace::Nested::NestedType"
+            type_def_fqn, "Program::MyNamespace::Nested::NestedType",
+            "Type definition FQN should be Program::MyNamespace::Nested::NestedType"
         );
         assert_eq!(
             type_def.name, "NestedType",
@@ -411,8 +411,8 @@ mod tests {
         let config_def_fqn = typescript_fqn_to_string(&config_def.fqn);
         let config_def_range = config_def.range;
         assert_eq!(
-            config_def_fqn, "MyNamespace::Config",
-            "Config definition FQN should be MyNamespace::Config"
+            config_def_fqn, "Program::MyNamespace::Config",
+            "Config definition FQN should be Program::MyNamespace::Config"
         );
         assert_eq!(
             config_def.name, "Config",
@@ -454,8 +454,8 @@ mod tests {
         let namespace_def_fqn = typescript_fqn_to_string(&namespace_def.fqn);
         let namespace_def_range = namespace_def.range;
         assert_eq!(
-            namespace_def_fqn, "MyNamespace",
-            "Namespace definition FQN should be MyNamespace"
+            namespace_def_fqn, "Program::MyNamespace",
+            "Namespace definition FQN should be Program::MyNamespace"
         );
         assert_eq!(
             namespace_def_range,
@@ -480,7 +480,7 @@ mod tests {
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
-        assert_eq!(result.definitions.len(), 23, "Should find 23 definitions");
+        assert_eq!(result.definitions.len(), 24, "Should find 24 definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // Check specific constructs
@@ -495,8 +495,8 @@ mod tests {
         let enum_def_fqn = typescript_fqn_to_string(&enum_def.fqn);
         let enum_def_range = enum_def.range;
         assert_eq!(
-            enum_def_fqn, "Computed",
-            "Enum definition FQN should be Computed"
+            enum_def_fqn, "Program::Computed",
+            "Enum definition FQN should be Program::Computed"
         );
         assert_eq!(
             enum_def_range,
