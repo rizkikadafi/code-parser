@@ -367,7 +367,6 @@ impl<'a> Resolver<'a> {
     // Unqualified name lookup with supertype/extension consideration and parent scope walk.
     // Mirrors previous behavior and preserves ordering semantics used by tests.
     fn resolve_unqualified(&mut self, scope: &Scope, name: &str) -> Vec<SymbolId> {
-        println!("Resolving unqualified name: {} in scope: {:?}", name, scope);
         let cache_key = (scope.clone(), name.to_string());
         if let Some(cached) = self.name_lookup_cache.get(&cache_key) {
             return cached.clone();
