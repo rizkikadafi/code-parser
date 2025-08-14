@@ -7,16 +7,14 @@ use crate::typescript::references::types::{
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportedSymbolInfo,
 };
-use crate::utils::Range;
-
-use crate::typescript::references::lookup::ByteRangeSpatialIndex;
+use crate::utils::{IntervalTree, Range};
 use ast_grep_core::AstGrep;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 
 pub fn find_containing_fqn(
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+    symbol_index: &IntervalTree<TypeScriptSymbol>,
     range: Range,
 ) -> Option<TypeScriptFqn> {
     let expr_start = range.byte_offset.0 as u64;
@@ -33,7 +31,7 @@ pub fn find_references(
     definitions: &[TypeScriptDefinitionInfo],
     _imports: &[TypeScriptImportedSymbolInfo],
     expression: &TypeScriptExpression,
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+    symbol_index: &IntervalTree<TypeScriptSymbol>,
 ) -> Vec<TypeScriptReferenceInfo> {
     let mut references = vec![];
 
@@ -127,7 +125,7 @@ pub fn resolve_references<'a>(
     }
 
     let symbol_lookup_table = build_lookup_table(&symbols);
-    let symbol_index = ByteRangeSpatialIndex::new(symbols);
+    let symbol_index = IntervalTree::new(symbols);
 
     let mut references = vec![];
 
@@ -172,7 +170,7 @@ fn build_lookup_table(
 fn resolve_simple_call(
     expression: &TypeScriptExpression,
     symbol_table: &HashMap<String, Vec<TypeScriptSymbol>>,
-    symbol_index: &ByteRangeSpatialIndex<TypeScriptSymbol>,
+    symbol_index: &IntervalTree<TypeScriptSymbol>,
 ) -> Option<TypeScriptReferenceInfo> {
     let head = expression.symbols.first();
     if let Some(head) = head
@@ -209,10 +207,10 @@ mod tests {
     use crate::references::ReferenceTarget;
     use crate::typescript::ast::parse_ast;
     use crate::typescript::definitions::find_definitions;
-    use crate::typescript::references::lookup::ByteRangeSpatialIndex;
     use crate::typescript::references::utils::{
         crawl_scope, expression_index, find_shared_scope_expressions, fold_expressions,
     };
+    use crate::utils::IntervalTree;
 
     fn print_references(references: &Vec<TypeScriptReferenceInfo>) {
         let mut unresolved_refs = vec![];
@@ -411,7 +409,7 @@ mod tests {
 
         let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         let expression_index = expression_index(&expressions);
-        let symbol_index = ByteRangeSpatialIndex::new(symbols);
+        let symbol_index = IntervalTree::new(symbols);
 
         let expression_chains =
             find_shared_scope_expressions(&expressions, &symbol_index, &expression_index);
@@ -532,7 +530,7 @@ mod tests {
 
         let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         let expression_index = expression_index(&expressions);
-        let symbol_index = ByteRangeSpatialIndex::new(symbols);
+        let symbol_index = IntervalTree::new(symbols);
 
         let expression_chains =
             find_shared_scope_expressions(&expressions, &symbol_index, &expression_index);
@@ -672,7 +670,7 @@ mod tests {
         for i in &imports {
             symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
         }
-        let symbol_index = ByteRangeSpatialIndex::new(symbols);
+        let symbol_index = IntervalTree::new(symbols);
         let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         println!("Testing enhanced crawl_scope with this.method() patterns:");
 
@@ -786,7 +784,7 @@ mod tests {
 
         let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         let expression_index = expression_index(&expressions);
-        let symbol_index = ByteRangeSpatialIndex::new(symbols);
+        let symbol_index = IntervalTree::new(symbols);
 
         let expression_chains =
             find_shared_scope_expressions(&expressions, &symbol_index, &expression_index);
