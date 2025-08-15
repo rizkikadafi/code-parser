@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet as HashSet;
 
 use crate::python::types::{
     PythonDefinitionInfo, PythonDefinitionType, ScopeGroup, ScopeGroupType, ScopeType,
@@ -127,7 +127,7 @@ fn resolve_symbol_chain(
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
 ) -> Vec<PythonTargetResolution> {
-    let mut visited = HashSet::new(); // To avoid infinite loops in chain following
+    let mut visited = HashSet::default(); // To avoid infinite loops in chain following
     resolve_chain_recursive(symbol_chain, location, scope_id, scope_tree, &mut visited)
 }
 
@@ -213,7 +213,7 @@ fn find_bindings(
     }
 
     // Loop never broke, no bindings found
-    HashSet::new()
+    HashSet::default()
 }
 
 /// Looks for matching bindings in a single scope (including conditional sub-scopes).
@@ -225,7 +225,7 @@ fn find_bindings_in_scope(
 ) -> HashSet<BindingWithScope> {
     let scope = match scope_tree.get(*scope_id) {
         Some(s) => s,
-        None => return HashSet::new(),
+        None => return HashSet::default(),
     };
 
     // Get the *unconditional* binding in the scope
@@ -261,12 +261,12 @@ fn find_bindings_in_scope(
 
     // If no *closer* conditional bindings are found, we return the unconditional binding
     if let Some(ref unconditional_binding) = unconditional_binding {
-        let mut bindings = HashSet::new();
+        let mut bindings = HashSet::default();
         bindings.insert(unconditional_binding.clone());
         return bindings;
     }
 
-    HashSet::new()
+    HashSet::default()
 }
 
 /// Gets the unconditional (i.e. not within a conditional scope) value for a chain
@@ -302,7 +302,7 @@ fn get_conditional_bindings(
     scope_group: ScopeGroup,
     scope_tree: &SymbolTableTree,
 ) -> HashSet<BindingWithScope> {
-    let mut bindings = HashSet::new();
+    let mut bindings = HashSet::default();
     let should_search_alternative = match scope_group.group_type {
         ScopeGroupType::If => {
             let mut should_handle_alternative = true;

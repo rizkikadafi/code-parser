@@ -1,5 +1,5 @@
+use rustc_hash::FxHashMap as HashMap;
 use std::borrow::Cow::Borrowed;
-use std::collections::HashMap;
 
 use crate::python::symbol_table::utils::*;
 use crate::python::types::{

@@ -1,9 +1,8 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use std::hash::{Hash, Hasher};
 
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
-use rustc_hash::FxHashMap;
 
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
 use crate::fqn::{FQNPart, Fqn};
@@ -18,7 +17,7 @@ pub type PythonFqnPart = FQNPart<PythonDefinitionType>;
 pub type PythonFqn = Fqn<PythonFqnPart>;
 
 /// Maps node ranges to their corresponding AST nodes and FQN parts
-pub type PythonNodeFqnMap<'a> = FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, PythonFqn)>;
+pub type PythonNodeFqnMap<'a> = HashMap<Range, (Node<'a, StrDoc<SupportLang>>, PythonFqn)>;
 
 // Definition types
 
@@ -230,7 +229,7 @@ pub struct SymbolTableTree {
 impl SymbolTableTree {
     pub fn new(location: Range, scope_type: ScopeType, fqn: Option<PythonFqn>) -> Self {
         let root_node = SymbolTable {
-            symbols: HashMap::new(),
+            symbols: HashMap::default(),
             parent: None,
             children: Vec::new(),
             conditionals: Vec::new(),
@@ -242,7 +241,7 @@ impl SymbolTableTree {
         Self {
             tables: vec![root_node],
             root: SymbolTableId(0),
-            definition_table: HashMap::new(),
+            definition_table: HashMap::default(),
         }
     }
 
@@ -257,7 +256,7 @@ impl SymbolTableTree {
         let child_id = SymbolTableId(self.tables.len());
 
         let child_node = SymbolTable {
-            symbols: HashMap::new(),
+            symbols: HashMap::default(),
             parent: Some(parent_id),
             children: Vec::new(),
             conditionals: Vec::new(),
