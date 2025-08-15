@@ -35,7 +35,7 @@ pub fn find_references(scope_tree: &SymbolTableTree) -> Vec<PythonReferenceInfo>
                 target: if targets.len() > 1 {
                     ReferenceTarget::Ambiguous(targets)
                 } else if targets.len() == 1 {
-                    // TODO: We can have just one ambiguous target
+                    // TODO: Technically, even a single target can be ambiguous (if the alternative is a dead-end)
                     ReferenceTarget::Resolved(targets[0].clone())
                 } else {
                     ReferenceTarget::Unresolved()
@@ -162,25 +162,23 @@ fn find_bindings(
     scope_tree: &SymbolTableTree,
 ) -> HashSet<BindingWithScope> {
     let mut current_location = location.clone();
-    let mut current_scope_id = Some(scope_id);
+    let mut current_scope_id = Some(scope_id.clone());
 
     while let Some(scope_id) = current_scope_id {
-        let bindings = find_bindings_in_scope(symbol_chain, &current_location, scope_id, scope_tree);
+        let bindings = find_bindings_in_scope(symbol_chain, &current_location, &scope_id, scope_tree);
 
         if !bindings.is_empty() {
             return bindings;
         }
 
         // Move up the scope tree, following Python's LEGB rule
-        if let Some(scope) = scope_tree.get(*scope_id) {
-            // Special case for isolated scopes (function, lambda, class) inside a class
+        if let Some(scope) = scope_tree.get(scope_id) {
+            // Class bodies aren't enclosing scopes, so unless the base of the chain is a receiver ('self'),
+            // we recurse up the tree until we hit a non-class scope
             if is_isolated_scope(&scope.scope_type) && !is_receiver_base(symbol_chain) {
-                // Skip class scopes when searching from within isolated scopes, unless the base
-                // is a receiver (`self`)
-                let non_class_scope_id = skip_class_scopes(scope.parent.as_ref(), scope_tree);
-                current_scope_id = non_class_scope_id;
+                current_scope_id = skip_class_scopes(scope.parent.as_ref(), scope_tree);
             } else {
-                current_scope_id = scope.parent.as_ref();
+                current_scope_id = scope.parent;
             }
             
             if current_scope_id.is_some() {
@@ -363,17 +361,36 @@ fn get_function(symbol_chain: SymbolChain) -> SymbolChain {
 }
 
 fn is_isolated_scope(scope_type: &ScopeType) -> bool { 
-    false // TODO
+    match scope_type {
+        ScopeType::Function | ScopeType::Class | ScopeType::Lambda => true,
+        _ => false
+    }
 }
 
 fn is_receiver_base(symbol_chain: &SymbolChain) -> bool { 
-    false // TODO
+    matches!(symbol_chain.symbols[0], Symbol::Receiver())
 }
 
 fn skip_class_scopes(scope_id: Option<&SymbolTableId>, scope_tree: &SymbolTableTree) -> Option<SymbolTableId> {
-    // TODO: If scope_id is not a class, then return it, otherwise keep recursing up until we hit a non-class
+    let mut current_scope_id = scope_id.copied();
+    
+    while let Some(id) = current_scope_id {
+        if let Some(scope) = scope_tree.get(id) {
+            // If this scope is not a class, return it
+            if scope.scope_type != ScopeType::Class {
+                return Some(id);
+            }
+            
+            // Otherwise, continue climbing up to the parent
+            current_scope_id = scope.parent;
+        } else {
+            // Scope not found in tree
+            return None;
+        }
+    }
+    
+    // Reached the top of the tree without finding a non-class scope (should be impossible)
     None
-
 }
 
 /// Checks if a given scope is an ancestor of another scope
