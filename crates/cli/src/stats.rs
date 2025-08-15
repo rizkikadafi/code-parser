@@ -52,6 +52,18 @@ impl Stats {
         }
     }
 
+    pub fn from_analysis_result_simple<Fqn, DefinitionType, ImportType>(
+        analysis_result: &AnalysisResult<Fqn, DefinitionType, ImportType, ()>,
+    ) -> Self {
+        Stats {
+            definitions: analysis_result.definitions.len(),
+            imports: analysis_result.imports.len(),
+            resolved_references: 0,
+            ambiguous_references: 0,
+            unresolved_references: 0,
+        }
+    }
+
     pub fn to_json(self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(&self)
     }

@@ -1,10 +1,9 @@
-use std::borrow::Cow::Borrowed;
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use crate::python::symbol_table::visitor::SymbolTableBuilder;
 use crate::python::types::{
-    Binding, Connector, Identifier, MethodType, PythonDefinitionInfo, PythonImportedSymbolInfo,
-    Symbol, SymbolChain,
+    Binding, Connector, MethodType, PythonDefinitionInfo, PythonImportedSymbolInfo, Symbol,
+    SymbolChain,
 };
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
@@ -33,17 +32,18 @@ pub fn build_imported_symbol_lookup_table(
 }
 
 pub fn get_parameter_name<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<String> {
-    match node.kind() {
+    let node_kind = node.kind();
+    let kind_str = node_kind.as_ref();
+
+    match kind_str {
         // def foo(x)
-        Borrowed("identifier") => Some(node.text().to_string()),
+        "identifier" => Some(node.text().to_string()),
         // def foo(x=10), def foo(*args), def foo(**kwargs)
-        Borrowed("default_parameter")
-        | Borrowed("list_splat_pattern")
-        | Borrowed("dictionary_splat_pattern") => node
+        "default_parameter" | "list_splat_pattern" | "dictionary_splat_pattern" => node
             .field("identifier")
             .map(|identifier_node| identifier_node.text().to_string()),
         // def foo(x: int), def foo(x: int = 10), def foo(*args: int), def foo(**kwargs: Any)
-        Borrowed("typed_parameter") | Borrowed("typed_default_parameter") => {
+        "typed_parameter" | "typed_default_parameter" => {
             if let Some(child) = node.child(0) {
                 get_parameter_name(&child)
             } else {
@@ -60,9 +60,11 @@ pub fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Metho
     // TODO: We need to check for shadowing of a built-in decorator (e.g. re-assigning `classmethod = foo`)
     // - Will require resolution of the decorator reference, which isn't the job of the symbol table builder
     // - Very unlikely that shadowing would happen in the real world, so this is low priority
+    let node_kind = node.kind();
+    let kind_str = node_kind.as_ref();
 
-    match node.kind() {
-        Borrowed("function_definition") => {
+    match kind_str {
+        "function_definition" => {
             if let Some(parent_node) = node.parent()
                 && parent_node.kind() == "decorated_definition"
             {
@@ -83,7 +85,7 @@ pub fn get_method_type<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Metho
 
             Some(MethodType::Instance)
         }
-        Borrowed("lambda") => {
+        "lambda" => {
             if let Some(parent) = node.parent()
                 && let Some(grandparent) = parent.parent()
                 && grandparent.kind() == "call"
@@ -137,16 +139,16 @@ pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symb
         // We are ignoring nodes that can be represented as function calls. For example, binary
         // operations like x + y are really dunder method calls, i.e. x.__add__(y). We will handle
         // this in the future.
+        let node_kind = node.kind();
+        let kind_str = node_kind.as_ref();
 
-        match node.kind() {
-            Borrowed("identifier") => {
+        match kind_str {
+            "identifier" => {
                 // x
-                symbol_chain.push(Symbol::Identifier(Identifier::unresolved(
-                    node.text().to_string(),
-                )));
+                symbol_chain.push(Symbol::Identifier(node.text().to_string()));
                 Ok(())
             }
-            Borrowed("attribute") => {
+            "attribute" => {
                 // x.y
                 if let Some(object) = node.field("object") {
                     parse_recursive(&object, symbol_chain)?;
@@ -157,7 +159,7 @@ pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symb
                 }
                 Ok(())
             }
-            Borrowed("call") => {
+            "call" => {
                 // x()
                 if let Some(function) = node.field("function") {
                     parse_recursive(&function, symbol_chain)?;
@@ -165,15 +167,15 @@ pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symb
                 }
                 Ok(())
             }
-            Borrowed("subscript") => {
-                // x[y]
-                if let Some(value) = node.field("value") {
-                    parse_recursive(&value, symbol_chain)?;
-                    symbol_chain.push(Symbol::Connector(Connector::Index));
-                }
-                Ok(())
-            }
-            Borrowed("parenthesized_expression") => {
+            // "subscript" => {
+            //     // x[y]
+            //     if let Some(value) = node.field("value") {
+            //         parse_recursive(&value, symbol_chain)?;
+            //         symbol_chain.push(Symbol::Connector(Connector::Index));
+            //     }
+            //     Ok(())
+            // }
+            "parenthesized_expression" => {
                 // (x).y
                 for (index, child) in node.children().enumerate() {
                     if index >= 1 {
@@ -184,7 +186,7 @@ pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symb
                 }
                 Ok(())
             }
-            Borrowed("named_expression") => {
+            "named_expression" => {
                 // (x := foo()).y
                 if let Some(target) = node.field("name") {
                     parse_recursive(&target, symbol_chain)?;
@@ -222,15 +224,18 @@ pub fn is_lambda_method<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> bool {
 }
 
 pub fn is_named_lambda(node: &Node<StrDoc<SupportLang>>) -> bool {
-    match node.kind() {
-        Borrowed("parenthesized_expression") => {
+    let node_kind = node.kind();
+    let kind_str = node_kind.as_ref();
+
+    match kind_str {
+        "parenthesized_expression" => {
             if let Some(child) = node.child(0) {
                 is_named_lambda(&child)
             } else {
                 false
             }
         }
-        Borrowed("lambda") => true,
+        "lambda" => true,
         _ => false,
     }
 }
@@ -241,16 +246,16 @@ pub fn parse_for_loop_targets<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Vec<S
         node: &Node<'a, StrDoc<SupportLang>>,
         symbol_chains: &mut Vec<SymbolChain>,
     ) {
-        match node.kind() {
-            Borrowed("identifier") => {
+        let node_kind = node.kind();
+        let kind_str = node_kind.as_ref();
+
+        match kind_str {
+            "identifier" => {
                 if let Some(symbol_chain) = parse_expression(node) {
                     symbol_chains.push(symbol_chain);
                 }
             }
-            Borrowed("pattern_list")
-            | Borrowed("list_pattern")
-            | Borrowed("list_splat_pattern")
-            | Borrowed("tuple_pattern") => {
+            "pattern_list" | "list_pattern" | "list_splat_pattern" | "tuple_pattern" => {
                 for child in node.children() {
                     parse_recursive(&child, symbol_chains);
                 }
@@ -276,17 +281,18 @@ pub fn parse_assignment_targets<'a>(
         builder: &mut SymbolTableBuilder,
         should_append: bool,
     ) {
-        match node.kind() {
+        let node_kind = node.kind();
+        let kind_str = node_kind.as_ref();
+
+        match kind_str {
             // x, y = ...
-            Borrowed("pattern_list") => {
+            "pattern_list" => {
                 for child in node.children() {
                     parse_recursive(&child, root_node, symbol_chains, builder, true);
                 }
             }
             // *rest = ..., (x, y) = ..., [x, y] = ...
-            Borrowed("list_splat_pattern")
-            | Borrowed("tuple_pattern")
-            | Borrowed("list_pattern") => {
+            "list_splat_pattern" | "tuple_pattern" | "list_pattern" => {
                 // TODO: We ignore these assignments, for now, by treating them as dead-end bindings
 
                 for child in node.children() {
