@@ -27,7 +27,8 @@ pub fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
 pub fn get_symbols(code: &str) -> Vec<TypeScriptSymbol> {
     let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
     let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-    let (node_fqn_map, imports, _expressions) = parse_ast(&parse_result.ast);
+    let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+    let (node_fqn_map, imports, _expressions) = parse_ast(&local_ast);
     let definitions = find_definitions(&node_fqn_map);
 
     let mut symbols = Vec::new();

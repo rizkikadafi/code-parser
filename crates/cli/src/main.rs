@@ -230,6 +230,8 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
             }
         };
 
+        println!("Analyzing file: {:?}", file_path);
+
         let parse_result = match parser.parse(&file_content, Some(file_path)) {
             Ok(result) => result,
             Err(e) => {
@@ -354,7 +356,9 @@ fn analyze_file(
             if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
                 let analyzer = parser_core::typescript::analyzer::TypeScriptAnalyzer::new();
                 match analyzer.analyze(ast_result) {
-                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+                    Ok(analysis_result) => {
+                        Ok(Stats::from_analysis_result(&analysis_result))
+                    }
                     Err(e) => {
                         error!("Error analyzing file: {:?}", e);
                         Ok(Stats::default())

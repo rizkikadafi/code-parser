@@ -6,6 +6,7 @@ use crate::typescript::types::{TypeScriptImportedSymbolInfoVec, TypeScriptScopeS
 use crate::utils::Range;
 use crate::typescript::local_ast::{LocalAst, LocalAstNodeRef};
 
+
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
@@ -20,13 +21,12 @@ pub const TS_FQN_SEPARATOR: &str = "::";
 /// - js_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)
 /// - imports: List of imported symbols detected directly from AST
 pub fn parse_ast<'a>(
-    ast: &'a AstGrep<StrDoc<SupportLang>>,
+    ast: &'a LocalAst
 ) -> (
     TypeScriptNodeFqnMap<'a>,
     TypeScriptImportedSymbolInfoVec,
     Vec<TypeScriptExpression>,
 ) {
-    let local_ast = LocalAst::from_ast_grep(ast);
     let mut node_fqn_map = FxHashMap::default();
     let mut current_scope: TypeScriptScopeStack = smallvec![]; // Start with empty scope
     let mut imports: TypeScriptImportedSymbolInfoVec = smallvec![];
@@ -34,7 +34,7 @@ pub fn parse_ast<'a>(
 
     // Stack of nodes to process
     let mut stack: Vec<Option<LocalAstNodeRef>> = vec![];
-    stack.push(Some(local_ast.root().clone()));
+    stack.push(Some(ast.root()));
 
     while let Some(node_option) = stack.pop() {
         if let Some(node) = node_option {

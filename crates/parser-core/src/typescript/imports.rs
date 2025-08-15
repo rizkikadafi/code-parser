@@ -401,6 +401,7 @@ mod import_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::typescript::ast::parse_ast;
+    use crate::typescript::local_ast::LocalAst;
     use rustc_hash::FxHashSet;
 
     fn test_import_extraction(
@@ -413,8 +414,8 @@ mod import_tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-
-        let (_, imports, _) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (_, imports, _) = parse_ast(&local_ast);
 
         for symbol in &imports {
             println!("symbol: {symbol:?}");
@@ -478,8 +479,9 @@ mod import_tests {
         let code = std::fs::read_to_string(path)?;
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(&code, Some("test.ts")).unwrap();
-
-        let (_, imports, _) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        
+        let (_, imports, _) = parse_ast(&local_ast);
         for symbol in &imports {
             println!(
                 "Found: type={:?}, path={}, name={:?}, alias={:?}",

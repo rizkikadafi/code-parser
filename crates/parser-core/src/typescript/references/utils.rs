@@ -750,6 +750,7 @@ mod tests {
         use crate::typescript::definitions::find_definitions;
         use std::cell::RefCell;
         use std::rc::Rc;
+        use crate::typescript::local_ast::LocalAst;
 
         let code = r#"
         class NotificationProcessor {
@@ -774,7 +775,8 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&local_ast);
         let definitions = find_definitions(&node_fqn_map);
 
         // Build symbol index

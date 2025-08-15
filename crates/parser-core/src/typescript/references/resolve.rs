@@ -9,6 +9,7 @@ use crate::typescript::types::{
 };
 use crate::utils::{IntervalTree, Range};
 use ast_grep_core::AstGrep;
+use crate::typescript::local_ast::LocalAst;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
@@ -285,7 +286,8 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&local_ast);
         let definitions = find_definitions(&node_fqn_map);
         let references =
             resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
@@ -316,7 +318,8 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&local_ast);
         let definitions = find_definitions(&node_fqn_map);
         let references =
             resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
@@ -329,7 +332,8 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
 
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&local_ast);
         let definitions = find_definitions(&node_fqn_map);
         let references =
             resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
@@ -341,7 +345,8 @@ mod tests {
         let code = include_str!("../fixtures/javascript/references/gfm_auto_complete.js");
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&local_ast);
         let definitions = find_definitions(&node_fqn_map);
         let references =
             resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
@@ -368,7 +373,8 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&local_ast);
         let definitions = find_definitions(&node_fqn_map);
         let references =
             resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
@@ -395,7 +401,8 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&local_ast);
         let definitions = find_definitions(&node_fqn_map);
 
         // Debug: print what expressions we found
@@ -522,7 +529,8 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&local_ast);
         let definitions = find_definitions(&node_fqn_map);
 
         // Debug: print what expressions we found
@@ -678,7 +686,8 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&local_ast);
         let definitions = find_definitions(&node_fqn_map);
 
         // Build symbol index
@@ -773,7 +782,8 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (node_fqn_map, imports, expressions) = parse_ast(&local_ast);
         let definitions = find_definitions(&node_fqn_map);
 
         // Debug: print what expressions we found

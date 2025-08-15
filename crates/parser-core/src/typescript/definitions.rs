@@ -194,6 +194,7 @@ mod definition_tests {
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::typescript::ast::{parse_ast, typescript_fqn_to_string};
     use crate::typescript::types::TypeScriptDefinitionType;
+    use crate::typescript::local_ast::LocalAst;
 
     /// Helper function to test a definition type with a code snippet
     fn test_definition_extraction(
@@ -206,7 +207,8 @@ mod definition_tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (typescript_node_fqn_map, _, _) = parse_ast(&parse_result.ast);
+        let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
+        let (typescript_node_fqn_map, _, _) = parse_ast(&local_ast);
         let definitions = find_definitions(&typescript_node_fqn_map);
 
         println!("Found {} definitions:", definitions.len());
