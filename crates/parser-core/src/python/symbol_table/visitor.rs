@@ -444,6 +444,9 @@ fn visit_comprehension<'a>(
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
+    // TODO: What about nested for loops?
+    // TODO: What about nested comprehensions? Will these be handled properly?
+
     let parent_bindings = Vec::new();
     builder.create_scope(node_to_range(node), ScopeType::Comprehension, None);
 
