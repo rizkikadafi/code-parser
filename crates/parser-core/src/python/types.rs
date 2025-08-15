@@ -359,7 +359,6 @@ impl SymbolTable {
         location: Range,
         scope_type: ScopeType,
         fqn: Option<PythonFqn>,
-        references: Vec<(SymbolChain, Range)>,
     ) -> Self {
         Self {
             symbols,
@@ -369,7 +368,7 @@ impl SymbolTable {
             location,
             scope_type,
             fqn,
-            references,
+            references: Vec::new(),
         }
     }
 

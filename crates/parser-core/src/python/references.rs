@@ -28,10 +28,10 @@ pub fn find_references(scope_tree: &SymbolTableTree) -> Vec<PythonReferenceInfo>
     for (scope_id, scope) in scope_tree.iter() {
         for (reference_chain, reference_location) in &scope.references {
             let targets =
-                resolve_reference(&reference_chain, &reference_location, &scope_id, scope_tree);
+                resolve_reference(reference_chain, reference_location, &scope_id, scope_tree);
             let reference = PythonReferenceInfo {
                 name: reference_chain.as_str(),
-                range: reference_location.clone(),
+                range: *reference_location,
                 target: if targets.len() > 1 {
                     ReferenceTarget::Ambiguous(targets)
                 } else if targets.len() == 1 {
@@ -95,7 +95,7 @@ fn resolve_reference(
         }
     }
 
-    return targets;
+    targets
 }
 
 /// Returns all possible targets for a symbol chain.
@@ -117,7 +117,7 @@ fn resolve_chain_recursive(
     visited: &mut HashSet<(String, SymbolTableId)>,
 ) -> Vec<PythonTargetResolution> {
     // Check for circular references
-    let key = (symbol_chain.as_str(), scope_id.clone());
+    let key = (symbol_chain.as_str(), *scope_id);
     if visited.contains(&key) {
         return Vec::new(); // Break circular reference
     }
@@ -139,7 +139,7 @@ fn resolve_chain_recursive(
             BindingValue::SymbolChain(chain) => {
                 // Follow the chain recursively
                 let nested_targets = resolve_chain_recursive(
-                    &chain,
+                    chain,
                     &result.binding.location,
                     &result.scope_id,
                     scope_tree,
@@ -161,8 +161,8 @@ fn find_bindings(
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
 ) -> HashSet<BindingWithScope> {
-    let mut current_location = location.clone();
-    let mut current_scope_id = Some(scope_id.clone());
+    let mut current_location = *location;
+    let mut current_scope_id = Some(*scope_id);
 
     while let Some(scope_id) = current_scope_id {
         let bindings =
@@ -183,7 +183,7 @@ fn find_bindings(
             }
 
             if current_scope_id.is_some() {
-                current_location = scope.location.clone();
+                current_location = scope.location;
             }
         } else {
             break;
@@ -244,7 +244,7 @@ fn find_bindings_in_scope(
         return bindings;
     }
 
-    return HashSet::new();
+    HashSet::new()
 }
 
 /// Gets the unconditional (i.e. not within a conditional scope) value for a chain
@@ -286,7 +286,7 @@ fn get_conditional_bindings(
             let mut should_handle_alternative = true;
             for scope_id in &scope_group.scope_ids {
                 if let Some(scope) = scope_tree.get(*scope_id) {
-                    let if_bindings = find_bindings(symbol_chain, cutoff, &scope_id, scope_tree);
+                    let if_bindings = find_bindings(symbol_chain, cutoff, scope_id, scope_tree);
                     bindings.extend(if_bindings);
 
                     if scope.scope_type == ScopeType::Else {
@@ -300,7 +300,7 @@ fn get_conditional_bindings(
         ScopeGroupType::Loop | ScopeGroupType::Comprehension => {
             let scope_id = *scope_group
                 .scope_ids
-                .get(0)
+                .first()
                 .expect("Loop scope group should have one scope");
             let loop_bindings = find_bindings(symbol_chain, cutoff, &scope_id, scope_tree);
             bindings.extend(loop_bindings);
@@ -311,7 +311,7 @@ fn get_conditional_bindings(
             let mut should_handle_alternative = true;
             for scope_id in &scope_group.scope_ids {
                 if let Some(scope) = scope_tree.get(*scope_id) {
-                    let match_bindings = find_bindings(symbol_chain, cutoff, &scope_id, scope_tree);
+                    let match_bindings = find_bindings(symbol_chain, cutoff, scope_id, scope_tree);
                     bindings.extend(match_bindings);
 
                     if scope.scope_type == ScopeType::DefaultCase
@@ -369,14 +369,14 @@ fn get_function(symbol_chain: SymbolChain) -> SymbolChain {
         }
     }
 
-    return symbol_chain;
+    symbol_chain
 }
 
 fn is_isolated_scope(scope_type: &ScopeType) -> bool {
-    match scope_type {
-        ScopeType::Function | ScopeType::Class | ScopeType::Lambda => true,
-        _ => false,
-    }
+    matches!(
+        scope_type,
+        ScopeType::Function | ScopeType::Class | ScopeType::Lambda
+    )
 }
 
 fn is_receiver_base(symbol_chain: &SymbolChain) -> bool {

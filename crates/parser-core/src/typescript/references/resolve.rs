@@ -347,9 +347,9 @@ mod tests {
             resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
         let (unresolved_refs, ambiguous_refs, resolved_refs) = print_references(&references);
         println!("references count: {:?}", references.len());
-        println!("unresolved_refs: {:?}", unresolved_refs);
-        println!("ambiguous_refs: {:?}", ambiguous_refs);
-        println!("resolved_refs: {:?}", resolved_refs);
+        println!("unresolved_refs: {unresolved_refs:?}");
+        println!("ambiguous_refs: {ambiguous_refs:?}");
+        println!("resolved_refs: {resolved_refs:?}");
     }
 
     #[test]
