@@ -29,7 +29,7 @@ pub struct ExpressionSymbolUtils;
 
 impl ExpressionSymbolUtils {
     #[inline]
-    pub fn contains_call_expression(node: &LocalAstNodeRef<'_>) -> bool {
+    pub fn contains_call_expression(node: &LocalAstNodeRef<'_, '_>) -> bool {
         for child in node.children() {
             if child.kind() == "call_expression" {
                 return true;
@@ -40,7 +40,7 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     pub fn extract_chained_method_info(
-        call_node: &LocalAstNodeRef<'_>,
+        call_node: &LocalAstNodeRef<'_, '_>,
     ) -> Option<(String, Range, TypeScriptReferenceMetadata)> {
         // For a chained call, find the property identifier node and extract its name and range
         let func_node = call_node.field("function")?;
@@ -75,7 +75,7 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     pub fn extract_call_arguments(
-        call_node: &LocalAstNodeRef<'_>,
+        call_node: &LocalAstNodeRef<'_, '_>,
     ) -> Vec<TypeScriptAnnotatedSymbol> {
         let mut args = Vec::new();
         if let Some(args_node) = call_node.field("arguments") {
@@ -99,7 +99,7 @@ impl ExpressionSymbolUtils {
     #[inline]
     /// Analyze an argument node to determine if it's a callback function and extract metadata
     pub fn analyze_argument_node(
-        node: &LocalAstNodeRef<'_>,
+        node: &LocalAstNodeRef<'_, '_>,
     ) -> (TypeScriptSymbolType, Option<TypeScriptReferenceMetadata>) {
         match node.kind().as_ref() {
             "arrow_function" => {
@@ -150,7 +150,7 @@ impl ExpressionSymbolUtils {
     #[inline]
     /// Extract function details (parameters, async status, body) from a function node
     fn extract_function_details(
-        node: &LocalAstNodeRef<'_>,
+        node: &LocalAstNodeRef<'_, '_>,
     ) -> (Vec<String>, bool, Option<String>) {
         let mut parameters = Vec::new();
         let mut is_async = false;
@@ -183,7 +183,7 @@ impl ExpressionSymbolUtils {
     #[inline]
     /// Extract parameter names from a parameters node
     fn extract_parameters_from_node(
-        params_node: &LocalAstNodeRef<'_>,
+        params_node: &LocalAstNodeRef<'_, '_>,
         parameters: &mut Vec<String>,
     ) {
         for child in params_node.children() {
@@ -215,13 +215,13 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     /// Check if a function expression has a name
-    fn has_function_name(node: &LocalAstNodeRef<'_>) -> bool {
+    fn has_function_name(node: &LocalAstNodeRef<'_, '_>) -> bool {
         node.field("name").is_some()
     }
 
     #[inline]
     /// Check if this call expression is nested within a larger call chain
-    pub fn is_nested_in_chain(node: &LocalAstNodeRef<'_>) -> bool {
+    pub fn is_nested_in_chain(node: &LocalAstNodeRef<'_, '_>) -> bool {
         // Check if this node is part of a chained call by looking at parent structure
         if let Some(parent) = node.parent() {
             // For chained calls, the structure is: call_expression -> member_expression -> call_expression
@@ -236,7 +236,7 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     /// Check if this call/new expression is part of an assignment or variable declaration
-    pub fn is_part_of_assignment(node: &LocalAstNodeRef<'_>) -> bool {
+    pub fn is_part_of_assignment(node: &LocalAstNodeRef<'_, '_>) -> bool {
         // Walk up the parent tree to see if we're on the right side of an assignment or variable declaration
         let mut current = node.parent();
         while let Some(parent) = current {
@@ -265,8 +265,8 @@ impl ExpressionSymbolUtils {
     #[inline]
     /// Helper to check if a node is a descendant of another node
     pub fn is_node_descendant_of(
-        ancestor: &LocalAstNodeRef<'_>,
-        descendant: &LocalAstNodeRef<'_>,
+        ancestor: &LocalAstNodeRef<'_, '_>,
+        descendant: &LocalAstNodeRef<'_, '_>,
     ) -> bool {
         // Direct match
         if ancestor.range() == descendant.range() {
@@ -284,7 +284,7 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     /// Check if a call expression is a require/import call that should be skipped
-    pub fn is_require_or_import_call(node: &LocalAstNodeRef<'_>) -> bool {
+    pub fn is_require_or_import_call(node: &LocalAstNodeRef<'_, '_>) -> bool {
         // Get the function being called (first child)
         if let Some(function_node) = node.children().next() {
             matches!(function_node.text().as_ref(), "require" | "import")
@@ -295,7 +295,7 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     /// Extract assignment operator from assignment expression
-    pub fn extract_assignment_operator(node: &LocalAstNodeRef<'_>) -> String {
+    pub fn extract_assignment_operator(node: &LocalAstNodeRef<'_, '_>) -> String {
         // Look for the operator in the assignment expression children
         for child in node.children() {
             let text = child.text();
@@ -313,7 +313,7 @@ impl ExpressionSymbolUtils {
     /// - `key` as Index
     /// - `loc` as Property
     pub fn extract_member_chain_symbols(
-        node: &LocalAstNodeRef<'_>,
+        node: &LocalAstNodeRef<'_, '_>,
         results: &mut Vec<ExpressionSymbolInfo>,
         modifiers: ExpressionModifiers,
         is_first_call: bool,
@@ -441,7 +441,7 @@ impl TypeScriptExpression {
         self.range.byte_offset.0 != 0 && self.range.byte_offset.1 != 0
     }
 
-    pub fn from_node(node: &LocalAstNodeRef<'_>) -> Self {
+    pub fn from_node(node: &LocalAstNodeRef<'_, '_>) -> Self {
         let mut expression = Self::new();
 
         match node.kind().as_ref() {
@@ -481,7 +481,7 @@ impl TypeScriptExpression {
         expression
     }
 
-    pub fn process_lhs(&mut self, node: &LocalAstNodeRef<'_>) {
+    pub fn process_lhs(&mut self, node: &LocalAstNodeRef<'_, '_>) {
         // Walk back up the tree to find the assignment/declaration
         // and extract only the target symbols (LHS)
         let mut current = node.parent();
@@ -532,7 +532,7 @@ impl TypeScriptExpression {
         self.assigment_target_symbols = target_symbols;
     }
 
-    pub fn resolve_modifiers(&self, node: &LocalAstNodeRef<'_>) -> ExpressionModifiers {
+    pub fn resolve_modifiers(&self, node: &LocalAstNodeRef<'_, '_>) -> ExpressionModifiers {
         let mut modifiers = ExpressionModifiers::default();
 
         // Check ancestors for await
@@ -578,7 +578,7 @@ impl TypeScriptExpression {
         modifiers
     }
 
-    pub fn resolve_symbols(&mut self, node: &LocalAstNodeRef<'_>) {
+    pub fn resolve_symbols(&mut self, node: &LocalAstNodeRef<'_, '_>) {
         let mut results = vec![];
         // Resolve modifiers once at the top level
         let modifiers = self.resolve_modifiers(node);
@@ -587,7 +587,7 @@ impl TypeScriptExpression {
     }
 
     fn collect_symbols_recursive(
-        node: &LocalAstNodeRef<'_>,
+        node: &LocalAstNodeRef<'_, '_>,
         results: &mut Vec<ExpressionSymbolInfo>,
         modifiers: ExpressionModifiers,
         is_first_call: bool,
@@ -777,7 +777,7 @@ impl TypeScriptExpression {
     // ASSIGNMENT PROCESSING
 
     /// Check if an assignment contains call or new expressions on the RHS
-    fn assignment_contains_call_or_new(node: &LocalAstNodeRef<'_>) -> bool {
+    fn assignment_contains_call_or_new(node: &LocalAstNodeRef<'_, '_>) -> bool {
         if let Some(right_node) = node.field("right") {
             Self::node_contains_call_or_new(&right_node)
         } else {
@@ -786,7 +786,7 @@ impl TypeScriptExpression {
     }
 
     /// Check if a node contains call or new expressions
-    fn node_contains_call_or_new(node: &LocalAstNodeRef<'_>) -> bool {
+    fn node_contains_call_or_new(node: &LocalAstNodeRef<'_, '_>) -> bool {
         if matches!(node.kind().as_ref(), "call_expression" | "new_expression") {
             return true;
         }
@@ -803,7 +803,7 @@ impl TypeScriptExpression {
 
     /// Process assignment expressions like: x = 5, y = obj.prop, z = { destructure }, etc.
     fn process_assignment_expression(
-        node: &LocalAstNodeRef<'_>,
+        node: &LocalAstNodeRef<'_, '_>,
         expression: &mut TypeScriptExpression,
     ) {
         let mut symbols = vec![];
@@ -826,8 +826,8 @@ impl TypeScriptExpression {
 
     /// Process variable declarations like: const x = value, let { id } = obj, etc.
     fn process_variable_declaration(
-        declarator_node: &LocalAstNodeRef<'_>,
-        value_node: &LocalAstNodeRef<'_>,
+        declarator_node: &LocalAstNodeRef<'_, '_>,
+        value_node: &LocalAstNodeRef<'_, '_>,
         expression: &mut TypeScriptExpression,
     ) {
         let mut symbols = vec![];
@@ -847,7 +847,7 @@ impl TypeScriptExpression {
 
     /// Extract symbols from RHS of assignments (identifiers, member access, etc.)
     fn extract_assignment_rhs_symbols(
-        node: &LocalAstNodeRef<'_>,
+        node: &LocalAstNodeRef<'_, '_>,
         results: &mut Vec<ExpressionSymbolInfo>,
     ) {
         match node.kind().as_ref() {
@@ -893,7 +893,7 @@ impl TypeScriptExpression {
 
     /// Extract assignment or declaration targets from a node (both simple and destructured)
     fn extract_targets(
-        node: &LocalAstNodeRef<'_>,
+        node: &LocalAstNodeRef<'_, '_>,
         target_symbols: &mut Vec<ExpressionSymbolInfo>,
         operator: &str,
     ) {
@@ -918,7 +918,7 @@ impl TypeScriptExpression {
     /// or destructured assignments like {a, b} = obj or [x, y] = arr
     #[inline]
     fn extract_destructured_targets(
-        pattern_node: &LocalAstNodeRef<'_>,
+        pattern_node: &LocalAstNodeRef<'_, '_>,
         results: &mut Vec<ExpressionSymbolInfo>,
         operator: &str,
     ) {

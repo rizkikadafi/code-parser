@@ -3,17 +3,12 @@ use crate::typescript::types::{
     TypeScriptFqn, TypeScriptImportType, TypeScriptImportedSymbolInfo,
     TypeScriptImportedSymbolInfoVec, TypeScriptScopeStack, ts_import_node_types,
 };
-use crate::utils::node_to_range;
 use crate::typescript::local_ast::LocalAstNodeRef;
-
-use ast_grep_core::Node;
-use ast_grep_core::tree_sitter::StrDoc;
-use ast_grep_language::SupportLang;
 
 
 /// Detect if a node represents an import statement and extract the import information
 pub fn detect_import_declaration(
-    node: &LocalAstNodeRef<'_>,
+    node: &LocalAstNodeRef<'_, '_>,
     current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
     match node.kind().as_ref() {
@@ -26,7 +21,7 @@ pub fn detect_import_declaration(
 
 /// Extract imports from import statements (ES6 style)
 fn extract_import_statement(
-    node: &LocalAstNodeRef<'_>,
+    node: &LocalAstNodeRef<'_, '_>,
     current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
     let mut imports = TypeScriptImportedSymbolInfoVec::new();
@@ -151,7 +146,7 @@ fn extract_import_statement(
 
 /// Extract named imports from a named_imports node
 fn extract_named_imports(
-    named_imports_node: &LocalAstNodeRef<'_>,
+    named_imports_node: &LocalAstNodeRef<'_, '_>,
     source_path: &str,
     current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
@@ -191,7 +186,7 @@ fn extract_named_imports(
 
 /// Extract require-style imports from variable declarations
 fn extract_require_imports(
-    node: &LocalAstNodeRef<'_>,
+    node: &LocalAstNodeRef<'_, '_>,
     current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
     let mut imports = TypeScriptImportedSymbolInfoVec::new();
@@ -238,7 +233,7 @@ fn extract_require_imports(
 
 /// Extract destructured imports from object patterns
 fn extract_destructured_imports(
-    object_pattern: &LocalAstNodeRef<'_>,
+    object_pattern: &LocalAstNodeRef<'_, '_>,
     source_path: &str,
     current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
@@ -287,7 +282,7 @@ fn extract_destructured_imports(
 
 /// Extract side effect imports from call expressions
 fn extract_side_effect_imports(
-    node: &LocalAstNodeRef<'_>,
+    node: &LocalAstNodeRef<'_, '_>,
     current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
     let mut imports = TypeScriptImportedSymbolInfoVec::new();
@@ -321,7 +316,7 @@ fn extract_side_effect_imports(
 }
 
 /// Helper to extract source path from call expressions (handles await expressions)
-fn extract_source_from_call(node: &LocalAstNodeRef<'_>) -> Option<String> {
+fn extract_source_from_call(node: &LocalAstNodeRef<'_, '_>) -> Option<String> {
     // Handle await expression by looking at its argument
     let target_node = if node.kind() == ts_import_node_types::AWAIT_EXPRESSION {
         // Find the call_expression child (should be the second child after 'await')
@@ -352,7 +347,7 @@ fn extract_source_from_call(node: &LocalAstNodeRef<'_>) -> Option<String> {
 }
 
 /// Check if a node is inside an assignment context
-fn is_inside_assignment(node: &LocalAstNodeRef<'_>) -> bool {
+fn is_inside_assignment(node: &LocalAstNodeRef<'_, '_>) -> bool {
     let mut current = node.parent();
     while let Some(parent) = current {
         match parent.kind().as_ref() {
@@ -369,7 +364,7 @@ fn create_import_info(
     import_type: TypeScriptImportType,
     import_path: String,
     identifier: Option<ImportIdentifier>,
-    node: &LocalAstNodeRef<'_>,
+    node: &LocalAstNodeRef<'_, '_>,
     current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfo {
     let range = node.range();

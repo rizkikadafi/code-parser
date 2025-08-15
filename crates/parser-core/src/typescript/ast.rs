@@ -20,10 +20,10 @@ pub const TS_FQN_SEPARATOR: &str = "::";
 /// Returns a tuple of (js_node_fqn_map, imports) where:
 /// - js_node_fqn_map: Maps byte ranges to (Node, FQN parts with metadata)
 /// - imports: List of imported symbols detected directly from AST
-pub fn parse_ast<'a>(
-    ast: &'a LocalAst
+pub fn parse_ast<'a, 'b>(
+    ast: &'a LocalAst<'b>
 ) -> (
-    TypeScriptNodeFqnMap<'a>,
+    TypeScriptNodeFqnMap<'a, 'b>,
     TypeScriptImportedSymbolInfoVec,
     Vec<TypeScriptExpression>,
 ) {
@@ -84,9 +84,9 @@ pub fn typescript_fqn_to_string(fqn: &TypeScriptFqn) -> String {
 }
 
 /// Find TypeScript FQN with metadata
-pub fn find_typescript_fqn_for_node<'a>(
+pub fn find_typescript_fqn_for_node<'a, 'b>(
     range: &Range,
-    node_fqn_map: &TypeScriptNodeFqnMap<'a>,
+    node_fqn_map: &TypeScriptNodeFqnMap<'a, 'b>,
 ) -> Option<TypeScriptFqn> {
     node_fqn_map
         .get(range)

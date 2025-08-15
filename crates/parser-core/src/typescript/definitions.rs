@@ -25,10 +25,10 @@ pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScrip
 }
 
 /// Process a node and returns the FQN part if the node creates a scope
-pub fn process_definition_node<'a>(
-    node: &LocalAstNodeRef<'a>,
+pub fn process_definition_node<'a, 'b>(
+    node: &LocalAstNodeRef<'a, 'b>,
     current_scope: &mut TypeScriptScopeStack,
-    node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
+    node_fqn_map: &mut TypeScriptNodeFqnMap<'a, 'b>,
 ) -> Option<TypeScriptFqnPart> {
     let node_kind = node.kind();
     let def_type = TypeScriptDefinitionType::from_node_kind(node_kind.as_ref());
@@ -142,8 +142,8 @@ pub fn process_definition_node<'a>(
     None
 }
 
-fn compute_definition_metadata<'a>(
-    name_node: &LocalAstNodeRef<'_>,
+fn compute_definition_metadata<'a, 'b>(
+    name_node: &LocalAstNodeRef<'a, 'b>,
     definition_type: TypeScriptDefinitionType,
 ) -> Option<&'a str> {
     if definition_type == TypeScriptDefinitionType::Method {
@@ -161,12 +161,12 @@ fn compute_definition_metadata<'a>(
 }
 
 /// Helper function to create and insert FQN parts for a named node
-fn handle_named_definition_node<'a>(
-    name_node: &LocalAstNodeRef<'a>,
-    definition_node: &LocalAstNodeRef<'a>,
+fn handle_named_definition_node<'a, 'b>(
+    name_node: &LocalAstNodeRef<'a, 'b>,
+    definition_node: &LocalAstNodeRef<'a, 'b>,
     definition_type: TypeScriptDefinitionType,
     current_scope: &mut TypeScriptScopeStack,
-    node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
+    node_fqn_map: &mut TypeScriptNodeFqnMap<'a, 'b>,
 ) -> Option<TypeScriptFqnPart> {
     let name = name_node.text();
     let mut fqn_parts = current_scope.to_owned();
@@ -183,7 +183,7 @@ fn handle_named_definition_node<'a>(
 
     let name_range = name_node.range();
     let fqn = TypeScriptFqn::new(fqn_parts);
-    node_fqn_map.insert(name_range, (name_node.clone(), fqn));
+    node_fqn_map.insert(name_range, (name_node.clone(), fqn.clone()));
 
     Some(new_part)
 }

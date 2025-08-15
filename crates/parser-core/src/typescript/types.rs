@@ -18,7 +18,7 @@ use crate::typescript::local_ast::LocalAstNodeRef;
 pub type TypeScriptFqnPart = FQNPart<TypeScriptDefinitionType>;
 pub type TypeScriptFqn = Arc<SmallVec<[TypeScriptFqnPart; 8]>>;
 
-pub type TypeScriptNodeFqnMap<'a> = FxHashMap<Range, (LocalAstNodeRef<'a>, TypeScriptFqn)>;
+pub type TypeScriptNodeFqnMap<'a, 'b> = FxHashMap<Range, (LocalAstNodeRef<'a, 'b>, TypeScriptFqn)>;
 
 // typescript/definitions.rs
 pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, TypeScriptFqn>;

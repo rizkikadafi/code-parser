@@ -230,8 +230,6 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
             }
         };
 
-        println!("Analyzing file: {:?}", file_path);
-
         let parse_result = match parser.parse(&file_content, Some(file_path)) {
             Ok(result) => result,
             Err(e) => {
