@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::python::types::{ScopeGroup, ScopeGroupType, ScopeType};
+use crate::python::types::{PythonDefinitionInfo, PythonDefinitionType, ScopeGroup, ScopeGroupType, ScopeType};
 use crate::utils::Range;
 use crate::{
     python::types::{
@@ -71,26 +71,41 @@ fn resolve_reference(
 
         while partial_chain.symbols.len() > 1 {
             // Drop last symbol from chain and try resolution again
-            partial_chain.symbols.pop();
+            partial_chain.symbols.pop(); // TODO: Pop to the next identifer (don't have a trailing connector)
             let partial_targets =
                 resolve_symbol_chain(&partial_chain, location, scope_id, scope_tree);
 
             if !partial_targets.is_empty() {
                 let last_index = partial_chain.symbols.len() - 1;
-                let mut partial_resolutions = Vec::new();
+                let mut final_resolutions = Vec::new();
+
                 for partial_target in partial_targets {
-                    let partial_resolution =
-                        PythonTargetResolution::PartialResolution(PartialResolution {
-                            symbol_chain: symbol_chain.clone(),
-                            index: last_index,
-                            target: Box::new(partial_target),
-                        });
-                    partial_resolutions.push(partial_resolution);
+                    // Check if partially resolved to a class definition
+                    if let PythonTargetResolution::Definition(def_info) = &partial_target {
+                        if matches!(def_info.definition_type, PythonDefinitionType::Class | PythonDefinitionType::DecoratedClass) {
+                            // Try to continue reoslution within the class scope
+                            if let Some(class_resolutions) = resolve_within_class(
+                                def_info,
+                                &function_chain,
+                                partial_chain.symbols.len(), // Hmm?
+                                scope_tree
+                            ) {
+                                final_resolutions.extend(class_resolutions);
+                                continue; // Skip adding as a partial resolution
+                            }
+                        }
+                    }
+
+                    // If not a class or couldn't resolve within class, add as partial resolution
+                    let partial_resolution = PythonTargetResolution::PartialResolution(PartialResolution {
+                        symbol_chain: symbol_chain.clone(),
+                        index: last_index,
+                        target: Box::new(partial_target),
+                    });
+                    final_resolutions.push(partial_resolution);
                 }
 
-                return partial_resolutions;
-
-                // TODO: If the partial resolution is a class, then we can continue the search
+                return final_resolutions;
             }
         }
     }
@@ -359,6 +374,45 @@ fn get_sorted_conditionals(cutoff: &Range, scope: &SymbolTable) -> Vec<ScopeGrou
     valid_groups
 }
 
+fn resolve_within_class(
+    class_def: &PythonDefinitionInfo,
+    original_chain: &SymbolChain,
+    resolved_up_to_index: usize,
+    scope_tree: &SymbolTableTree,
+) -> Option<Vec<PythonTargetResolution>> {
+    // Get the class scope within the tree
+    let scope_id = scope_tree.get_definition_scope(class_def)?;
+
+    // Create a fake chain for resolution within the class
+    // We convert the resolved part to a receiver ('self') and append the unresolved part
+    let mut class_chain_symbols = vec![Symbol::Receiver()];
+    for (i, symbol) in original_chain.symbols.iter().enumerate() {
+        if i < resolved_up_to_index {
+            continue; // Skip already resolved parts
+        }
+        
+        class_chain_symbols.push(symbol.clone());
+    }
+    let class_chain = SymbolChain::new(class_chain_symbols);
+
+    // Create a fake location (bottom of the class definition)
+    let class_scope = scope_tree.get(scope_id)?;
+    let chain_location = Range::new(class_scope.location.end, class_scope.location.end, (class_scope.location.byte_offset.1, class_scope.location.byte_offset.1));
+    
+    let resolutions = resolve_symbol_chain(
+        &class_chain,
+        &chain_location,
+        &scope_id,
+        scope_tree
+    );
+
+    if !resolutions.is_empty() {
+        Some(resolutions)
+    } else {
+        None
+    }
+}
+
 /// Removes the last `Call` symbol in a chain.
 fn get_function(symbol_chain: SymbolChain) -> SymbolChain {
     if let Some(last_symbol) = symbol_chain.symbols.last() {
@@ -380,6 +434,7 @@ fn is_isolated_scope(scope_type: &ScopeType) -> bool {
 }
 
 fn is_receiver_base(symbol_chain: &SymbolChain) -> bool {
+    // TODO: You have to actually resolve the base
     matches!(symbol_chain.symbols[0], Symbol::Receiver())
 }
 
@@ -432,3 +487,4 @@ fn is_ancestor_scope(
 
     false
 }
+

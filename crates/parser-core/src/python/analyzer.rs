@@ -639,7 +639,6 @@ class MyClass:
         let result = analyze_python_code(code)?;
         
         let reference = get_reference_by_name(&result, "self.method2()").expect("Should find self.method2() reference");
-        println!("reference {reference:?}");
         match &reference.target {
             ReferenceTarget::Resolved(target) => {
                 match target {

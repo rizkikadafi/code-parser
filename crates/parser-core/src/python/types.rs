@@ -315,6 +315,10 @@ impl SymbolTableTree {
         self.definition_table.insert(table_id, definition);
     }
 
+    pub fn get_definition_scope(&self, definition: &PythonDefinitionInfo) -> Option<SymbolTableId> {
+        self.definition_table.iter().find(|(_, def)| *def == definition).map(|(scope_id, _)| *scope_id)
+    }
+
     /// Get the root table ID
     pub fn root(&self) -> SymbolTableId {
         self.root
