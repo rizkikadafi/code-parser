@@ -1,42 +1,48 @@
-use std::{any, collections::HashSet};
+use std::collections::HashSet;
 
-use crate::{python::types::{
-    Binding, BindingValue, Connector, PartialResolution, PythonReferenceInfo, PythonReferenceType, PythonTargetResolution, Symbol, SymbolChain, SymbolTable, SymbolTableId, SymbolTableTree
-}, references::ReferenceTarget};
+use crate::python::types::{ScopeGroup, ScopeGroupType, ScopeType};
 use crate::utils::Range;
+use crate::{
+    python::types::{
+        Binding, BindingValue, Connector, PartialResolution, PythonReferenceInfo,
+        PythonReferenceType, PythonTargetResolution, Symbol, SymbolChain, SymbolTable,
+        SymbolTableId, SymbolTableTree,
+    },
+    references::ReferenceTarget,
+};
 
 // Structures
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
-struct BindingWithScope<'a> {
-    pub binding: &'a Binding,
-    pub scope_id: SymbolTableId
+struct BindingWithScope {
+    pub binding: Binding,
+    pub scope_id: SymbolTableId,
 }
 
 // Main
 
 /// Resolves references
-pub fn find_references(
-    scope_tree: &SymbolTableTree
-) -> Vec<PythonReferenceInfo> {
+pub fn find_references(scope_tree: &SymbolTableTree) -> Vec<PythonReferenceInfo> {
     let mut references = Vec::new();
 
     for (scope_id, scope) in scope_tree.iter() {
         for (reference_chain, reference_location) in &scope.references {
-            let targets = resolve_reference(&reference_chain, &reference_location, scope_id, scope_tree);
+            let targets =
+                resolve_reference(&reference_chain, &reference_location, scope_id, scope_tree);
             let reference = PythonReferenceInfo {
                 name: reference_chain.as_str(),
                 range: reference_location.clone(),
                 target: if targets.len() > 1 {
                     ReferenceTarget::Ambiguous(targets)
-                } else if targets.len() == 1 { // TODO: We can have just one ambiguous target
+                } else if targets.len() == 1 {
+                    // TODO: We can have just one ambiguous target
                     ReferenceTarget::Resolved(targets[0].clone())
                 } else {
                     ReferenceTarget::Unresolved()
                 },
                 reference_type: PythonReferenceType::Call,
                 metadata: None,
-                scope: scope.fqn.clone()
+                scope: scope.fqn.clone(),
             };
             references.push(reference);
         }
@@ -47,32 +53,38 @@ pub fn find_references(
 
 // Helpers
 
-fn resolve_reference(symbol_chain: &SymbolChain, location: &Range, scope_id: SymbolTableId, scope_tree: &SymbolTableTree) -> Vec<PythonTargetResolution> {
+fn resolve_reference(
+    symbol_chain: &SymbolChain,
+    location: &Range,
+    scope_id: SymbolTableId,
+    scope_tree: &SymbolTableTree,
+) -> Vec<PythonTargetResolution> {
     // Pop the last `Call` symbol
     let function_chain = get_function(symbol_chain.clone());
 
     // Try to resolve full chain first
     let targets = resolve_symbol_chain(&function_chain, location, scope_id, scope_tree);
-    
-    // If no resolution found, try partial resolution 
+
+    // If no resolution found, try partial resolution
     if targets.is_empty() && function_chain.symbols.len() > 1 {
         let mut partial_chain = function_chain.clone();
-        
+
         while partial_chain.symbols.len() > 1 {
             // Drop last symbol from chain and try resolution again
             partial_chain.symbols.pop();
-            let partial_targets = resolve_symbol_chain(&partial_chain, location, scope_id, scope_tree);
-            // TODO: Use location of sub-chain, not whole-chain
+            let partial_targets =
+                resolve_symbol_chain(&partial_chain, location, scope_id, scope_tree);
 
             if !partial_targets.is_empty() {
                 let last_index = partial_chain.symbols.len() - 1;
                 let mut partial_resolutions = Vec::new();
                 for partial_target in partial_targets {
-                    let partial_resolution = PythonTargetResolution::PartialResolution(PartialResolution {
-                        symbol_chain: symbol_chain.clone(),
-                        index: last_index,
-                        target: Box::new(partial_target)
-                    });
+                    let partial_resolution =
+                        PythonTargetResolution::PartialResolution(PartialResolution {
+                            symbol_chain: symbol_chain.clone(),
+                            index: last_index,
+                            target: Box::new(partial_target),
+                        });
                     partial_resolutions.push(partial_resolution);
                 }
 
@@ -87,14 +99,29 @@ fn resolve_reference(symbol_chain: &SymbolChain, location: &Range, scope_id: Sym
 }
 
 /// Returns all possible targets for a symbol chain.
-fn resolve_symbol_chain(symbol_chain: &SymbolChain, location: &Range, scope_id: SymbolTableId, scope_tree: &SymbolTableTree) -> Vec<PythonTargetResolution> {
+fn resolve_symbol_chain(
+    symbol_chain: &SymbolChain,
+    location: &Range,
+    scope_id: SymbolTableId,
+    scope_tree: &SymbolTableTree,
+) -> Vec<PythonTargetResolution> {
     let mut visited = HashSet::new(); // To avoid infinite loops in chain following
     resolve_chain_recursive(symbol_chain, location, scope_id, scope_tree, &mut visited)
 }
 
-fn resolve_chain_recursive(symbol_chain: &SymbolChain, location: &Range, scope_id: SymbolTableId, scope_tree: &SymbolTableTree, visited: &mut HashSet<String>) -> Vec<PythonTargetResolution> {
-    // TODO: Handle circular references using `visited`
-    visited.insert(symbol_chain.as_str());
+fn resolve_chain_recursive(
+    symbol_chain: &SymbolChain,
+    location: &Range,
+    scope_id: SymbolTableId,
+    scope_tree: &SymbolTableTree,
+    visited: &mut HashSet<(String, SymbolTableId)>,
+) -> Vec<PythonTargetResolution> {
+    // Check for circular references
+    let key = (symbol_chain.as_str(), scope_id);
+    if visited.contains(&key) {
+        return Vec::new(); // Break circular reference
+    }
+    visited.insert(key);
 
     // Get all possible bindings for this chain
     let possible_bindings = find_bindings(symbol_chain, location, scope_id, scope_tree);
@@ -111,7 +138,13 @@ fn resolve_chain_recursive(symbol_chain: &SymbolChain, location: &Range, scope_i
             }
             BindingValue::SymbolChain(chain) => {
                 // Follow the chain recursively
-                let nested_targets = resolve_chain_recursive(&chain, &result.binding.location, result.scope_id, scope_tree, visited);
+                let nested_targets = resolve_chain_recursive(
+                    &chain,
+                    &result.binding.location,
+                    result.scope_id,
+                    scope_tree,
+                    visited,
+                );
                 targets.extend(nested_targets);
             }
             _ => {} // Ignore dead ends
@@ -122,26 +155,39 @@ fn resolve_chain_recursive(symbol_chain: &SymbolChain, location: &Range, scope_i
 }
 
 /// Get all possible bindings (values) of the symbol chain.
-fn find_bindings<'a>(symbol_chain: &'a SymbolChain, location: &'a Range, scope_id: SymbolTableId, scope_tree: &'a SymbolTableTree) -> HashSet<BindingWithScope<'a>> {
-    let mut current_location = location;
+fn find_bindings(
+    symbol_chain: &SymbolChain,
+    location: &Range,
+    scope_id: SymbolTableId,
+    scope_tree: &SymbolTableTree,
+) -> HashSet<BindingWithScope> {
+    let mut current_location = location.clone();
     let mut current_scope_id = Some(scope_id);
 
     while let Some(scope_id) = current_scope_id {
-        let bindings = find_bindings_in_scope(symbol_chain, current_location, scope_id, scope_tree);
-        if bindings.is_empty() {
-            // Move up the scope tree, following LEGB rule
-            if let Some(scope) = scope_tree.get(scope_id) {
-                current_location = &scope.location;
-                current_scope_id = scope.parent;
-                continue;
-            }
-            
-            // TODO: Special case for scopes that are *inside* a class. If the base of the symbol chain is not a Receiver,
-            // then we cannot search the enclosing class scope. We must continue up the tree until we hit the first 
-            // non-class scope.
+        let bindings = find_bindings_in_scope(symbol_chain, &current_location, scope_id, scope_tree);
+
+        if !bindings.is_empty() {
+            return bindings;
         }
 
-        return bindings;
+        // Move up the scope tree, following Python's LEGB rule
+        if let Some(scope) = scope_tree.get(scope_id) {
+            // Special case for isolated scopes (function, lambda, class) inside a class
+            if is_isolated_scope(&scope.scope_type) && !is_receiver_base(symbol_chain) {
+                // Skip class scopes when searching from within isolated scopes, unless the base
+                // is a receiver (`self`)
+                current_scope_id = skip_class_scopes(scope.parent, scope_tree);
+            } else {
+                current_scope_id = scope.parent;
+            }
+            
+            if current_scope_id.is_some() {
+                current_location = scope.location.clone();
+            }
+        } else {
+            break;
+        }
     }
 
     // Loop never broke, no bindings found
@@ -149,57 +195,71 @@ fn find_bindings<'a>(symbol_chain: &'a SymbolChain, location: &'a Range, scope_i
 }
 
 /// Looks for matching bindings in a single scope (including conditional sub-scopes).
-fn find_bindings_in_scope<'a>(symbol_chain: &'a SymbolChain, location: &'a Range, scope_id: SymbolTableId, scope_tree: &'a SymbolTableTree) -> HashSet<BindingWithScope<'a>> {
+fn find_bindings_in_scope(
+    symbol_chain: &SymbolChain,
+    cutoff: &Range, // We can only search *above* this point, never below
+    scope_id: SymbolTableId,
+    scope_tree: &SymbolTableTree,
+) -> HashSet<BindingWithScope> {
     let scope = match scope_tree.get(scope_id) {
         Some(s) => s,
         None => return HashSet::new(),
     };
 
-    // Get the most recent *definite* binding in the scope
-    let local_binding = get_local_binding(symbol_chain, location, scope_id, scope);
+    // 1. Get the *unconditional* binding in the scope
+    let unconditional_binding = get_unconditional_binding(symbol_chain, cutoff, scope_id, scope);
 
-    // Check if there's an even more recent conditional sub-scope
-    if let Some(conditional_scope_id) = get_nearest_conditional_scope(location, scope_id, scope_tree) {
-        if let Some(conditional_scope) = scope_tree.get(conditional_scope_id) {
-            if conditional_scope.location.byte_offset.1 > location.byte_offset.1 {
-                // Get the most recent *conditional* bindings in the scope
-                let conditional_bindings = get_conditional_bindings(
-                    symbol_chain, 
-                    location, 
-                    conditional_scope_id, 
-                    scope_tree
-                );
+    // 2. Get the control flow group closest to the cutoff and check if it's closer to the cutoff
+    // than the unconditional binding
+    if let Some(scope_group) = get_nearest_conditional(cutoff, scope_id, scope_tree) {
+        // Check if the group is *closer* to the cutoff than the unconditional binding
+        if let Some(ref unconditional_binding) = unconditional_binding 
+        && unconditional_binding.binding.location.byte_offset.1 < scope_group.location.byte_offset.1 {
+            // Get all the conditional bindings
+            let conditional_bindings = get_conditional_bindings(
+                symbol_chain,
+                cutoff,
+                scope_group,
+                scope_tree
+            );
 
-                if !conditional_bindings.is_empty() {
-                    // Conditional bindings take priority over local b/c they're more recent
-                    return conditional_bindings;
-                }
-
-                // TODO: Check the next nearest conditional sub-scope, if one exists
+            if !conditional_bindings.is_empty() {
+                // These bindings are closer to the cutoff than the unconditional binding
+                return conditional_bindings;
             }
+
+            // TODO: Check the next nearest control flow group, if one exists (run a loop)
         }
-    } else if let Some(local_binding) = local_binding {
-        // Local binding is the most recent
+    }
+
+    // 3. If no *closer* conditional bindings are found, we return the unconditional binding
+    if let Some(ref unconditional_binding) = unconditional_binding {
         let mut bindings = HashSet::new();
-        bindings.insert(local_binding);
+        bindings.insert(unconditional_binding.clone());
         return bindings;
     }
 
     return HashSet::new();
 }
 
-/// Finds the most recent value of a chain in a scope's symbol table.
-fn get_local_binding<'a>(symbol_chain: &'a SymbolChain, location: &'a Range, scope_id: SymbolTableId, scope: &'a SymbolTable) -> Option<BindingWithScope<'a>> {
+/// Gets the unconditional (i.e. not within a conditional scope) value for a chain
+/// that is closest to the cutoff
+fn get_unconditional_binding(
+    symbol_chain: &SymbolChain,
+    cutoff: &Range,
+    scope_id: SymbolTableId,
+    scope: &SymbolTable,
+) -> Option<BindingWithScope> {
     if let Some(bindings) = scope.symbols.get(symbol_chain) {
         let nearest_binding = bindings
             .iter()
-            .filter(|b| b.location.byte_offset.1 <= location.byte_offset.0)
-            .min_by_key(|b| location.byte_offset.0 - b.location.byte_offset.1);
-            
+            .filter(|b| b.location.byte_offset.1 <= cutoff.byte_offset.0)
+            .min_by_key(|b| cutoff.byte_offset.0 - b.location.byte_offset.1);
+
         if let Some(nearest_binding) = nearest_binding {
             return Some(BindingWithScope {
-                binding: nearest_binding,
-                scope_id
+                binding: nearest_binding.clone(),
+                scope_id,
             });
         }
     }
@@ -207,38 +267,83 @@ fn get_local_binding<'a>(symbol_chain: &'a SymbolChain, location: &'a Range, sco
     None
 }
 
-/// Finds the most recent value of a chain *in each branch* of a conditional scope (e.g. if/elif/else).
-fn get_conditional_bindings<'a>(symbol_chain: &'a SymbolChain, location: &'a Range, scope_id: SymbolTableId, scope_tree: &SymbolTableTree) -> HashSet<BindingWithScope<'a>> {
+/// Gets the value of a chain *in each branch* of a control flow structure (e.g. if/elif/else) that is
+/// closest to the cutoff
+fn get_conditional_bindings(
+    symbol_chain: &SymbolChain,
+    cutoff: &Range,
+    scope_group: ScopeGroup,
+    scope_tree: &SymbolTableTree,
+) -> HashSet<BindingWithScope> {
     let mut bindings = HashSet::new();
-    // for branch_scope in scope.branches.iter() {
-    //     let branch_bindings = find_bindings(symbol_chain, location, branch_scope);
-    //     bindings.extend(branch_bindings);
-    // }
-    // TODO: Implement once the symbol table is updated to support conditional groups
 
-    // // If it's an if group, then check if there's an else. Same for try/except (treat except as an else). And case/defaultcase (treat defaultcase as an else).
-    // // If no else, then we find_bindings outside the scope.
-    // // If else, then check if bindings was found for every item in the group (each if, elif, and else).
-    // // - If yes, then don't run find_bindings outside scope.
-    // // - If no, then run find_bindings outside scope.
+    match scope_group.group_type {
+        ScopeGroupType::If => {
+            let mut should_handle_alternative = true;
+            let mut if_scope_id = None;
+            for scope_id in scope_group.scope_ids {
+                if let Some(scope) = scope_tree.get(scope_id) {
+                    let if_bindings = find_bindings(symbol_chain, cutoff, scope_id, scope_tree);
+                    bindings.extend(if_bindings);
+
+                    match scope.scope_type {
+                        ScopeType::If => {
+                            if_scope_id = Some(scope_id);
+                        }
+                        ScopeType::Else => {
+                            should_handle_alternative = false;
+                        }
+                        _ => {}
+                    }
+                    // TODO: Check if_bindings for one that occurs in a parent scope. If found, set should_handle_alternative = false.
+                }
+            }
+
+            // Handle the case where there's no else clause (i.e. the alternative branch)
+            if should_handle_alternative && let Some(scope_id) = if_scope_id {
+                let if_bindings = find_bindings(symbol_chain, &scope_group.location.clone(), scope_id, scope_tree);
+                bindings.extend(if_bindings);
+            }
+        }
+        _ => {}
+    }
 
     bindings
 }
 
 /// Gets the nearest conditional sub-scope preceding the given location.
-fn get_nearest_conditional_scope<'a>(location: &'a Range, scope_id: SymbolTableId, scope_tree: &'a SymbolTableTree) -> Option<SymbolTableId> {
-    None
-    // TODO: Implement once symbol table is updated to support conditional groups
+fn get_nearest_conditional<'a>(
+    location: &'a Range,
+    scope_id: SymbolTableId,
+    scope_tree: &'a SymbolTableTree,
+) -> Option<ScopeGroup> {
+    todo!()
 }
 
 /// Removes the last `Call` symbol in a chain.
 fn get_function(symbol_chain: SymbolChain) -> SymbolChain {
     if let Some(last_symbol) = symbol_chain.symbols.last() {
         if matches!(last_symbol, Symbol::Connector(Connector::Call)) {
-            return SymbolChain::new(symbol_chain.symbols[0..symbol_chain.symbols.len() - 1].to_vec());
+            return SymbolChain::new(
+                symbol_chain.symbols[0..symbol_chain.symbols.len() - 1].to_vec(),
+            );
         }
     }
 
     // TODO: Throw an exception
     return symbol_chain;
+}
+
+fn is_isolated_scope(scope_type: &ScopeType) -> bool { 
+    false
+}
+
+fn is_receiver_base(symbol_chain: &SymbolChain) -> bool { 
+    false
+}
+
+fn skip_class_scopes(scope_id: Option<SymbolTableId>, scope_tree: &SymbolTableTree) -> Option<SymbolTableId> {
+    // If scope_id is not a class, then return it, otherwise keep recursing up until we hit a non-class
+    None
+
 }
