@@ -1,4 +1,4 @@
-use std::borrow::Cow::{self, Borrowed};
+use std::borrow::Cow::Borrowed;
 use std::collections::HashMap;
 
 use crate::python::symbol_table::utils::*;
@@ -243,7 +243,10 @@ fn visit_class_definition<'a>(
         builder.add_binding_to(parent_scope_id, key, definition_binding.clone());
 
         // Bind the class instantiation (MyClass()) to the class definition in the parent scope
-        let key = SymbolChain::new(vec![Symbol::Identifier(class_name.clone()), Symbol::Connector(Connector::Call)]);
+        let key = SymbolChain::new(vec![
+            Symbol::Identifier(class_name.clone()),
+            Symbol::Connector(Connector::Call),
+        ]);
         builder.add_binding_to(parent_scope_id, key, definition_binding.clone());
 
         // Bind the receiver symbol ('self') to the class definition, in the class scope
@@ -389,7 +392,9 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, builder: &mut Symb
     if let Some(parameters_node) = node.field("parameters") {
         let range = node_to_range(&parameters_node);
 
-        let parameters = parameters_node.children().filter_map(|n| get_parameter_name(&n));
+        let parameters = parameters_node
+            .children()
+            .filter_map(|n| get_parameter_name(&n));
         for (index, parameter_name) in parameters.enumerate() {
             // Handle implicit parameters in class methods
             if index == 0
@@ -408,9 +413,7 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, builder: &mut Symb
                         let key =
                             SymbolChain::new(vec![Symbol::Identifier(parameter_name.clone())]);
                         let value = Binding::new(
-                            BindingValue::SymbolChain(SymbolChain::new(vec![
-                                Symbol::Receiver(),
-                            ])),
+                            BindingValue::SymbolChain(SymbolChain::new(vec![Symbol::Receiver()])),
                             range,
                         );
                         builder.add_binding(key, value);
@@ -418,9 +421,8 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, builder: &mut Symb
                     Some(MethodType::Class) => {
                         // Add 'cls' binding to the function symbol table
                         if let Some(class_name) = get_containing_class_name(node) {
-                            let key = SymbolChain::new(vec![Symbol::Identifier(
-                                parameter_name.clone(),
-                            )]);
+                            let key =
+                                SymbolChain::new(vec![Symbol::Identifier(parameter_name.clone())]);
                             let value = Binding::new(
                                 BindingValue::SymbolChain(SymbolChain::new(vec![
                                     Symbol::Identifier(class_name.clone()),
@@ -927,25 +929,19 @@ fn visit_import_statement<'a>(
 
     for child in node.children() {
         let range = match child.kind() {
-            Borrowed("dotted_name") => {
-                Some(node_to_range(&child))
-            }
-            Borrowed("aliased_import") => {
-                if let Some(name_node) = child.field("name") {
-                    Some(node_to_range(&name_node))
-                } else {
-                    None
-                }
-            }
-            _ => None
+            Borrowed("dotted_name") => Some(node_to_range(&child)),
+            Borrowed("aliased_import") => child
+                .field("name")
+                .map(|name_node| node_to_range(&name_node)),
+            _ => None,
         };
 
-        if let Some(range) = range 
+        if let Some(range) = range
             && let Some(imported_symbol_info) = imports_table.get(&range)
             && let Some(ref identifier) = imported_symbol_info.identifier
         {
             let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
-            println!("name {:?}", name);
+            println!("name {name:?}");
             let key = SymbolChain::new(vec![Symbol::Identifier(name.clone())]);
             let binding = Binding::new(
                 BindingValue::ImportedSymbol(imported_symbol_info.clone()),

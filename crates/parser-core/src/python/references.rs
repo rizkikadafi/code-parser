@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
-use crate::python::types::{PythonDefinitionInfo, PythonDefinitionType, ScopeGroup, ScopeGroupType, ScopeType};
+use crate::python::types::{
+    PythonDefinitionInfo, PythonDefinitionType, ScopeGroup, ScopeGroupType, ScopeType,
+};
 use crate::utils::Range;
 use crate::{
     python::types::{
@@ -83,13 +85,16 @@ fn resolve_reference(
                 for partial_target in partial_targets {
                     // Check if partially resolved to a class definition
                     if let PythonTargetResolution::Definition(def_info) = &partial_target {
-                        if matches!(def_info.definition_type, PythonDefinitionType::Class | PythonDefinitionType::DecoratedClass) {
+                        if matches!(
+                            def_info.definition_type,
+                            PythonDefinitionType::Class | PythonDefinitionType::DecoratedClass
+                        ) {
                             // Try to continue reoslution within the class scope
                             if let Some(class_resolutions) = resolve_within_class(
                                 def_info,
                                 &function_chain,
                                 partial_chain.symbols.len(), // Hmm?
-                                scope_tree
+                                scope_tree,
                             ) {
                                 final_resolutions.extend(class_resolutions);
                                 continue; // Skip adding as a partial resolution
@@ -98,11 +103,12 @@ fn resolve_reference(
                     }
 
                     // If not a class or couldn't resolve within class, add as partial resolution
-                    let partial_resolution = PythonTargetResolution::PartialResolution(PartialResolution {
-                        symbol_chain: symbol_chain.clone(),
-                        index: last_index,
-                        target: Box::new(partial_target),
-                    });
+                    let partial_resolution =
+                        PythonTargetResolution::PartialResolution(PartialResolution {
+                            symbol_chain: symbol_chain.clone(),
+                            index: last_index,
+                            target: Box::new(partial_target),
+                        });
                     final_resolutions.push(partial_resolution);
                 }
 
@@ -391,21 +397,23 @@ fn resolve_within_class(
         if i < resolved_up_to_index {
             continue; // Skip already resolved parts
         }
-        
+
         class_chain_symbols.push(symbol.clone());
     }
     let class_chain = SymbolChain::new(class_chain_symbols);
 
     // Create a fake location (bottom of the class definition)
     let class_scope = scope_tree.get(scope_id)?;
-    let chain_location = Range::new(class_scope.location.end, class_scope.location.end, (class_scope.location.byte_offset.1, class_scope.location.byte_offset.1));
-    
-    let resolutions = resolve_symbol_chain(
-        &class_chain,
-        &chain_location,
-        &scope_id,
-        scope_tree
+    let chain_location = Range::new(
+        class_scope.location.end,
+        class_scope.location.end,
+        (
+            class_scope.location.byte_offset.1,
+            class_scope.location.byte_offset.1,
+        ),
     );
+
+    let resolutions = resolve_symbol_chain(&class_chain, &chain_location, &scope_id, scope_tree);
 
     if !resolutions.is_empty() {
         Some(resolutions)
@@ -503,7 +511,6 @@ fn pop_last_symbol(symbol_chain: &mut SymbolChain) {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -522,7 +529,10 @@ mod tests {
         analyzer.analyze(&matches, &parse_result)
     }
 
-    fn get_reference_by_name<'a>(result: &'a PythonAnalysisResult, name: &'a str) -> Option<&'a PythonReferenceInfo> {
+    fn get_reference_by_name<'a>(
+        result: &'a PythonAnalysisResult,
+        name: &'a str,
+    ) -> Option<&'a PythonReferenceInfo> {
         result.references.iter().find(|r| r.name == name)
     }
 
@@ -535,23 +545,22 @@ def foo():
 foo()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         // Should find the function call
-        let reference = get_reference_by_name(&result, "foo()").expect("Should find foo() reference");
-        
+        let reference =
+            get_reference_by_name(&result, "foo()").expect("Should find foo() reference");
+
         // Should resolve to the function definition
         match &reference.target {
-            ReferenceTarget::Resolved(target) => {
-                match target {
-                    crate::python::types::PythonTargetResolution::Definition(def_info) => {
-                        assert_eq!(def_info.name, "foo".to_string());
-                    }
-                    _ => panic!("Expected Definition target"),
+            ReferenceTarget::Resolved(target) => match target {
+                crate::python::types::PythonTargetResolution::Definition(def_info) => {
+                    assert_eq!(def_info.name, "foo".to_string());
                 }
-            }
+                _ => panic!("Expected Definition target"),
+            },
             _ => panic!("Expected resolved reference"),
         }
-        
+
         Ok(())
     }
 
@@ -566,23 +575,22 @@ obj = MyClass()
 obj.method()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         // Should find the method call
-        let reference = get_reference_by_name(&result, "obj.method()").expect("Should find obj.method() reference");
-        
+        let reference = get_reference_by_name(&result, "obj.method()")
+            .expect("Should find obj.method() reference");
+
         // Should resolve to the method definition
         match &reference.target {
-            ReferenceTarget::Resolved(target) => {
-                match target {
-                    crate::python::types::PythonTargetResolution::Definition(def_info) => {
-                        assert_eq!(def_info.name, "method".to_string());
-                    }
-                    _ => panic!("Expected Definition target"),
+            ReferenceTarget::Resolved(target) => match target {
+                crate::python::types::PythonTargetResolution::Definition(def_info) => {
+                    assert_eq!(def_info.name, "method".to_string());
                 }
-            }
+                _ => panic!("Expected Definition target"),
+            },
             _ => panic!("Expected resolved reference"),
         }
-        
+
         Ok(())
     }
 
@@ -592,15 +600,16 @@ obj.method()
 undefined_function()
 "#;
         let result = analyze_python_code(code)?;
-        
-        let reference = get_reference_by_name(&result, "undefined_function()").expect("Should find undefined_function() reference");
-        
+
+        let reference = get_reference_by_name(&result, "undefined_function()")
+            .expect("Should find undefined_function() reference");
+
         // Should be unresolved
         match &reference.target {
-            ReferenceTarget::Unresolved() => {},
+            ReferenceTarget::Unresolved() => {}
             _ => panic!("Expected unresolved reference"),
         }
-        
+
         Ok(())
     }
 
@@ -611,22 +620,21 @@ from math import sqrt
 sqrt()
 "#;
         let result = analyze_python_code(code)?;
-        
-        let reference = get_reference_by_name(&result, "sqrt()").expect("Should find sqrt() reference");
-        
+
+        let reference =
+            get_reference_by_name(&result, "sqrt()").expect("Should find sqrt() reference");
+
         // Should resolve to imported symbol
         match &reference.target {
-            ReferenceTarget::Resolved(target) => {
-                match target {
-                    crate::python::types::PythonTargetResolution::ImportedSymbol(import_info) => {
-                        assert!(import_info.identifier.as_ref().unwrap().name == "sqrt");
-                    }
-                    _ => panic!("Expected ImportedSymbol target"),
+            ReferenceTarget::Resolved(target) => match target {
+                crate::python::types::PythonTargetResolution::ImportedSymbol(import_info) => {
+                    assert!(import_info.identifier.as_ref().unwrap().name == "sqrt");
                 }
-            }
+                _ => panic!("Expected ImportedSymbol target"),
+            },
             _ => panic!("Expected resolved reference"),
         }
-        
+
         Ok(())
     }
 
@@ -637,10 +645,11 @@ import numpy as np
 np.array()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         // This should result in a partial resolution since we can't resolve beyond the module
-        let reference = get_reference_by_name(&result, "np.array()").expect("Should find np.array() reference");
-        
+        let reference =
+            get_reference_by_name(&result, "np.array()").expect("Should find np.array() reference");
+
         match &reference.target {
             ReferenceTarget::Resolved(target) => {
                 match target {
@@ -648,7 +657,7 @@ np.array()
                         assert_eq!(partial.symbol_chain.as_str(), "np.array()");
                         // The partial resolution should point to the import
                         match *partial.target {
-                            crate::python::types::PythonTargetResolution::ImportedSymbol(_) => {},
+                            crate::python::types::PythonTargetResolution::ImportedSymbol(_) => {}
                             _ => panic!("Expected ImportedSymbol in partial resolution"),
                         }
                     }
@@ -657,7 +666,7 @@ np.array()
             }
             _ => panic!("Expected resolved reference"),
         }
-        
+
         Ok(())
     }
 
@@ -672,21 +681,23 @@ def outer():
 outer()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         // Both function calls should be resolved
-        let outer_ref = get_reference_by_name(&result, "outer()").expect("Should find outer() reference");
-        let inner_ref = get_reference_by_name(&result, "inner()").expect("Should find inner() reference");
-        
+        let outer_ref =
+            get_reference_by_name(&result, "outer()").expect("Should find outer() reference");
+        let inner_ref =
+            get_reference_by_name(&result, "inner()").expect("Should find inner() reference");
+
         match &outer_ref.target {
-            ReferenceTarget::Resolved(_) => {},
+            ReferenceTarget::Resolved(_) => {}
             _ => panic!("outer() should be resolved"),
         }
-        
+
         match &inner_ref.target {
-            ReferenceTarget::Resolved(_) => {},
+            ReferenceTarget::Resolved(_) => {}
             _ => panic!("inner() should be resolved"),
         }
-        
+
         Ok(())
     }
 
@@ -711,19 +722,22 @@ MyClass.class_method()
 MyClass.static_method()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         // All method calls should be resolved
-        let instance_ref = get_reference_by_name(&result, "obj.instance_method()").expect("Should find instance method reference");
-        let class_ref = get_reference_by_name(&result, "MyClass.class_method()").expect("Should find class method reference");
-        let static_ref = get_reference_by_name(&result, "MyClass.static_method()").expect("Should find static method reference");
-        
+        let instance_ref = get_reference_by_name(&result, "obj.instance_method()")
+            .expect("Should find instance method reference");
+        let class_ref = get_reference_by_name(&result, "MyClass.class_method()")
+            .expect("Should find class method reference");
+        let static_ref = get_reference_by_name(&result, "MyClass.static_method()")
+            .expect("Should find static method reference");
+
         for reference in [instance_ref, class_ref, static_ref] {
             match &reference.target {
-                ReferenceTarget::Resolved(_) => {},
+                ReferenceTarget::Resolved(_) => {}
                 _ => panic!("Method reference should be resolved"),
             }
         }
-        
+
         Ok(())
     }
 
@@ -734,9 +748,10 @@ my_lambda = lambda x: x * 2
 my_lambda()
 "#;
         let result = analyze_python_code(code)?;
-        
-        let reference = get_reference_by_name(&result, "my_lambda()").expect("Should find my_lambda() reference");
-        
+
+        let reference = get_reference_by_name(&result, "my_lambda()")
+            .expect("Should find my_lambda() reference");
+
         match &reference.target {
             ReferenceTarget::Resolved(target) => {
                 match target {
@@ -749,7 +764,7 @@ my_lambda()
             }
             _ => panic!("Expected resolved reference"),
         }
-        
+
         Ok(())
     }
 
@@ -770,9 +785,9 @@ else:
 x()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         let reference = get_reference_by_name(&result, "x()").expect("Should find x() reference");
-        
+
         // Should be ambiguous since x could be either foo or bar
         match &reference.target {
             ReferenceTarget::Ambiguous(targets) => {
@@ -780,7 +795,7 @@ x()
             }
             _ => panic!("Expected ambiguous reference"),
         }
-        
+
         Ok(())
     }
 
@@ -800,20 +815,22 @@ a = b.get_a()
 a.method_a()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         // Both method calls should be found
-        let get_a_ref = get_reference_by_name(&result, "b.get_a()").expect("Should find b.get_a() reference");
-        let method_a_ref = get_reference_by_name(&result, "a.method_a()").expect("Should find a.method_a() reference");
-        
+        let get_a_ref =
+            get_reference_by_name(&result, "b.get_a()").expect("Should find b.get_a() reference");
+        let method_a_ref = get_reference_by_name(&result, "a.method_a()")
+            .expect("Should find a.method_a() reference");
+
         match &get_a_ref.target {
-            ReferenceTarget::Resolved(_) => {},
+            ReferenceTarget::Resolved(_) => {}
             _ => panic!("b.get_a() should be resolved"),
         }
-        
+
         // a.method_a() might not resolve fully since we don't track return types
         // but it should at least be found as a reference
         assert!(method_a_ref.name == "a.method_a()");
-        
+
         Ok(())
     }
 
@@ -828,20 +845,19 @@ class MyClass:
         pass
 "#;
         let result = analyze_python_code(code)?;
-        
-        let reference = get_reference_by_name(&result, "self.method2()").expect("Should find self.method2() reference");
+
+        let reference = get_reference_by_name(&result, "self.method2()")
+            .expect("Should find self.method2() reference");
         match &reference.target {
-            ReferenceTarget::Resolved(target) => {
-                match target {
-                    crate::python::types::PythonTargetResolution::Definition(def_info) => {
-                        assert_eq!(def_info.name, "method2".to_string());
-                    }
-                    _ => panic!("Expected Definition target"),
+            ReferenceTarget::Resolved(target) => match target {
+                crate::python::types::PythonTargetResolution::Definition(def_info) => {
+                    assert_eq!(def_info.name, "method2".to_string());
                 }
-            }
+                _ => panic!("Expected Definition target"),
+            },
             _ => panic!("Expected resolved reference"),
         }
-        
+
         Ok(())
     }
 
@@ -856,15 +872,16 @@ for item in items:
     process()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         // The function call inside the loop should still resolve
-        let reference = get_reference_by_name(&result, "process()").expect("Should find process() reference");
-        
+        let reference =
+            get_reference_by_name(&result, "process()").expect("Should find process() reference");
+
         match &reference.target {
-            ReferenceTarget::Resolved(_) => {},
+            ReferenceTarget::Resolved(_) => {}
             _ => panic!("process() should be resolved"),
         }
-        
+
         Ok(())
     }
 
@@ -882,22 +899,20 @@ x = bar
 x()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         let reference = get_reference_by_name(&result, "x()").expect("Should find x() reference");
-        
+
         // Should resolve to bar (the latest assignment)
         match &reference.target {
-            ReferenceTarget::Resolved(target) => {
-                match target {
-                    crate::python::types::PythonTargetResolution::Definition(def_info) => {
-                        assert_eq!(def_info.name, "bar".to_string());
-                    }
-                    _ => panic!("Expected Definition target"),
+            ReferenceTarget::Resolved(target) => match target {
+                crate::python::types::PythonTargetResolution::Definition(def_info) => {
+                    assert_eq!(def_info.name, "bar".to_string());
                 }
-            }
+                _ => panic!("Expected Definition target"),
+            },
             _ => panic!("Expected resolved reference"),
         }
-        
+
         Ok(())
     }
 
@@ -915,21 +930,23 @@ def outer():
 global_func()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         // Both calls should be resolved (to different targets)
-        let references: Vec<_> = result.references.iter()
+        let references: Vec<_> = result
+            .references
+            .iter()
             .filter(|r| r.name == "global_func()")
             .collect();
-        
+
         assert_eq!(references.len(), 2, "Should find 2 global_func() calls");
-        
+
         for reference in references {
             match &reference.target {
-                ReferenceTarget::Resolved(_) => {},
+                ReferenceTarget::Resolved(_) => {}
                 _ => panic!("global_func() should be resolved"),
             }
         }
-        
+
         Ok(())
     }
 
@@ -950,9 +967,9 @@ except:
 x()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         let reference = get_reference_by_name(&result, "x()").expect("Should find x() reference");
-        
+
         // Should be ambiguous since x could be either foo or bar
         match &reference.target {
             ReferenceTarget::Ambiguous(targets) => {
@@ -960,7 +977,7 @@ x()
             }
             _ => panic!("Expected ambiguous reference"),
         }
-        
+
         Ok(())
     }
 
@@ -973,14 +990,15 @@ def process(x):
 result = [process(i) for i in range(10)]
 "#;
         let result = analyze_python_code(code)?;
-        
-        let reference = get_reference_by_name(&result, "process()").expect("Should find process(i) reference");
+
+        let reference =
+            get_reference_by_name(&result, "process()").expect("Should find process(i) reference");
         println!("reference {reference:?}");
         match &reference.target {
-            ReferenceTarget::Resolved(_) => {},
+            ReferenceTarget::Resolved(_) => {}
             _ => panic!("process(i) should be resolved"),
         }
-        
+
         Ok(())
     }
 
@@ -996,15 +1014,21 @@ obj = Outer.Inner()
 obj.inner_method()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         // The Outer.Inner() call should be found
         let constructor_ref = get_reference_by_name(&result, "Outer.Inner()");
-        assert!(constructor_ref.is_some(), "Should find Outer.Inner() reference");
-        
+        assert!(
+            constructor_ref.is_some(),
+            "Should find Outer.Inner() reference"
+        );
+
         // The method call should be found
         let method_ref = get_reference_by_name(&result, "obj.inner_method()");
-        assert!(method_ref.is_some(), "Should find obj.inner_method() reference");
-        
+        assert!(
+            method_ref.is_some(),
+            "Should find obj.inner_method() reference"
+        );
+
         Ok(())
     }
 
@@ -1021,21 +1045,20 @@ def decorated():
 decorated()
 "#;
         let result = analyze_python_code(code)?;
-        
-        let reference = get_reference_by_name(&result, "decorated()").expect("Should find decorated() reference");
-        
+
+        let reference = get_reference_by_name(&result, "decorated()")
+            .expect("Should find decorated() reference");
+
         match &reference.target {
-            ReferenceTarget::Resolved(target) => {
-                match target {
-                    crate::python::types::PythonTargetResolution::Definition(def_info) => {
-                        assert_eq!(def_info.name, "decorated".to_string());
-                    }
-                    _ => panic!("Expected Definition target"),
+            ReferenceTarget::Resolved(target) => match target {
+                crate::python::types::PythonTargetResolution::Definition(def_info) => {
+                    assert_eq!(def_info.name, "decorated".to_string());
                 }
-            }
+                _ => panic!("Expected Definition target"),
+            },
             _ => panic!("Expected resolved reference"),
         }
-        
+
         Ok(())
     }
 
@@ -1048,9 +1071,10 @@ from module2 import func  # Shadows the first import
 func()
 "#;
         let result = analyze_python_code(code)?;
-        
-        let reference = get_reference_by_name(&result, "func()").expect("Should find func() reference");
-        
+
+        let reference =
+            get_reference_by_name(&result, "func()").expect("Should find func() reference");
+
         // Should resolve to the second import (latest binding)
         match &reference.target {
             ReferenceTarget::Resolved(target) => {
@@ -1064,7 +1088,7 @@ func()
             }
             _ => panic!("Expected resolved reference"),
         }
-        
+
         Ok(())
     }
 
@@ -1080,21 +1104,23 @@ if (x := get_value()):
 get_value()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         // Both calls to get_value() should be found and resolved
-        let references: Vec<_> = result.references.iter()
+        let references: Vec<_> = result
+            .references
+            .iter()
             .filter(|r| r.name == "get_value()")
             .collect();
-        
+
         assert_eq!(references.len(), 2, "Should find 2 get_value() calls");
-        
+
         for reference in references {
             match &reference.target {
-                ReferenceTarget::Resolved(_) => {},
+                ReferenceTarget::Resolved(_) => {}
                 _ => panic!("get_value() should be resolved"),
             }
         }
-        
+
         Ok(())
     }
 
@@ -1112,18 +1138,22 @@ func1()
 func2()
 "#;
         let result = analyze_python_code(code)?;
-        
+
         // Should find 3 calls to func1() and 1 call to func2()
-        let func1_refs: Vec<_> = result.references.iter()
+        let func1_refs: Vec<_> = result
+            .references
+            .iter()
             .filter(|r| r.name == "func1()")
             .collect();
-        let func2_refs: Vec<_> = result.references.iter()
+        let func2_refs: Vec<_> = result
+            .references
+            .iter()
             .filter(|r| r.name == "func2()")
             .collect();
-        
+
         assert_eq!(func1_refs.len(), 3, "Should find 3 func1() calls");
         assert_eq!(func2_refs.len(), 1, "Should find 1 func2() call");
-        
+
         Ok(())
     }
 }

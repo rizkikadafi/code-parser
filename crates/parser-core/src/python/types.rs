@@ -223,8 +223,8 @@ pub struct SymbolTableId(pub usize);
 pub struct SymbolTableTree {
     tables: Vec<SymbolTable>,
     root: SymbolTableId,
-    definition_table: HashMap<SymbolTableId, PythonDefinitionInfo> // Look up definition by scope ID
-    // TODO: Add lambdas to this table (do this when we drop ast-grep)
+    definition_table: HashMap<SymbolTableId, PythonDefinitionInfo>, // Look up definition by scope ID
+                                                                    // TODO: Add lambdas to this table (do this when we drop ast-grep)
 }
 
 impl SymbolTableTree {
@@ -242,7 +242,7 @@ impl SymbolTableTree {
         Self {
             tables: vec![root_node],
             root: SymbolTableId(0),
-            definition_table: HashMap::new()
+            definition_table: HashMap::new(),
         }
     }
 
@@ -310,13 +310,16 @@ impl SymbolTableTree {
             table.add_scope_group(scope_group);
         }
     }
-    
+
     pub fn add_definition(&mut self, table_id: SymbolTableId, definition: PythonDefinitionInfo) {
         self.definition_table.insert(table_id, definition);
     }
 
     pub fn get_definition_scope(&self, definition: &PythonDefinitionInfo) -> Option<SymbolTableId> {
-        self.definition_table.iter().find(|(_, def)| *def == definition).map(|(scope_id, _)| *scope_id)
+        self.definition_table
+            .iter()
+            .find(|(_, def)| *def == definition)
+            .map(|(scope_id, _)| *scope_id)
     }
 
     /// Get the root table ID
