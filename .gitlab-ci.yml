@@ -149,92 +149,124 @@ rust-unit-test-report:
       junit:
         - target/nextest/ci/junit.xml
 
-rust-criterion-benchmarks:
+# Shared benchmark template for parser-core parsing performance tests
+.parser-benchmark-template:
   stage: bench
   needs: []
-  script:
-    # Note: the xtask cli will detect if the branch is `main` and save the benchmark results to `target/criterion/main`
-    # This will allow subsequent benchmark jobs on other branches to compare against the main branch as a baseline.
-    - cargo run --package xtask -- run-criterion --package-name parser-core --commit-branch "$CI_COMMIT_BRANCH" --default-branch "$CI_DEFAULT_BRANCH"
-  extends: .rust-job-template
-  artifacts:
-    paths:
-      - target/criterion
-
-rust-flamegraph-benchmarks:
-  stage: bench
-  needs: []
-  before_script:
-    - apt-get update && apt-get install -y linux-perf
-    - cargo install flamegraph --force
-  script:
-    - cargo run --package xtask -- run-flamegraph --package-name parser-core --use-debug-symbols
-  extends: .rust-job-template
-  artifacts:
-    paths:
-      - target/flamegraphs
-
-benchmark-pages:
-  stage: bench
-  extends: .rust-job-template
-  script:
-    - echo "Deploying benchmark reports to GitLab Pages..."
-    # Add current branch artifacts to public directory
-    - mkdir -p public/$CI_COMMIT_REF_SLUG
-    - cp -r target/criterion public/$CI_COMMIT_REF_SLUG/
-    - cp -r target/flamegraphs public/$CI_COMMIT_REF_SLUG/
-    # Use xtask to fetch and combine artifacts from all branches
-    - cargo run --package xtask -- combine-artifacts --output-dir public
-    - echo "Reports available at https://gitlab-org.gitlab.io/rust/gitlab-code-parser/"
-  artifacts:
-    paths:
-      - public
-  needs:
-    - job: rust-criterion-benchmarks
-      artifacts: true
-    - job: rust-flamegraph-benchmarks
-      artifacts: true
   rules:
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event' && $CI_PROJECT_PATH == 'gitlab-org/rust/gitlab-code-parser'
-
-comment-benchmark-reports:
-  stage: bench
-  allow_failure: true
-  extends: .rust-job-template
-  needs:
-    - job: rust-criterion-benchmarks
-      artifacts: false
-    - job: rust-flamegraph-benchmarks
-      artifacts: false
-    - job: benchmark-pages
-      artifacts: false
-  rules:
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event' && $CI_PROJECT_PATH == 'gitlab-org/rust/gitlab-code-parser'
-  before_script:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+  interruptible: true
+  script:
+    - export CARGO_INSTALL_ROOT="${CARGO_HOME:-$HOME/.cargo}"
+    - export PATH="${CARGO_INSTALL_ROOT}/bin:$HOME/.cargo/bin:$PATH"
     - *install-gitlab-xtasks
-  script:
     - |
-      export UPDATED_AT=$(date -u +"%Y-%m-%d %H:%M:%S %Z")
-      export PROJECT_URL_BASE="https://gitlab-org.gitlab.io/rust/gitlab-code-parser"
-      COMMENT_BODY="## Benchmark Reports 🚀
+      # Debug: Show where gitlab-xtasks was installed
+      which gitlab-xtasks || echo "gitlab-xtasks not found in PATH"
+      echo "Current PATH: $PATH"
+      
+      # Platform-specific setup
+      if [[ "$RUNNER_OS" == "macOS" ]]; then
+        # rustup will automatically use the version from rust-toolchain.toml
+        # Install hyperfine via Homebrew (recommended method)
+        brew install hyperfine 2>/dev/null || echo "hyperfine may already be installed"
+      else
+        cargo install --locked hyperfine
+      fi
+      # Build parser-cli with release profile before running the benchmark
+      cargo build --bin parser-cli --release
+      # Run benchmark with unique filename
+      OUTPUT_FILE="parser-benchmark-${CI_COMMIT_REF_SLUG}-${CI_COMMIT_SHORT_SHA}-${ARCH}-${SCENARIO}.json"
+      gitlab-xtasks benchmark hyperfine \
+        --config parser-benchmark-config.toml \
+        --architecture "$ARCH" \
+        --scenario "$SCENARIO" \
+        --output-file "$OUTPUT_FILE"
+      echo "Parser benchmark completed for scenario: $SCENARIO on architecture: $ARCH"
+  artifacts:
+    paths:
+      - parser-benchmark-*.json
+    expire_in: 3 weeks
 
-      Your benchmark reports are ready:
+# Linux parser benchmark execution
+parser-benchmark-linux:
+  extends: 
+    - .rust-job-template
+    - .parser-benchmark-template
+  variables:
+    ARCH: "linux-x86_64"
+    CARGO_HOME: ${CI_PROJECT_DIR}/.cargo
+  parallel:
+    matrix:
+      - SCENARIO: [parser_ruby_gitlab_release_4_threads, parser_typescript_gitlab_release_4_threads]
 
-      Linux:
-      - [Criterion Benchmark Report](${PROJECT_URL_BASE}/${CI_COMMIT_REF_SLUG}/criterion/report/index.html)
-      - [Flamegraph Benchmark Report](${PROJECT_URL_BASE}/${CI_COMMIT_REF_SLUG}/flamegraphs/index.html)
+parser-benchmark-macos:
+  extends: .parser-benchmark-template
+  tags:
+    - saas-macos-medium-m1
+  image: macos-14-xcode-15
+  variables:
+    ARCH: "macos-arm64"
+    RUNNER_OS: "macOS"
+  before_script:
+    - rustc --version && cargo --version
+    - rustup set auto-self-update disable
+  parallel:
+    matrix:
+      - SCENARIO: [parser_ruby_gitlab_release_4_threads, parser_typescript_gitlab_release_4_threads]
 
-      View all reports at: ${PROJECT_URL_BASE}
-
-      Please review these reports and ensure that the changes do not negatively impact performance.
-
-      > Windows & MacOS CI benchmarks are not yet available.
-
-      **Updated at**: ${UPDATED_AT}"
-      echo "$COMMENT_BODY" > benchmark-comment.md
-      gitlab-xtasks comment add-or-edit \
-        --unique-id "benchmark-comment" \
-        --file-path "benchmark-comment.md"
+# Collect and analyze all parser benchmark results
+parser-benchmark-analyze:
+  stage: bench
+  needs: 
+    - parser-benchmark-linux
+    - parser-benchmark-macos
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+  interruptible: true
+  script:
+    - *install-gitlab-xtasks
+    - |
+      # Generate markdown report with metadata
+      gitlab-xtasks benchmark analyze \
+        --pattern "parser-benchmark-*.json" \
+        --output-format markdown \
+        --pipeline-url "$CI_PIPELINE_URL" \
+        --job-url "$CI_JOB_URL" \
+        --branch "$CI_COMMIT_REF_NAME" \
+        --output-file parser-benchmark-results.md
+      
+      # Generate JSON report with metadata  
+      gitlab-xtasks benchmark analyze \
+        --pattern "parser-benchmark-*.json" \
+        --output-format json \
+        --pipeline-url "$CI_PIPELINE_URL" \
+        --job-url "$CI_JOB_URL" \
+        --branch "$CI_COMMIT_REF_NAME" \
+        --output-file parser-benchmark-results.json
+      
+      echo "Generated parser benchmark reports:"
+      echo "- Markdown: parser-benchmark-results.md"
+      echo "- JSON: parser-benchmark-results.json"
+      
+      # Post benchmark results as MR comment using add-or-edit strategy
+      if [[ -n "$CI_MERGE_REQUEST_IID" ]]; then
+        echo "Posting parser benchmark results to MR !$CI_MERGE_REQUEST_IID..."
+        gitlab-xtasks comment post \
+          --type add-or-edit \
+          --unique-id "parser-benchmarking-comment" \
+          --file-path parser-benchmark-results.md
+        echo "Parser benchmark comment posted successfully"
+      else
+        echo "Not a merge request pipeline, skipping comment posting"
+      fi
+  artifacts:
+    paths:
+      - parser-benchmark-results.md
+      - parser-benchmark-results.json
+      - parser-benchmark-*.json
+    expire_in: 1 week
+  extends: .rust-job-template
 
 # Manual trigger for release process
 start-release:

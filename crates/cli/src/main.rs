@@ -7,7 +7,7 @@ use stats::Stats;
 use clap::Parser;
 use ignore::{DirEntry, WalkBuilder};
 use parser_core::parser::{
-    GenericParser, LanguageParser, ParseResult, SupportedLanguage, detect_language_from_extension,
+    ParserType, SupportedLanguage, UnifiedParseResult, detect_language_from_extension,
     supported_language_from_str,
 };
 use parser_core::rules::{MatchWithNodes, RuleManager};
@@ -41,10 +41,14 @@ enum Commands {
 
         #[clap(long, default_value_t = false)]
         exclude_suggested_extensions: bool,
+
+        /// Optional path to output stats in JSON format
+        #[clap(long)]
+        stats_output: Option<PathBuf>,
     },
 }
 
-// Entrypoint for the xtask CLI - A utility for performing project tasks.
+// Entrypoint for the parser CLI - A utility for performing project tasks.
 // Usage: cargo run --package xtask -- <command>
 // For help: cargo run --package xtask -- --help
 fn main() -> anyhow::Result<()> {
@@ -57,12 +61,19 @@ fn main() -> anyhow::Result<()> {
             threads,
             languages,
             exclude_suggested_extensions,
+            stats_output,
         } => {
             info!("Analyzing files in {:?}", directory);
             info!("Threads: {:?}", threads);
 
             let files = capture_files(&directory, &languages, exclude_suggested_extensions);
-            analyze_files(&files, threads);
+            let stats = analyze_files(&files, threads);
+
+            if let Some(output_path) = stats_output {
+                let json_output = stats.to_json()?;
+                std::fs::write(&output_path, json_output)?;
+                info!("Stats written to {:?}", output_path);
+            }
         }
     }
 
@@ -153,10 +164,10 @@ fn capture_files(
     files
 }
 
-fn analyze_files(files: &[PathBuf], threads: usize) {
+fn analyze_files(files: &[PathBuf], threads: usize) -> Stats {
     if files.is_empty() {
         info!("No files found to analyze");
-        return;
+        return Stats::default();
     }
 
     let analyze_time_start = std::time::Instant::now();
@@ -193,11 +204,12 @@ fn analyze_files(files: &[PathBuf], threads: usize) {
     let analyze_time = analyze_time_end.duration_since(analyze_time_start);
     info!("Analyzed {} files in {:?}", files.len(), analyze_time);
     info!("Global stats: {:?}", global_stats);
+
+    global_stats
 }
 
 fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
-    let mut parsers: HashMap<SupportedLanguage, GenericParser> = HashMap::new();
-    let analyzers = Analyzers::new();
+    let mut parsers: HashMap<SupportedLanguage, ParserType> = HashMap::new();
     let mut chunk_stats = Stats::default();
 
     for file in files {
@@ -207,17 +219,40 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
 
         parsers
             .entry(language)
-            .or_insert_with(|| GenericParser::default_for_language(language));
+            .or_insert_with(|| ParserType::for_language(language));
         let parser = parsers.get(&language).unwrap();
 
-        let file_content = std::fs::read_to_string(&file).unwrap();
-        let parse_result = parser.parse(&file_content, Some(file_path)).unwrap();
-        let rule_manager = RuleManager::new(language);
-        let matches = rule_manager
-            .execute_rules(&parse_result.ast, Some(file_path))
-            .unwrap();
+        let file_content = match std::fs::read_to_string(&file) {
+            Ok(content) => content,
+            Err(e) => {
+                error!("Failed to read file {}: {}", file_path, e);
+                continue;
+            }
+        };
 
-        let file_stats = analyze_file(matches, &parse_result, language, &analyzers)?;
+        let parse_result = match parser.parse(&file_content, Some(file_path)) {
+            Ok(result) => result,
+            Err(e) => {
+                error!("Failed to parse file {}: {}", file_path, e);
+                continue;
+            }
+        };
+
+        // Get the AST for rule execution - we need to handle both AST-grep and Ruby results
+        let matches = match &parse_result {
+            UnifiedParseResult::AstGrep(ast_result) => {
+                let rule_manager = RuleManager::new(language);
+                rule_manager
+                    .execute_rules(&ast_result.ast, Some(file_path))
+                    .unwrap()
+            }
+            UnifiedParseResult::Ruby(_) => {
+                // For Ruby, we don't use ast-grep rules, so return empty matches
+                Vec::new()
+            }
+        };
+
+        let file_stats = analyze_file(matches, &parse_result, language, &file_content)?;
         chunk_stats += file_stats;
     }
 
@@ -226,68 +261,108 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
 
 fn analyze_file(
     matches: Vec<MatchWithNodes>,
-    parse_result: &ParseResult,
+    parse_result: &UnifiedParseResult,
     supported_language: SupportedLanguage,
-    analyzers: &Analyzers,
+    file_content: &str,
 ) -> Result<Stats, anyhow::Error> {
     match supported_language {
-        SupportedLanguage::Ruby => match analyzers.ruby.analyze(&matches, parse_result) {
-            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-        },
-        SupportedLanguage::Python => match analyzers.python.analyze(&matches, parse_result) {
-            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-        },
-        SupportedLanguage::Java => match analyzers.java.analyze(parse_result) {
-            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-        },
-        SupportedLanguage::Kotlin => match analyzers.kotlin.analyze(parse_result) {
-            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-        },
-        SupportedLanguage::CSharp => match analyzers.csharp.analyze(parse_result) {
-            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-        },
-        SupportedLanguage::Rust => match analyzers.rust.analyze(&matches, parse_result) {
-            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-        },
-        SupportedLanguage::TypeScript => match analyzers.typescript.analyze(parse_result) {
-            Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
-            Err(e) => Err(anyhow::anyhow!("Error analyzing file: {:?}", e)),
-        },
-    }
-}
-
-pub struct Analyzers {
-    pub ruby: parser_core::ruby::analyzer::RubyAnalyzer,
-    pub python: parser_core::python::analyzer::PythonAnalyzer,
-    pub java: parser_core::java::analyzer::JavaAnalyzer,
-    pub kotlin: parser_core::kotlin::analyzer::KotlinAnalyzer,
-    pub csharp: parser_core::csharp::analyzer::CSharpAnalyzer,
-    pub rust: parser_core::rust::analyzer::RustAnalyzer,
-    pub typescript: parser_core::typescript::analyzer::TypeScriptAnalyzer,
-}
-
-impl Default for Analyzers {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Analyzers {
-    pub fn new() -> Self {
-        Self {
-            ruby: parser_core::ruby::analyzer::RubyAnalyzer::new(),
-            python: parser_core::python::analyzer::PythonAnalyzer::new(),
-            java: parser_core::java::analyzer::JavaAnalyzer::new(),
-            kotlin: parser_core::kotlin::analyzer::KotlinAnalyzer::new(),
-            csharp: parser_core::csharp::analyzer::CSharpAnalyzer::new(),
-            rust: parser_core::rust::analyzer::RustAnalyzer::new(),
-            typescript: parser_core::typescript::analyzer::TypeScriptAnalyzer::new(),
+        SupportedLanguage::Ruby => {
+            if let UnifiedParseResult::Ruby(ruby_result) = parse_result {
+                let analyzer = parser_core::ruby::analyzer::RubyAnalyzer::new();
+                match analyzer.analyze_with_prism(file_content, &ruby_result.ast) {
+                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+                    Err(e) => {
+                        error!("Error analyzing Ruby file: {:?}", e);
+                        Ok(Stats::default())
+                    }
+                }
+            } else {
+                Ok(Stats::default())
+            }
+        }
+        SupportedLanguage::Python => {
+            if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
+                let analyzer = parser_core::python::analyzer::PythonAnalyzer::new();
+                match analyzer.analyze(&matches, ast_result) {
+                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+                    Err(e) => {
+                        error!("Error analyzing file: {:?}", e);
+                        Ok(Stats::default())
+                    }
+                }
+            } else {
+                Ok(Stats::default())
+            }
+        }
+        SupportedLanguage::Java => {
+            if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
+                let analyzer = parser_core::java::analyzer::JavaAnalyzer::new();
+                match analyzer.analyze(ast_result) {
+                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+                    Err(e) => {
+                        error!("Error analyzing file: {:?}", e);
+                        Ok(Stats::default())
+                    }
+                }
+            } else {
+                Ok(Stats::default())
+            }
+        }
+        SupportedLanguage::Kotlin => {
+            if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
+                let analyzer = parser_core::kotlin::analyzer::KotlinAnalyzer::new();
+                match analyzer.analyze(ast_result) {
+                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+                    Err(e) => {
+                        error!("Error analyzing file: {:?}", e);
+                        Ok(Stats::default())
+                    }
+                }
+            } else {
+                Ok(Stats::default())
+            }
+        }
+        SupportedLanguage::CSharp => {
+            if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
+                let analyzer = parser_core::csharp::analyzer::CSharpAnalyzer::new();
+                match analyzer.analyze(ast_result) {
+                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+                    Err(e) => {
+                        error!("Error analyzing file: {:?}", e);
+                        Ok(Stats::default())
+                    }
+                }
+            } else {
+                Ok(Stats::default())
+            }
+        }
+        SupportedLanguage::Rust => {
+            if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
+                let analyzer = parser_core::rust::analyzer::RustAnalyzer::new();
+                match analyzer.analyze(&matches, ast_result) {
+                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+                    Err(e) => {
+                        error!("Error analyzing file: {:?}", e);
+                        Ok(Stats::default())
+                    }
+                }
+            } else {
+                Ok(Stats::default())
+            }
+        }
+        SupportedLanguage::TypeScript => {
+            if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
+                let analyzer = parser_core::typescript::analyzer::TypeScriptAnalyzer::new();
+                match analyzer.analyze(ast_result) {
+                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+                    Err(e) => {
+                        error!("Error analyzing file: {:?}", e);
+                        Ok(Stats::default())
+                    }
+                }
+            } else {
+                Ok(Stats::default())
+            }
         }
     }
 }

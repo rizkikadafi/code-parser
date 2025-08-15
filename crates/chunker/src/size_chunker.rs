@@ -20,6 +20,14 @@ impl SizeChunker {
             chunk_overlap,
         })
     }
+
+    /// Find the nearest character boundary at or before the given byte index
+    fn find_char_boundary_before(&self, s: &str, mut byte_index: usize) -> usize {
+        while byte_index > 0 && !s.is_char_boundary(byte_index) {
+            byte_index -= 1;
+        }
+        byte_index
+    }
 }
 
 impl FileChunker for SizeChunker {
@@ -51,6 +59,8 @@ impl FileChunker for SizeChunker {
 
             let mut end_byte = start_byte + self.max_chunk_size;
 
+            end_byte = self.find_char_boundary_before(file.source_code, end_byte);
+
             if let Some(last_newline_post) = &file.source_code[start_byte..end_byte].rfind('\n') {
                 end_byte = start_byte + last_newline_post + 1;
             }
@@ -67,7 +77,7 @@ impl FileChunker for SizeChunker {
             if self.chunk_overlap > 0 {
                 let chunk_length = end_byte - start_byte;
                 let overlap = self.chunk_overlap.min(chunk_length);
-                start_byte = end_byte - overlap;
+                start_byte = self.find_char_boundary_before(file.source_code, end_byte - overlap);
             } else {
                 start_byte = end_byte;
             }
@@ -180,5 +190,29 @@ If the split does not occur at a new line, the simple chunker
 
         assert_eq!("90", chunk3.content);
         assert_eq!(8, chunk3.start_byte);
+    }
+
+    #[test]
+    fn test_chunk_file_with_unicode() {
+        let source_code = "Hello тест мир! This is a тест with Cyrillic тext.";
+        let chunker = match SizeChunker::new(20, 0) {
+            Ok(chunker) => chunker,
+            Err(e) => panic!("unexpected error = {e}"),
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(
+            &mut chunks,
+            &File {
+                source_code,
+                file_path: "test-file.txt",
+            },
+        );
+
+        assert!(result.is_ok());
+
+        for chunk in &chunks {
+            assert!(std::str::from_utf8(chunk.content.as_bytes()).is_ok());
+        }
     }
 }

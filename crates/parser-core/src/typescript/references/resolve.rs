@@ -19,7 +19,7 @@ pub fn find_containing_fqn(
 ) -> Option<TypeScriptFqn> {
     let expr_start = range.byte_offset.0 as u64;
     let expr_end = range.byte_offset.1 as u64;
-    let containing_scope = symbol_index.find_containing(expr_start, expr_end);
+    let containing_scope = symbol_index.find_immediate_parent(expr_start, expr_end);
     if let Some(TypeScriptSymbol::Definition(containing_scope)) = containing_scope {
         Some(containing_scope.fqn.clone())
     } else {

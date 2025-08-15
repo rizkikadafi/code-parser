@@ -91,7 +91,7 @@ pub trait ImportTypeInfo {
 ///
 /// This trait provides common operations for working with collections of imported symbols,
 /// allowing for easy filtering and searching of imports by type, name, or source.
-pub trait ImportLookup<FqnType, DefinitionType, ImportType> {
+pub trait ImportLookup<FqnType, DefinitionType, ImportType, ReferenceType> {
     /// Get imports of a specific type
     fn imports_of_type(
         &self,
@@ -104,8 +104,9 @@ pub trait ImportLookup<FqnType, DefinitionType, ImportType> {
         ImportType: Clone + std::hash::Hash + Eq;
 }
 
-impl<FqnType, DefinitionType, ImportType> ImportLookup<FqnType, DefinitionType, ImportType>
-    for AnalysisResult<FqnType, DefinitionType, ImportType>
+impl<FqnType, DefinitionType, ImportType, ReferenceType>
+    ImportLookup<FqnType, DefinitionType, ImportType, ReferenceType>
+    for AnalysisResult<FqnType, DefinitionType, ImportType, ReferenceType>
 where
     ImportType: PartialEq + Clone + std::hash::Hash + Eq,
 {

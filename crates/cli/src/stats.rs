@@ -3,13 +3,13 @@ use parser_core::{
     references::{ReferenceInfo, ReferenceTarget},
 };
 
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug, serde::Serialize)]
 pub struct Stats {
-    definitions: usize,
-    resolved_references: usize,
-    ambiguous_references: usize,
-    unresolved_references: usize,
-    imports: usize,
+    pub definitions: usize,
+    pub resolved_references: usize,
+    pub ambiguous_references: usize,
+    pub unresolved_references: usize,
+    pub imports: usize,
 }
 
 // Local trait to extract the target from a reference type
@@ -50,6 +50,10 @@ impl Stats {
             ambiguous_references: ambiguous,
             unresolved_references: unresolved,
         }
+    }
+
+    pub fn to_json(self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(&self)
     }
 }
 
