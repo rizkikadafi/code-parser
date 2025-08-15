@@ -1,13 +1,13 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
+use std::hash::{Hash, Hasher};
 
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
-use rustc_hash::FxHashMap;
 
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
 use crate::fqn::{FQNPart, Fqn};
 use crate::imports::{ImportTypeInfo, ImportedSymbolInfo};
-use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
+use crate::references::{ReferenceInfo, TargetResolution};
 use crate::utils::Range;
 
 /// Python-specific FQN part
@@ -17,7 +17,7 @@ pub type PythonFqnPart = FQNPart<PythonDefinitionType>;
 pub type PythonFqn = Fqn<PythonFqnPart>;
 
 /// Maps node ranges to their corresponding AST nodes and FQN parts
-pub type PythonNodeFqnMap<'a> = FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, PythonFqn)>;
+pub type PythonNodeFqnMap<'a> = HashMap<Range, (Node<'a, StrDoc<SupportLang>>, PythonFqn)>;
 
 // Definition types
 
@@ -107,9 +107,9 @@ pub enum PythonReferenceType {
 /// Symbol used in an expression
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Symbol {
-    Identifier(Identifier), // x
-    Connector(Connector),   // x.y, x[], x()
-    Receiver(),             // 'self'
+    Identifier(String),   // x
+    Connector(Connector), // x.y, x[], x()
+    Receiver(),           // 'self'
 }
 
 /// How a symbol is connected to the next in an expression
@@ -120,44 +120,7 @@ pub enum Connector {
     Index,     // x[0]
 }
 
-/// Symbol used in an expression
-#[derive(Debug, Clone)]
-pub struct Identifier {
-    pub identifier: String,
-    /// Target resolution of the symbol (None if we don't care about resolving it)
-    pub target: Option<ReferenceTarget<PythonTargetResolution>>,
-}
-
-impl Identifier {
-    pub fn new(
-        identifier: String,
-        target: Option<ReferenceTarget<PythonTargetResolution>>,
-    ) -> Self {
-        Self { identifier, target }
-    }
-
-    pub fn unresolved(identifier: String) -> Self {
-        Self {
-            identifier,
-            target: None,
-        }
-    }
-}
-
-/// Excluding `target` from hashing since we only care about the symbol and symbol type during lookup
-impl PartialEq for Identifier {
-    fn eq(&self, other: &Self) -> bool {
-        self.identifier == other.identifier
-    }
-}
-impl Eq for Identifier {}
-impl std::hash::Hash for Identifier {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.identifier.hash(state);
-    }
-}
-
-/// A partial resolution (chain of connected symbols, i.e. an expression)
+/// A chain of connected symbols (e.g. an expression)
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
 pub struct SymbolChain {
     pub symbols: Vec<Symbol>,
@@ -171,14 +134,39 @@ impl SymbolChain {
     pub fn is_identifier(&self) -> bool {
         self.symbols.len() == 1 && matches!(self.symbols[0], Symbol::Identifier(_))
     }
+
+    pub fn as_str(&self) -> String {
+        self.symbols
+            .iter()
+            .map(|s| match s {
+                Symbol::Identifier(id) => id.clone(),
+                Symbol::Connector(con) => match con {
+                    Connector::Attribute => ".".to_string(),
+                    Connector::Call => "()".to_string(),
+                    Connector::Index => "[]".to_string(),
+                },
+                Symbol::Receiver() => ":self:".to_string(), // Wrapped in `:` to make it unique
+            })
+            .collect::<Vec<String>>()
+            .join("")
+    }
+}
+
+/// A partially resolved symbol chain (i.e. only a sub-chain is resolved)
+#[derive(Debug, Clone)]
+pub struct PartialResolution {
+    pub symbol_chain: SymbolChain,
+    pub index: usize, // Index of the tail of the resolved sub-chain
+    pub target: Box<PythonTargetResolution>,
 }
 
 /// A resolved (or partially resolved) reference target
 pub type PythonTargetResolution =
-    TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, SymbolChain>;
+    TargetResolution<PythonDefinitionInfo, PythonImportedSymbolInfo, PartialResolution>;
 
 /// Python-specific reference info
-pub type PythonReferenceInfo = ReferenceInfo<PythonTargetResolution, PythonReferenceType>;
+pub type PythonReferenceInfo =
+    ReferenceInfo<PythonTargetResolution, PythonReferenceType, (), PythonFqn>;
 
 // Resolution
 
@@ -192,7 +180,7 @@ pub enum MethodType {
 }
 
 /// Scope-creating constructs
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ScopeType {
     // Isolated (i.e. names defined in the scope aren't accessible by the parent)
     Module,
@@ -215,11 +203,14 @@ pub enum ScopeType {
     DefaultCase,
 }
 
-/// A binding either adds or removes an item from the namespace
-#[derive(Debug, Clone, PartialEq)]
-pub enum BindingType {
-    Assignment,
-    Deletion,
+/// Types of conditional scope groups
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ScopeGroupType {
+    If,
+    Try,
+    Match,
+    Loop,
+    Comprehension,
 }
 
 /// Index type for referring to symbol tables
@@ -231,20 +222,26 @@ pub struct SymbolTableId(pub usize);
 pub struct SymbolTableTree {
     tables: Vec<SymbolTable>,
     root: SymbolTableId,
+    definition_table: HashMap<SymbolTableId, PythonDefinitionInfo>, // Look up definition by scope ID
+                                                                    // TODO: Add lambdas to this table (do this when we drop ast-grep)
 }
 
 impl SymbolTableTree {
-    pub fn new(location: Range, scope_type: ScopeType) -> Self {
+    pub fn new(location: Range, scope_type: ScopeType, fqn: Option<PythonFqn>) -> Self {
         let root_node = SymbolTable {
-            symbols: HashMap::new(),
+            symbols: HashMap::default(),
             parent: None,
             children: Vec::new(),
+            conditionals: Vec::new(),
             location,
             scope_type,
+            fqn,
+            references: Vec::new(),
         };
         Self {
             tables: vec![root_node],
             root: SymbolTableId(0),
+            definition_table: HashMap::default(),
         }
     }
 
@@ -254,15 +251,19 @@ impl SymbolTableTree {
         parent_id: SymbolTableId,
         location: Range,
         scope_type: ScopeType,
+        fqn: Option<PythonFqn>,
     ) -> SymbolTableId {
         let child_id = SymbolTableId(self.tables.len());
 
         let child_node = SymbolTable {
-            symbols: HashMap::new(),
+            symbols: HashMap::default(),
             parent: Some(parent_id),
             children: Vec::new(),
+            conditionals: Vec::new(),
             location,
             scope_type,
+            fqn,
+            references: Vec::new(),
         };
 
         self.tables.push(child_node);
@@ -292,6 +293,34 @@ impl SymbolTableTree {
         }
     }
 
+    pub fn add_reference(
+        &mut self,
+        table_id: SymbolTableId,
+        symbol_chain: SymbolChain,
+        range: Range,
+    ) {
+        if let Some(table) = self.tables.get_mut(table_id.0) {
+            table.add_reference(symbol_chain, range);
+        }
+    }
+
+    pub fn add_conditional(&mut self, table_id: SymbolTableId, scope_group: ScopeGroup) {
+        if let Some(table) = self.tables.get_mut(table_id.0) {
+            table.add_scope_group(scope_group);
+        }
+    }
+
+    pub fn add_definition(&mut self, table_id: SymbolTableId, definition: PythonDefinitionInfo) {
+        self.definition_table.insert(table_id, definition);
+    }
+
+    pub fn get_definition_scope(&self, definition: &PythonDefinitionInfo) -> Option<SymbolTableId> {
+        self.definition_table
+            .iter()
+            .find(|(_, def)| *def == definition)
+            .map(|(scope_id, _)| *scope_id)
+    }
+
     /// Get the root table ID
     pub fn root(&self) -> SymbolTableId {
         self.root
@@ -304,37 +333,6 @@ impl SymbolTableTree {
             .enumerate()
             .map(|(i, node)| (SymbolTableId(i), node))
     }
-
-    /// Walk up the parent chain from a given table
-    pub fn ancestors(&self, mut id: SymbolTableId) -> Vec<SymbolTableId> {
-        let mut result = vec![];
-        while let Some(table) = self.get(id) {
-            if let Some(parent_id) = table.parent {
-                result.push(parent_id);
-                id = parent_id;
-            } else {
-                break;
-            }
-        }
-        result
-    }
-
-    /// Get all descendants of a table (depth-first)
-    pub fn descendants(&self, id: SymbolTableId) -> Vec<SymbolTableId> {
-        let mut result = vec![];
-        let mut stack = vec![id];
-
-        while let Some(current_id) = stack.pop() {
-            if let Some(table) = self.get(current_id) {
-                for &child_id in table.children.iter().rev() {
-                    result.push(child_id);
-                    stack.push(child_id);
-                }
-            }
-        }
-
-        result
-    }
 }
 
 /// Keeps track of the namespace in a scope
@@ -343,8 +341,26 @@ pub struct SymbolTable {
     pub symbols: HashMap<SymbolChain, Vec<Binding>>,
     pub parent: Option<SymbolTableId>,
     pub children: Vec<SymbolTableId>,
+    pub conditionals: Vec<ScopeGroup>,
     pub location: Range,
     pub scope_type: ScopeType,
+    pub fqn: Option<PythonFqn>,
+    pub references: Vec<(SymbolChain, Range)>,
+}
+
+impl PartialEq for SymbolTable {
+    fn eq(&self, other: &Self) -> bool {
+        self.location == other.location && self.scope_type == other.scope_type
+    }
+}
+
+impl Eq for SymbolTable {}
+
+impl Hash for SymbolTable {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.location.hash(state);
+        self.scope_type.hash(state);
+    }
 }
 
 impl SymbolTable {
@@ -352,61 +368,86 @@ impl SymbolTable {
         symbols: HashMap<SymbolChain, Vec<Binding>>,
         parent: Option<SymbolTableId>,
         children: Vec<SymbolTableId>,
+        conditionals: Vec<ScopeGroup>,
         location: Range,
         scope_type: ScopeType,
+        fqn: Option<PythonFqn>,
     ) -> Self {
         Self {
             symbols,
             parent,
             children,
+            conditionals,
             location,
             scope_type,
+            fqn,
+            references: Vec::new(),
         }
     }
 
     pub fn add_binding(&mut self, key: SymbolChain, value: Binding) {
         self.symbols.entry(key).or_default().push(value);
     }
+
+    pub fn add_reference(&mut self, symbol_chain: SymbolChain, range: Range) {
+        self.references.push((symbol_chain, range));
+    }
+
+    pub fn add_scope_group(&mut self, scope_group: ScopeGroup) {
+        self.conditionals.push(scope_group);
+    }
 }
 
 /// Represents a binding of an expression to a target in the namespace
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Binding {
     /// Value that an expression is being bound to
-    pub value: Option<PythonTargetResolution>,
+    pub value: BindingValue,
     /// Location of the binding (i.e. where the binding takes effect)
     pub location: Range, // TODO: Change to a Position
-    /// Type of binding
-    pub binding_type: BindingType,
 }
 
 impl Binding {
-    pub fn new(
-        value: Option<PythonTargetResolution>,
-        range: Range,
-        binding_type: BindingType,
-    ) -> Self {
+    pub fn new(value: BindingValue, range: Range) -> Self {
         Self {
             value,
             location: range,
-            binding_type,
         }
     }
 
-    /// An expression we don't care about (e.g. a literal, like `x = "Hello world") `)
+    /// An expression we don't care about (e.g. a literal, like `x = "Hello world") `),
+    /// or a deletion (`del x`)
     pub fn dead_end(range: Range) -> Self {
         Self {
-            value: None,
+            value: BindingValue::DeadEnd(),
             location: range,
-            binding_type: BindingType::Assignment,
         }
     }
+}
 
-    pub fn deletion(range: Range) -> Self {
+/// Represents a binding value (e.g. y in `x = y`)
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum BindingValue {
+    Definition(PythonDefinitionInfo),
+    ImportedSymbol(PythonImportedSymbolInfo),
+    SymbolChain(SymbolChain),
+    DeadEnd(),
+}
+
+/// Represents a group of connected conditional scopes (e.g. if, elif, and else)
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct ScopeGroup {
+    pub location: Range,
+    pub scope_ids: Vec<SymbolTableId>,
+    pub group_type: ScopeGroupType,
+}
+
+impl ScopeGroup {
+    pub fn new(location: Range, scope_ids: Vec<SymbolTableId>, group_type: ScopeGroupType) -> Self {
         Self {
-            value: None,
-            location: range,
-            binding_type: BindingType::Deletion,
+            location,
+            scope_ids,
+            group_type,
         }
     }
 }
@@ -417,4 +458,4 @@ pub enum ParsedExpression {
     SymbolChain(SymbolChain),
     Lambda(),
     Ignored(),
-}
+} // TODO: This is unnecessary and lambdas should be parsed separately
