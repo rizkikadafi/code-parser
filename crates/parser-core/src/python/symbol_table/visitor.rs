@@ -1827,7 +1827,7 @@ class MyClass:
         );
         assert_eq!(root_table.scope_type, ScopeType::Module);
         // Should have MyClass and the three methods as MyClass.method1, etc.
-        assert_eq!(root_table.symbols.len(), 4); // MyClass, MyClass.method1, MyClass.method2, MyClass.method3
+        assert_eq!(root_table.symbols.len(), 5); // MyClass, MyClass.method1, MyClass.method2, MyClass.method3, MyClass()
         assert_eq!(root_table.children.len(), 1); // class scope
 
         let class_scope_id = root_table.children[0];

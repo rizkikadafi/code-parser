@@ -84,21 +84,21 @@ fn resolve_reference(
 
                 for partial_target in partial_targets {
                     // Check if partially resolved to a class definition
-                    if let PythonTargetResolution::Definition(def_info) = &partial_target {
-                        if matches!(
+                    if let PythonTargetResolution::Definition(def_info) = &partial_target
+                        && matches!(
                             def_info.definition_type,
                             PythonDefinitionType::Class | PythonDefinitionType::DecoratedClass
+                        )
+                    {
+                        // Try to continue reoslution within the class scope
+                        if let Some(class_resolutions) = resolve_within_class(
+                            def_info,
+                            &function_chain,
+                            partial_chain.symbols.len(), // Hmm?
+                            scope_tree,
                         ) {
-                            // Try to continue reoslution within the class scope
-                            if let Some(class_resolutions) = resolve_within_class(
-                                def_info,
-                                &function_chain,
-                                partial_chain.symbols.len(), // Hmm?
-                                scope_tree,
-                            ) {
-                                final_resolutions.extend(class_resolutions);
-                                continue; // Skip adding as a partial resolution
-                            }
+                            final_resolutions.extend(class_resolutions);
+                            continue; // Skip adding as a partial resolution
                         }
                     }
 
@@ -424,12 +424,10 @@ fn resolve_within_class(
 
 /// Removes the last `Call` symbol in a chain.
 fn get_function(symbol_chain: SymbolChain) -> SymbolChain {
-    if let Some(last_symbol) = symbol_chain.symbols.last() {
-        if matches!(last_symbol, Symbol::Connector(Connector::Call)) {
-            return SymbolChain::new(
-                symbol_chain.symbols[0..symbol_chain.symbols.len() - 1].to_vec(),
-            );
-        }
+    if let Some(last_symbol) = symbol_chain.symbols.last()
+        && matches!(last_symbol, Symbol::Connector(Connector::Call))
+    {
+        return SymbolChain::new(symbol_chain.symbols[0..symbol_chain.symbols.len() - 1].to_vec());
     }
 
     symbol_chain
