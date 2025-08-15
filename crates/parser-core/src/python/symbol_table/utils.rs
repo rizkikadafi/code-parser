@@ -163,14 +163,14 @@ pub fn parse_expression<'a>(node: &Node<'a, StrDoc<SupportLang>>) -> Option<Symb
                 }
                 Ok(())
             }
-            Borrowed("subscript") => {
-                // x[y]
-                if let Some(value) = node.field("value") {
-                    parse_recursive(&value, symbol_chain)?;
-                    symbol_chain.push(Symbol::Connector(Connector::Index));
-                }
-                Ok(())
-            }
+            // Borrowed("subscript") => {
+            //     // x[y]
+            //     if let Some(value) = node.field("value") {
+            //         parse_recursive(&value, symbol_chain)?;
+            //         symbol_chain.push(Symbol::Connector(Connector::Index));
+            //     }
+            //     Ok(())
+            // }
             Borrowed("parenthesized_expression") => {
                 // (x).y
                 for (index, child) in node.children().enumerate() {

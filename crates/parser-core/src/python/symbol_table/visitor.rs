@@ -1412,7 +1412,7 @@ class MyClass:
             root_table.children.len()
         );
         assert_eq!(root_table.scope_type, ScopeType::Module);
-        assert_eq!(root_table.symbols.len(), 3); // MyClass, MyClass.x, MyClass.__init__
+        assert_eq!(root_table.symbols.len(), 4); // MyClass, MyClass.x, MyClass.__init__, MyClass()
         assert_eq!(root_table.children.len(), 1); // class scope
 
         // Check class scope
