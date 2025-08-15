@@ -207,20 +207,26 @@ fn find_bindings_in_scope(
         None => return HashSet::new(),
     };
 
-    // 1. Get the *unconditional* binding in the scope
+    // Get the *unconditional* binding in the scope
     let unconditional_binding = get_unconditional_binding(symbol_chain, cutoff, scope_id, scope);
 
-    // 2. Get the control flow group closest to the cutoff and check if it's closer to the cutoff
-    // than the unconditional binding
-    if let Some(scope_group) = get_nearest_conditional(cutoff, scope_id, scope_tree) {
-        // Check if the group is *closer* to the cutoff than the unconditional binding
-        if let Some(ref unconditional_binding) = unconditional_binding 
-        && unconditional_binding.binding.location.byte_offset.1 < scope_group.location.byte_offset.1 {
-            // Get all the conditional bindings
+    // Get all control flow structures sorted by proximity to cutoff (closest first)
+    let conditionals = get_sorted_conditionals(cutoff, scope);
+
+    // Check each scope group in order of proximity to the cutoff
+    for conditional in conditionals {
+        // Check if group is *closer* to the cutoff than the unconditional binding
+        let is_closer_than_unconditional = if let Some(ref unconditional_binding) = unconditional_binding {
+            unconditional_binding.binding.location.byte_offset.1 < conditional.location.byte_offset.1
+        } else {
+            true // If no unconditional binding, any conditional is relevant
+        };
+
+        if is_closer_than_unconditional {
             let conditional_bindings = get_conditional_bindings(
                 symbol_chain,
                 cutoff,
-                scope_group,
+                conditional,
                 scope_tree
             );
 
@@ -228,12 +234,13 @@ fn find_bindings_in_scope(
                 // These bindings are closer to the cutoff than the unconditional binding
                 return conditional_bindings;
             }
-
-            // TODO: Check the next nearest control flow group, if one exists (run a loop)
+        } else {
+            // This conditional (and all subsequent ones) are further from cutoff than the unconditional binding
+            break;
         }
     }
 
-    // 3. If no *closer* conditional bindings are found, we return the unconditional binding
+    // If no *closer* conditional bindings are found, we return the unconditional binding
     if let Some(ref unconditional_binding) = unconditional_binding {
         let mut bindings = HashSet::new();
         bindings.insert(unconditional_binding.clone());
@@ -291,7 +298,7 @@ fn get_conditional_bindings(
                 }
             }
 
-            should_handle_alternative
+            should_handle_alternative // Handle case where no else clause exists
         }
         ScopeGroupType::Loop | ScopeGroupType::Comprehension => {
             let scope_id = *scope_group.scope_ids.get(0).expect("Loop scope group should have one scope");
@@ -313,7 +320,7 @@ fn get_conditional_bindings(
                 }
             }
 
-            should_handle_alternative // Handle case where no pattern matches
+            should_handle_alternative // Handle case where no pattern matches (or no except clause exists)
         }
     };
 
@@ -330,13 +337,15 @@ fn get_conditional_bindings(
     bindings
 }
 
-/// Gets the nearest conditional sub-scope preceding the given location.
-fn get_nearest_conditional(
-    location: &Range,
-    scope_id: &SymbolTableId,
-    scope_tree: &SymbolTableTree,
-) -> Option<ScopeGroup> {
-    todo!()
+/// Gets the control flow structures preceding the cutoff, in order of proximity (closest first).
+fn get_sorted_conditionals(
+    cutoff: &Range,
+    scope: &SymbolTable
+) -> Vec<ScopeGroup> {
+    let mut valid_groups: Vec<ScopeGroup> = scope.conditionals.iter().filter(|group| group.location.byte_offset.1 <= cutoff.byte_offset.0).cloned().collect();
+    valid_groups.sort_by_key(|group| cutoff.byte_offset.0 - group.location.byte_offset.1);
+
+    valid_groups
 }
 
 /// Removes the last `Call` symbol in a chain.
@@ -354,15 +363,15 @@ fn get_function(symbol_chain: SymbolChain) -> SymbolChain {
 }
 
 fn is_isolated_scope(scope_type: &ScopeType) -> bool { 
-    false
+    false // TODO
 }
 
 fn is_receiver_base(symbol_chain: &SymbolChain) -> bool { 
-    false
+    false // TODO
 }
 
 fn skip_class_scopes(scope_id: Option<&SymbolTableId>, scope_tree: &SymbolTableTree) -> Option<SymbolTableId> {
-    // If scope_id is not a class, then return it, otherwise keep recursing up until we hit a non-class
+    // TODO: If scope_id is not a class, then return it, otherwise keep recursing up until we hit a non-class
     None
 
 }
