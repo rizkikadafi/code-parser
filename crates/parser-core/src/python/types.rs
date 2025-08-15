@@ -223,6 +223,8 @@ pub struct SymbolTableId(pub usize);
 pub struct SymbolTableTree {
     tables: Vec<SymbolTable>,
     root: SymbolTableId,
+    definition_table: HashMap<SymbolTableId, PythonDefinitionInfo> // Look up definition by scope ID
+    // TODO: Add lambdas to this table (do this when we drop ast-grep)
 }
 
 impl SymbolTableTree {
@@ -240,6 +242,7 @@ impl SymbolTableTree {
         Self {
             tables: vec![root_node],
             root: SymbolTableId(0),
+            definition_table: HashMap::new()
         }
     }
 
@@ -306,6 +309,10 @@ impl SymbolTableTree {
         if let Some(table) = self.tables.get_mut(table_id.0) {
             table.add_scope_group(scope_group);
         }
+    }
+    
+    pub fn add_definition(&mut self, table_id: SymbolTableId, definition: PythonDefinitionInfo) {
+        self.definition_table.insert(table_id, definition);
     }
 
     /// Get the root table ID

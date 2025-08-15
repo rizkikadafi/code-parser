@@ -87,6 +87,10 @@ impl SymbolTableBuilder {
         self.tree.add_conditional(self.current_scope, scope_group);
     }
 
+    pub fn add_definition(&mut self, definition: PythonDefinitionInfo) {
+        self.tree.add_definition(self.current_scope, definition);
+    }
+
     /// Consume the builder and return the completed tree
     pub fn build(self) -> SymbolTableTree {
         self.tree
@@ -210,7 +214,6 @@ fn visit_class_definition<'a>(
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
-    // Parent bindings to propagate up
     let mut parent_bindings = Vec::new();
     let parent_scope_id = builder.current_scope();
 
@@ -230,8 +233,17 @@ fn visit_class_definition<'a>(
         let fqn = definition_info.map(|def_info| def_info.fqn.clone());
         builder.create_scope(node_to_range(node), ScopeType::Class, fqn);
 
+        // Add mapping from scope to definition info
+        if let Some(def_info) = definition_info {
+            builder.add_definition(def_info.clone());
+        }
+
         // Bind the class name to the class definition, in the parent scope
         let key = SymbolChain::new(vec![Symbol::Identifier(class_name.clone())]);
+        builder.add_binding_to(parent_scope_id, key, definition_binding.clone());
+
+        // Bind the class instantiation (MyClass()) to the class definition in the parent scope
+        let key = SymbolChain::new(vec![Symbol::Identifier(class_name.clone()), Symbol::Connector(Connector::Call)]);
         builder.add_binding_to(parent_scope_id, key, definition_binding.clone());
 
         // Bind the receiver symbol ('self') to the class definition, in the class scope
@@ -291,6 +303,7 @@ fn visit_function_definition<'a>(
     // Default values are technically declared outside the scope of the function body, so
     // we run the parameters through the normal processor to deal with them
     let mut fqn = None;
+    let mut definition_info = None;
     if let Some(parameters_node) = node.field("parameters") {
         visit_node(&parameters_node, builder, defs_table, imports_table);
     }
@@ -298,15 +311,13 @@ fn visit_function_definition<'a>(
     if let Some(name_node) = node.field("name") {
         let name = name_node.text().to_string();
         let name_range = node_to_range(&name_node);
-        let definition_info = defs_table.get(&name_range);
+        definition_info = defs_table.get(&name_range);
         let definition_binding = Binding::new(
             definition_info
                 .map(|def_info| BindingValue::Definition(def_info.clone()))
                 .unwrap_or(BindingValue::DeadEnd()),
             name_range,
         );
-
-        // Create symbol table for the function scope
         fqn = definition_info.map(|def_info| def_info.fqn.clone());
 
         // Add function definition binding to the symbol table
@@ -316,6 +327,9 @@ fn visit_function_definition<'a>(
     }
 
     builder.create_scope(node_to_range(node), ScopeType::Function, fqn);
+    if let Some(definition_info) = definition_info {
+        builder.add_definition(definition_info.clone());
+    }
 
     // Process the function parameters
     visit_parameters(node, builder);
