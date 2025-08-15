@@ -177,7 +177,8 @@ fn find_bindings(
             if is_isolated_scope(&scope.scope_type) && !is_receiver_base(symbol_chain) {
                 // Skip class scopes when searching from within isolated scopes, unless the base
                 // is a receiver (`self`)
-                current_scope_id = skip_class_scopes(scope.parent.as_ref(), scope_tree);
+                let non_class_scope_id = skip_class_scopes(scope.parent.as_ref(), scope_tree);
+                current_scope_id = non_class_scope_id;
             } else {
                 current_scope_id = scope.parent.as_ref();
             }
@@ -280,8 +281,8 @@ fn get_conditional_bindings(
     let mut should_search_alternative = match scope_group.group_type {
         ScopeGroupType::If => {
             let mut should_handle_alternative = true;
-            for scope_id in scope_group.scope_ids {
-                if let Some(scope) = scope_tree.get(scope_id) {
+            for scope_id in &scope_group.scope_ids {
+                if let Some(scope) = scope_tree.get(*scope_id) {
                     let if_bindings = find_bindings(symbol_chain, cutoff, &scope_id, scope_tree);
                     bindings.extend(if_bindings);
 
@@ -301,17 +302,30 @@ fn get_conditional_bindings(
             true // Handle case where loop never executes
         }
         ScopeGroupType::Match => {
-            true
+            let mut should_handle_alternative = true;
+            for scope_id in &scope_group.scope_ids {
+                if let Some(scope) = scope_tree.get(*scope_id) {
+                    let match_bindings = find_bindings(symbol_chain, cutoff, &scope_id, scope_tree);
+                    bindings.extend(match_bindings);
+
+                    if scope.scope_type == ScopeType::DefaultCase {
+                        should_handle_alternative = false;
+                    }
+                }
+            }
+
+            should_handle_alternative // Handle case where no pattern matches
         }
         ScopeGroupType::Try => {
             true
         }
     };
 
-    // TODO: Check bindings for one that occurs in a parent scope. If found, don't run the search for the alternative branch.
-
-    if should_search_alternative { // E.g. if statement without an else clause, or a match statement without a default case
-        if let Some(scope_id) = scope_group.scope_ids.first() {
+    // Handle conditional scopes with no alternative (e.g. an if statement without an else clause, or
+    // a match statement without a default case)
+    if let Some(scope_id) = scope_group.scope_ids.first() {
+        let found_ancestor_binding = bindings.iter().any(|b| is_ancestor_scope(&b.scope_id, scope_id, scope_tree));
+        if !found_ancestor_binding && should_search_alternative {
             let alt_bindings = find_bindings(symbol_chain, &scope_group.location.clone(), scope_id, scope_tree);
             bindings.extend(alt_bindings);
         }
@@ -351,8 +365,33 @@ fn is_receiver_base(symbol_chain: &SymbolChain) -> bool {
     false
 }
 
-fn skip_class_scopes(scope_id: Option<&SymbolTableId>, scope_tree: &SymbolTableTree) -> Option<&SymbolTableId> {
+fn skip_class_scopes(scope_id: Option<&SymbolTableId>, scope_tree: &SymbolTableTree) -> Option<SymbolTableId> {
     // If scope_id is not a class, then return it, otherwise keep recursing up until we hit a non-class
     None
 
+}
+
+/// Checks if a given scope is an ancestor of another scope
+fn is_ancestor_scope(
+    potential_ancestor: &SymbolTableId,
+    descendant: &SymbolTableId,
+    scope_tree: &SymbolTableTree,
+) -> bool {
+    let mut current_scope_id = Some(*descendant);
+    
+    while let Some(scope_id) = current_scope_id {
+        // Check if we've reached the potential ancestor
+        if scope_id == *potential_ancestor {
+            return true;
+        }
+        
+        // Move up to parent scope
+        if let Some(scope) = scope_tree.get(scope_id) {
+            current_scope_id = scope.parent;
+        } else {
+            break;
+        }
+    }
+    
+    false
 }
