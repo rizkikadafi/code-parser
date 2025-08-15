@@ -193,7 +193,7 @@ fn extract_terminal_node_symbol(
                 let end_offset = location.end_offset();
 
                 // Create a placeholder name - TODO: improve this later
-                let name = format!("ConstantPath@{}-{}", start_offset, end_offset);
+                let name = format!("ConstantPath@{start_offset}-{end_offset}");
 
                 RubyExpressionSymbol::new(
                     RubySymbolType::Constant,

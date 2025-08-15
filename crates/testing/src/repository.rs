@@ -55,7 +55,7 @@ fn copy_fixtures_to_test_repo(repo_path: &Path, fixture_dir_name: &str) {
     let fixture_dir = fixtures_root.join(fixture_dir_name);
 
     if !fixture_dir.exists() {
-        panic!("Fixture directory does not exist: {:?}", fixture_dir);
+        panic!("Fixture directory does not exist: {fixture_dir:?}");
     }
 
     copy_dir_all(&fixture_dir, repo_path).expect("Failed to copy fixtures to test repository");
