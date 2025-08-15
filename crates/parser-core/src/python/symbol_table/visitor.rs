@@ -373,67 +373,61 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, builder: &mut Symb
     let parent_scope_id = builder.parent_scope();
 
     if let Some(parameters_node) = node.field("parameters") {
-        let range = node_to_range(node);
+        let range = node_to_range(&parameters_node);
 
-        for (index, parameter) in parameters_node.children().enumerate() {
-            if parameter.kind() == "tuple_pattern" {
-                // def foo((x, y)) (deprecated in Python 3)
-                continue;
-            }
+        let parameters = parameters_node.children().filter_map(|n| get_parameter_name(&n));
+        for (index, parameter_name) in parameters.enumerate() {
+            // Handle implicit parameters in class methods
+            if index == 0
+                && let Some(parent_scope_id) = parent_scope_id
+                && let Some(parent_scope) = builder.tree.get(parent_scope_id)
+                && parent_scope.scope_type == ScopeType::Class
+            {
+                // A method is a function definition or a named lambda inside a class
+                if !(is_lambda_method(node) || node.kind() == "function_definition") {
+                    continue;
+                }
 
-            if let Some(parameter_name) = get_parameter_name(&parameter) {
-                // Handle implicit parameters in class methods
-                if index == 0
-                    && let Some(parent_scope_id) = parent_scope_id
-                    && let Some(parent_scope) = builder.tree.get(parent_scope_id)
-                    && parent_scope.scope_type == ScopeType::Class
-                {
-                    // A method is a function definition or a named lambda inside a class
-                    if !(is_lambda_method(node) || node.kind() == "function_definition") {
-                        continue;
+                match get_method_type(node) {
+                    Some(MethodType::Instance) | Some(MethodType::Property) => {
+                        // Add 'self' binding to the function symbol table
+                        let key =
+                            SymbolChain::new(vec![Symbol::Identifier(parameter_name.clone())]);
+                        let value = Binding::new(
+                            BindingValue::SymbolChain(SymbolChain::new(vec![
+                                Symbol::Receiver(),
+                            ])),
+                            range,
+                        );
+                        builder.add_binding(key, value);
                     }
-
-                    match get_method_type(node) {
-                        Some(MethodType::Instance) | Some(MethodType::Property) => {
-                            // Add 'self' binding to the function symbol table
-                            let key =
-                                SymbolChain::new(vec![Symbol::Identifier(parameter_name.clone())]);
+                    Some(MethodType::Class) => {
+                        // Add 'cls' binding to the function symbol table
+                        if let Some(class_name) = get_containing_class_name(node) {
+                            let key = SymbolChain::new(vec![Symbol::Identifier(
+                                parameter_name.clone(),
+                            )]);
                             let value = Binding::new(
                                 BindingValue::SymbolChain(SymbolChain::new(vec![
-                                    Symbol::Receiver(),
+                                    Symbol::Identifier(class_name.clone()),
                                 ])),
                                 range,
                             );
                             builder.add_binding(key, value);
                         }
-                        Some(MethodType::Class) => {
-                            // Add 'cls' binding to the function symbol table
-                            if let Some(class_name) = get_containing_class_name(node) {
-                                let key = SymbolChain::new(vec![Symbol::Identifier(
-                                    parameter_name.clone(),
-                                )]);
-                                let value = Binding::new(
-                                    BindingValue::SymbolChain(SymbolChain::new(vec![
-                                        Symbol::Identifier(class_name.clone()),
-                                    ])),
-                                    range,
-                                );
-                                builder.add_binding(key, value);
-                            }
-                        }
-                        _ => {}
                     }
-
-                    continue;
+                    _ => {}
                 }
 
-                // We bind all other parameters to "dead ends" because we cannot
-                // resolve them further without inspecting specific function calls
-                // and/or making assumptions about runtime behavior
-                let key = SymbolChain::new(vec![Symbol::Identifier(parameter_name)]);
-                let value = Binding::dead_end(range);
-                builder.add_binding(key, value);
+                continue;
             }
+
+            // We bind all other parameters to "dead ends" because we cannot
+            // resolve them further without inspecting specific function calls
+            // and/or making assumptions about runtime behavior
+            let key = SymbolChain::new(vec![Symbol::Identifier(parameter_name)]);
+            let value = Binding::dead_end(range);
+            builder.add_binding(key, value);
         }
     }
 }
