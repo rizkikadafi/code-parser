@@ -1,4 +1,4 @@
-use std::borrow::Cow::Borrowed;
+use std::borrow::Cow::{self, Borrowed};
 use std::collections::HashMap;
 
 use crate::python::symbol_table::utils::*;
@@ -804,7 +804,7 @@ fn visit_match_statement<'a>(
     if let Some(body_node) = node.field("body") {
         let mut scope_ids = Vec::new();
         for child in body_node.children() {
-            if child.kind() == "cause_clause" {
+            if child.kind() == "case_clause" {
                 // Check if we have exactly one pattern that is the wildcard "_"
                 let mut case_patterns = child.children().filter(|n| n.kind() == "case_pattern");
                 let scope_type = match (case_patterns.next(), case_patterns.next()) {
@@ -912,23 +912,33 @@ fn visit_import_statement<'a>(
     let mut parent_bindings = Vec::new();
 
     for child in node.children() {
-        match child.kind() {
-            Borrowed("dotted_name") | Borrowed("aliased_import") => {
-                let range = node_to_range(&child);
-                if let Some(imported_symbol_info) = imports_table.get(&range)
-                    && let Some(ref identifier) = imported_symbol_info.identifier
-                {
-                    let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
-                    let key = SymbolChain::new(vec![Symbol::Identifier(name.clone())]);
-                    let binding = Binding::new(
-                        BindingValue::ImportedSymbol(imported_symbol_info.clone()),
-                        range,
-                    );
-                    builder.add_binding(key.clone(), binding.clone());
-                    parent_bindings.push((key.clone(), binding.clone()));
+        let range = match child.kind() {
+            Borrowed("dotted_name") => {
+                Some(node_to_range(&child))
+            }
+            Borrowed("aliased_import") => {
+                if let Some(name_node) = child.field("name") {
+                    Some(node_to_range(&name_node))
+                } else {
+                    None
                 }
             }
-            _ => {}
+            _ => None
+        };
+
+        if let Some(range) = range 
+            && let Some(imported_symbol_info) = imports_table.get(&range)
+            && let Some(ref identifier) = imported_symbol_info.identifier
+        {
+            let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
+            println!("name {:?}", name);
+            let key = SymbolChain::new(vec![Symbol::Identifier(name.clone())]);
+            let binding = Binding::new(
+                BindingValue::ImportedSymbol(imported_symbol_info.clone()),
+                range,
+            );
+            builder.add_binding(key.clone(), binding.clone());
+            parent_bindings.push((key.clone(), binding.clone()));
         }
     }
 
