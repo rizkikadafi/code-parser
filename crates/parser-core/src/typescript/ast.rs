@@ -4,6 +4,7 @@ use crate::typescript::references::types::TypeScriptExpression;
 use crate::typescript::types::{TypeScriptFqn, TypeScriptNodeFqnMap};
 use crate::typescript::types::{TypeScriptImportedSymbolInfoVec, TypeScriptScopeStack};
 use crate::utils::Range;
+use crate::typescript::local_ast::{LocalAst, LocalAstNodeRef};
 
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -25,14 +26,15 @@ pub fn parse_ast<'a>(
     TypeScriptImportedSymbolInfoVec,
     Vec<TypeScriptExpression>,
 ) {
+    let local_ast = LocalAst::from_ast_grep(ast);
     let mut node_fqn_map = FxHashMap::default();
     let mut current_scope: TypeScriptScopeStack = smallvec![]; // Start with empty scope
     let mut imports: TypeScriptImportedSymbolInfoVec = smallvec![];
     let mut expressions: Vec<TypeScriptExpression> = vec![];
 
     // Stack of nodes to process
-    let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = vec![];
-    stack.push(Some(ast.root()));
+    let mut stack: Vec<Option<LocalAstNodeRef>> = vec![];
+    stack.push(Some(local_ast.root().clone()));
 
     while let Some(node_option) = stack.pop() {
         if let Some(node) = node_option {
@@ -50,7 +52,7 @@ pub fn parse_ast<'a>(
             imports.extend(detected_imports);
 
             if let Some(new_scope) =
-                process_definition_node(node, &mut current_scope, &mut node_fqn_map)
+                process_definition_node(&node, &mut current_scope, &mut node_fqn_map)
             {
                 current_scope.push(new_scope);
                 stack.push(None); // Sentinel indicating end of scope

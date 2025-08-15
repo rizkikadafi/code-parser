@@ -4,6 +4,7 @@ use crate::typescript::references::types::{
     ExpressionModifiers, ExpressionSymbolInfo, TypeScriptAnnotatedSymbol, TypeScriptExpression,
     TypeScriptReferenceMetadata, TypeScriptSymbolType,
 };
+use crate::typescript::local_ast::LocalAstNodeRef;
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
@@ -28,7 +29,7 @@ pub struct ExpressionSymbolUtils;
 
 impl ExpressionSymbolUtils {
     #[inline]
-    pub fn contains_call_expression(node: &Node<StrDoc<SupportLang>>) -> bool {
+    pub fn contains_call_expression(node: &LocalAstNodeRef<'_>) -> bool {
         for child in node.children() {
             if child.kind() == "call_expression" {
                 return true;
@@ -39,7 +40,7 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     pub fn extract_chained_method_info(
-        call_node: &Node<StrDoc<SupportLang>>,
+        call_node: &LocalAstNodeRef<'_>,
     ) -> Option<(String, Range, TypeScriptReferenceMetadata)> {
         // For a chained call, find the property identifier node and extract its name and range
         let func_node = call_node.field("function")?;
@@ -51,7 +52,7 @@ impl ExpressionSymbolUtils {
         for child in func_node.children() {
             if child.kind() == "property_identifier" {
                 method_name = Some(child.text().to_string());
-                method_range = Some(node_to_range(&child));
+                method_range = Some(child.range());
                 break;
             }
         }
@@ -74,7 +75,7 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     pub fn extract_call_arguments(
-        call_node: &Node<StrDoc<SupportLang>>,
+        call_node: &LocalAstNodeRef<'_>,
     ) -> Vec<TypeScriptAnnotatedSymbol> {
         let mut args = Vec::new();
         if let Some(args_node) = call_node.field("arguments") {
@@ -84,7 +85,7 @@ impl ExpressionSymbolUtils {
                     let (symbol_type, metadata) = Self::analyze_argument_node(&child);
                     args.push(TypeScriptAnnotatedSymbol::new(
                         child.text().to_string(),
-                        node_to_range(&child),
+                        child.range(),
                         symbol_type,
                         None,
                         metadata,
@@ -98,7 +99,7 @@ impl ExpressionSymbolUtils {
     #[inline]
     /// Analyze an argument node to determine if it's a callback function and extract metadata
     pub fn analyze_argument_node(
-        node: &Node<StrDoc<SupportLang>>,
+        node: &LocalAstNodeRef<'_>,
     ) -> (TypeScriptSymbolType, Option<TypeScriptReferenceMetadata>) {
         match node.kind().as_ref() {
             "arrow_function" => {
@@ -149,7 +150,7 @@ impl ExpressionSymbolUtils {
     #[inline]
     /// Extract function details (parameters, async status, body) from a function node
     fn extract_function_details(
-        node: &Node<StrDoc<SupportLang>>,
+        node: &LocalAstNodeRef<'_>,
     ) -> (Vec<String>, bool, Option<String>) {
         let mut parameters = Vec::new();
         let mut is_async = false;
@@ -182,7 +183,7 @@ impl ExpressionSymbolUtils {
     #[inline]
     /// Extract parameter names from a parameters node
     fn extract_parameters_from_node(
-        params_node: &Node<StrDoc<SupportLang>>,
+        params_node: &LocalAstNodeRef<'_>,
         parameters: &mut Vec<String>,
     ) {
         for child in params_node.children() {
@@ -214,13 +215,13 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     /// Check if a function expression has a name
-    fn has_function_name(node: &Node<StrDoc<SupportLang>>) -> bool {
+    fn has_function_name(node: &LocalAstNodeRef<'_>) -> bool {
         node.field("name").is_some()
     }
 
     #[inline]
     /// Check if this call expression is nested within a larger call chain
-    pub fn is_nested_in_chain(node: &Node<StrDoc<SupportLang>>) -> bool {
+    pub fn is_nested_in_chain(node: &LocalAstNodeRef<'_>) -> bool {
         // Check if this node is part of a chained call by looking at parent structure
         if let Some(parent) = node.parent() {
             // For chained calls, the structure is: call_expression -> member_expression -> call_expression
@@ -235,7 +236,7 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     /// Check if this call/new expression is part of an assignment or variable declaration
-    pub fn is_part_of_assignment(node: &Node<StrDoc<SupportLang>>) -> bool {
+    pub fn is_part_of_assignment(node: &LocalAstNodeRef<'_>) -> bool {
         // Walk up the parent tree to see if we're on the right side of an assignment or variable declaration
         let mut current = node.parent();
         while let Some(parent) = current {
@@ -264,8 +265,8 @@ impl ExpressionSymbolUtils {
     #[inline]
     /// Helper to check if a node is a descendant of another node
     pub fn is_node_descendant_of(
-        ancestor: &Node<StrDoc<SupportLang>>,
-        descendant: &Node<StrDoc<SupportLang>>,
+        ancestor: &LocalAstNodeRef<'_>,
+        descendant: &LocalAstNodeRef<'_>,
     ) -> bool {
         // Direct match
         if ancestor.range() == descendant.range() {
@@ -283,7 +284,7 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     /// Check if a call expression is a require/import call that should be skipped
-    pub fn is_require_or_import_call(node: &Node<StrDoc<SupportLang>>) -> bool {
+    pub fn is_require_or_import_call(node: &LocalAstNodeRef<'_>) -> bool {
         // Get the function being called (first child)
         if let Some(function_node) = node.children().next() {
             matches!(function_node.text().as_ref(), "require" | "import")
@@ -294,11 +295,11 @@ impl ExpressionSymbolUtils {
 
     #[inline]
     /// Extract assignment operator from assignment expression
-    pub fn extract_assignment_operator(node: &Node<StrDoc<SupportLang>>) -> String {
+    pub fn extract_assignment_operator(node: &LocalAstNodeRef<'_>) -> String {
         // Look for the operator in the assignment expression children
         for child in node.children() {
             let text = child.text();
-            if ASSIGNMENT_OPERATORS.contains(text.as_ref()) {
+            if ASSIGNMENT_OPERATORS.contains(text) {
                 return text.to_string();
             }
         }
@@ -312,7 +313,7 @@ impl ExpressionSymbolUtils {
     /// - `key` as Index
     /// - `loc` as Property
     pub fn extract_member_chain_symbols(
-        node: &Node<StrDoc<SupportLang>>,
+        node: &LocalAstNodeRef<'_>,
         results: &mut Vec<ExpressionSymbolInfo>,
         modifiers: ExpressionModifiers,
         is_first_call: bool,
@@ -426,7 +427,7 @@ impl ExpressionSymbolUtils {
             };
 
             results.push(ExpressionSymbolInfo {
-                range: node_to_range(&part_node),
+                range: part_node.range(),
                 name: part_node.text().to_string(),
                 symbol_type,
                 metadata,
@@ -440,7 +441,7 @@ impl TypeScriptExpression {
         self.range.byte_offset.0 != 0 && self.range.byte_offset.1 != 0
     }
 
-    pub fn from_node(node: &Node<StrDoc<SupportLang>>) -> Self {
+    pub fn from_node(node: &LocalAstNodeRef<'_>) -> Self {
         let mut expression = Self::new();
 
         match node.kind().as_ref() {
@@ -449,7 +450,7 @@ impl TypeScriptExpression {
                 if !ExpressionSymbolUtils::is_require_or_import_call(node)
                     && !ExpressionSymbolUtils::is_nested_in_chain(node)
                 {
-                    expression.range = node_to_range(node);
+                    expression.range = node.range();
                     expression.string = node.text().to_string();
                     expression.resolve_symbols(node);
 
@@ -460,7 +461,7 @@ impl TypeScriptExpression {
             "assignment_expression" | "augmented_assignment_expression" => {
                 // Only capture assignments that DON'T contain calls/new expressions
                 if !Self::assignment_contains_call_or_new(node) {
-                    expression.range = node_to_range(node);
+                    expression.range = node.range();
                     expression.string = node.text().to_string();
                     Self::process_assignment_expression(node, &mut expression);
                 }
@@ -470,7 +471,7 @@ impl TypeScriptExpression {
                 if let Some(value_node) = node.field("value")
                     && !Self::node_contains_call_or_new(&value_node)
                 {
-                    expression.range = node_to_range(node);
+                    expression.range = node.range();
                     expression.string = node.text().to_string();
                     Self::process_variable_declaration(node, &value_node, &mut expression);
                 }
@@ -480,7 +481,7 @@ impl TypeScriptExpression {
         expression
     }
 
-    pub fn process_lhs(&mut self, node: &Node<StrDoc<SupportLang>>) {
+    pub fn process_lhs(&mut self, node: &LocalAstNodeRef<'_>) {
         // Walk back up the tree to find the assignment/declaration
         // and extract only the target symbols (LHS)
         let mut current = node.parent();
@@ -531,7 +532,7 @@ impl TypeScriptExpression {
         self.assigment_target_symbols = target_symbols;
     }
 
-    pub fn resolve_modifiers(&self, node: &Node<StrDoc<SupportLang>>) -> ExpressionModifiers {
+    pub fn resolve_modifiers(&self, node: &LocalAstNodeRef<'_>) -> ExpressionModifiers {
         let mut modifiers = ExpressionModifiers::default();
 
         // Check ancestors for await
@@ -577,7 +578,7 @@ impl TypeScriptExpression {
         modifiers
     }
 
-    pub fn resolve_symbols(&mut self, node: &Node<StrDoc<SupportLang>>) {
+    pub fn resolve_symbols(&mut self, node: &LocalAstNodeRef<'_>) {
         let mut results = vec![];
         // Resolve modifiers once at the top level
         let modifiers = self.resolve_modifiers(node);
@@ -586,7 +587,7 @@ impl TypeScriptExpression {
     }
 
     fn collect_symbols_recursive(
-        node: &Node<StrDoc<SupportLang>>,
+        node: &LocalAstNodeRef<'_>,
         results: &mut Vec<ExpressionSymbolInfo>,
         modifiers: ExpressionModifiers,
         is_first_call: bool,
@@ -675,7 +676,7 @@ impl TypeScriptExpression {
                         if let Some(property) = property_node {
                             let args = ExpressionSymbolUtils::extract_call_arguments(node);
                             results.push(ExpressionSymbolInfo {
-                                range: node_to_range(&property),
+                                range: property.range(),
                                 name: property.text().to_string(),
                                 symbol_type: TypeScriptSymbolType::MethodCall,
                                 metadata: Some(TypeScriptReferenceMetadata::Call {
@@ -691,7 +692,7 @@ impl TypeScriptExpression {
                         if let Some(property) = property_node {
                             let args = ExpressionSymbolUtils::extract_call_arguments(node);
                             results.push(ExpressionSymbolInfo {
-                                range: node_to_range(&property),
+                                range: property.range(),
                                 name: property.text().to_string(),
                                 symbol_type: TypeScriptSymbolType::ConstructorCall,
                                 metadata: Some(TypeScriptReferenceMetadata::Constructor { args }),
@@ -700,7 +701,7 @@ impl TypeScriptExpression {
                             // Fallback to entire callee text if property not found
                             let args = ExpressionSymbolUtils::extract_call_arguments(node);
                             results.push(ExpressionSymbolInfo {
-                                range: node_to_range(&func_node),
+                                range: func_node.range(),
                                 name: func_node.text().to_string(),
                                 symbol_type: TypeScriptSymbolType::ConstructorCall,
                                 metadata: Some(TypeScriptReferenceMetadata::Constructor { args }),
@@ -722,7 +723,7 @@ impl TypeScriptExpression {
                         // This represents calling a function that is accessed via bracket notation
                         let args = ExpressionSymbolUtils::extract_call_arguments(node);
                         results.push(ExpressionSymbolInfo {
-                            range: node_to_range(&func_node),
+                            range: func_node.range(),
                             name: func_node.text().to_string(),
                             symbol_type: TypeScriptSymbolType::Call,
                             metadata: Some(TypeScriptReferenceMetadata::Call {
@@ -736,7 +737,7 @@ impl TypeScriptExpression {
                         // Constructor call with subscript: new MyClass[key]()
                         let args = ExpressionSymbolUtils::extract_call_arguments(node);
                         results.push(ExpressionSymbolInfo {
-                            range: node_to_range(&func_node),
+                            range: func_node.range(),
                             name: func_node.text().to_string(),
                             symbol_type: TypeScriptSymbolType::ConstructorCall,
                             metadata: Some(TypeScriptReferenceMetadata::Constructor { args }),
@@ -748,7 +749,7 @@ impl TypeScriptExpression {
                         // Simple function call (identifier)
                         let args = ExpressionSymbolUtils::extract_call_arguments(node);
                         results.push(ExpressionSymbolInfo {
-                            range: node_to_range(&func_node),
+                            range: func_node.range(),
                             name: func_node.text().to_string(),
                             symbol_type: TypeScriptSymbolType::Call,
                             metadata: Some(TypeScriptReferenceMetadata::Call {
@@ -762,7 +763,7 @@ impl TypeScriptExpression {
                         // Simple constructor call: new Identifier()
                         let args = ExpressionSymbolUtils::extract_call_arguments(node);
                         results.push(ExpressionSymbolInfo {
-                            range: node_to_range(&func_node),
+                            range: func_node.range(),
                             name: func_node.text().to_string(),
                             symbol_type: TypeScriptSymbolType::ConstructorCall,
                             metadata: Some(TypeScriptReferenceMetadata::Constructor { args }),
@@ -776,7 +777,7 @@ impl TypeScriptExpression {
     // ASSIGNMENT PROCESSING
 
     /// Check if an assignment contains call or new expressions on the RHS
-    fn assignment_contains_call_or_new(node: &Node<StrDoc<SupportLang>>) -> bool {
+    fn assignment_contains_call_or_new(node: &LocalAstNodeRef<'_>) -> bool {
         if let Some(right_node) = node.field("right") {
             Self::node_contains_call_or_new(&right_node)
         } else {
@@ -785,7 +786,7 @@ impl TypeScriptExpression {
     }
 
     /// Check if a node contains call or new expressions
-    fn node_contains_call_or_new(node: &Node<StrDoc<SupportLang>>) -> bool {
+    fn node_contains_call_or_new(node: &LocalAstNodeRef<'_>) -> bool {
         if matches!(node.kind().as_ref(), "call_expression" | "new_expression") {
             return true;
         }
@@ -802,7 +803,7 @@ impl TypeScriptExpression {
 
     /// Process assignment expressions like: x = 5, y = obj.prop, z = { destructure }, etc.
     fn process_assignment_expression(
-        node: &Node<StrDoc<SupportLang>>,
+        node: &LocalAstNodeRef<'_>,
         expression: &mut TypeScriptExpression,
     ) {
         let mut symbols = vec![];
@@ -825,8 +826,8 @@ impl TypeScriptExpression {
 
     /// Process variable declarations like: const x = value, let { id } = obj, etc.
     fn process_variable_declaration(
-        declarator_node: &Node<StrDoc<SupportLang>>,
-        value_node: &Node<StrDoc<SupportLang>>,
+        declarator_node: &LocalAstNodeRef<'_>,
+        value_node: &LocalAstNodeRef<'_>,
         expression: &mut TypeScriptExpression,
     ) {
         let mut symbols = vec![];
@@ -846,14 +847,14 @@ impl TypeScriptExpression {
 
     /// Extract symbols from RHS of assignments (identifiers, member access, etc.)
     fn extract_assignment_rhs_symbols(
-        node: &Node<StrDoc<SupportLang>>,
+        node: &LocalAstNodeRef<'_>,
         results: &mut Vec<ExpressionSymbolInfo>,
     ) {
         match node.kind().as_ref() {
             "identifier" => {
                 // Simple identifier reference like: z = x
                 results.push(ExpressionSymbolInfo {
-                    range: node_to_range(node),
+                    range: node.range(),
                     name: node.text().to_string(),
                     symbol_type: TypeScriptSymbolType::Identifier,
                     metadata: None,
@@ -892,16 +893,16 @@ impl TypeScriptExpression {
 
     /// Extract assignment or declaration targets from a node (both simple and destructured)
     fn extract_targets(
-        node: &Node<StrDoc<SupportLang>>,
+        node: &LocalAstNodeRef<'_>,
         target_symbols: &mut Vec<ExpressionSymbolInfo>,
         operator: &str,
     ) {
-        if DESTRUCTED_DECLARATION_NODES.contains(node.kind().as_ref()) {
+        if DESTRUCTED_DECLARATION_NODES.contains(node.kind()) {
             Self::extract_destructured_targets(node, target_symbols, operator);
         } else {
             // Simple assignment or declaration target
             target_symbols.push(ExpressionSymbolInfo {
-                range: node_to_range(node),
+                range: node.range(),
                 name: node.text().to_string(),
                 symbol_type: TypeScriptSymbolType::AssignmentTarget,
                 metadata: Some(TypeScriptReferenceMetadata::Assignment {
@@ -917,7 +918,7 @@ impl TypeScriptExpression {
     /// or destructured assignments like {a, b} = obj or [x, y] = arr
     #[inline]
     fn extract_destructured_targets(
-        pattern_node: &Node<StrDoc<SupportLang>>,
+        pattern_node: &LocalAstNodeRef<'_>,
         results: &mut Vec<ExpressionSymbolInfo>,
         operator: &str,
     ) {
@@ -927,7 +928,7 @@ impl TypeScriptExpression {
                 match child.kind().as_ref() {
                     "identifier" | "shorthand_property_identifier_pattern" => {
                         results.push(ExpressionSymbolInfo {
-                            range: node_to_range(&child),
+                            range: child.range(),
                             name: child.text().to_string(),
                             symbol_type: TypeScriptSymbolType::AssignmentTarget,
                             metadata: Some(TypeScriptReferenceMetadata::Assignment {
@@ -944,7 +945,7 @@ impl TypeScriptExpression {
                             && value_node.kind() == "identifier"
                         {
                             results.push(ExpressionSymbolInfo {
-                                range: node_to_range(&value_node),
+                                range: value_node.range(),
                                 name: value_node.text().to_string(), // Aliased value, e.g what is being used (e.g. userId)
                                 symbol_type: TypeScriptSymbolType::AssignmentTarget,
                                 metadata: Some(TypeScriptReferenceMetadata::Assignment {

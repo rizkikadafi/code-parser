@@ -63,3 +63,96 @@ The parser supports a wide range of ES and CommonJS import syntaxes, which are c
 | **Dynamic Import with Expressions** | `import()` with a variable or expression as the source | `const module = await import(moduleName)` | High | Important for plugins and conditional loading. |
 | **Import Assertions** | `assert` clause for imports (e.g., for JSON modules) | `import config from './config.json' assert { type: 'json' }` | Medium | A modern feature for importing non-JS assets. |
 | **Full Type-Only Import Metadata** | Distinguishing type-only imports from value imports. | `import type { FC, T as U } from 'react'` | Low | The parser recognizes type-only import syntax but treats them as standard value imports (`DefaultImport`, `NamedImport`, `AliasedImport`). It does not yet capture their specific type-only nature. |
+
+## Currently Supported References
+
+The parser tracks and attempts to resolve various types of symbol references within TypeScript/JavaScript code. References represent the actual usage of definitions (functions, classes, methods, etc.) throughout the codebase.
+
+> **Design Philosophy**: The current reference resolution represents a pragmatic "80% solution" approach focused on getting useful data into the knowledge graph quickly. Rather than building a complete, scope-aware resolver from the start, we prioritize capturing the most common and valuable reference patterns that provide immediate utility for code analysis and exploration.
+
+### Reference Resolution Status
+
+| Reference Type | Status | Description | Example | Resolution Level |
+|----------------|--------|-------------|---------|------------------|
+| **Simple Function Calls** | ⚠️ Very Limited | Only resolves if exactly one definition with matching name exists | `authenticate()` | Basic name matching only |
+| **Method Calls** | ⚠️ Very Limited | Only resolves if exactly one method definition with matching name exists | `obj.authenticate()` | Basic name matching only |
+| **Constructor Calls** | ⚠️ Very Limited | Only resolves if exactly one class definition with matching name exists | `new User()` | Basic name matching only |
+| **Property Access** | ❌ Not Resolved | Property access is tracked but never resolved to definitions | `obj.property` | Expression tracking only |
+| **Array/Object Indexing** | ❌ Not Resolved | Indexing is tracked but never resolved | `obj[key]` | Expression tracking only |
+| **Member Expression Chains** | ❌ Not Resolved | Chains are parsed but individual parts never resolved | `obj.prop.method().result` | Expression tracking only |
+| **Assignment Tracking** | ❌ Not Resolved | Assignments are parsed but NOT used for resolution | `x = foo(); x.bar()` | No linking between assignment and usage |
+| **Destructuring** | ❌ Not Resolved | Destructured assignments tracked but never resolved | `const {name, age} = person` | Parsing only |
+| **Async/Await Calls** | ❌ Not Resolved | Async modifier tracked but calls not resolved differently | `await api.fetchData()` | Expression metadata only |
+| **Super Calls** | ❌ Not Resolved | Super modifier tracked but not resolved to parent methods | `super.method()` | Expression metadata only |
+| **This Calls** | ❌ Not Resolved | This modifier tracked but not resolved to class methods | `this.method()` | Expression metadata only |
+
+### Reference Tracking vs Resolution
+
+| Capability | Tracking Status | Resolution Status | What Actually Happens |
+|------------|----------------|-------------------|----------------------|
+| **Expression Parsing** | ✅ Comprehensive | ❌ No Resolution | Extracts symbols but doesn't link them to definitions |
+| **Assignment Chain Detection** | ✅ Tracked | ❌ No Resolution | Finds assignments and uses but doesn't use this for resolution |
+| **Call Argument Analysis** | ✅ Tracked | ❌ No Resolution | Extracts callback info but doesn't resolve callbacks |
+| **Modifier Detection** | ✅ Tracked | ❌ No Resolution | Detects `await`, `this`, `super` but doesn't use for resolution |
+| **Property Chain Extraction** | ✅ Tracked | ❌ No Resolution | Parses `obj.prop.method` but doesn't resolve any part |
+
+## Missing Reference Resolution (Critical Limitations)
+
+The current reference resolver is extremely limited - it only performs basic name matching for function calls, method calls, and constructor calls. Most reference types are not resolved at all.
+
+### Fundamental Resolution Limitations
+
+| Limitation | Impact | Example | Why It Matters |
+|------------|--------|---------|----------------|
+| **No Property Resolution** | ❌ Critical | `obj.property` never resolved to any definition | Cannot understand object property access |
+| **No Assignment Chain Resolution** | ❌ Critical | `x = new Service(); x.method()` - `x.method()` not linked to Service | Cannot track variable usage patterns |
+| **No Import Resolution** | ❌ Critical | `import {api} from './api'; api.call()` - `api.call()` not linked to import | Cannot link usage to imported symbols |
+| **No Variable Shadowing** | ❌ Critical | `function test() { const foo = local; } foo()` calls global `foo` incorrectly | Leads to incorrect reference resolution |
+| **No Lexical Scoping** | ❌ Critical | Function and variable scope boundaries not respected | Cannot distinguish between variables with same name in different scopes |
+| **No Context-Aware Resolution** | ❌ Critical | `this.method()` not resolved based on containing class | Cannot understand object-oriented patterns |
+
+### Unresolved Reference Types
+
+| Reference Type | Status | Example | Complexity | Impact |
+|----------------|--------|---------|------------|--------|
+| **Import-based References** | ❌ Missing | `import {api} from './api'; api.call()` | High | Cannot link imported symbols to their usage |
+| **Module Namespace References** | ❌ Missing | `import * as Utils from './utils'; Utils.helper()` | High | Module namespace access not resolved |
+| **Dynamic Property Access** | ❌ Missing | `obj[variableName]()` where `variableName` is computed | High | Dynamic property resolution |
+| **Callback Context Resolution** | ❌ Missing | `array.map(item => item.process())` where `process` method resolution | Medium | Context-aware callback analysis |
+| **Type-based Method Resolution** | ❌ Missing | Resolving methods based on object types | High | Requires type inference |
+| **Prototype Chain Resolution** | ❌ Missing | `MyClass.prototype.method.call()` | Medium | Prototype-based inheritance |
+| **Hoisted Function References** | ❌ Missing | Calling functions before their declaration | Medium | JavaScript hoisting behavior |
+| **Conditional Scoping** | ❌ Missing | Variables declared in `if` blocks, `try/catch` | Medium | Block-level scope tracking |
+
+### Advanced Resolution Features Missing
+
+| Feature | Description | Example | Complexity |
+|---------|-------------|---------|------------|
+| **Cross-file Resolution** | Resolving references across module boundaries | Import/export chains | High |
+| **Type-aware Resolution** | Using TypeScript type information for resolution | Interface method calls | High |
+| **Generic Type Resolution** | Resolving generic function/class usage | `Array<T>.map()` resolution | High |
+| **Control Flow Analysis** | Understanding variable assignments in control flow | Conditional assignments affecting resolution | High |
+| **Dead Code Detection** | Identifying unreachable or unused references | Unreferenced function detection | Medium |
+
+### Resolution Output Limitations
+
+| Current Output | Missing Information | Impact |
+|---------------|--------------------|---------| 
+| **Name-only matching** | Scope context, exact definition location | Cannot distinguish between same-named symbols |
+| **Unresolved/Resolved binary** | Confidence levels, partial matches | All-or-nothing resolution |
+| **Local scope only** | Cross-module relationships | Cannot build complete dependency graphs |
+| **Static analysis only** | Runtime behavior insights | Missing dynamic usage patterns |
+
+### Critical Note on Resolution Capabilities
+
+> **The resolver is extremely limited** and only performs basic name-based matching:
+> - **Only 3 resolution types**: Simple function calls, method calls, and constructor calls
+> - **Only works if exactly 1 definition exists** with the matching name (no ambiguity handling)
+> - **No scope awareness**: Variables with the same name in different scopes are treated as identical
+> - **No context awareness**: `this.method()` calls are not resolved based on containing class
+> - **No assignment tracking**: `x = new Service(); x.method()` does not link `x.method()` to the Service class
+> - **No import resolution**: Imported symbols are never connected to their usage
+> - **No property resolution**: Object property access is never resolved to definitions
+
+**What this currently means**: This approach represents a deliberate trade-off between implementation complexity and practical utility: We get broad coverage of function/method/constructor usage patterns, and immediate value for basic code exploration and dependency analysis. As well as a foundation for more sophisticated resolution later. We do sacrifice exact resolution accuracy in complex scoping scenarios, including context-aware method resolution, assignment chain tracking, and import-based symbol resolution.
+

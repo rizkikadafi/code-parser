@@ -11,14 +11,14 @@ use crate::fqn::FQNPart;
 use crate::imports::ImportTypeInfo;
 use crate::imports::ImportedSymbolInfo;
 use crate::utils::Range;
+use crate::typescript::local_ast::LocalAstNodeRef;
 
 // typescript/fqn.rs
 
 pub type TypeScriptFqnPart = FQNPart<TypeScriptDefinitionType>;
 pub type TypeScriptFqn = Arc<SmallVec<[TypeScriptFqnPart; 8]>>;
 
-pub type TypeScriptNodeFqnMap<'a> =
-    FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, TypeScriptFqn)>;
+pub type TypeScriptNodeFqnMap<'a> = FxHashMap<Range, (LocalAstNodeRef<'a>, TypeScriptFqn)>;
 
 // typescript/definitions.rs
 pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, TypeScriptFqn>;

@@ -6,9 +6,12 @@ use crate::typescript::references::types::TypeScriptSymbol;
 use ast_grep_core::AstGrep;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
+use crate::typescript::local_ast::LocalAst;
 
 pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptExpression> {
-    ast.root()
+    let local_ast = LocalAst::from_ast_grep(ast);
+    local_ast
+        .root()
         .dfs()
         .map(|node| TypeScriptExpression::from_node(&node))
         .filter(|expression| expression.valid())
@@ -47,7 +50,7 @@ pub fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
             .iter()
             .map(|s| s.name.clone())
             .collect::<Vec<_>>();
-        println!("Expression assigned_to: [{assignment_target_names:?}]");
+        println!("Expression assigned_to: [{:?}]", assignment_target_names);
         println!("Expression range: {}", expression.range);
         for symbol in &expression.symbols {
             println!(

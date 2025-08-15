@@ -3,6 +3,7 @@ use crate::typescript::types::{
     TypeScriptNodeFqnMap, TypeScriptScopeStack,
 };
 use crate::utils::node_to_range;
+use crate::typescript::local_ast::LocalAstNodeRef;
 use ast_grep_core::Node;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
@@ -25,7 +26,7 @@ pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScrip
 
 /// Process a node and returns the FQN part if the node creates a scope
 pub fn process_definition_node<'a>(
-    node: Node<'a, StrDoc<SupportLang>>,
+    node: &LocalAstNodeRef<'a>,
     current_scope: &mut TypeScriptScopeStack,
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
 ) -> Option<TypeScriptFqnPart> {
@@ -142,7 +143,7 @@ pub fn process_definition_node<'a>(
 }
 
 fn compute_definition_metadata<'a>(
-    name_node: &Node<'a, StrDoc<SupportLang>>,
+    name_node: &LocalAstNodeRef<'_>,
     definition_type: TypeScriptDefinitionType,
 ) -> Option<&'a str> {
     if definition_type == TypeScriptDefinitionType::Method {
@@ -161,8 +162,8 @@ fn compute_definition_metadata<'a>(
 
 /// Helper function to create and insert FQN parts for a named node
 fn handle_named_definition_node<'a>(
-    name_node: &Node<'a, StrDoc<SupportLang>>,
-    definition_node: &Node<'a, StrDoc<SupportLang>>,
+    name_node: &LocalAstNodeRef<'a>,
+    definition_node: &LocalAstNodeRef<'a>,
     definition_type: TypeScriptDefinitionType,
     current_scope: &mut TypeScriptScopeStack,
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a>,
@@ -175,12 +176,12 @@ fn handle_named_definition_node<'a>(
     let new_part = TypeScriptFqnPart::new(
         definition_type,
         name.to_string(),
-        node_to_range(definition_node),
+        definition_node.range(),
     );
 
     fqn_parts.push(new_part.clone());
 
-    let name_range = node_to_range(name_node);
+    let name_range = name_node.range();
     let fqn = TypeScriptFqn::new(fqn_parts);
     node_fqn_map.insert(name_range, (name_node.clone(), fqn));
 
