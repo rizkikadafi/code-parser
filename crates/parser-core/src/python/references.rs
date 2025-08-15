@@ -277,8 +277,7 @@ fn get_conditional_bindings(
     scope_tree: &SymbolTableTree,
 ) -> HashSet<BindingWithScope> {
     let mut bindings = HashSet::new();
-
-    let mut should_search_alternative = match scope_group.group_type {
+    let should_search_alternative = match scope_group.group_type {
         ScopeGroupType::If => {
             let mut should_handle_alternative = true;
             for scope_id in &scope_group.scope_ids {
@@ -301,23 +300,20 @@ fn get_conditional_bindings(
 
             true // Handle case where loop never executes
         }
-        ScopeGroupType::Match => {
+        ScopeGroupType::Match | ScopeGroupType::Try => {
             let mut should_handle_alternative = true;
             for scope_id in &scope_group.scope_ids {
                 if let Some(scope) = scope_tree.get(*scope_id) {
                     let match_bindings = find_bindings(symbol_chain, cutoff, &scope_id, scope_tree);
                     bindings.extend(match_bindings);
 
-                    if scope.scope_type == ScopeType::DefaultCase {
+                    if scope.scope_type == ScopeType::DefaultCase || scope.scope_type == ScopeType::Except {
                         should_handle_alternative = false;
                     }
                 }
             }
 
             should_handle_alternative // Handle case where no pattern matches
-        }
-        ScopeGroupType::Try => {
-            true
         }
     };
 
