@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use crate::imports::ImportIdentifier;
 use crate::typescript::local_ast::LocalAstNodeRef;
 use crate::typescript::types::{
@@ -370,7 +371,9 @@ fn create_import_info(
     let scope = if current_scope.is_empty() {
         None
     } else {
-        Some(TypeScriptFqn::new(current_scope.clone()))
+        Some(TypeScriptFqn::new(
+            current_scope.clone().into_iter().map(|p| Arc::new(p)).collect(),
+        ))
     };
 
     TypeScriptImportedSymbolInfo {

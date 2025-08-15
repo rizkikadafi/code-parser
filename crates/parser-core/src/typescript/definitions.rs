@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use crate::typescript::local_ast::LocalAstNodeRef;
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart,
@@ -175,7 +176,7 @@ fn handle_named_definition_node<'a, 'b>(
     fqn_parts.push(new_part.clone());
 
     let name_range = name_node.range();
-    let fqn = TypeScriptFqn::new(fqn_parts);
+    let fqn = TypeScriptFqn::new(fqn_parts.into_iter().map(|p| Arc::new(p)).collect());
     node_fqn_map.insert(name_range, (*name_node, fqn.clone()));
 
     Some(new_part)

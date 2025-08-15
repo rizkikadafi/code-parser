@@ -5,7 +5,7 @@ mod stats;
 use stats::Stats;
 
 use clap::Parser;
-use ignore::{DirEntry, WalkBuilder};
+use ignore::{DirEntry, WalkBuilder, WalkParallel, WalkState};
 use parser_core::parser::{
     ParserType, SupportedLanguage, UnifiedParseResult, detect_language_from_extension,
     supported_language_from_str,
@@ -13,7 +13,7 @@ use parser_core::parser::{
 use parser_core::rules::{MatchWithNodes, RuleManager};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, Mutex, LazyLock};
 use std::thread;
 use tracing::{error, info};
 
@@ -97,7 +97,7 @@ fn capture_files(
     languages: &str,
     exclude_suggested_extensions: bool,
 ) -> Vec<PathBuf> {
-    let mut files = Vec::new();
+    let files = Arc::new(Mutex::new(Vec::new()));
     // Split comma-separated languages and filter out empty strings
     let languages_set: HashSet<SupportedLanguage> = languages
         .split(',')
@@ -121,6 +121,7 @@ fn capture_files(
     }
 
     let walker = WalkBuilder::new(directory)
+        .threads(*DEFAULT_THREADS)
         .require_git(false)
         // Maximum exclusions - skip everything we don't need
         .filter_entry(move |entry| {
@@ -136,32 +137,39 @@ fn capture_files(
             }
             true // allow directories to be traversed
         })
-        .build();
+        .build_parallel();
 
-    for result in walker {
-        match result {
-            Ok(entry) => {
-                if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
-                    && let Some(language) = file_type_ext_to_language(&entry)
-                {
-                    if exclude_suggested_extensions
-                        && language
-                            .exclude_extensions()
-                            .iter()
-                            .any(|suffix| entry.path().ends_with(suffix))
+    let files_clone = Arc::clone(&files);
+    walker.run(|| {
+        let files = Arc::clone(&files_clone);
+        Box::new(move |result: Result<DirEntry, ignore::Error>| {
+            match result {
+                Ok(entry) => {
+                    if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false)
+                        && let Some(language) = file_type_ext_to_language(&entry)
                     {
-                        continue;
+                        if exclude_suggested_extensions
+                            && language
+                                .exclude_extensions()
+                                .iter()
+                                .any(|suffix| entry.path().ends_with(suffix))
+                        {
+                            return WalkState::Continue;
+                        }
+                        files.lock().unwrap().push(entry.path().to_path_buf());
                     }
-                    files.push(entry.path().to_path_buf());
+                }
+                Err(e) => {
+                    error!("Error walking directory: {}", e);
                 }
             }
-            Err(e) => {
-                error!("Error walking directory: {}", e);
-            }
-        }
-    }
+            WalkState::Continue
+        })
+    });
 
-    files
+    // Extract files from Arc<Mutex<Vec<PathBuf>>>
+    let files_guard = files.lock().unwrap();
+    files_guard.clone()
 }
 
 fn analyze_files(files: &[PathBuf], threads: usize) -> Stats {
@@ -242,9 +250,14 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
         let matches = match &parse_result {
             UnifiedParseResult::AstGrep(ast_result) => {
                 let rule_manager = RuleManager::new(language);
-                rule_manager
-                    .execute_rules(&ast_result.ast, Some(file_path))
-                    .unwrap()
+                if SupportedLanguage::Python == language {
+                    rule_manager
+                        .execute_rules(&ast_result.ast, Some(file_path))
+                        .unwrap()
+                } else {
+                    // We only use ast-grep rules for Python
+                    Vec::new()
+                }
             }
             UnifiedParseResult::Ruby(_) => {
                 // For Ruby, we don't use ast-grep rules, so return empty matches

@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
-use smallvec::SmallVec;
 
 use crate::definitions::DefinitionInfo;
 use crate::fqn::FQNPart;
@@ -13,7 +12,7 @@ use crate::utils::Range;
 // typescript/fqn.rs
 
 pub type TypeScriptFqnPart = FQNPart<TypeScriptDefinitionType>;
-pub type TypeScriptFqn = Arc<SmallVec<[TypeScriptFqnPart; 8]>>;
+pub type TypeScriptFqn = Arc<Vec<Arc<TypeScriptFqnPart>>>;
 
 pub type TypeScriptNodeFqnMap<'a, 'b> = FxHashMap<Range, (LocalAstNodeRef<'a, 'b>, TypeScriptFqn)>;
 
@@ -211,5 +210,5 @@ pub mod ts_import_node_types {
     pub const ASSIGNMENT_EXPRESSION: &str = "assignment_expression";
 }
 
-pub type TypeScriptScopeStack = SmallVec<[TypeScriptFqnPart; 8]>;
-pub type TypeScriptImportedSymbolInfoVec = SmallVec<[TypeScriptImportedSymbolInfo; 8]>;
+pub type TypeScriptScopeStack = Vec<TypeScriptFqnPart>;
+pub type TypeScriptImportedSymbolInfoVec = Vec<TypeScriptImportedSymbolInfo>;

@@ -5,12 +5,13 @@ use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
+use std::rc::Rc;
 
 /// A local copy of AST node data to avoid expensive tree traversal operations
 #[derive(Clone)]
 pub struct LocalAstNode<'a> {
-    /// Node kind (e.g. "function_declaration", "call_expression")
-    pub kind: String,
+    /// Node kind (reference-counted string)
+    pub kind: Rc<str>,
     /// Byte range of this node (used for lazy text access)
     pub range: Range,
     /// Indices of child nodes in the LocalAst nodes vector
@@ -23,7 +24,7 @@ pub struct LocalAstNode<'a> {
 
 impl<'a> LocalAstNode<'a> {
     pub fn new(
-        kind: String,
+        kind: Rc<str>,
         range: Range,
         parent_index: Option<usize>,
         node: Node<'a, StrDoc<SupportLang>>,
@@ -49,6 +50,8 @@ pub struct LocalAst<'a> {
     pub range_to_node: FxHashMap<Range, usize>,
     /// Source text for lazy text access
     pub source_text: String,
+    /// String interner for kinds
+    pub kind_interner: FxHashMap<String, Rc<str>>,
 }
 
 impl<'a> LocalAst<'a> {
@@ -65,24 +68,32 @@ impl<'a> LocalAst<'a> {
         let root = ast.root();
         let root_range = node_to_range(&root);
 
-        // Create root node (no text copying!)
-        let root_node = LocalAstNode::new(root.kind().to_string(), root_range, None, root.clone());
+        // Create string interner for kinds
+        let mut kind_interner = FxHashMap::default();
+        
+        // Intern root kind
+        let root_kind = Self::intern_kind(&mut kind_interner, &root.kind());
+        
+        // Create root node
+        let root_node = LocalAstNode::new(root_kind, root_range, None, root.clone());
 
         nodes.push(root_node);
         range_to_node.insert(root_range, 0);
         queue.push_back((root.clone(), 0)); // (original_node, local_index)
 
         while let Some((node, node_index)) = queue.pop_front() {
-            let children: Vec<_> = node.children().collect();
-            let mut child_indices = Vec::with_capacity(children.len());
+            let mut child_indices = Vec::new();
 
             // Process all children
-            for child in &children {
-                let child_range = node_to_range(child);
+            for child in node.children() {
+                let child_range = node_to_range(&child);
                 let child_index = nodes.len();
+                
+                // Intern child kind
+                let child_kind = Self::intern_kind(&mut kind_interner, &child.kind());
 
                 let child_node = LocalAstNode::new(
-                    child.kind().to_string(),
+                    child_kind,
                     child_range,
                     Some(node_index),
                     child.clone(),
@@ -103,6 +114,22 @@ impl<'a> LocalAst<'a> {
             root_index: 0,
             range_to_node,
             source_text,
+            kind_interner,
+        }
+    }
+
+    pub fn count_nodes(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Intern a string kind using Rc<str> for automatic cleanup
+    fn intern_kind(interner: &mut FxHashMap<String, Rc<str>>, kind: &str) -> Rc<str> {
+        if let Some(interned) = interner.get(kind) {
+            Rc::clone(interned)
+        } else {
+            let rc_str: Rc<str> = kind.to_string().into();
+            interner.insert(kind.to_string(), Rc::clone(&rc_str));
+            rc_str
         }
     }
 

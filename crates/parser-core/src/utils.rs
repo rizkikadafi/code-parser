@@ -103,8 +103,8 @@ pub fn node_to_range(node: &Node<StrDoc<SupportLang>>) -> Range {
     let byte_range = node.range();
 
     Range::new(
-        Position::new(start_pos.line(), start_pos.column(node)),
-        Position::new(end_pos.line(), end_pos.column(node)),
+        Position::new(start_pos.line(), 0),
+        Position::new(end_pos.line(), 0),
         (byte_range.start, byte_range.end),
     )
 }

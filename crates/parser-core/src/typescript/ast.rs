@@ -24,45 +24,46 @@ pub fn parse_ast<'a, 'b>(
     Vec<TypeScriptExpression>,
 ) {
     let mut node_fqn_map = FxHashMap::default();
-    let mut current_scope: TypeScriptScopeStack = smallvec![]; // Start with empty scope
-    let mut imports: TypeScriptImportedSymbolInfoVec = smallvec![];
+    let mut current_scope: TypeScriptScopeStack = vec![]; // Start with empty scope
+    let mut imports: TypeScriptImportedSymbolInfoVec = vec![];
     let expressions: Vec<TypeScriptExpression> = vec![];
 
     // Stack of nodes to process
     let mut stack: Vec<Option<LocalAstNodeRef>> = vec![];
     stack.push(Some(ast.root()));
+    stack.reserve(ast.count_nodes());
 
-    while let Some(node_option) = stack.pop() {
-        if let Some(node) = node_option {
-            let children: Vec<_> = node.children().collect();
-            stack.reserve(children.len());
+    // while let Some(node_option) = stack.pop() {
+    //     if let Some(node) = node_option {
+    //         let children: Vec<_> = node.children().collect();
+    //         // stack.reserve(children.len());
 
-            // // Check if this node is an expression
-            // let expression = TypeScriptExpression::from_node(&node);
-            // if expression.valid() {
-            //     expressions.push(expression);
-            // }
+    //         // // Check if this node is an expression
+    //         // let expression = TypeScriptExpression::from_node(&node);
+    //         // if expression.valid() {
+    //         //     expressions.push(expression);
+    //         // }
 
-            // Check if this node is an import declaration
-            let detected_imports = detect_import_declaration(&node, &current_scope);
-            imports.extend(detected_imports);
+    //         // Check if this node is an import declaration
+    //         let detected_imports = detect_import_declaration(&node, &current_scope);
+    //         imports.extend(detected_imports);
 
-            if let Some(new_scope) =
-                process_definition_node(&node, &mut current_scope, &mut node_fqn_map)
-            {
-                current_scope.push(new_scope);
-                stack.push(None); // Sentinel indicating end of scope
-            }
+    //         if let Some(new_scope) =
+    //             process_definition_node(&node, &mut current_scope, &mut node_fqn_map)
+    //         {
+    //             current_scope.push(new_scope);
+    //             stack.push(None); // Sentinel indicating end of scope
+    //         }
 
-            // Push children in reverse order to maintain left-to-right traversal
-            for child in children.into_iter().rev() {
-                stack.push(Some(child));
-            }
-        } else {
-            // Sentinel found - pop from scope stack
-            current_scope.pop();
-        }
-    }
+    //         // Push children in reverse order to maintain left-to-right traversal
+    //         for child in children.into_iter().rev() {
+    //             stack.push(Some(child));
+    //         }
+    //     } else {
+    //         // Sentinel found - pop from scope stack
+    //         current_scope.pop();
+    //     }
+    // }
 
     (node_fqn_map, imports, expressions)
 }
