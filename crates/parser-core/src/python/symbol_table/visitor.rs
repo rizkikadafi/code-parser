@@ -1,5 +1,4 @@
 use rustc_hash::FxHashMap as HashMap;
-use std::borrow::Cow::Borrowed;
 
 use crate::python::symbol_table::utils::*;
 use crate::python::types::{
@@ -136,62 +135,55 @@ fn visit_node<'a>(
     defs_table: &HashMap<Range, PythonDefinitionInfo>,
     imports_table: &HashMap<Range, PythonImportedSymbolInfo>,
 ) -> Vec<(SymbolChain, Binding)> {
-    let parent_bindings = match node.kind() {
+    let node_kind = node.kind();
+    let kind_str = node_kind.as_ref();
+
+    let parent_bindings = match kind_str {
         // Import statements
-        Borrowed("import_statement")
-        | Borrowed("import_from_statement")
-        | Borrowed("future_import_statement") => {
+        "import_statement" | "import_from_statement" | "future_import_statement" => {
             visit_import_statement(node, builder, imports_table)
         }
 
         // Isolated scopes
         // TODO: Handle global and nonlocal keywords
-        Borrowed("class_definition") => {
-            visit_class_definition(node, builder, defs_table, imports_table)
-        }
-        Borrowed("function_definition") => {
+        "class_definition" => visit_class_definition(node, builder, defs_table, imports_table),
+        "function_definition" => {
             visit_function_definition(node, builder, defs_table, imports_table)
         }
-        Borrowed("lambda") => visit_lambda_definition(node, builder, defs_table, imports_table),
+        "lambda" => visit_lambda_definition(node, builder, defs_table, imports_table),
 
         // Semi-isolated scopes
-        Borrowed("list_comprehension")
-        | Borrowed("set_comprehension")
-        | Borrowed("dictionary_comprehension")
-        | Borrowed("generator_expression") => {
-            visit_comprehension(node, builder, defs_table, imports_table)
-        }
+        "list_comprehension"
+        | "set_comprehension"
+        | "dictionary_comprehension"
+        | "generator_expression" => visit_comprehension(node, builder, defs_table, imports_table),
 
         // Non-isolated scopes
-        Borrowed("if_statement") => visit_if_statement(node, builder, defs_table, imports_table),
-        Borrowed("for_statement") => visit_for_loop(node, builder, defs_table, imports_table),
-        Borrowed("while_statement") => visit_while_loop(node, builder, defs_table, imports_table),
-        Borrowed("try_statement") => visit_try_statement(node, builder, defs_table, imports_table),
-        Borrowed("match_statement") => {
-            visit_match_statement(node, builder, defs_table, imports_table)
-        }
-        Borrowed("conditional_expression") => {
+        "if_statement" => visit_if_statement(node, builder, defs_table, imports_table),
+        "for_statement" => visit_for_loop(node, builder, defs_table, imports_table),
+        "while_statement" => visit_while_loop(node, builder, defs_table, imports_table),
+        "try_statement" => visit_try_statement(node, builder, defs_table, imports_table),
+        "match_statement" => visit_match_statement(node, builder, defs_table, imports_table),
+        "conditional_expression" => {
             visit_conditional_expression(node, builder, defs_table, imports_table)
         } // x if condition else y
 
         // Assignments
-        Borrowed("assignment") => visit_assignment(node, builder, defs_table, imports_table), // x = y
-        Borrowed("augmented_assignment") => {
+        "assignment" => visit_assignment(node, builder, defs_table, imports_table), // x = y
+        "augmented_assignment" => {
             visit_augmented_assignment(node, builder, defs_table, imports_table)
         } // x += y
-        Borrowed("type_alias_statement") => {
+        "type_alias_statement" => {
             visit_type_alias_statement(node, builder, defs_table, imports_table)
         } // type x = tuple[float, float]
-        Borrowed("named_expression") => {
-            visit_named_expression(node, builder, defs_table, imports_table)
-        } // x := y
-        Borrowed("with_item") => visit_with_item(node, builder, defs_table, imports_table), // with x as y
+        "named_expression" => visit_named_expression(node, builder, defs_table, imports_table), // x := y
+        "with_item" => visit_with_item(node, builder, defs_table, imports_table), // with x as y
 
         // Deletions
-        Borrowed("delete_statement") => visit_deletion(node, builder, defs_table, imports_table), // del x
+        "delete_statement" => visit_deletion(node, builder, defs_table, imports_table), // del x
 
         // Calls
-        Borrowed("call") => visit_call(node, builder, defs_table, imports_table),
+        "call" => visit_call(node, builder, defs_table, imports_table),
 
         _ => visit_children(node, builder, defs_table, imports_table),
     };
@@ -530,8 +522,11 @@ fn visit_if_statement<'a>(
 
     // Handles elif and else clauses
     for alt_node in node.field_children("alternative") {
-        match alt_node.kind() {
-            Borrowed("elif_clause") => {
+        let alt_kind = alt_node.kind();
+        let kind_str = alt_kind.as_ref();
+
+        match kind_str {
+            "elif_clause" => {
                 let elif_scope_id =
                     builder.create_scope(node_to_range(&alt_node), ScopeType::Elif, None);
 
@@ -548,7 +543,7 @@ fn visit_if_statement<'a>(
                 builder.exit_scope();
                 scope_ids.push(elif_scope_id);
             }
-            Borrowed("else_clause") => {
+            "else_clause" => {
                 // Process else body
                 if let Some(block) = alt_node.field("body") {
                     let else_scope_id =
@@ -716,11 +711,14 @@ fn visit_try_statement<'a>(
     // Process except and finally blocks
     let mut last_conditional_node = None;
     for child in node.children() {
-        match child.kind() {
-            Borrowed("block") | Borrowed("else_clause") => {
+        let child_kind = child.kind();
+        let kind_str = child_kind.as_ref();
+
+        match kind_str {
+            "block" | "else_clause" => {
                 last_conditional_node = Some(child);
             }
-            Borrowed("except_clause") | Borrowed("except_group_clause") => {
+            "except_clause" | "except_group_clause" => {
                 let except_scope_id =
                     builder.create_scope(node_to_range(&child), ScopeType::Except, None);
 
@@ -730,8 +728,11 @@ fn visit_try_statement<'a>(
                         && let Some(alias_node) = alias_node.child(0)
                         && let Some(alias) = parse_expression(&alias_node)
                     {
-                        match child.kind() {
-                            Borrowed("except_clause") => {
+                        let child_kind = child.kind();
+                        let kind_str = child_kind.as_ref();
+
+                        match kind_str {
+                            "except_clause" => {
                                 if let Some(value_node) = as_pattern.child(0)
                                     && value_node.kind() != "as_pattern_target"
                                 {
@@ -750,7 +751,7 @@ fn visit_try_statement<'a>(
                                     builder.add_binding(alias, binding);
                                 }
                             }
-                            Borrowed("except_group_clause") => {
+                            "except_group_clause" => {
                                 // Caught exception is always an `ExceptionGroup` instance, which is a built-in, so we
                                 // just mark the alias as a dead-end
                                 let binding = Binding::dead_end(node_to_range(&as_pattern));
@@ -766,7 +767,7 @@ fn visit_try_statement<'a>(
                 scope_ids.push(except_scope_id);
                 last_conditional_node = Some(child);
             }
-            Borrowed("finally_clause") => {
+            "finally_clause" => {
                 visit_node(&child, builder, defs_table, imports_table);
             }
             _ => {}
@@ -928,9 +929,12 @@ fn visit_import_statement<'a>(
     let mut parent_bindings = Vec::new();
 
     for child in node.children() {
-        let range = match child.kind() {
-            Borrowed("dotted_name") => Some(node_to_range(&child)),
-            Borrowed("aliased_import") => child
+        let child_kind = child.kind();
+        let kind_str = child_kind.as_ref();
+
+        let range = match kind_str {
+            "dotted_name" => Some(node_to_range(&child)),
+            "aliased_import" => child
                 .field("name")
                 .map(|name_node| node_to_range(&name_node)),
             _ => None,
@@ -941,7 +945,6 @@ fn visit_import_statement<'a>(
             && let Some(ref identifier) = imported_symbol_info.identifier
         {
             let name = identifier.alias.clone().unwrap_or(identifier.name.clone());
-            println!("name {name:?}");
             let key = SymbolChain::new(vec![Symbol::Identifier(name.clone())]);
             let binding = Binding::new(
                 BindingValue::ImportedSymbol(imported_symbol_info.clone()),
@@ -974,8 +977,11 @@ fn visit_assignment<'a>(
     // Process the RHS of the assignment
     let mut values: Vec<ParsedExpression> = Vec::new();
     if let Some(right_node) = node.field("right") {
-        match right_node.kind() {
-            Borrowed("assignment") => {
+        let right_node_kind = right_node.kind();
+        let kind_str = right_node_kind.as_ref();
+
+        match kind_str {
+            "assignment" => {
                 // x = y = z = 10
                 // We treat the target of the nested assignment as the value of this assignment
                 if let Some(right_node_target) = right_node.field("left") {
@@ -989,7 +995,7 @@ fn visit_assignment<'a>(
                     }
                 }
             }
-            Borrowed("expression_list") => {
+            "expression_list" => {
                 // x, y = 10, 20
                 for child in right_node.children() {
                     let symbol_chain = if let Some(parse_result) = parse_expression(&child) {
@@ -1000,7 +1006,7 @@ fn visit_assignment<'a>(
                     values.push(symbol_chain);
                 }
             }
-            Borrowed("list") | Borrowed("tuple") => {
+            "list" | "tuple" => {
                 // [x, y] = [10, 20], (x, y) = (10, 20)
                 values.push(ParsedExpression::Ignored());
             }
@@ -1110,9 +1116,12 @@ fn visit_type_alias_statement<'a>(
     if let Some(left_node) = node.child(1)
         && let Some(target_node) = left_node.child(0)
     {
-        let identifier = match target_node.kind() {
-            Borrowed("identifier") => parse_expression(&target_node),
-            Borrowed("generic_type") => target_node
+        let target_node_kind = target_node.kind();
+        let kind_str = target_node_kind.as_ref();
+
+        let identifier = match kind_str {
+            "identifier" => parse_expression(&target_node),
+            "generic_type" => target_node
                 .child(0)
                 .filter(|n| n.kind() == "identifier")
                 .and_then(|n| parse_expression(&n)),
@@ -1220,8 +1229,11 @@ fn visit_deletion<'a>(
 ) -> Vec<(SymbolChain, Binding)> {
     // Unrolls deletion targets into symbol chains
     fn visit_recursive<'a>(node: &Node<'a, StrDoc<SupportLang>>, targets: &mut Vec<SymbolChain>) {
-        match node.kind() {
-            Borrowed("tuple") | Borrowed("list") | Borrowed("expression_list") => {
+        let node_kind = node.kind();
+        let kind_str = node_kind.as_ref();
+
+        match kind_str {
+            "tuple" | "list" | "expression_list" => {
                 for child in node.children() {
                     visit_recursive(&child, targets);
                 }
