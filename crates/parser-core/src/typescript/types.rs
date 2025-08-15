@@ -1,8 +1,5 @@
 use std::sync::Arc;
 
-use ast_grep_core::Node;
-use ast_grep_core::tree_sitter::StrDoc;
-use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
@@ -10,8 +7,8 @@ use crate::definitions::DefinitionInfo;
 use crate::fqn::FQNPart;
 use crate::imports::ImportTypeInfo;
 use crate::imports::ImportedSymbolInfo;
-use crate::utils::Range;
 use crate::typescript::local_ast::LocalAstNodeRef;
+use crate::utils::Range;
 
 // typescript/fqn.rs
 

@@ -1,12 +1,8 @@
+use crate::typescript::local_ast::LocalAstNodeRef;
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart,
     TypeScriptNodeFqnMap, TypeScriptScopeStack,
 };
-use crate::utils::node_to_range;
-use crate::typescript::local_ast::LocalAstNodeRef;
-use ast_grep_core::Node;
-use ast_grep_core::tree_sitter::StrDoc;
-use ast_grep_language::SupportLang;
 
 pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScriptDefinitionInfo> {
     let mut definitions = Vec::new();
@@ -31,7 +27,7 @@ pub fn process_definition_node<'a, 'b>(
     node_fqn_map: &mut TypeScriptNodeFqnMap<'a, 'b>,
 ) -> Option<TypeScriptFqnPart> {
     let node_kind = node.kind();
-    let def_type = TypeScriptDefinitionType::from_node_kind(node_kind.as_ref());
+    let def_type = TypeScriptDefinitionType::from_node_kind(node_kind);
     // Will return None if the node kind is not a definition type
     def_type?;
     let def_type = def_type.unwrap();
@@ -52,7 +48,7 @@ pub fn process_definition_node<'a, 'b>(
                 if let Some(name_node) = name_node {
                     return handle_named_definition_node(
                         &name_node,
-                        &node,
+                        node,
                         def_type,
                         current_scope,
                         node_fqn_map,
@@ -69,7 +65,7 @@ pub fn process_definition_node<'a, 'b>(
             if let Some(name_node) = node.field("name") {
                 return handle_named_definition_node(
                     &name_node,
-                    &node,
+                    node,
                     def_type,
                     current_scope,
                     node_fqn_map,
@@ -87,7 +83,7 @@ pub fn process_definition_node<'a, 'b>(
                 if parent.kind() == "class_body" && grandparent.kind() == "class_declaration" {
                     return handle_named_definition_node(
                         &name_node,
-                        &node,
+                        node,
                         def_type,
                         current_scope,
                         node_fqn_map,
@@ -128,7 +124,7 @@ pub fn process_definition_node<'a, 'b>(
             if let Some(name_node) = node.field("name") {
                 return handle_named_definition_node(
                     &name_node,
-                    &node,
+                    node,
                     def_type,
                     current_scope,
                     node_fqn_map,
@@ -173,17 +169,14 @@ fn handle_named_definition_node<'a, 'b>(
 
     // TODO: Add metadata to FQNPart
     let _metadata = compute_definition_metadata(name_node, definition_type);
-    let new_part = TypeScriptFqnPart::new(
-        definition_type,
-        name.to_string(),
-        definition_node.range(),
-    );
+    let new_part =
+        TypeScriptFqnPart::new(definition_type, name.to_string(), definition_node.range());
 
     fqn_parts.push(new_part.clone());
 
     let name_range = name_node.range();
     let fqn = TypeScriptFqn::new(fqn_parts);
-    node_fqn_map.insert(name_range, (name_node.clone(), fqn.clone()));
+    node_fqn_map.insert(name_range, (*name_node, fqn.clone()));
 
     Some(new_part)
 }
@@ -193,8 +186,8 @@ mod definition_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::typescript::ast::{parse_ast, typescript_fqn_to_string};
-    use crate::typescript::types::TypeScriptDefinitionType;
     use crate::typescript::local_ast::LocalAst;
+    use crate::typescript::types::TypeScriptDefinitionType;
 
     /// Helper function to test a definition type with a code snippet
     fn test_definition_extraction(

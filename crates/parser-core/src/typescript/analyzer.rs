@@ -2,10 +2,9 @@ use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::parser::ParseResult;
 use crate::typescript::ast::parse_ast;
 use crate::typescript::definitions::find_definitions;
-use crate::typescript::references::resolve::resolve_references;
+use crate::typescript::local_ast::LocalAst;
 use crate::typescript::references::types::TypeScriptReferenceInfo;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
-use crate::typescript::local_ast::LocalAst;
 /// Type aliases for Typescript-specific analyzer and analysis result
 pub type TypeScriptAnalyzer =
     Analyzer<TypeScriptFqn, TypeScriptDefinitionType, TypeScriptImportType>;
@@ -20,7 +19,7 @@ impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
     pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
         let local_ast = LocalAst::from_ast_grep(&parser_result.ast);
-        let (ts_node_fqn_map, imports, expressions) = parse_ast(&local_ast);
+        let (ts_node_fqn_map, imports, _expressions) = parse_ast(&local_ast);
         let definitions = find_definitions(&ts_node_fqn_map);
         // let references =
         //     resolve_references(&parser_result.ast, &definitions, &imports, &expressions);

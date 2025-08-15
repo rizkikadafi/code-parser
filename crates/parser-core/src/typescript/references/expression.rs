@@ -1,14 +1,11 @@
 use std::{collections::HashSet, sync::LazyLock};
 
+use crate::typescript::local_ast::LocalAstNodeRef;
 use crate::typescript::references::types::{
     ExpressionModifiers, ExpressionSymbolInfo, TypeScriptAnnotatedSymbol, TypeScriptExpression,
     TypeScriptReferenceMetadata, TypeScriptSymbolType,
 };
-use crate::typescript::local_ast::LocalAstNodeRef;
-use crate::utils::{Range, node_to_range};
-use ast_grep_core::Node;
-use ast_grep_core::tree_sitter::StrDoc;
-use ast_grep_language::SupportLang;
+use crate::utils::Range;
 
 // CONSTANTS
 static ASSIGNMENT_OPERATORS: LazyLock<HashSet<String>> = LazyLock::new(|| {
@@ -81,7 +78,7 @@ impl ExpressionSymbolUtils {
         if let Some(args_node) = call_node.field("arguments") {
             for child in args_node.children() {
                 // Skip punctuation like commas and parentheses
-                if !matches!(child.kind().as_ref(), "," | "(" | ")") {
+                if !matches!(child.kind(), "," | "(" | ")") {
                     let (symbol_type, metadata) = Self::analyze_argument_node(&child);
                     args.push(TypeScriptAnnotatedSymbol::new(
                         child.text().to_string(),
@@ -101,7 +98,7 @@ impl ExpressionSymbolUtils {
     pub fn analyze_argument_node(
         node: &LocalAstNodeRef<'_, '_>,
     ) -> (TypeScriptSymbolType, Option<TypeScriptReferenceMetadata>) {
-        match node.kind().as_ref() {
+        match node.kind() {
             "arrow_function" => {
                 let (parameters, is_async, body) = Self::extract_function_details(node);
                 (
@@ -187,7 +184,7 @@ impl ExpressionSymbolUtils {
         parameters: &mut Vec<String>,
     ) {
         for child in params_node.children() {
-            match child.kind().as_ref() {
+            match child.kind() {
                 "identifier" => {
                     parameters.push(child.text().to_string());
                 }
@@ -205,7 +202,7 @@ impl ExpressionSymbolUtils {
                 }
                 _ => {
                     // Handle other parameter patterns like destructuring
-                    if !matches!(child.kind().as_ref(), "," | "(" | ")") {
+                    if !matches!(child.kind(), "," | "(" | ")") {
                         parameters.push(child.text().to_string());
                     }
                 }
@@ -240,7 +237,7 @@ impl ExpressionSymbolUtils {
         // Walk up the parent tree to see if we're on the right side of an assignment or variable declaration
         let mut current = node.parent();
         while let Some(parent) = current {
-            match parent.kind().as_ref() {
+            match parent.kind() {
                 "assignment_expression" => {
                     // Check if our node is on the right side of the assignment
                     if let Some(right_field) = parent.field("right") {
@@ -287,7 +284,7 @@ impl ExpressionSymbolUtils {
     pub fn is_require_or_import_call(node: &LocalAstNodeRef<'_, '_>) -> bool {
         // Get the function being called (first child)
         if let Some(function_node) = node.children().next() {
-            matches!(function_node.text().as_ref(), "require" | "import")
+            matches!(function_node.text(), "require" | "import")
         } else {
             false
         }
@@ -320,18 +317,18 @@ impl ExpressionSymbolUtils {
     ) {
         // Collect all the parts of the member chain by traversing from right to left
         let mut chain_parts = Vec::new();
-        let mut current_node = Some(node.clone());
+        let mut current_node = Some(*node);
 
         // Walk the member/subscript expression chain from right to left
         while let Some(node) = current_node {
-            match node.kind().as_ref() {
+            match node.kind() {
                 "member_expression" => {
                     let mut object_node = None;
                     let mut property_node = None;
 
                     // Extract object and property from member expression
                     for child in node.children() {
-                        match child.kind().as_ref() {
+                        match child.kind() {
                             "identifier"
                             | "member_expression"
                             | "subscript_expression"
@@ -361,7 +358,7 @@ impl ExpressionSymbolUtils {
 
                     // Extract object and index from subscript expression
                     for child in node.children() {
-                        match child.kind().as_ref() {
+                        match child.kind() {
                             "member_expression" | "subscript_expression" | "this" | "super" => {
                                 object_node = Some(child);
                             }
@@ -444,7 +441,7 @@ impl TypeScriptExpression {
     pub fn from_node(node: &LocalAstNodeRef<'_, '_>) -> Self {
         let mut expression = Self::new();
 
-        match node.kind().as_ref() {
+        match node.kind() {
             "call_expression" | "new_expression" => {
                 // Skip calls that are part of assignments/declarations - those are handled by the assignment path
                 if !ExpressionSymbolUtils::is_require_or_import_call(node)
@@ -488,7 +485,7 @@ impl TypeScriptExpression {
         let mut target_symbols = vec![];
 
         while let Some(parent) = current {
-            match parent.kind().as_ref() {
+            match parent.kind() {
                 "assignment_expression" => {
                     // Check if our node is on the right side of the assignment
                     if let Some(right_field) = parent.field("right") {
@@ -536,7 +533,7 @@ impl TypeScriptExpression {
         let mut modifiers = ExpressionModifiers::default();
 
         // Check ancestors for await
-        let mut current_node = Some(node.clone());
+        let mut current_node = Some(*node);
         while let Some(node) = current_node {
             if let Some(parent) = node.parent() {
                 if parent.kind() == "await_expression" {
@@ -550,7 +547,7 @@ impl TypeScriptExpression {
         }
 
         // Traverse down to find "this"
-        let mut stack = vec![node.clone()];
+        let mut stack = vec![*node];
         while let Some(current) = stack.pop() {
             if current.kind() == "this" {
                 modifiers.is_this = true;
@@ -563,7 +560,7 @@ impl TypeScriptExpression {
         }
 
         // Traverse down to find "super"
-        let mut stack = vec![node.clone()];
+        let mut stack = vec![*node];
         while let Some(current) = stack.pop() {
             if current.kind() == "super" {
                 modifiers.is_super = true;
@@ -642,7 +639,7 @@ impl TypeScriptExpression {
                     let mut property_node = None;
 
                     for child in func_node.children() {
-                        match child.kind().as_ref() {
+                        match child.kind() {
                             // Allow new_expression as a valid object for cases like: new MyClass().foo()
                             // Allow subscript_expression for cases like: myObj[key].foo()
                             "identifier"
@@ -787,7 +784,7 @@ impl TypeScriptExpression {
 
     /// Check if a node contains call or new expressions
     fn node_contains_call_or_new(node: &LocalAstNodeRef<'_, '_>) -> bool {
-        if matches!(node.kind().as_ref(), "call_expression" | "new_expression") {
+        if matches!(node.kind(), "call_expression" | "new_expression") {
             return true;
         }
 
@@ -850,7 +847,7 @@ impl TypeScriptExpression {
         node: &LocalAstNodeRef<'_, '_>,
         results: &mut Vec<ExpressionSymbolInfo>,
     ) {
-        match node.kind().as_ref() {
+        match node.kind() {
             "identifier" => {
                 // Simple identifier reference like: z = x
                 results.push(ExpressionSymbolInfo {
@@ -922,10 +919,10 @@ impl TypeScriptExpression {
         results: &mut Vec<ExpressionSymbolInfo>,
         operator: &str,
     ) {
-        let mut stack = vec![pattern_node.clone()];
+        let mut stack = vec![*pattern_node];
         while let Some(current_node) = stack.pop() {
             for child in current_node.children() {
-                match child.kind().as_ref() {
+                match child.kind() {
                     "identifier" | "shorthand_property_identifier_pattern" => {
                         results.push(ExpressionSymbolInfo {
                             range: child.range(),

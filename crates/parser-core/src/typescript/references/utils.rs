@@ -748,9 +748,9 @@ mod tests {
         use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
         use crate::typescript::ast::parse_ast;
         use crate::typescript::definitions::find_definitions;
+        use crate::typescript::local_ast::LocalAst;
         use std::cell::RefCell;
         use std::rc::Rc;
-        use crate::typescript::local_ast::LocalAst;
 
         let code = r#"
         class NotificationProcessor {

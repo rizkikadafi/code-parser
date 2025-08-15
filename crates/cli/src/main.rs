@@ -354,9 +354,7 @@ fn analyze_file(
             if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
                 let analyzer = parser_core::typescript::analyzer::TypeScriptAnalyzer::new();
                 match analyzer.analyze(ast_result) {
-                    Ok(analysis_result) => {
-                        Ok(Stats::from_analysis_result(&analysis_result))
-                    }
+                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
                     Err(e) => {
                         error!("Error analyzing file: {:?}", e);
                         Ok(Stats::default())

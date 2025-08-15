@@ -1,17 +1,16 @@
 use crate::imports::ImportIdentifier;
+use crate::typescript::local_ast::LocalAstNodeRef;
 use crate::typescript::types::{
     TypeScriptFqn, TypeScriptImportType, TypeScriptImportedSymbolInfo,
     TypeScriptImportedSymbolInfoVec, TypeScriptScopeStack, ts_import_node_types,
 };
-use crate::typescript::local_ast::LocalAstNodeRef;
-
 
 /// Detect if a node represents an import statement and extract the import information
 pub fn detect_import_declaration(
     node: &LocalAstNodeRef<'_, '_>,
     current_scope: &TypeScriptScopeStack,
 ) -> TypeScriptImportedSymbolInfoVec {
-    match node.kind().as_ref() {
+    match node.kind() {
         ts_import_node_types::IMPORT_STATEMENT => extract_import_statement(node, current_scope),
         ts_import_node_types::VARIABLE_DECLARATOR => extract_require_imports(node, current_scope),
         ts_import_node_types::CALL_EXPRESSION => extract_side_effect_imports(node, current_scope),
@@ -40,7 +39,7 @@ fn extract_import_statement(
                 .children()
                 .find(|child| child.kind() == ts_import_node_types::STRING),
         ) {
-            let source_path = clean_source_string(&source_node.text());
+            let source_path = clean_source_string(source_node.text());
             let identifier = ImportIdentifier {
                 name: name_node.text().to_string(),
                 alias: None,
@@ -57,7 +56,7 @@ fn extract_import_statement(
     }
 
     let source_path = if let Some(source_node) = node.field("source") {
-        clean_source_string(&source_node.text())
+        clean_source_string(source_node.text())
     } else {
         return imports;
     };
@@ -98,7 +97,7 @@ fn extract_import_statement(
         }
 
         for child in import_clause.children() {
-            match child.kind().as_ref() {
+            match child.kind() {
                 ts_import_node_types::IDENTIFIER => {
                     // Handle default imports e.g import React from 'react' e.g identifier
                     let identifier = ImportIdentifier {
@@ -200,7 +199,7 @@ fn extract_require_imports(
 
         // Check the name pattern to determine import type
         if let Some(name_node) = node.field("name") {
-            match name_node.kind().as_ref() {
+            match name_node.kind() {
                 ts_import_node_types::IDENTIFIER => {
                     // Simple assignment: const fs = require('fs')
                     let identifier = ImportIdentifier {
@@ -240,7 +239,7 @@ fn extract_destructured_imports(
     let mut imports = TypeScriptImportedSymbolInfoVec::new();
 
     for child in object_pattern.children() {
-        match child.kind().as_ref() {
+        match child.kind() {
             ts_import_node_types::SHORTHAND_PROPERTY_IDENTIFIER_PATTERN => {
                 // Shorthand: { readFile }
                 let identifier = ImportIdentifier {
@@ -290,14 +289,14 @@ fn extract_side_effect_imports(
     // Check if it's a standalone require/import call (not assigned to a variable)
     if let Some(function_node) = node.field("function") {
         let function_name = function_node.text();
-        if matches!(function_name.as_ref(), "require" | "import") {
+        if matches!(function_name, "require" | "import") {
             // Check if it's not inside a variable_declarator or assignment
             if !is_inside_assignment(node)
                 && let Some(args) = node.field("arguments")
             {
                 for arg in args.children() {
                     if arg.kind() == ts_import_node_types::STRING {
-                        let source_path = clean_source_string(&arg.text());
+                        let source_path = clean_source_string(arg.text());
                         imports.push(create_import_info(
                             TypeScriptImportType::SideEffectImportOrRequire,
                             source_path,
@@ -323,7 +322,7 @@ fn extract_source_from_call(node: &LocalAstNodeRef<'_, '_>) -> Option<String> {
         node.children()
             .find(|child| child.kind() == ts_import_node_types::CALL_EXPRESSION)?
     } else {
-        node.clone()
+        *node
     };
 
     // Check if it's a call expression
@@ -331,12 +330,12 @@ fn extract_source_from_call(node: &LocalAstNodeRef<'_, '_>) -> Option<String> {
         && let Some(function_node) = target_node.field("function")
     {
         let function_name = function_node.text();
-        if matches!(function_name.as_ref(), "require" | "import")
+        if matches!(function_name, "require" | "import")
             && let Some(args) = target_node.field("arguments")
         {
             for arg in args.children() {
                 if arg.kind() == ts_import_node_types::STRING {
-                    let source_path = clean_source_string(&arg.text());
+                    let source_path = clean_source_string(arg.text());
                     return Some(source_path);
                 }
             }
@@ -350,7 +349,7 @@ fn extract_source_from_call(node: &LocalAstNodeRef<'_, '_>) -> Option<String> {
 fn is_inside_assignment(node: &LocalAstNodeRef<'_, '_>) -> bool {
     let mut current = node.parent();
     while let Some(parent) = current {
-        match parent.kind().as_ref() {
+        match parent.kind() {
             ts_import_node_types::VARIABLE_DECLARATOR => return true,
             ts_import_node_types::ASSIGNMENT_EXPRESSION => return true,
             _ => current = parent.parent(),
@@ -475,7 +474,7 @@ mod import_tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(&code, Some("test.ts")).unwrap();
         let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
-        
+
         let (_, imports, _) = parse_ast(&local_ast);
         for symbol in &imports {
             println!(

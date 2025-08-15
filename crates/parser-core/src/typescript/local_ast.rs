@@ -1,10 +1,10 @@
-use crate::utils::{node_to_range, Range};
-use ast_grep_core::tree_sitter::StrDoc;
+use crate::utils::{Range, node_to_range};
 use ast_grep_core::AstGrep;
+use ast_grep_core::Node;
+use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
-use ast_grep_core::Node;
 
 /// A local copy of AST node data to avoid expensive tree traversal operations
 #[derive(Clone)]
@@ -56,53 +56,48 @@ impl<'a> LocalAst<'a> {
     pub fn from_ast_grep(ast: &'a AstGrep<StrDoc<SupportLang>>) -> Self {
         let mut nodes = Vec::new();
         let mut range_to_node = FxHashMap::default();
-        
+
         // Store source text once for lazy access
         let source_text = ast.root().text().to_string();
-        
+
         // Use BFS to build the local AST
         let mut queue = VecDeque::new();
         let root = ast.root();
         let root_range = node_to_range(&root);
-        
+
         // Create root node (no text copying!)
-        let root_node = LocalAstNode::new(
-            root.kind().to_string(),
-            root_range,
-            None,
-            root.clone(),
-        );
-        
+        let root_node = LocalAstNode::new(root.kind().to_string(), root_range, None, root.clone());
+
         nodes.push(root_node);
         range_to_node.insert(root_range, 0);
         queue.push_back((root.clone(), 0)); // (original_node, local_index)
-        
+
         while let Some((node, node_index)) = queue.pop_front() {
             let children: Vec<_> = node.children().collect();
             let mut child_indices = Vec::with_capacity(children.len());
-            
+
             // Process all children
             for child in &children {
-                let child_range = node_to_range(&child);
+                let child_range = node_to_range(child);
                 let child_index = nodes.len();
-                
+
                 let child_node = LocalAstNode::new(
                     child.kind().to_string(),
                     child_range,
                     Some(node_index),
                     child.clone(),
                 );
-                
+
                 nodes.push(child_node);
                 range_to_node.insert(child_range, child_index);
                 child_indices.push(child_index);
                 queue.push_back((child.clone(), child_index));
             }
-            
+
             // Update parent's children indices
             nodes[node_index].children_indices = child_indices;
         }
-        
+
         Self {
             nodes,
             root_index: 0,
@@ -110,7 +105,7 @@ impl<'a> LocalAst<'a> {
             source_text,
         }
     }
-    
+
     /// Get the root node
     pub fn root(&self) -> LocalAstNodeRef<'a, '_> {
         LocalAstNodeRef {
@@ -118,22 +113,20 @@ impl<'a> LocalAst<'a> {
             index: self.root_index,
         }
     }
-    
+
     /// Get a node by its index
     pub fn get_node(&self, index: usize) -> Option<LocalAstNodeRef<'a, '_>> {
         if index < self.nodes.len() {
-            Some(LocalAstNodeRef {
-                ast: &self,
-                index,
-            })
+            Some(LocalAstNodeRef { ast: self, index })
         } else {
             None
         }
     }
-    
+
     /// Find node by range
     pub fn find_node_by_range(&self, range: &Range) -> Option<LocalAstNodeRef<'a, '_>> {
-        self.range_to_node.get(range)
+        self.range_to_node
+            .get(range)
             .and_then(|&index| self.get_node(index))
     }
 }
@@ -152,18 +145,18 @@ impl<'a, 'b> LocalAstNodeRef<'a, 'b> {
     pub fn kind(&self) -> &str {
         &self.ast.nodes[self.index].kind
     }
-    
+
     /// Get the node's text content (lazy loaded from source)
     pub fn text(&self) -> &str {
         let range = &self.ast.nodes[self.index].range;
         &self.ast.source_text[range.byte_offset.0..range.byte_offset.1]
     }
-    
+
     /// Get the node's byte range
     pub fn range(&self) -> Range {
         self.ast.nodes[self.index].range
     }
-    
+
     /// Get all children of this node
     pub fn children(&self) -> LocalAstChildrenIterator<'a, 'b> {
         LocalAstChildrenIterator {
@@ -172,27 +165,31 @@ impl<'a, 'b> LocalAstNodeRef<'a, 'b> {
             current: 0,
         }
     }
-    
+
     /// Get parent node
     pub fn parent(&self) -> Option<LocalAstNodeRef<'a, 'b>> {
-        self.ast.nodes[self.index].parent_index
+        self.ast.nodes[self.index]
+            .parent_index
             .map(|index| LocalAstNodeRef {
                 ast: self.ast,
                 index,
             })
     }
-    
+
     /// Get a named field
     pub fn field(&self, name: &str) -> Option<LocalAstNodeRef<'a, 'b>> {
-        self.ast.nodes[self.index].node.field(name).map(|field_node| {
-            let field_range = node_to_range(&field_node);
-            LocalAstNodeRef {
-                ast: self.ast,
-                index: *self.ast.range_to_node.get(&field_range).unwrap(),
-            }
-        })
+        self.ast.nodes[self.index]
+            .node
+            .field(name)
+            .map(|field_node| {
+                let field_range = node_to_range(&field_node);
+                LocalAstNodeRef {
+                    ast: self.ast,
+                    index: *self.ast.range_to_node.get(&field_range).unwrap(),
+                }
+            })
     }
-    
+
     /// Depth-first search iterator
     pub fn dfs(&self) -> LocalAstDfsIterator<'a, 'b> {
         LocalAstDfsIterator::new(self.ast, self.index)
@@ -216,7 +213,7 @@ impl<'a, 'b> LocalAstDfsIterator<'a, 'b> {
 
 impl<'a, 'b> Iterator for LocalAstDfsIterator<'a, 'b> {
     type Item = LocalAstNodeRef<'a, 'b>;
-    
+
     fn next(&mut self) -> Option<Self::Item> {
         if let Some(index) = self.stack.pop() {
             // Add children to stack in reverse order for left-to-right traversal
@@ -224,7 +221,7 @@ impl<'a, 'b> Iterator for LocalAstDfsIterator<'a, 'b> {
             for &child_index in children_indices.iter().rev() {
                 self.stack.push(child_index);
             }
-            
+
             Some(LocalAstNodeRef {
                 ast: self.ast,
                 index,
@@ -244,7 +241,7 @@ pub struct LocalAstChildrenIterator<'a, 'b> {
 
 impl<'a, 'b> Iterator for LocalAstChildrenIterator<'a, 'b> {
     type Item = LocalAstNodeRef<'a, 'b>;
-    
+
     fn next(&mut self) -> Option<Self::Item> {
         if self.current < self.indices.len() {
             let index = self.indices[self.current];
@@ -263,7 +260,7 @@ impl<'a, 'b> Iterator for LocalAstChildrenIterator<'a, 'b> {
 mod tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-    
+
     #[test]
     fn test_local_ast_basic_functionality() {
         let code = r#"
@@ -271,26 +268,26 @@ mod tests {
             return `Hello, ${name}!`;
         }
         "#;
-        
+
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
-        
+
         let root = local_ast.root();
         assert_eq!(root.kind(), "program");
-        
+
         // Test that we can traverse children
         let children: Vec<_> = root.children().collect();
         assert!(!children.is_empty());
-        
+
         // Test DFS traversal
         let dfs_nodes: Vec<_> = root.dfs().collect();
         assert!(!dfs_nodes.is_empty());
-        
+
         // Verify first few nodes are what we expect
         assert_eq!(dfs_nodes[0].kind(), "program");
     }
-    
+
     #[test]
     fn test_local_ast_fields() {
         let code = r#"
@@ -298,11 +295,11 @@ mod tests {
             return "Hello";
         }
         "#;
-        
+
         let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         let local_ast = LocalAst::from_ast_grep(&parse_result.ast);
-        
+
         // Find function declaration
         for node in local_ast.root().dfs() {
             if node.kind() == "function_declaration" {
@@ -314,5 +311,4 @@ mod tests {
             }
         }
     }
-
 }

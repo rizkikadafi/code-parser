@@ -1,12 +1,12 @@
 use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
 use crate::typescript::ast::parse_ast;
 use crate::typescript::definitions::find_definitions;
+use crate::typescript::local_ast::LocalAst;
 use crate::typescript::references::types::TypeScriptExpression;
 use crate::typescript::references::types::TypeScriptSymbol;
 use ast_grep_core::AstGrep;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
-use crate::typescript::local_ast::LocalAst;
 
 pub fn traverse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> Vec<TypeScriptExpression> {
     let local_ast = LocalAst::from_ast_grep(ast);

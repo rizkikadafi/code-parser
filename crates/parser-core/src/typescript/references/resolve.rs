@@ -9,7 +9,6 @@ use crate::typescript::types::{
 };
 use crate::utils::{IntervalTree, Range};
 use ast_grep_core::AstGrep;
-use crate::typescript::local_ast::LocalAst;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 use std::collections::HashMap;
@@ -208,6 +207,7 @@ mod tests {
     use crate::references::ReferenceTarget;
     use crate::typescript::ast::parse_ast;
     use crate::typescript::definitions::find_definitions;
+    use crate::typescript::local_ast::LocalAst;
     use crate::typescript::references::utils::{
         crawl_scope, expression_index, find_shared_scope_expressions, fold_expressions,
     };
