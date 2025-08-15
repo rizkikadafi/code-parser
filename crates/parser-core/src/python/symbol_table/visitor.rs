@@ -3,9 +3,11 @@ use std::collections::HashMap;
 
 use crate::python::symbol_table::utils::*;
 use crate::python::types::{
-    Binding, BindingValue, Connector, MethodType, ParsedExpression, PythonDefinitionInfo, PythonFqn, PythonImportedSymbolInfo, ScopeGroup, ScopeGroupType, ScopeType, Symbol, SymbolChain, SymbolTableId, SymbolTableTree
+    Binding, BindingValue, Connector, MethodType, ParsedExpression, PythonDefinitionInfo,
+    PythonFqn, PythonImportedSymbolInfo, ScopeGroup, ScopeGroupType, ScopeType, Symbol,
+    SymbolChain, SymbolTableId, SymbolTableTree,
 };
-use crate::utils::{Range, Position, node_to_range};
+use crate::utils::{Position, Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
 use ast_grep_language::SupportLang;
@@ -161,7 +163,9 @@ fn visit_node<'a>(
         Borrowed("for_statement") => visit_for_loop(node, builder, defs_table, imports_table),
         Borrowed("while_statement") => visit_while_loop(node, builder, defs_table, imports_table),
         Borrowed("try_statement") => visit_try_statement(node, builder, defs_table, imports_table),
-        Borrowed("match_statement") => visit_match_statement(node, builder, defs_table, imports_table),
+        Borrowed("match_statement") => {
+            visit_match_statement(node, builder, defs_table, imports_table)
+        }
         Borrowed("conditional_expression") => {
             visit_conditional_expression(node, builder, defs_table, imports_table)
         } // x if condition else y
@@ -219,7 +223,7 @@ fn visit_class_definition<'a>(
             definition_info
                 .map(|def_info| BindingValue::Definition(def_info.clone()))
                 .unwrap_or(BindingValue::DeadEnd()),
-            name_range
+            name_range,
         );
 
         // Create symbol table for the class scope
@@ -299,7 +303,7 @@ fn visit_function_definition<'a>(
             definition_info
                 .map(|def_info| BindingValue::Definition(def_info.clone()))
                 .unwrap_or(BindingValue::DeadEnd()),
-            name_range
+            name_range,
         );
 
         // Create symbol table for the function scope
@@ -398,7 +402,7 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, builder: &mut Symb
                                 BindingValue::SymbolChain(SymbolChain::new(vec![
                                     Symbol::Receiver(),
                                 ])),
-                                range
+                                range,
                             );
                             builder.add_binding(key, value);
                         }
@@ -412,7 +416,7 @@ fn visit_parameters<'a>(node: &Node<'a, StrDoc<SupportLang>>, builder: &mut Symb
                                     BindingValue::SymbolChain(SymbolChain::new(vec![
                                         Symbol::Identifier(class_name.clone()),
                                     ])),
-                                    range
+                                    range,
                                 );
                                 builder.add_binding(key, value);
                             }
@@ -518,8 +522,9 @@ fn visit_if_statement<'a>(
     for alt_node in node.field_children("alternative") {
         match alt_node.kind() {
             Borrowed("elif_clause") => {
-                let elif_scope_id = builder.create_scope(node_to_range(&alt_node), ScopeType::Elif, None);
-                
+                let elif_scope_id =
+                    builder.create_scope(node_to_range(&alt_node), ScopeType::Elif, None);
+
                 // Process the condition inside the scope of the elif block
                 if let Some(condition) = alt_node.field("condition") {
                     visit_node(&condition, builder, defs_table, imports_table);
@@ -536,7 +541,8 @@ fn visit_if_statement<'a>(
             Borrowed("else_clause") => {
                 // Process else body
                 if let Some(block) = alt_node.field("body") {
-                    let else_scope_id = builder.create_scope(node_to_range(&alt_node), ScopeType::Else, None);
+                    let else_scope_id =
+                        builder.create_scope(node_to_range(&alt_node), ScopeType::Else, None);
                     visit_node(&block, builder, defs_table, imports_table);
                     builder.exit_scope();
                     scope_ids.push(else_scope_id);
@@ -549,7 +555,11 @@ fn visit_if_statement<'a>(
     }
 
     // Group together branches into one control flow group
-    builder.add_scope_group(ScopeGroup::new(node_to_range(node), scope_ids, ScopeGroupType::If));
+    builder.add_scope_group(ScopeGroup::new(
+        node_to_range(node),
+        scope_ids,
+        ScopeGroupType::If,
+    ));
 
     parent_bindings
 }
@@ -600,9 +610,13 @@ fn visit_for_loop<'a>(
         visit_node(&body_node, builder, defs_table, imports_table);
 
         builder.exit_scope();
-        builder.add_scope_group(ScopeGroup::new(node_to_range(&body_node), vec![for_scope_id], ScopeGroupType::Loop));
+        builder.add_scope_group(ScopeGroup::new(
+            node_to_range(&body_node),
+            vec![for_scope_id],
+            ScopeGroupType::Loop,
+        ));
     }
-    
+
     // Else blocks execute if the loop doesn't break (or if the loop never executes at all)
     if let Some(else_node) = node.field("alternative") {
         parent_bindings.extend(visit_children(
@@ -638,7 +652,7 @@ fn visit_while_loop<'a>(
         builder.add_scope_group(ScopeGroup::new(
             node_to_range(&block),
             vec![while_scope_id],
-            ScopeGroupType::Loop
+            ScopeGroupType::Loop,
         ));
     }
 
@@ -697,7 +711,8 @@ fn visit_try_statement<'a>(
                 last_conditional_node = Some(child);
             }
             Borrowed("except_clause") | Borrowed("except_group_clause") => {
-                let except_scope_id = builder.create_scope(node_to_range(&child), ScopeType::Except, None);
+                let except_scope_id =
+                    builder.create_scope(node_to_range(&child), ScopeType::Except, None);
 
                 // Handle as-pattern aliasing
                 for as_pattern in child.children().filter(|n| n.kind() == "as_pattern") {
@@ -710,17 +725,18 @@ fn visit_try_statement<'a>(
                                 if let Some(value_node) = as_pattern.child(0)
                                     && value_node.kind() != "as_pattern_target"
                                 {
-                                    let value = if let Some(mut value_chain) = parse_expression(&value_node) {
-                                        value_chain.symbols.push(Symbol::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
+                                    let value = if let Some(mut value_chain) =
+                                        parse_expression(&value_node)
+                                    {
+                                        value_chain
+                                            .symbols
+                                            .push(Symbol::Connector(Connector::Call)); // `except ExceptionType as e` -> `e = ExceptionType()`
                                         BindingValue::SymbolChain(value_chain)
                                     } else {
                                         BindingValue::DeadEnd()
                                     };
 
-                                    let binding = Binding::new(
-                                        value,
-                                        node_to_range(&as_pattern)
-                                    );
+                                    let binding = Binding::new(value, node_to_range(&as_pattern));
                                     builder.add_binding(alias, binding);
                                 }
                             }
@@ -752,7 +768,7 @@ fn visit_try_statement<'a>(
         // We exclude the `finally` clause from the group range, since it's not conditional
         let start_pos = node.start_pos();
         let end_pos = last_node.end_pos();
-        
+
         Range::new(
             Position::new(start_pos.line(), start_pos.column(node)),
             Position::new(end_pos.line(), end_pos.column(&last_node)),
@@ -761,7 +777,11 @@ fn visit_try_statement<'a>(
     } else {
         node_to_range(node)
     };
-    builder.add_scope_group(ScopeGroup::new(group_location, scope_ids, ScopeGroupType::Try));
+    builder.add_scope_group(ScopeGroup::new(
+        group_location,
+        scope_ids,
+        ScopeGroupType::Try,
+    ));
 
     parent_bindings
 }
@@ -800,7 +820,8 @@ fn visit_match_statement<'a>(
                     };
 
                     // Process body of the case statement as its own scope since it's conditional
-                    let case_scope_id = builder.create_scope(node_to_range(&child), scope_type, None);
+                    let case_scope_id =
+                        builder.create_scope(node_to_range(&child), scope_type, None);
                     for case_child in child.children().filter(|n| n.kind() == "block") {
                         visit_node(&case_child, builder, defs_table, imports_table);
                     }
@@ -817,7 +838,11 @@ fn visit_match_statement<'a>(
             }
         }
 
-        builder.add_scope_group(ScopeGroup::new(node_to_range(&body_node), scope_ids, ScopeGroupType::Match));
+        builder.add_scope_group(ScopeGroup::new(
+            node_to_range(&body_node),
+            scope_ids,
+            ScopeGroupType::Match,
+        ));
     }
 
     parent_bindings
@@ -863,7 +888,11 @@ fn visit_conditional_expression<'a>(
             scope_ids.push(else_scope_id);
         }
 
-        builder.add_scope_group(ScopeGroup::new(node_to_range(node), scope_ids, ScopeGroupType::If));
+        builder.add_scope_group(ScopeGroup::new(
+            node_to_range(node),
+            scope_ids,
+            ScopeGroupType::If,
+        ));
     } else {
         // Process branches without creating new scopes
         if let Some(left) = left_branch {
@@ -903,7 +932,7 @@ fn visit_import_statement<'a>(
                     let key = SymbolChain::new(vec![Symbol::Identifier(name.clone())]);
                     let binding = Binding::new(
                         BindingValue::ImportedSymbol(imported_symbol_info.clone()),
-                        range
+                        range,
                     );
                     builder.add_binding(key.clone(), binding.clone());
                     parent_bindings.push((key.clone(), binding.clone()));
@@ -1001,14 +1030,14 @@ fn visit_assignment<'a>(
                     let binding = match value {
                         ParsedExpression::SymbolChain(symbol_chain) => Binding::new(
                             BindingValue::SymbolChain(symbol_chain),
-                            node_to_range(node)
+                            node_to_range(node),
                         ),
                         ParsedExpression::Lambda() => {
                             let name_range = node_to_range(&left_node);
                             if let Some(definition_info) = defs_table.get(&name_range) {
                                 Binding::new(
                                     BindingValue::Definition(definition_info.clone()),
-                                    node_to_range(node)
+                                    node_to_range(node),
                                 )
                             } else {
                                 Binding::dead_end(node_to_range(node))
@@ -1108,10 +1137,7 @@ fn visit_named_expression<'a>(
     {
         let location = node_to_range(node);
         let binding = match node.field("value").and_then(|n| parse_expression(&n)) {
-            Some(value) => Binding::new(
-                BindingValue::SymbolChain(value),
-                location
-            ),
+            Some(value) => Binding::new(BindingValue::SymbolChain(value), location),
             None => Binding::dead_end(location),
         };
 
@@ -1153,10 +1179,7 @@ fn visit_with_item<'a>(
             {
                 let binding = if let Some(value) = parse_expression(&value_node) {
                     // Bind target to value
-                    Binding::new(
-                        BindingValue::SymbolChain(value),
-                        node_to_range(&as_pattern)
-                    )
+                    Binding::new(BindingValue::SymbolChain(value), node_to_range(&as_pattern))
                 } else {
                     // Value couldn't be parsed, target is a dead-end
                     Binding::dead_end(node_to_range(&as_pattern))

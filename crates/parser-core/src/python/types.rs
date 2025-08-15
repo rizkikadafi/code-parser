@@ -399,7 +399,7 @@ impl Binding {
     pub fn new(value: BindingValue, range: Range) -> Self {
         Self {
             value,
-            location: range
+            location: range,
         }
     }
 
@@ -408,7 +408,7 @@ impl Binding {
     pub fn dead_end(range: Range) -> Self {
         Self {
             value: BindingValue::DeadEnd(),
-            location: range
+            location: range,
         }
     }
 }
@@ -427,7 +427,7 @@ pub enum BindingValue {
 pub struct ScopeGroup {
     pub location: Range,
     pub scope_ids: Vec<SymbolTableId>,
-    pub group_type: ScopeGroupType
+    pub group_type: ScopeGroupType,
 }
 
 impl ScopeGroup {
@@ -435,7 +435,7 @@ impl ScopeGroup {
         Self {
             location,
             scope_ids,
-            group_type
+            group_type,
         }
     }
 }

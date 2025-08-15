@@ -165,7 +165,8 @@ fn find_bindings(
     let mut current_scope_id = Some(scope_id.clone());
 
     while let Some(scope_id) = current_scope_id {
-        let bindings = find_bindings_in_scope(symbol_chain, &current_location, &scope_id, scope_tree);
+        let bindings =
+            find_bindings_in_scope(symbol_chain, &current_location, &scope_id, scope_tree);
 
         if !bindings.is_empty() {
             return bindings;
@@ -180,7 +181,7 @@ fn find_bindings(
             } else {
                 current_scope_id = scope.parent;
             }
-            
+
             if current_scope_id.is_some() {
                 current_location = scope.location.clone();
             }
@@ -214,19 +215,17 @@ fn find_bindings_in_scope(
     // Check each scope group in order of proximity to the cutoff
     for conditional in conditionals {
         // Check if group is *closer* to the cutoff than the unconditional binding
-        let is_closer_than_unconditional = if let Some(ref unconditional_binding) = unconditional_binding {
-            unconditional_binding.binding.location.byte_offset.1 < conditional.location.byte_offset.1
-        } else {
-            true // If no unconditional binding, any conditional is relevant
-        };
+        let is_closer_than_unconditional =
+            if let Some(ref unconditional_binding) = unconditional_binding {
+                unconditional_binding.binding.location.byte_offset.1
+                    < conditional.location.byte_offset.1
+            } else {
+                true // If no unconditional binding, any conditional is relevant
+            };
 
         if is_closer_than_unconditional {
-            let conditional_bindings = get_conditional_bindings(
-                symbol_chain,
-                cutoff,
-                conditional,
-                scope_tree
-            );
+            let conditional_bindings =
+                get_conditional_bindings(symbol_chain, cutoff, conditional, scope_tree);
 
             if !conditional_bindings.is_empty() {
                 // These bindings are closer to the cutoff than the unconditional binding
@@ -299,7 +298,10 @@ fn get_conditional_bindings(
             should_handle_alternative // Handle case where no else clause exists
         }
         ScopeGroupType::Loop | ScopeGroupType::Comprehension => {
-            let scope_id = *scope_group.scope_ids.get(0).expect("Loop scope group should have one scope");
+            let scope_id = *scope_group
+                .scope_ids
+                .get(0)
+                .expect("Loop scope group should have one scope");
             let loop_bindings = find_bindings(symbol_chain, cutoff, &scope_id, scope_tree);
             bindings.extend(loop_bindings);
 
@@ -312,7 +314,9 @@ fn get_conditional_bindings(
                     let match_bindings = find_bindings(symbol_chain, cutoff, &scope_id, scope_tree);
                     bindings.extend(match_bindings);
 
-                    if scope.scope_type == ScopeType::DefaultCase || scope.scope_type == ScopeType::Except {
+                    if scope.scope_type == ScopeType::DefaultCase
+                        || scope.scope_type == ScopeType::Except
+                    {
                         should_handle_alternative = false;
                     }
                 }
@@ -325,9 +329,16 @@ fn get_conditional_bindings(
     // Handle conditional scopes with no alternative (e.g. an if statement without an else clause, or
     // a match statement without a default case)
     if let Some(scope_id) = scope_group.scope_ids.first() {
-        let found_ancestor_binding = bindings.iter().any(|b| is_ancestor_scope(&b.scope_id, scope_id, scope_tree));
+        let found_ancestor_binding = bindings
+            .iter()
+            .any(|b| is_ancestor_scope(&b.scope_id, scope_id, scope_tree));
         if !found_ancestor_binding && should_search_alternative {
-            let alt_bindings = find_bindings(symbol_chain, &scope_group.location.clone(), scope_id, scope_tree);
+            let alt_bindings = find_bindings(
+                symbol_chain,
+                &scope_group.location.clone(),
+                scope_id,
+                scope_tree,
+            );
             bindings.extend(alt_bindings);
         }
     }
@@ -336,11 +347,13 @@ fn get_conditional_bindings(
 }
 
 /// Gets the control flow structures preceding the cutoff, in order of proximity (closest first).
-fn get_sorted_conditionals(
-    cutoff: &Range,
-    scope: &SymbolTable
-) -> Vec<ScopeGroup> {
-    let mut valid_groups: Vec<ScopeGroup> = scope.conditionals.iter().filter(|group| group.location.byte_offset.1 <= cutoff.byte_offset.0).cloned().collect();
+fn get_sorted_conditionals(cutoff: &Range, scope: &SymbolTable) -> Vec<ScopeGroup> {
+    let mut valid_groups: Vec<ScopeGroup> = scope
+        .conditionals
+        .iter()
+        .filter(|group| group.location.byte_offset.1 <= cutoff.byte_offset.0)
+        .cloned()
+        .collect();
     valid_groups.sort_by_key(|group| cutoff.byte_offset.0 - group.location.byte_offset.1);
 
     valid_groups
@@ -356,31 +369,33 @@ fn get_function(symbol_chain: SymbolChain) -> SymbolChain {
         }
     }
 
-    // TODO: Throw an exception
     return symbol_chain;
 }
 
-fn is_isolated_scope(scope_type: &ScopeType) -> bool { 
+fn is_isolated_scope(scope_type: &ScopeType) -> bool {
     match scope_type {
         ScopeType::Function | ScopeType::Class | ScopeType::Lambda => true,
-        _ => false
+        _ => false,
     }
 }
 
-fn is_receiver_base(symbol_chain: &SymbolChain) -> bool { 
+fn is_receiver_base(symbol_chain: &SymbolChain) -> bool {
     matches!(symbol_chain.symbols[0], Symbol::Receiver())
 }
 
-fn skip_class_scopes(scope_id: Option<&SymbolTableId>, scope_tree: &SymbolTableTree) -> Option<SymbolTableId> {
+fn skip_class_scopes(
+    scope_id: Option<&SymbolTableId>,
+    scope_tree: &SymbolTableTree,
+) -> Option<SymbolTableId> {
     let mut current_scope_id = scope_id.copied();
-    
+
     while let Some(id) = current_scope_id {
         if let Some(scope) = scope_tree.get(id) {
             // If this scope is not a class, return it
             if scope.scope_type != ScopeType::Class {
                 return Some(id);
             }
-            
+
             // Otherwise, continue climbing up to the parent
             current_scope_id = scope.parent;
         } else {
@@ -388,7 +403,7 @@ fn skip_class_scopes(scope_id: Option<&SymbolTableId>, scope_tree: &SymbolTableT
             return None;
         }
     }
-    
+
     // Reached the top of the tree without finding a non-class scope (should be impossible)
     None
 }
@@ -400,13 +415,13 @@ fn is_ancestor_scope(
     scope_tree: &SymbolTableTree,
 ) -> bool {
     let mut current_scope_id = Some(*descendant);
-    
+
     while let Some(scope_id) = current_scope_id {
         // Check if we've reached the potential ancestor
         if scope_id == *potential_ancestor {
             return true;
         }
-        
+
         // Move up to parent scope
         if let Some(scope) = scope_tree.get(scope_id) {
             current_scope_id = scope.parent;
@@ -414,6 +429,6 @@ fn is_ancestor_scope(
             break;
         }
     }
-    
+
     false
 }
