@@ -1,3 +1,13 @@
+## [0.16.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.15.2...v0.16.0) (2025-08-17)
+
+### :sparkles: Features
+
+* **py:** parsing and resolving references ([17d476e](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/17d476e28aeafc2da7bf49003b0b464421cbce2b)) by Jonathan Shobrook
+
+### :bug: Fixes
+
+* **chunker:** ensure size chunker does not split multi-byte utf-8 characters ([187ff86](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/187ff8697bfa9e30617b437b2102395e0e1d7a4c)) by James Fargher
+
 ## [0.15.2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.15.1...v0.15.2) (2025-08-14)
 
 ### :repeat: Chore

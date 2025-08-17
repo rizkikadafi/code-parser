@@ -18,7 +18,7 @@ import (
 )
 
 // version is auto-updated by scripts/semantic-release-prepare.sh
-const Version = "0.15.2"
+const Version = "0.16.0"
 
 func main() {
 	// Initialize structured logger
