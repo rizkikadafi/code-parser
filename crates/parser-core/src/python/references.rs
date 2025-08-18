@@ -1,4 +1,5 @@
 use rustc_hash::FxHashSet as HashSet;
+use rustc_hash::FxHashMap as HashMap;
 
 use crate::python::types::{
     PythonDefinitionInfo, PythonDefinitionType, ScopeGroup, ScopeGroupType, ScopeType,
@@ -13,7 +14,7 @@ use crate::{
     references::ReferenceTarget,
 };
 
-// Structures
+// Types
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 struct BindingWithScope {
@@ -21,16 +22,19 @@ struct BindingWithScope {
     pub scope_id: SymbolTableId,
 }
 
+type BindingCache = HashMap<(SymbolChain, Range, SymbolTableId), HashSet<BindingWithScope>>;
+
 // Main
 
 /// Resolves references
 pub fn find_references(scope_tree: &SymbolTableTree) -> Vec<PythonReferenceInfo> {
+    let mut binding_cache = BindingCache::default();
     let mut references = Vec::new();
 
     for (scope_id, scope) in scope_tree.iter() {
         for (reference_chain, reference_location) in &scope.references {
             let targets =
-                resolve_reference(reference_chain, reference_location, &scope_id, scope_tree);
+                resolve_reference(reference_chain, reference_location, &scope_id, scope_tree, &mut binding_cache);
             let reference = PythonReferenceInfo {
                 name: reference_chain.as_str(),
                 range: *reference_location,
@@ -60,12 +64,13 @@ fn resolve_reference(
     location: &Range,
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
+    binding_cache: &mut BindingCache
 ) -> Vec<PythonTargetResolution> {
     // Pop the last `Call` symbol
     let function_chain = get_function(symbol_chain.clone());
 
     // Try to resolve full chain first
-    let targets = resolve_symbol_chain(&function_chain, location, scope_id, scope_tree);
+    let targets = resolve_symbol_chain(&function_chain, location, scope_id, scope_tree, binding_cache);
 
     // If no resolution found, try partial resolution
     if targets.is_empty() && function_chain.symbols.len() > 1 {
@@ -76,7 +81,7 @@ fn resolve_reference(
             pop_last_symbol(&mut partial_chain);
 
             let partial_targets =
-                resolve_symbol_chain(&partial_chain, location, scope_id, scope_tree);
+                resolve_symbol_chain(&partial_chain, location, scope_id, scope_tree, binding_cache);
 
             if !partial_targets.is_empty() {
                 let last_index = partial_chain.symbols.len() - 1;
@@ -96,6 +101,7 @@ fn resolve_reference(
                             &function_chain,
                             partial_chain.symbols.len(), // Hmm?
                             scope_tree,
+                            binding_cache
                         ) {
                             final_resolutions.extend(class_resolutions);
                             continue; // Skip adding as a partial resolution
@@ -126,9 +132,10 @@ fn resolve_symbol_chain(
     location: &Range,
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
+    binding_cache: &mut BindingCache
 ) -> Vec<PythonTargetResolution> {
-    let mut visited = HashSet::default(); // To avoid infinite loops in chain following
-    resolve_chain_recursive(symbol_chain, location, scope_id, scope_tree, &mut visited)
+    let mut visited = HashSet::default(); // TODO: Confirm this makes sense
+    resolve_chain_recursive(symbol_chain, location, scope_id, scope_tree,binding_cache, &mut visited)
 }
 
 fn resolve_chain_recursive(
@@ -136,6 +143,7 @@ fn resolve_chain_recursive(
     location: &Range,
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
+    binding_cache: &mut BindingCache,
     visited: &mut HashSet<(String, SymbolTableId)>,
 ) -> Vec<PythonTargetResolution> {
     // Check for circular references
@@ -146,7 +154,7 @@ fn resolve_chain_recursive(
     visited.insert(key);
 
     // Get all possible bindings for this chain
-    let possible_bindings = find_bindings(symbol_chain, location, scope_id, scope_tree);
+    let possible_bindings = find_bindings(symbol_chain, location, scope_id, scope_tree, binding_cache);
 
     // Process each binding based on its type
     let mut targets = Vec::new();
@@ -165,6 +173,7 @@ fn resolve_chain_recursive(
                     &result.binding.location,
                     &result.scope_id,
                     scope_tree,
+                    binding_cache,
                     visited,
                 );
                 targets.extend(nested_targets);
@@ -182,13 +191,14 @@ fn find_bindings(
     location: &Range,
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
+    binding_cache: &mut BindingCache,
 ) -> HashSet<BindingWithScope> {
     let mut current_location = *location;
     let mut current_scope_id = Some(*scope_id);
 
     while let Some(scope_id) = current_scope_id {
         let bindings =
-            find_bindings_in_scope(symbol_chain, &current_location, &scope_id, scope_tree);
+            find_bindings_in_scope(symbol_chain, &current_location, &scope_id, scope_tree, binding_cache);
 
         if !bindings.is_empty() {
             return bindings;
@@ -222,10 +232,18 @@ fn find_bindings_in_scope(
     cutoff: &Range, // We can only search *above* this point, never below
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
+    binding_cache: &mut BindingCache
 ) -> HashSet<BindingWithScope> {
+    let cache_key = (symbol_chain.clone(), *cutoff, *scope_id);
+    if let Some(cached_result) = binding_cache.get(&cache_key) {
+        println!("\t\t\tCACHE HIT for {:?} at scope {:?}", symbol_chain.as_str(), scope_id); // TEMP
+        return cached_result.clone();
+    }
+
+    let mut bindings = HashSet::default();
     let scope = match scope_tree.get(*scope_id) {
         Some(s) => s,
-        None => return HashSet::default(),
+        None => return bindings,
     };
 
     // Get the *unconditional* binding in the scope
@@ -247,11 +265,12 @@ fn find_bindings_in_scope(
 
         if is_closer_than_unconditional {
             let conditional_bindings =
-                get_conditional_bindings(symbol_chain, cutoff, conditional, scope_tree);
+                get_conditional_bindings(symbol_chain, cutoff, conditional, scope_tree, binding_cache);
 
             if !conditional_bindings.is_empty() {
                 // These bindings are closer to the cutoff than the unconditional binding
-                return conditional_bindings;
+                bindings.extend(conditional_bindings);
+                break;
             }
         } else {
             // This conditional (and all subsequent ones) are further from cutoff than the unconditional binding
@@ -261,12 +280,11 @@ fn find_bindings_in_scope(
 
     // If no *closer* conditional bindings are found, we return the unconditional binding
     if let Some(ref unconditional_binding) = unconditional_binding {
-        let mut bindings = HashSet::default();
         bindings.insert(unconditional_binding.clone());
-        return bindings;
     }
 
-    HashSet::default()
+    binding_cache.insert(cache_key ,bindings.clone());
+    bindings
 }
 
 /// Gets the unconditional (i.e. not within a conditional scope) value for a chain
@@ -296,11 +314,14 @@ fn get_unconditional_binding(
 
 /// Gets the value of a chain *in each branch* of a control flow structure (e.g. if/elif/else) that is
 /// closest to the cutoff
+/// TODO: For each scope in the group, get all the *local* bindings. If no local bindings, or there's local bindings but no alternative, then
+/// run find_bindings on the top-of-scope.
 fn get_conditional_bindings(
     symbol_chain: &SymbolChain,
     cutoff: &Range,
     scope_group: ScopeGroup,
     scope_tree: &SymbolTableTree,
+    binding_cache: &mut BindingCache
 ) -> HashSet<BindingWithScope> {
     let mut bindings = HashSet::default();
     let should_search_alternative = match scope_group.group_type {
@@ -308,7 +329,7 @@ fn get_conditional_bindings(
             let mut should_handle_alternative = true;
             for scope_id in &scope_group.scope_ids {
                 if let Some(scope) = scope_tree.get(*scope_id) {
-                    let if_bindings = find_bindings(symbol_chain, cutoff, scope_id, scope_tree);
+                    let if_bindings = find_bindings(symbol_chain, cutoff, scope_id, scope_tree, binding_cache);
                     bindings.extend(if_bindings);
 
                     if scope.scope_type == ScopeType::Else {
@@ -324,7 +345,7 @@ fn get_conditional_bindings(
                 .scope_ids
                 .first()
                 .expect("Loop scope group should have one scope");
-            let loop_bindings = find_bindings(symbol_chain, cutoff, &scope_id, scope_tree);
+            let loop_bindings = find_bindings(symbol_chain, cutoff, &scope_id, scope_tree, binding_cache);
             bindings.extend(loop_bindings);
 
             true // Handle case where loop never executes
@@ -333,7 +354,7 @@ fn get_conditional_bindings(
             let mut should_handle_alternative = true;
             for scope_id in &scope_group.scope_ids {
                 if let Some(scope) = scope_tree.get(*scope_id) {
-                    let match_bindings = find_bindings(symbol_chain, cutoff, scope_id, scope_tree);
+                    let match_bindings = find_bindings(symbol_chain, cutoff, scope_id, scope_tree, binding_cache);
                     bindings.extend(match_bindings);
 
                     if scope.scope_type == ScopeType::DefaultCase
@@ -360,6 +381,7 @@ fn get_conditional_bindings(
                 &scope_group.location.clone(),
                 scope_id,
                 scope_tree,
+                binding_cache
             );
             bindings.extend(alt_bindings);
         }
@@ -378,6 +400,8 @@ fn get_sorted_conditionals(cutoff: &Range, scope: &SymbolTable) -> Vec<ScopeGrou
         .collect();
     valid_groups.sort_by_key(|group| cutoff.byte_offset.0 - group.location.byte_offset.1);
 
+    // TODO: Pre-sort conditionals
+
     valid_groups
 }
 
@@ -386,6 +410,7 @@ fn resolve_within_class(
     original_chain: &SymbolChain,
     resolved_up_to_index: usize,
     scope_tree: &SymbolTableTree,
+    binding_cache: &mut BindingCache
 ) -> Option<Vec<PythonTargetResolution>> {
     // Get the class scope within the tree
     let scope_id = scope_tree.get_definition_scope(class_def)?;
@@ -413,7 +438,7 @@ fn resolve_within_class(
         ),
     );
 
-    let resolutions = resolve_symbol_chain(&class_chain, &chain_location, &scope_id, scope_tree);
+    let resolutions = resolve_symbol_chain(&class_chain, &chain_location, &scope_id, scope_tree, binding_cache);
 
     if !resolutions.is_empty() {
         Some(resolutions)
