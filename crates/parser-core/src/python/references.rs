@@ -1,5 +1,5 @@
-use rustc_hash::FxHashSet as HashSet;
 use rustc_hash::FxHashMap as HashMap;
+use rustc_hash::FxHashSet as HashSet;
 
 use crate::python::types::{
     PythonDefinitionInfo, PythonDefinitionType, ScopeGroup, ScopeGroupType, ScopeType,
@@ -33,8 +33,13 @@ pub fn find_references(scope_tree: &SymbolTableTree) -> Vec<PythonReferenceInfo>
 
     for (scope_id, scope) in scope_tree.iter() {
         for (reference_chain, reference_location) in &scope.references {
-            let targets =
-                resolve_reference(reference_chain, reference_location, &scope_id, scope_tree, &mut binding_cache);
+            let targets = resolve_reference(
+                reference_chain,
+                reference_location,
+                &scope_id,
+                scope_tree,
+                &mut binding_cache,
+            );
             let reference = PythonReferenceInfo {
                 name: reference_chain.as_str(),
                 range: *reference_location,
@@ -64,13 +69,19 @@ fn resolve_reference(
     location: &Range,
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
-    binding_cache: &mut BindingCache
+    binding_cache: &mut BindingCache,
 ) -> Vec<PythonTargetResolution> {
     // Pop the last `Call` symbol
     let function_chain = get_function(symbol_chain.clone());
 
     // Try to resolve full chain first
-    let targets = resolve_symbol_chain(&function_chain, location, scope_id, scope_tree, binding_cache);
+    let targets = resolve_symbol_chain(
+        &function_chain,
+        location,
+        scope_id,
+        scope_tree,
+        binding_cache,
+    );
 
     // If no resolution found, try partial resolution
     if targets.is_empty() && function_chain.symbols.len() > 1 {
@@ -80,8 +91,13 @@ fn resolve_reference(
             // Drop last symbol from chain and try resolution again
             pop_last_symbol(&mut partial_chain);
 
-            let partial_targets =
-                resolve_symbol_chain(&partial_chain, location, scope_id, scope_tree, binding_cache);
+            let partial_targets = resolve_symbol_chain(
+                &partial_chain,
+                location,
+                scope_id,
+                scope_tree,
+                binding_cache,
+            );
 
             if !partial_targets.is_empty() {
                 let last_index = partial_chain.symbols.len() - 1;
@@ -101,7 +117,7 @@ fn resolve_reference(
                             &function_chain,
                             partial_chain.symbols.len(),
                             scope_tree,
-                            binding_cache
+                            binding_cache,
                         ) {
                             final_resolutions.extend(class_resolutions);
                             continue; // Skip adding as a partial resolution
@@ -132,10 +148,17 @@ fn resolve_symbol_chain(
     location: &Range,
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
-    binding_cache: &mut BindingCache
+    binding_cache: &mut BindingCache,
 ) -> Vec<PythonTargetResolution> {
     let mut visited = HashSet::default();
-    resolve_chain_recursive(symbol_chain, location, scope_id, scope_tree,binding_cache, &mut visited)
+    resolve_chain_recursive(
+        symbol_chain,
+        location,
+        scope_id,
+        scope_tree,
+        binding_cache,
+        &mut visited,
+    )
 }
 
 fn resolve_chain_recursive(
@@ -154,7 +177,8 @@ fn resolve_chain_recursive(
     visited.insert(key);
 
     // Get all possible bindings for this chain
-    let possible_bindings = find_bindings(symbol_chain, location, scope_id, scope_tree, binding_cache);
+    let possible_bindings =
+        find_bindings(symbol_chain, location, scope_id, scope_tree, binding_cache);
 
     // Process each binding based on its type
     let mut targets = Vec::new();
@@ -197,8 +221,13 @@ fn find_bindings(
     let mut current_scope_id = Some(*scope_id);
 
     while let Some(scope_id) = current_scope_id {
-        let bindings =
-            find_bindings_in_scope(symbol_chain, &current_cutoff, &scope_id, scope_tree, binding_cache);
+        let bindings = find_bindings_in_scope(
+            symbol_chain,
+            &current_cutoff,
+            &scope_id,
+            scope_tree,
+            binding_cache,
+        );
 
         if !bindings.is_empty() {
             return bindings;
@@ -208,11 +237,19 @@ fn find_bindings(
         if let Some(scope) = scope_tree.get(scope_id) {
             // Class bodies aren't enclosing scopes, so unless the base of the chain is a receiver ('self'),
             // we recurse up the tree until we hit a non-class scope
-            if is_isolated_scope(&scope.scope_type) && !symbol_chain.is_single()
-            && !is_receiver_base(symbol_chain, &current_cutoff, &scope_id, scope_tree, binding_cache) {
+            if is_isolated_scope(&scope.scope_type)
+                && !symbol_chain.is_single()
+                && !is_receiver_base(
+                    symbol_chain,
+                    &current_cutoff,
+                    &scope_id,
+                    scope_tree,
+                    binding_cache,
+                )
+            {
                 current_scope_id = skip_class_scopes(scope.parent.as_ref(), scope_tree);
-            } else { 
-                current_scope_id = scope.parent; 
+            } else {
+                current_scope_id = scope.parent;
             }
 
             if current_scope_id.is_some() {
@@ -233,7 +270,7 @@ fn find_bindings_in_scope(
     cutoff: &Range, // We can only search *above* this point, never below
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
-    binding_cache: &mut BindingCache
+    binding_cache: &mut BindingCache,
 ) -> HashSet<BindingWithScope> {
     let cache_key = (symbol_chain.clone(), *cutoff, *scope_id);
     if let Some(cached_result) = binding_cache.get(&cache_key) {
@@ -264,8 +301,13 @@ fn find_bindings_in_scope(
             };
 
         if is_closer_than_unconditional {
-            let conditional_bindings =
-                get_conditional_bindings(symbol_chain, cutoff, conditional, scope_tree, binding_cache);
+            let conditional_bindings = get_conditional_bindings(
+                symbol_chain,
+                cutoff,
+                conditional,
+                scope_tree,
+                binding_cache,
+            );
 
             if !conditional_bindings.is_empty() {
                 // These bindings are closer to the cutoff than the unconditional binding
@@ -283,7 +325,7 @@ fn find_bindings_in_scope(
         bindings.insert(unconditional_binding.clone());
     }
 
-    binding_cache.insert(cache_key ,bindings.clone());
+    binding_cache.insert(cache_key, bindings.clone());
     bindings
 }
 
@@ -322,7 +364,7 @@ fn get_conditional_bindings(
     cutoff: &Range,
     scope_group: ScopeGroup,
     scope_tree: &SymbolTableTree,
-    binding_cache: &mut BindingCache
+    binding_cache: &mut BindingCache,
 ) -> HashSet<BindingWithScope> {
     let mut bindings = HashSet::default();
     let should_search_alternative = match scope_group.group_type {
@@ -330,7 +372,8 @@ fn get_conditional_bindings(
             let mut should_handle_alternative = true;
             for scope_id in &scope_group.scope_ids {
                 if let Some(scope) = scope_tree.get(*scope_id) {
-                    let if_bindings = find_bindings(symbol_chain, cutoff, scope_id, scope_tree, binding_cache);
+                    let if_bindings =
+                        find_bindings(symbol_chain, cutoff, scope_id, scope_tree, binding_cache);
                     bindings.extend(if_bindings);
 
                     if scope.scope_type == ScopeType::Else {
@@ -346,7 +389,8 @@ fn get_conditional_bindings(
                 .scope_ids
                 .first()
                 .expect("Loop scope group should have one scope");
-            let loop_bindings = find_bindings(symbol_chain, cutoff, &scope_id, scope_tree, binding_cache);
+            let loop_bindings =
+                find_bindings(symbol_chain, cutoff, &scope_id, scope_tree, binding_cache);
             bindings.extend(loop_bindings);
 
             true // Handle case where loop never executes
@@ -355,7 +399,8 @@ fn get_conditional_bindings(
             let mut should_handle_alternative = true;
             for scope_id in &scope_group.scope_ids {
                 if let Some(scope) = scope_tree.get(*scope_id) {
-                    let match_bindings = find_bindings(symbol_chain, cutoff, scope_id, scope_tree, binding_cache);
+                    let match_bindings =
+                        find_bindings(symbol_chain, cutoff, scope_id, scope_tree, binding_cache);
                     bindings.extend(match_bindings);
 
                     if scope.scope_type == ScopeType::DefaultCase
@@ -382,7 +427,7 @@ fn get_conditional_bindings(
                 &scope_group.location.clone(),
                 scope_id,
                 scope_tree,
-                binding_cache
+                binding_cache,
             );
             bindings.extend(alt_bindings);
         }
@@ -411,7 +456,7 @@ fn resolve_within_class(
     original_chain: &SymbolChain,
     resolved_up_to_index: usize,
     scope_tree: &SymbolTableTree,
-    binding_cache: &mut BindingCache
+    binding_cache: &mut BindingCache,
 ) -> Option<Vec<PythonTargetResolution>> {
     // Get the class scope within the tree
     let scope_id = scope_tree.get_definition_scope(class_def)?;
@@ -439,7 +484,13 @@ fn resolve_within_class(
         ),
     );
 
-    let resolutions = resolve_symbol_chain(&class_chain, &chain_location, &scope_id, scope_tree, binding_cache);
+    let resolutions = resolve_symbol_chain(
+        &class_chain,
+        &chain_location,
+        &scope_id,
+        scope_tree,
+        binding_cache,
+    );
 
     if !resolutions.is_empty() {
         Some(resolutions)
@@ -467,9 +518,15 @@ fn is_isolated_scope(scope_type: &ScopeType) -> bool {
 }
 
 /// Checks if the base of a symbol chain (first symbol) resolves to a class receiver.
-fn is_receiver_base(symbol_chain: &SymbolChain, cutoff: &Range, scope_id: &SymbolTableId, scope_tree: &SymbolTableTree, binding_cache: &mut BindingCache) -> bool {
+fn is_receiver_base(
+    symbol_chain: &SymbolChain,
+    cutoff: &Range,
+    scope_id: &SymbolTableId,
+    scope_tree: &SymbolTableTree,
+    binding_cache: &mut BindingCache,
+) -> bool {
     if matches!(symbol_chain.symbols[0], Symbol::Receiver()) {
-        return true;
+        true
     } else {
         let base_symbol_chain = SymbolChain::new(vec![symbol_chain.symbols[0].clone()]);
         let bindings = find_bindings(
@@ -480,13 +537,17 @@ fn is_receiver_base(symbol_chain: &SymbolChain, cutoff: &Range, scope_id: &Symbo
             binding_cache,
         );
         for result in bindings {
-            if let BindingValue::Definition(def_info) = result.binding.value 
-            && matches!(def_info.definition_type, PythonDefinitionType::Class | PythonDefinitionType::DecoratedClass) {
+            if let BindingValue::Definition(def_info) = result.binding.value
+                && matches!(
+                    def_info.definition_type,
+                    PythonDefinitionType::Class | PythonDefinitionType::DecoratedClass
+                )
+            {
                 return true;
             }
         }
 
-        return false;
+        false
     }
 }
 
@@ -1227,8 +1288,12 @@ frequently_called()
             .filter(|r| r.name == "frequently_called()")
             .collect();
 
-        assert_eq!(references.len(), 7, "Should find 7 frequently_called() calls");
-        
+        assert_eq!(
+            references.len(),
+            7,
+            "Should find 7 frequently_called() calls"
+        );
+
         // All should resolve to the same definition (cache should help here)
         for reference in references {
             match &reference.target {
@@ -1277,7 +1342,7 @@ outer()
             .collect();
 
         assert_eq!(target_calls.len(), 3, "Should find 3 target() calls");
-        
+
         // Each should be resolved (not unresolved)
         for call in target_calls {
             match &call.target {
@@ -1341,9 +1406,13 @@ builder.step1().step2().build()
         let result = analyze_python_code(code)?;
 
         // Should find calls to step1, step2, and build
-        let step1_ref = result.references.iter()
+        let step1_ref = result
+            .references
+            .iter()
             .find(|r| r.name == "builder.step1()" || r.name.contains("step1()"));
-        let build_ref = result.references.iter()
+        let build_ref = result
+            .references
+            .iter()
             .find(|r| r.name.contains("build()"));
 
         assert!(step1_ref.is_some(), "Should find step1() call");
@@ -1439,7 +1508,10 @@ obj()  # Calling the object itself
         let instantiation = get_reference_by_name(&result, "Callable()");
         let object_call = get_reference_by_name(&result, "obj()");
 
-        assert!(instantiation.is_some(), "Should find Callable() instantiation");
+        assert!(
+            instantiation.is_some(),
+            "Should find Callable() instantiation"
+        );
         assert!(object_call.is_some(), "Should find obj() call");
 
         Ok(())
@@ -1459,10 +1531,9 @@ func()  # Call the returned inner function
 "#;
         let result = analyze_python_code(code)?;
 
-        let outer_call = get_reference_by_name(&result, "outer()")
-            .expect("Should find outer() call");
-        let func_call = get_reference_by_name(&result, "func()")
-            .expect("Should find func() call");
+        let outer_call =
+            get_reference_by_name(&result, "outer()").expect("Should find outer() call");
+        let func_call = get_reference_by_name(&result, "func()").expect("Should find func() call");
 
         // outer() should resolve
         match &outer_call.target {
@@ -1495,7 +1566,11 @@ factorial(5)  # External call
             .filter(|r| r.name == "factorial()")
             .collect();
 
-        assert_eq!(calls.len(), 2, "Should find 2 factorial() calls (1 recursive, 1 external)");
+        assert_eq!(
+            calls.len(),
+            2,
+            "Should find 2 factorial() calls (1 recursive, 1 external)"
+        );
 
         for call in calls {
             match &call.target {
@@ -1532,12 +1607,11 @@ sys.exit()  # Should be partial resolution
 
         // Both should result in partial resolution
         for reference in [os_call, sys_call].iter().filter_map(|r| *r) {
-            match &reference.target {
-                ReferenceTarget::Resolved(target) => match target {
+            if let ReferenceTarget::Resolved(target) = &reference.target {
+                match target {
                     crate::python::types::PythonTargetResolution::PartialResolution(_) => {}
                     _ => panic!("Expected PartialResolution for module function calls"),
-                },
-                _ => {} // Could also be unresolved
+                }
             }
         }
 
@@ -1579,7 +1653,10 @@ match get_value():  # Call in match expression
         assert!(get_value_call.is_some(), "Should find get_value() call");
         assert!(handle_one_call.is_some(), "Should find handle_one() call");
         assert!(handle_two_call.is_some(), "Should find handle_two() call");
-        assert!(handle_default_call.is_some(), "Should find handle_default() call");
+        assert!(
+            handle_default_call.is_some(),
+            "Should find handle_default() call"
+        );
 
         Ok(())
     }
@@ -1614,15 +1691,21 @@ gen_result = (transform(x) for x in range(10))
             .iter()
             .filter(|r| r.name == "transform()")
             .collect();
-        
+
         let condition_calls: Vec<_> = result
             .references
             .iter()
             .filter(|r| r.name == "condition()")
             .collect();
 
-        assert!(transform_calls.len() >= 4, "Should find at least 4 transform() calls");
-        assert!(condition_calls.len() >= 1, "Should find at least 1 condition() call");
+        assert!(
+            transform_calls.len() >= 4,
+            "Should find at least 4 transform() calls"
+        );
+        assert!(
+            !condition_calls.is_empty(),
+            "Should find at least 1 condition() call"
+        );
 
         // All should be resolved
         for call in transform_calls.iter().chain(condition_calls.iter()) {
@@ -1666,7 +1749,10 @@ finally:
         assert!(cleanup_call.is_some(), "Should find cleanup() call");
 
         // All should be resolved
-        for reference in [risky_call, handle_call, cleanup_call].iter().filter_map(|r| *r) {
+        for reference in [risky_call, handle_call, cleanup_call]
+            .iter()
+            .filter_map(|r| *r)
+        {
             match &reference.target {
                 ReferenceTarget::Resolved(_) => {}
                 _ => panic!("Exception handler calls should be resolved"),
@@ -1698,7 +1784,10 @@ async_func()
             .filter(|r| r.name.contains("async_func()"))
             .collect();
 
-        assert!(calls.len() >= 1, "Should find at least 1 async_func() call");
+        assert!(
+            !calls.is_empty(),
+            "Should find at least 1 async_func() call"
+        );
 
         for call in calls {
             match &call.target {
@@ -1732,7 +1821,10 @@ obj.regular_method()
 
         // Should find the regular method call
         let method_call = get_reference_by_name(&result, "obj.regular_method()");
-        assert!(method_call.is_some(), "Should find obj.regular_method() call");
+        assert!(
+            method_call.is_some(),
+            "Should find obj.regular_method() call"
+        );
 
         // Should find MyClass instantiation
         let class_call = get_reference_by_name(&result, "MyClass()");
@@ -1767,19 +1859,31 @@ obj.instance_method()
         let result = analyze_python_code(code)?;
 
         // Count total method calls
-        let static_calls: Vec<_> = result.references.iter()
+        let static_calls: Vec<_> = result
+            .references
+            .iter()
             .filter(|r| r.name.contains("static_method()"))
             .collect();
-        let class_calls: Vec<_> = result.references.iter()
+        let class_calls: Vec<_> = result
+            .references
+            .iter()
             .filter(|r| r.name.contains("class_method()"))
             .collect();
-        let instance_calls: Vec<_> = result.references.iter()
+        let instance_calls: Vec<_> = result
+            .references
+            .iter()
             .filter(|r| r.name.contains("instance_method()"))
             .collect();
 
-        assert!(!static_calls.is_empty(), "Should find static_method() calls");
+        assert!(
+            !static_calls.is_empty(),
+            "Should find static_method() calls"
+        );
         assert!(!class_calls.is_empty(), "Should find class_method() calls");
-        assert!(!instance_calls.is_empty(), "Should find instance_method() calls");
+        assert!(
+            !instance_calls.is_empty(),
+            "Should find instance_method() calls"
+        );
 
         Ok(())
     }
@@ -1812,7 +1916,10 @@ result = outer(inner1(), inner2())
         assert!(inner2_call.is_some(), "Should find inner2() call");
 
         // All should be resolved
-        for reference in [outer_call, inner1_call, inner2_call].iter().filter_map(|r| *r) {
+        for reference in [outer_call, inner1_call, inner2_call]
+            .iter()
+            .filter_map(|r| *r)
+        {
             match &reference.target {
                 ReferenceTarget::Resolved(_) => {}
                 _ => panic!("Nested function calls should be resolved"),
@@ -1865,7 +1972,10 @@ message = f"Name: {get_name()}, Age: {get_age()}"
         let name_call = get_reference_by_name(&result, "get_name()");
         let age_call = get_reference_by_name(&result, "get_age()");
 
-        assert!(name_call.is_some(), "Should find get_name() call in f-string");
+        assert!(
+            name_call.is_some(),
+            "Should find get_name() call in f-string"
+        );
         assert!(age_call.is_some(), "Should find get_age() call in f-string");
 
         Ok(())
@@ -1896,11 +2006,16 @@ obj.method_c()
         let result = analyze_python_code(code)?;
 
         // Should find all method calls
-        let method_calls: Vec<_> = result.references.iter()
+        let method_calls: Vec<_> = result
+            .references
+            .iter()
             .filter(|r| r.name.contains("method_"))
             .collect();
 
-        assert!(method_calls.len() >= 5, "Should find at least 5 method calls");
+        assert!(
+            method_calls.len() >= 5,
+            "Should find at least 5 method calls"
+        );
 
         Ok(())
     }
