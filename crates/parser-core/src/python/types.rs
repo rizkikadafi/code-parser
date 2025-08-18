@@ -135,6 +135,10 @@ impl SymbolChain {
         self.symbols.len() == 1 && matches!(self.symbols[0], Symbol::Identifier(_))
     }
 
+    pub fn is_single(&self) -> bool {
+        self.symbols.len() == 1
+    }
+
     pub fn as_str(&self) -> String {
         self.symbols
             .iter()

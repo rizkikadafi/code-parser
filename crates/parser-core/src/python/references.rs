@@ -208,7 +208,8 @@ fn find_bindings(
         if let Some(scope) = scope_tree.get(scope_id) {
             // Class bodies aren't enclosing scopes, so unless the base of the chain is a receiver ('self'),
             // we recurse up the tree until we hit a non-class scope
-            if is_isolated_scope(&scope.scope_type) && !is_receiver_base(symbol_chain, &current_cutoff, &scope_id, scope_tree, binding_cache) {
+            if is_isolated_scope(&scope.scope_type) && !symbol_chain.is_single()
+            && !is_receiver_base(symbol_chain, &current_cutoff, &scope_id, scope_tree, binding_cache) {
                 current_scope_id = skip_class_scopes(scope.parent.as_ref(), scope_tree);
             } else { 
                 current_scope_id = scope.parent; 
@@ -467,7 +468,26 @@ fn is_isolated_scope(scope_type: &ScopeType) -> bool {
 
 /// Checks if the base of a symbol chain (first symbol) resolves to a class receiver.
 fn is_receiver_base(symbol_chain: &SymbolChain, cutoff: &Range, scope_id: &SymbolTableId, scope_tree: &SymbolTableTree, binding_cache: &mut BindingCache) -> bool {
-    false
+    if matches!(symbol_chain.symbols[0], Symbol::Receiver()) {
+        return true;
+    } else {
+        let base_symbol_chain = SymbolChain::new(vec![symbol_chain.symbols[0].clone()]);
+        let bindings = find_bindings(
+            &base_symbol_chain,
+            cutoff,
+            scope_id,
+            scope_tree,
+            binding_cache,
+        );
+        for result in bindings {
+            if let BindingValue::Definition(def_info) = result.binding.value 
+            && matches!(def_info.definition_type, PythonDefinitionType::Class | PythonDefinitionType::DecoratedClass) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }
 
 fn skip_class_scopes(
