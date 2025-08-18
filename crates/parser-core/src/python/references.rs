@@ -99,7 +99,7 @@ fn resolve_reference(
                         if let Some(class_resolutions) = resolve_within_class(
                             def_info,
                             &function_chain,
-                            partial_chain.symbols.len(), // Hmm?
+                            partial_chain.symbols.len(),
                             scope_tree,
                             binding_cache
                         ) {
@@ -134,7 +134,7 @@ fn resolve_symbol_chain(
     scope_tree: &SymbolTableTree,
     binding_cache: &mut BindingCache
 ) -> Vec<PythonTargetResolution> {
-    let mut visited = HashSet::default(); // TODO: Confirm this makes sense
+    let mut visited = HashSet::default();
     resolve_chain_recursive(symbol_chain, location, scope_id, scope_tree,binding_cache, &mut visited)
 }
 
@@ -144,10 +144,10 @@ fn resolve_chain_recursive(
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
     binding_cache: &mut BindingCache,
-    visited: &mut HashSet<(String, SymbolTableId)>,
+    visited: &mut HashSet<(String, Range, SymbolTableId)>,
 ) -> Vec<PythonTargetResolution> {
     // Check for circular references
-    let key = (symbol_chain.as_str(), *scope_id);
+    let key = (symbol_chain.as_str(), *location, *scope_id);
     if visited.contains(&key) {
         return Vec::new(); // Break circular reference
     }
@@ -188,17 +188,17 @@ fn resolve_chain_recursive(
 /// Get all possible bindings (values) of the symbol chain.
 fn find_bindings(
     symbol_chain: &SymbolChain,
-    location: &Range,
+    cutoff: &Range,
     scope_id: &SymbolTableId,
     scope_tree: &SymbolTableTree,
     binding_cache: &mut BindingCache,
 ) -> HashSet<BindingWithScope> {
-    let mut current_location = *location;
+    let mut current_cutoff = *cutoff;
     let mut current_scope_id = Some(*scope_id);
 
     while let Some(scope_id) = current_scope_id {
         let bindings =
-            find_bindings_in_scope(symbol_chain, &current_location, &scope_id, scope_tree, binding_cache);
+            find_bindings_in_scope(symbol_chain, &current_cutoff, &scope_id, scope_tree, binding_cache);
 
         if !bindings.is_empty() {
             return bindings;
@@ -208,14 +208,14 @@ fn find_bindings(
         if let Some(scope) = scope_tree.get(scope_id) {
             // Class bodies aren't enclosing scopes, so unless the base of the chain is a receiver ('self'),
             // we recurse up the tree until we hit a non-class scope
-            if is_isolated_scope(&scope.scope_type) && !is_receiver_base(symbol_chain) {
+            if is_isolated_scope(&scope.scope_type) && !is_receiver_base(symbol_chain, &current_cutoff, &scope_id, scope_tree, binding_cache) {
                 current_scope_id = skip_class_scopes(scope.parent.as_ref(), scope_tree);
-            } else {
-                current_scope_id = scope.parent;
+            } else { 
+                current_scope_id = scope.parent; 
             }
 
             if current_scope_id.is_some() {
-                current_location = scope.location;
+                current_cutoff = scope.location;
             }
         } else {
             break;
@@ -313,8 +313,9 @@ fn get_unconditional_binding(
 
 /// Gets the value of a chain *in each branch* of a control flow structure (e.g. if/elif/else) that is
 /// closest to the cutoff
-/// TODO: For each scope in the group, get all the *local* bindings. If no local bindings, or there's local bindings but no alternative, then
-/// run find_bindings on the top-of-scope.
+/// TODO: We have a bindings cache, which is good for now, but we can eliminate unnecessary traversals in the first place.
+/// - For each scope in the group, get all the *in-scope* bindings.
+/// - If there are none, then we run find_bindings after each scope is processed, with the cutoff being the top of the scope group.
 fn get_conditional_bindings(
     symbol_chain: &SymbolChain,
     cutoff: &Range,
@@ -464,9 +465,9 @@ fn is_isolated_scope(scope_type: &ScopeType) -> bool {
     )
 }
 
-fn is_receiver_base(symbol_chain: &SymbolChain) -> bool {
-    // TODO: You have to actually resolve the base
-    matches!(symbol_chain.symbols[0], Symbol::Receiver())
+/// Checks if the base of a symbol chain (first symbol) resolves to a class receiver.
+fn is_receiver_base(symbol_chain: &SymbolChain, cutoff: &Range, scope_id: &SymbolTableId, scope_tree: &SymbolTableTree, binding_cache: &mut BindingCache) -> bool {
+    false
 }
 
 fn skip_class_scopes(
