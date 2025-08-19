@@ -1,13 +1,13 @@
-use swc_common::{
-    errors::{ColorConfig, Handler},
-    sync::Lrc,
-    FileName, SourceMap, Span, SourceFile
-};
-use swc_ecma_ast::Module;
-use swc_ecma_parser::{lexer::Lexer, Parser, StringInput, Syntax, TsSyntax};
 use crate::parser::{ParseResult, SupportedLanguage};
 use crate::{Error, Result};
 use std::path::Path;
+use swc_common::{
+    FileName, SourceFile, SourceMap, Span,
+    errors::{ColorConfig, Handler},
+    sync::Lrc,
+};
+use swc_ecma_ast::Module;
+use swc_ecma_parser::{Parser, StringInput, Syntax, TsSyntax, lexer::Lexer};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum EcmaDialect {
@@ -64,7 +64,11 @@ impl TypeScriptParser {
         SupportedLanguage::TypeScript
     }
 
-    pub fn parse<'a>(&self, code: &'a str, file_path: Option<&'a str>) -> Result<ParseResult<'a, Module>> {
+    pub fn parse<'a>(
+        &self,
+        code: &'a str,
+        file_path: Option<&'a str>,
+    ) -> Result<ParseResult<'a, Module>> {
         let dialect = EcmaDialect::from_path(file_path);
         if dialect == EcmaDialect::Unknown {
             return Err(Error::Parse("Unsupported language".to_string()));
@@ -105,11 +109,9 @@ pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<Mo
         e.into_diagnostic(&handler).emit();
     }
 
-    let module = parser
-        .parse_module()
-        .map_err(|e| {
-            e.into_diagnostic(&handler).emit();
-            Error::Parse("Failed to parse module".to_string())
-        })?;
+    let module = parser.parse_module().map_err(|e| {
+        e.into_diagnostic(&handler).emit();
+        Error::Parse("Failed to parse module".to_string())
+    })?;
     Ok(module)
 }
