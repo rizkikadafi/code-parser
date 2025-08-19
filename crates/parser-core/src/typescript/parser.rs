@@ -110,3 +110,51 @@ pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<Mo
     })?;
     Ok(module)
 }
+
+#[cfg(test)]
+mod parser_tests {
+    use super::*;
+    use swc_ecma_ast::{ModuleDecl, ModuleItem, Stmt};
+
+    fn parse_module(dialect: EcmaDialect, code: &str) -> (Vec<ModuleDecl>, Vec<Stmt>) {
+        let file_path = "test.ts";
+        let module = parse_ast(dialect, file_path, code).unwrap();
+        let mut declarations: Vec<ModuleDecl> = Vec::new();
+        let mut statements: Vec<Stmt> = Vec::new();
+
+        for module_item in module.body {
+            match module_item {
+                ModuleItem::ModuleDecl(decl) => {
+                    declarations.push(decl);
+                }
+                ModuleItem::Stmt(stmt) => {
+                    statements.push(stmt);
+                }
+            }
+        }
+
+        for decl in &declarations {
+            println!("Declaration: {:?}", decl);
+        }
+        for stmt in &statements {
+            println!("Statement: {:?}", stmt);
+        }
+
+        (declarations, statements)
+    }
+
+    #[test]
+    fn test_parse_module() {
+        let code = r#"
+        import { a } from "b";
+        const b = 1;
+        function c() {
+            return b;
+        }
+        export { c };
+        "#;
+        let (declarations, statements) = parse_module(EcmaDialect::TypeScript, code);
+        assert_eq!(declarations.len(), 2);
+        assert_eq!(statements.len(), 2);
+    }
+}
