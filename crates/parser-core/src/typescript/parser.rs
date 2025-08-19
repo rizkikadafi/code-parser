@@ -1,14 +1,11 @@
 use crate::parser::{ParseResult, SupportedLanguage};
 use crate::{Error, Result};
 use std::path::Path;
-use swc_common::{
-    FileName, SourceFile, SourceMap, Span,
-    errors::{ColorConfig, Handler},
-    sync::Lrc,
-};
+use swc_common::{FileName, SourceMap, errors::Handler, sync::Lrc};
 use swc_ecma_ast::Module;
 use swc_ecma_parser::{Parser, StringInput, Syntax, TsSyntax, lexer::Lexer};
 
+// NOTE: Tsx/Jsx will be supported in the future, but not yet
 #[derive(Debug, PartialEq, Eq)]
 pub enum EcmaDialect {
     JavaScript,
@@ -78,9 +75,7 @@ impl TypeScriptParser {
                 let module = parse_ast(dialect, path, code)?;
                 Ok(ParseResult::new(self.language(), Some(path), module))
             }
-            None => {
-                return Err(Error::Parse("File path is required".to_string()));
-            }
+            None => Err(Error::Parse("File path is required".to_string())),
         }
     }
 }

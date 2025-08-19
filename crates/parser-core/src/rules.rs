@@ -246,9 +246,6 @@ impl RuleManager {
             SupportedLanguage::TypeScript => {
                 vec![]
             }
-            SupportedLanguage::Tsx => {
-                vec![]
-            }
             SupportedLanguage::Kotlin => {
                 vec![]
             }

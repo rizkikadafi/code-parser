@@ -180,12 +180,6 @@ define_languages! {
         names: ["typescript", "javascript"],
         exclude_extensions: ["min.js"]
     },
-    Tsx {
-        name: "tsx",
-        extensions: ["tsx", "jsx"],
-        names: ["tsx", "jsx"],
-        exclude_extensions: []
-    },
     Kotlin {
         name: "kotlin",
         extensions: ["kt", "kts"],
@@ -357,7 +351,8 @@ impl ParserType {
     pub fn for_language(language: SupportedLanguage) -> Self {
         match language {
             SupportedLanguage::Ruby => Self::Ruby(create_ruby_parser()),
-            SupportedLanguage::TypeScript => Self::TypeScript(create_typescript_parser()),
+            // TODO: Disabled for now, otherwise existing js/ts parsers will be broken
+            // SupportedLanguage::TypeScript => Self::TypeScript(create_typescript_parser()),
             _ => Self::AstGrep(GenericParser::new(language)),
         }
     }
