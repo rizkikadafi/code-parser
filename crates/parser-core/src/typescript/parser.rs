@@ -7,7 +7,45 @@ use swc_ecma_ast::Module;
 use swc_ecma_parser::{lexer::Lexer, Parser, StringInput, Syntax, TsSyntax};
 use crate::parser::{ParseResult, SupportedLanguage};
 use crate::{Error, Result};
+use std::path::Path;
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum EcmaDialect {
+    JavaScript,
+    TypeScript,
+    Tsx,
+    Jsx,
+    Unknown,
+}
+
+impl EcmaDialect {
+    fn from_path(path_str: Option<&str>) -> Self {
+        let extension = path_str.and_then(|path| Path::new(path).extension());
+        match extension {
+            Some(ext) => {
+                let ext_str = ext.to_str().unwrap();
+                match ext_str {
+                    "js" => Self::JavaScript,
+                    "ts" => Self::TypeScript,
+                    "tsx" => Self::Tsx,
+                    "jsx" => Self::Jsx,
+                    _ => Self::Unknown,
+                }
+            }
+            None => Self::Unknown,
+        }
+    }
+
+    fn to_syntax(&self) -> Option<Syntax> {
+        match self {
+            Self::JavaScript => Some(Syntax::default()),
+            Self::TypeScript => Some(Syntax::Typescript(TsSyntax::default())),
+            Self::Tsx => Some(Syntax::Typescript(TsSyntax::default())),
+            Self::Jsx => Some(Syntax::Typescript(TsSyntax::default())),
+            Self::Unknown => None,
+        }
+    }
+}
 
 pub struct TypeScriptParser;
 
@@ -27,21 +65,28 @@ impl TypeScriptParser {
     }
 
     pub fn parse<'a>(&self, code: &'a str, file_path: Option<&'a str>) -> Result<ParseResult<'a, Module>> {
-        let module = parse_ast(self.language(), code)?;
-        Ok(ParseResult::new(self.language(), file_path, module))
+        let dialect = EcmaDialect::from_path(file_path);
+        if dialect == EcmaDialect::Unknown {
+            return Err(Error::Parse("Unsupported language".to_string()));
+        }
+        match file_path {
+            Some(path) => {
+                let module = parse_ast(dialect, path, code)?;
+                Ok(ParseResult::new(self.language(), Some(path), module))
+            }
+            None => {
+                return Err(Error::Parse("File path is required".to_string()));
+            }
+        }
     }
 }
 
-pub fn parse_ast(language: SupportedLanguage, code: &str) -> Result<Module> {
+pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<Module> {
     let cm: Lrc<SourceMap> = Lrc::<SourceMap>::default();
-    let filename = Lrc::new(FileName::Custom("test.ts".into()));
+    let filename = Lrc::new(FileName::Custom(file_path.into()));
     let fm = cm.new_source_file(filename.clone(), code.to_string());
     let handler = Handler::with_emitter_writer(Box::new(std::io::stderr()), Some(cm.clone()));
-
-    let syntax = match language {
-        SupportedLanguage::TypeScript => Some(Syntax::default()),
-        _ => None,
-    };
+    let syntax = dialect.to_syntax();
 
     if syntax.is_none() {
         return Err(Error::Parse("Unsupported language".to_string()));

@@ -176,9 +176,15 @@ define_languages! {
     },
     TypeScript {
         name: "typescript",
-        extensions: ["js", "ts"],
+        extensions: ["ts", "js"],
         names: ["typescript", "javascript"],
         exclude_extensions: ["min.js"]
+    },
+    Tsx {
+        name: "tsx",
+        extensions: ["tsx", "jsx"],
+        names: ["tsx", "jsx"],
+        exclude_extensions: []
     },
     Kotlin {
         name: "kotlin",
