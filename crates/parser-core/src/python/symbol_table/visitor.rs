@@ -321,20 +321,22 @@ fn visit_function_definition<'a>(
         parent_bindings.push((symbol_chain.clone(), definition_binding.clone()));
     }
 
-    builder.create_scope(node_to_range(node), ScopeType::Function, fqn);
-    if let Some(definition_info) = definition_info {
-        builder.add_definition(definition_info.clone());
-    }
-
-    // Process the function parameters
-    visit_parameters(node, builder);
-
-    // Process the function body
     if let Some(body_node) = node.field("body") {
-        visit_children(&body_node, builder, defs_table, imports_table);
-    }
+        builder.create_scope(node_to_range(&body_node), ScopeType::Function, fqn);
+        if let Some(definition_info) = definition_info {
+            builder.add_definition(definition_info.clone());
+        }
 
-    builder.exit_scope();
+        // Process the function parameters
+        visit_parameters(node, builder);
+
+        // Process the function body
+        if let Some(body_node) = node.field("body") {
+            visit_children(&body_node, builder, defs_table, imports_table);
+        }
+
+        builder.exit_scope();
+    }
 
     parent_bindings
 }
