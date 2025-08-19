@@ -1,6 +1,6 @@
 {
   "name": "@gitlab-org/gitlab-code-parser",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "A single, efficient, and extensible static code‑analysis library written in Rust.",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",

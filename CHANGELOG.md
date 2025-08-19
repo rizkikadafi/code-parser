@@ -1,3 +1,13 @@
+## [0.16.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.16.0...v0.16.1) (2025-08-19)
+
+### :bug: Fixes
+
+* **py:** memoized data flow graph traversals during reference resolution (Python) ([0a69e5b](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/0a69e5b406b77675d31ba4e205fd5a1ee0dbc103)) by Jonathan Shobrook
+
+### :repeat: Chore
+
+* **deps:** update rust crate ast-grep-language to v0.39.4 ([ca828f6](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/ca828f63cbc869f55b781d39e4d1d6940de2853b)) by GitLab Renovate Bot
+
 ## [0.16.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.15.2...v0.16.0) (2025-08-17)
 
 ### :sparkles: Features
