@@ -128,9 +128,9 @@ checksum = "7c02d123df017efcdfbd739ef81735b36c5ba83ec3c59c80a9d7ecc718f92e50"
 
 [[package]]
 name = "ast-grep-config"
-version = "0.39.3"
+version = "0.39.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83879c656839d8d77549abd168589ccf5237426b4f1c137719cc266f261a52d9"
+checksum = "fb74c1aec77c115d0038f58f0559bba0b98062acb52b5cef58111b578eadd418"
 dependencies = [
  "ast-grep-core",
  "bit-set",
