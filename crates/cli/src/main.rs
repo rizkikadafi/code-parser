@@ -250,6 +250,10 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
                 // For Ruby, we don't use ast-grep rules, so return empty matches
                 Vec::new()
             }
+            UnifiedParseResult::TypeScript(_) => {
+                // For TypeScript, we don't use ast-grep rules, so return empty matches
+                Vec::new()
+            }
         };
 
         let file_stats = analyze_file(matches, &parse_result, language, &file_content)?;

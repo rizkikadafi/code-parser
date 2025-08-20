@@ -176,7 +176,7 @@ define_languages! {
     },
     TypeScript {
         name: "typescript",
-        extensions: ["js", "ts"],
+        extensions: ["ts", "js"],
         names: ["typescript", "javascript"],
         exclude_extensions: ["min.js"]
     },
@@ -306,7 +306,6 @@ impl LanguageParser<AstGrep<StrDoc<SupportLang>>> for GenericParser {
         file_path: Option<&'a str>,
     ) -> Result<ParseResult<'a, AstGrep<StrDoc<SupportLang>>>> {
         let ast = self.parse_ast(code)?;
-
         Ok(ParseResult::new(self.language, file_path, ast))
     }
 
@@ -322,10 +321,16 @@ pub fn create_ruby_parser() -> crate::ruby::parser::RubyParser {
     crate::ruby::parser::RubyParser::new()
 }
 
+/// Create a specialized parser for TypeScript that uses swc instead of ast-grep
+pub fn create_typescript_parser() -> crate::typescript::parser::TypeScriptParser {
+    crate::typescript::parser::TypeScriptParser::new()
+}
+
 /// Create a parser based on the language type
 pub enum ParserType {
     AstGrep(GenericParser),
     Ruby(crate::ruby::parser::RubyParser),
+    TypeScript(crate::typescript::parser::TypeScriptParser),
 }
 
 /// Unified parse result that can hold either AST-grep or Ruby prism results
@@ -339,12 +344,15 @@ pub enum UnifiedParseResult<'a> {
         >,
     ),
     Ruby(ParseResult<'a, ruby_prism::ParseResult<'a>>),
+    TypeScript(ParseResult<'a, swc_ecma_ast::Module>),
 }
 
 impl ParserType {
     pub fn for_language(language: SupportedLanguage) -> Self {
         match language {
             SupportedLanguage::Ruby => Self::Ruby(create_ruby_parser()),
+            // TODO: Disabled for now, otherwise existing js/ts parsers will be broken
+            // SupportedLanguage::TypeScript => Self::TypeScript(create_typescript_parser()),
             _ => Self::AstGrep(GenericParser::new(language)),
         }
     }
@@ -353,6 +361,7 @@ impl ParserType {
         match self {
             Self::AstGrep(parser) => parser.language(),
             Self::Ruby(parser) => parser.language(),
+            Self::TypeScript(parser) => parser.language(),
         }
     }
 
@@ -370,6 +379,10 @@ impl ParserType {
                 let result = parser.parse(code, file_path)?;
                 Ok(UnifiedParseResult::Ruby(result))
             }
+            Self::TypeScript(parser) => {
+                let result = parser.parse(code, file_path)?;
+                Ok(UnifiedParseResult::TypeScript(result))
+            }
         }
     }
 }
@@ -379,6 +392,7 @@ impl<'a> UnifiedParseResult<'a> {
         match self {
             Self::AstGrep(result) => result.language,
             Self::Ruby(result) => result.language,
+            Self::TypeScript(result) => result.language,
         }
     }
 
@@ -386,6 +400,7 @@ impl<'a> UnifiedParseResult<'a> {
         match self {
             Self::AstGrep(result) => result.file_path.as_deref(),
             Self::Ruby(result) => result.file_path.as_deref(),
+            Self::TypeScript(result) => result.file_path.as_deref(),
         }
     }
 }
