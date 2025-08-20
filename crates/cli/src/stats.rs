@@ -64,6 +64,20 @@ impl Stats {
         }
     }
 
+    pub fn from_definitions_imports_and_expressions<DefinitionType, ImportType, ReferenceType>(
+        definitions: &Vec<DefinitionType>,
+        imports: &Vec<ImportType>,
+        references: &Vec<ReferenceType>,
+    ) -> Self {
+        Stats {
+            definitions: definitions.len(),
+            imports: imports.len(),
+            resolved_references: 0,
+            ambiguous_references: 0,
+            unresolved_references: references.len(),
+        }
+    }
+
     pub fn to_json(self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(&self)
     }

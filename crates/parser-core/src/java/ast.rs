@@ -1,129 +1,780 @@
 use crate::{
+    Range,
     java::{
+        analyzer::JavaAnalyzerResult,
         imports::extract_import_declaration,
         types::{
-            AstRootNode, JavaDefinitionInfo, JavaDefinitionType, JavaDefinitions, JavaFqn,
-            JavaFqnPart, JavaFqnPartType, JavaImports,
+            AstRootNode, JavaDefinitionInfo, JavaDefinitionMetadata, JavaDefinitionType,
+            JavaDefinitions, JavaExpression, JavaFqn, JavaFqnPart, JavaFqnPartType, JavaImports,
+            JavaReferenceInfo, JavaReferenceType, JavaReferences, JavaType,
         },
         utils::{get_child_by_kind, node_types},
     },
+    references::ReferenceTarget,
     utils::node_to_range,
 };
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::SupportLang;
 use smallvec::{SmallVec, smallvec};
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 type ScopeStack = SmallVec<[JavaFqnPart; 8]>;
+type LexicalScopeStack = SmallVec<[Range; 8]>;
 
-fn process_simple_node(
+const REFERENCE_PARENT_TYPES: &[&str] = &[
+    node_types::RETURN_STATEMENT,
+    node_types::TERNARY_EXPRESSION,
+    node_types::BINARY_EXPRESSION,
+    node_types::UNARY_EXPRESSION,
+    node_types::UPDATE_EXPRESSION,
+    node_types::INSTANCE_OF_EXPRESSION,
+    node_types::PARENTHESIZED_EXPRESSION,
+    node_types::EXPRESSION_STATEMENT,
+    node_types::ARGUMENT_LIST,
+    node_types::THROW_STATEMENT,
+    node_types::VARIABLE_DECLARATOR,
+];
+
+struct JavaParseResult {
+    definitions: JavaDefinitions,
+    imports: JavaImports,
+    references: JavaReferences,
+    current_scope: ScopeStack, // The current definition scope
+    current_lexical_scope: LexicalScopeStack, // The current lexical scope
+    visited_nodes: HashSet<usize>,
+}
+
+impl Default for JavaParseResult {
+    fn default() -> Self {
+        Self {
+            definitions: Vec::with_capacity(128),
+            imports: Vec::with_capacity(32),
+            references: Vec::with_capacity(128),
+            current_scope: smallvec![],
+            current_lexical_scope: smallvec![],
+            visited_nodes: HashSet::new(),
+        }
+    }
+}
+
+fn parse_simple_node(
     node: &Node<StrDoc<SupportLang>>,
     node_type: JavaFqnPartType,
-) -> Option<JavaFqnPart> {
-    let identifier_node = node.field("name")?;
+    parser_result: &mut JavaParseResult,
+) -> bool {
+    let identifier_node = node.field("name");
+    if identifier_node.is_none() {
+        return false;
+    }
+
+    let identifier_node = identifier_node.unwrap();
     let name = identifier_node.text().into_owned();
+    let range = node_to_range(node);
 
-    Some(JavaFqnPart {
+    let fqn_part = JavaFqnPart {
         node_type,
-        node_name: name,
-        range: node_to_range(node),
+        node_name: name.clone(),
+        range,
         metadata: None,
-    })
+    };
+
+    parser_result.current_scope.push(fqn_part.clone());
+    parser_result.definitions.push(JavaDefinitionInfo::new(
+        JavaDefinitionType::from_fqn_part_type(&fqn_part.node_type).unwrap(),
+        name,
+        Arc::new(parser_result.current_scope.clone()),
+        range,
+    ));
+
+    parser_result.current_lexical_scope.push(range);
+
+    true
 }
 
-fn process_formal_parameter_list_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
-    let record_declaration = node.parent()?;
-
-    if record_declaration.kind().as_ref() != node_types::RECORD {
-        return None;
-    }
-
-    let record_name = record_declaration.field("name")?;
-    let record_name_text = record_name.text().into_owned();
-
-    Some(JavaFqnPart {
-        node_type: JavaFqnPartType::Constructor,
-        node_name: record_name_text,
-        range: node_to_range(node),
-        metadata: None,
-    })
-}
-
-fn process_field_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
-    let variable_declarator = node.field("declarator")?;
-    let is_lambda = get_child_by_kind(&variable_declarator, "lambda_expression").is_some();
-
-    if !is_lambda {
-        return None;
-    }
-
-    let lambda_expression = variable_declarator.field("name")?;
-    let lambda_expression_text = lambda_expression.text().into_owned();
-
-    Some(JavaFqnPart {
-        node_type: JavaFqnPartType::Lambda,
-        node_name: lambda_expression_text,
-        range: node_to_range(node),
-        metadata: None,
-    })
-}
-
-fn process_local_variable_declaration_node(
+fn parse_class_declaration_node(
     node: &Node<StrDoc<SupportLang>>,
-) -> Option<JavaFqnPart> {
-    let variable_declarator = node.field("declarator")?;
-    let is_lambda = get_child_by_kind(&variable_declarator, "lambda_expression").is_some();
-
-    if !is_lambda {
-        return None;
+    parser_result: &mut JavaParseResult,
+) -> bool {
+    let class_name = node.field("name");
+    if class_name.is_none() {
+        return false;
     }
 
-    let lambda_expression = variable_declarator.field("name")?;
-    let lambda_expression_text = lambda_expression.text().into_owned();
+    let mut super_types = Vec::new();
+    if let Some(super_class_node) = node.field("super_class") {
+        let super_class_type_node = super_class_node.child(0);
 
-    Some(JavaFqnPart {
+        if let Some(super_class_type_node) = super_class_type_node
+            && let Some(super_class_type) = parse_type_node(&super_class_type_node) {
+                super_types.push(super_class_type);
+            }
+    }
+
+    if let Some(interfaces_node) = node.field("interfaces") {
+        for interface_node in interfaces_node.children() {
+            if interface_node.text() == "," {
+                continue;
+            }
+
+            if let Some(interface_type) = parse_type_node(&interface_node) {
+                super_types.push(interface_type);
+            }
+        }
+    }
+
+    let class_name = class_name.unwrap().text().into_owned();
+    let class_range = node_to_range(node);
+
+    let fqn_part = JavaFqnPart {
+        node_type: JavaFqnPartType::Class,
+        node_name: class_name.clone(),
+        range: class_range,
+        metadata: None,
+    };
+
+    parser_result.current_scope.push(fqn_part.clone());
+    parser_result
+        .definitions
+        .push(JavaDefinitionInfo::new_with_metadata(
+            JavaDefinitionType::Class,
+            class_name,
+            Arc::new(parser_result.current_scope.clone()),
+            class_range,
+            JavaDefinitionMetadata::Class { super_types },
+        ));
+
+    parser_result.current_lexical_scope.push(class_range);
+
+    true
+}
+
+fn parse_record_declaration_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) -> bool {
+    let record_name = node.field("name");
+    if record_name.is_none() {
+        return false;
+    }
+
+    let record_name = record_name.unwrap().text().into_owned();
+    let record_range = node_to_range(node);
+
+    let mut super_types = Vec::new();
+    if let Some(interfaces_node) = node.field("interfaces") {
+        for interface_node in interfaces_node.children() {
+            if interface_node.text() == "," {
+                continue;
+            }
+
+            if let Some(interface_type) = parse_type_node(&interface_node) {
+                super_types.push(interface_type);
+            }
+        }
+    }
+
+    let fqn_part = JavaFqnPart {
+        node_type: JavaFqnPartType::Record,
+        node_name: record_name.clone(),
+        range: record_range,
+        metadata: None,
+    };
+
+    parser_result.current_scope.push(fqn_part.clone());
+    parser_result
+        .definitions
+        .push(JavaDefinitionInfo::new_with_metadata(
+            JavaDefinitionType::Record,
+            record_name,
+            Arc::new(parser_result.current_scope.clone()),
+            record_range,
+            JavaDefinitionMetadata::Class { super_types },
+        ));
+
+    parser_result.current_lexical_scope.push(record_range);
+
+    true
+}
+
+fn parse_method_declaration_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) -> bool {
+    let method_name = node.field("name");
+    let method_return_type = node.field("type");
+    if method_name.is_none() || method_return_type.is_none() {
+        return false;
+    }
+
+    let method_return_type = parse_type_node(&method_return_type.unwrap());
+    if method_return_type.is_none() {
+        return false;
+    }
+
+    let method_name = method_name.unwrap().text().into_owned();
+    let method_range = node_to_range(node);
+
+    let fqn_part = JavaFqnPart {
+        node_type: JavaFqnPartType::Method,
+        node_name: method_name.clone(),
+        range: method_range,
+        metadata: None,
+    };
+
+    parser_result.current_scope.push(fqn_part.clone());
+    parser_result
+        .definitions
+        .push(JavaDefinitionInfo::new_with_metadata(
+            JavaDefinitionType::from_fqn_part_type(&fqn_part.node_type).unwrap(),
+            method_name,
+            Arc::new(parser_result.current_scope.clone()),
+            method_range,
+            JavaDefinitionMetadata::Method {
+                return_type: method_return_type.unwrap(),
+            },
+        ));
+
+    parser_result.current_lexical_scope.push(method_range);
+
+    true
+}
+
+fn parse_field_declaration_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) -> bool {
+    let variable_type = node.field("type");
+    let variable_declarator = node.field("declarator");
+    let variable_range = node_to_range(node);
+
+    if variable_type.is_none() || variable_declarator.is_none() {
+        return false;
+    }
+
+    let variable_declarator = variable_declarator.unwrap();
+    let variable_name = variable_declarator
+        .field("name")
+        .map(|t| t.text().into_owned());
+    if variable_name.is_none() {
+        return false;
+    }
+
+    let variable_name = variable_name.unwrap();
+
+    // If the field is not a lambda, we just need the binding and thats it.
+    let is_lambda = get_child_by_kind(&variable_declarator, "lambda_expression").is_some();
+    if !is_lambda {
+        let fqn_part = JavaFqnPart {
+            node_type: JavaFqnPartType::Field,
+            node_name: variable_name.clone(),
+            range: variable_range,
+            metadata: None,
+        };
+
+        let mut fqn = parser_result.current_scope.clone();
+        fqn.push(fqn_part);
+
+        parser_result
+            .definitions
+            .push(JavaDefinitionInfo::new_with_metadata(
+                JavaDefinitionType::Field,
+                variable_name,
+                Arc::new(fqn),
+                *parser_result.current_lexical_scope.last().unwrap(),
+                JavaDefinitionMetadata::Field {
+                    field_type: parse_type_node(&variable_type.unwrap()).unwrap(),
+                },
+            ));
+
+        return false;
+    }
+
+    let fqn_part = JavaFqnPart {
         node_type: JavaFqnPartType::Lambda,
-        node_name: lambda_expression_text,
+        node_name: variable_name.clone(),
+        range: variable_range,
+        metadata: None,
+    };
+
+    parser_result.current_scope.push(fqn_part.clone());
+    parser_result.definitions.push(JavaDefinitionInfo::new(
+        JavaDefinitionType::from_fqn_part_type(&fqn_part.node_type).unwrap(),
+        variable_name,
+        Arc::new(parser_result.current_scope.clone()),
+        variable_range,
+    ));
+
+    parser_result.current_lexical_scope.push(variable_range);
+
+    true
+}
+
+fn parse_local_variable_declaration_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) -> bool {
+    let variable_type = node.field("type");
+    let variable_declarator = node.field("declarator");
+    let variable_range = node_to_range(node);
+
+    if variable_type.is_none() || variable_declarator.is_none() {
+        return false;
+    }
+
+    let variable_declarator = variable_declarator.unwrap();
+    let variable_name = variable_declarator
+        .field("name")
+        .map(|t| t.text().into_owned());
+    let variable_value = variable_declarator.field("value");
+
+    if variable_name.is_none() {
+        return false;
+    }
+
+    let variable_name = variable_name.unwrap();
+    let variable_java_type = parse_type_node(&variable_type.unwrap());
+
+    let init = match variable_java_type {
+        None => {
+            if let Some(value) = variable_value.clone() {
+                parse_reference_expression_node(&value, parser_result)
+            } else {
+                None
+            }
+        }
+        _ => None, // No initialization required if we already know the type.
+    };
+
+    // If the variable is not a lambda, we just need the binding and thats it.
+    let is_lambda =
+        variable_value.is_some() && variable_value.unwrap().kind() == node_types::LAMBDA_EXPRESSION;
+    if !is_lambda {
+        let fqn_part = JavaFqnPart {
+            node_type: JavaFqnPartType::LocalVariable,
+            node_name: variable_name.clone(),
+            range: variable_range,
+            metadata: None,
+        };
+
+        let mut fqn = parser_result.current_scope.clone();
+        fqn.push(fqn_part);
+
+        parser_result
+            .definitions
+            .push(JavaDefinitionInfo::new_with_metadata(
+                JavaDefinitionType::LocalVariable,
+                variable_name,
+                Arc::new(fqn),
+                *parser_result.current_lexical_scope.last().unwrap(),
+                JavaDefinitionMetadata::LocalVariable {
+                    variable_type: variable_java_type,
+                    init,
+                },
+            ));
+        return false;
+    }
+
+    let fqn_part = JavaFqnPart {
+        node_type: JavaFqnPartType::Lambda,
+        node_name: variable_name.clone(),
+        range: variable_range,
+        metadata: None,
+    };
+
+    parser_result.current_scope.push(fqn_part.clone());
+    parser_result.definitions.push(JavaDefinitionInfo::new(
+        JavaDefinitionType::from_fqn_part_type(&fqn_part.node_type).unwrap(),
+        variable_name,
+        Arc::new(parser_result.current_scope.clone()),
+        variable_range,
+    ));
+
+    parser_result.current_lexical_scope.push(variable_range);
+
+    true
+}
+
+fn parse_formal_parameter_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) {
+    let parameter_type = node.field("type");
+    let parameter_name = node.field("name");
+
+    if parameter_type.is_none() || parameter_name.is_none() {
+        return;
+    }
+
+    let parameter_java_type = parse_type_node(&parameter_type.unwrap());
+    if parameter_java_type.is_none() {
+        return;
+    }
+
+    let current_scope = parser_result.current_scope.last();
+    if current_scope.is_none() {
+        return;
+    }
+
+    let parameter_name = parameter_name.unwrap().text().into_owned();
+    let fqn_part = JavaFqnPart {
+        node_type: match current_scope.unwrap().node_type {
+            JavaFqnPartType::Record => JavaFqnPartType::Field,
+            _ => JavaFqnPartType::Parameter,
+        },
+        node_name: parameter_name.clone(),
         range: node_to_range(node),
         metadata: None,
-    })
+    };
+
+    let mut fqn = parser_result.current_scope.clone();
+    fqn.push(fqn_part);
+
+    parser_result
+        .definitions
+        .push(JavaDefinitionInfo::new_with_metadata(
+            match current_scope.unwrap().node_type {
+                JavaFqnPartType::Record => JavaDefinitionType::Field,
+                _ => JavaDefinitionType::Parameter,
+            },
+            parameter_name,
+            Arc::new(fqn),
+            *parser_result.current_lexical_scope.last().unwrap(),
+            JavaDefinitionMetadata::Parameter {
+                parameter_type: parameter_java_type.unwrap(),
+            },
+        ));
 }
 
-fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaFqnPart> {
+fn parse_enhanced_for_statement_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) -> bool {
+    let for_variable_type = node.field("type");
+    let for_variable_name = node.field("name");
+    let for_variable_value = node.field("value");
+    let for_range = node_to_range(node);
+
+    if for_variable_type.is_none() || for_variable_name.is_none() || for_variable_value.is_none() {
+        return false;
+    }
+
+    let for_variable_name = for_variable_name.unwrap().text().into_owned();
+    let for_variable_type = parse_type_node(&for_variable_type.unwrap());
+    let init = match for_variable_type {
+        None => parse_reference_expression_node(&for_variable_value.unwrap(), parser_result),
+        _ => None, // No initialization required if we already know the type.
+    };
+
+    let fqn_part = JavaFqnPart {
+        node_type: JavaFqnPartType::LocalVariable,
+        node_name: for_variable_name.clone(),
+        range: for_range,
+        metadata: None,
+    };
+
+    let mut fqn = parser_result.current_scope.clone();
+    fqn.push(fqn_part);
+
+    parser_result
+        .definitions
+        .push(JavaDefinitionInfo::new_with_metadata(
+            JavaDefinitionType::LocalVariable,
+            for_variable_name,
+            Arc::new(fqn),
+            for_range,
+            JavaDefinitionMetadata::LocalVariable {
+                variable_type: for_variable_type,
+                init,
+            },
+        ));
+
+    parser_result.current_lexical_scope.push(for_range);
+
+    true
+}
+
+fn parse_resource_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseResult) {
+    let resource_type = node.field("type");
+    let resource_name = node.field("name");
+    let resource_value = node.field("value");
+
+    if resource_type.is_none() || resource_name.is_none() || resource_value.is_none() {
+        return;
+    }
+
+    let binding_type = parse_type_node(&resource_type.unwrap());
+    let init = match binding_type {
+        None => parse_reference_expression_node(&resource_value.unwrap(), parser_result),
+        _ => None, // No initialization required if we already know the type.
+    };
+
+    let resource_name = resource_name.unwrap().text().into_owned();
+    let fqn_part = JavaFqnPart {
+        node_type: JavaFqnPartType::LocalVariable,
+        node_name: resource_name.clone(),
+        range: node_to_range(node),
+        metadata: None,
+    };
+
+    let mut fqn = parser_result.current_scope.clone();
+    fqn.push(fqn_part);
+
+    parser_result
+        .definitions
+        .push(JavaDefinitionInfo::new_with_metadata(
+            JavaDefinitionType::LocalVariable,
+            resource_name,
+            Arc::new(fqn),
+            *parser_result.current_lexical_scope.last().unwrap(),
+            JavaDefinitionMetadata::LocalVariable {
+                variable_type: binding_type,
+                init,
+            },
+        ));
+
+    parser_result
+        .current_lexical_scope
+        .push(node_to_range(node));
+}
+
+fn parse_expression_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) -> Option<JavaExpression> {
+    // Mark as visited but do not early-return; we still need to parse this node
+    parser_result.visited_nodes.insert(node.node_id());
+
     match node.kind().as_ref() {
-        node_types::CLASS => process_simple_node(node, JavaFqnPartType::Class),
-        node_types::INTERFACE => process_simple_node(node, JavaFqnPartType::Interface),
-        node_types::ENUM => process_simple_node(node, JavaFqnPartType::Enum),
-        node_types::ENUM_CONSTANT => process_simple_node(node, JavaFqnPartType::EnumConstant),
-        node_types::RECORD => process_simple_node(node, JavaFqnPartType::Record),
-        node_types::ANNOTATION => process_simple_node(node, JavaFqnPartType::Annotation),
-        node_types::ANNOTATION_DECLARATION => {
-            process_simple_node(node, JavaFqnPartType::AnnotationDeclaration)
+        node_types::IDENTIFIER => Some(JavaExpression::Identifier {
+            name: node.text().into_owned(),
+        }),
+        node_types::THIS => Some(JavaExpression::This),
+        node_types::SUPER => Some(JavaExpression::Super),
+        node_types::FIELD_ACCESS => {
+            let target = node
+                .field("object")
+                .map(|n| {
+                    Box::new(
+                        parse_expression_node(&n, parser_result).unwrap_or(JavaExpression::Literal),
+                    )
+                })
+                .unwrap_or_else(|| Box::new(JavaExpression::Literal));
+
+            let member = node
+                .field("field")
+                .map(|n| n.text().into_owned())
+                .unwrap_or_default();
+
+            Some(JavaExpression::FieldAccess { target, member })
         }
-        node_types::METHOD => process_simple_node(node, JavaFqnPartType::Method),
-        node_types::CONSTRUCTOR => process_simple_node(node, JavaFqnPartType::Constructor),
-        node_types::FORMAL_PARAMETER_LIST => process_formal_parameter_list_node(node),
-        node_types::FIELD_DECLARATION => process_field_declaration_node(node),
-        node_types::LOCAL_VARIABLE_DECLARATION => process_local_variable_declaration_node(node),
-        _ => None,
+        node_types::METHOD_INVOCATION => {
+            let target = node.field("object");
+
+            if let Some(target_node) = target {
+                let target = Box::new(
+                    parse_expression_node(&target_node, parser_result)
+                        .unwrap_or(JavaExpression::Literal),
+                );
+
+                let member = node
+                    .field("name")
+                    .map(|n| n.text().into_owned())
+                    .unwrap_or_default();
+
+                Some(JavaExpression::MemberMethodCall { target, member })
+            } else {
+                let name = node
+                    .field("name")
+                    .map(|n| n.text().into_owned())
+                    .unwrap_or_else(|| node.text().into_owned());
+
+                Some(JavaExpression::MethodCall { name })
+            }
+        }
+        node_types::ARRAY_ACCESS => {
+            let target = node
+                .field("array")
+                .map(|n| {
+                    Box::new(
+                        parse_expression_node(&n, parser_result).unwrap_or(JavaExpression::Literal),
+                    )
+                })
+                .unwrap_or_else(|| Box::new(JavaExpression::Literal));
+
+            Some(JavaExpression::ArrayAccess { target })
+        }
+        node_types::METHOD_REFERENCE => {
+            let target = node
+                .field("object")
+                .map(|n| {
+                    Box::new(
+                        parse_expression_node(&n, parser_result).unwrap_or(JavaExpression::Literal),
+                    )
+                })
+                .unwrap_or_else(|| Box::new(JavaExpression::Literal));
+
+            let member = node
+                .child(2) // Child 1 is the '::'
+                .map(|n| n.text().into_owned())
+                .unwrap_or_default();
+
+            Some(JavaExpression::MethodReference { target, member })
+        }
+        node_types::OBJECT_CREATION_EXPRESSION => {
+            if let Some(type_node) = node.field("type")
+                && let Some(java_type) = parse_type_node(&type_node) {
+                    return Some(JavaExpression::ObjectCreation {
+                        target: Box::new(java_type),
+                    });
+                }
+
+            Some(JavaExpression::Literal)
+        }
+        node_types::ARRAY_CREATION_EXPRESSION => {
+            if let Some(type_node) = node.field("type")
+                && let Some(java_type) = parse_type_node(&type_node) {
+                    return Some(JavaExpression::ArrayCreation {
+                        target: Box::new(java_type),
+                    });
+                }
+
+            Some(JavaExpression::Literal)
+        }
+        _ => Some(JavaExpression::Literal),
     }
 }
 
-pub fn extract_ast_information(ast: &AstRootNode) -> (JavaDefinitions, JavaImports) {
-    let mut definitions: JavaDefinitions = Vec::with_capacity(128);
-    let mut imports: JavaImports = Vec::with_capacity(32);
-    let mut current_scope: ScopeStack = smallvec![];
+fn parse_reference_expression_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) -> Option<JavaExpression> {
+    let expression = parse_expression_node(node, parser_result);
+    if let Some(expression) = expression {
+        parser_result.references.push(JavaReferenceInfo {
+            name: node.text().to_string(),
+            range: node_to_range(node),
+            target: ReferenceTarget::Unresolved(),
+            reference_type: JavaReferenceType::Call,
+            metadata: Some(expression.clone()),
+            scope: Some(Arc::new(parser_result.current_scope.clone())),
+        });
+
+        return Some(expression);
+    }
+
+    None
+}
+
+fn parse_assignment_expression_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) {
+    let right = node.field("expression");
+    if right.is_none() {
+        return;
+    }
+
+    parse_reference_expression_node(&right.unwrap(), parser_result);
+}
+
+fn parse_type_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaType> {
+    match node.kind().as_ref() {
+        node_types::ARRAY_TYPE => parse_type_node(&node.child(0)?),
+        node_types::GENERIC_TYPE => parse_type_node(&node.child(0)?),
+        _ => {
+            let name = node.text().into_owned();
+            if name == "var" {
+                return None;
+            }
+
+            Some(JavaType { name })
+        }
+    }
+}
+
+fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseResult) -> bool {
+    match node.kind().as_ref() {
+        // Definitions
+        node_types::CLASS => parse_class_declaration_node(node, parser_result),
+        node_types::INTERFACE => parse_simple_node(node, JavaFqnPartType::Interface, parser_result),
+        node_types::ENUM => parse_simple_node(node, JavaFqnPartType::Enum, parser_result),
+        node_types::ENUM_CONSTANT => {
+            parse_simple_node(node, JavaFqnPartType::EnumConstant, parser_result)
+        }
+        node_types::RECORD => parse_record_declaration_node(node, parser_result),
+        node_types::ANNOTATION => {
+            parse_simple_node(node, JavaFqnPartType::Annotation, parser_result)
+        }
+        node_types::ANNOTATION_DECLARATION => {
+            parse_simple_node(node, JavaFqnPartType::AnnotationDeclaration, parser_result)
+        }
+        node_types::METHOD => parse_method_declaration_node(node, parser_result),
+        // Lexical Scopes,
+        node_types::BLOCK
+        | node_types::TRY_WITH_RESOURCES_STATEMENT
+        | node_types::CATCH_CLAUSE
+        | node_types::FOR_STATEMENT => {
+            parser_result
+                .current_lexical_scope
+                .push(node_to_range(node));
+            true
+        }
+        node_types::ENHANCED_FOR_STATEMENT => {
+            parse_enhanced_for_statement_node(node, parser_result)
+        }
+        // Bindings / Definitions
+        node_types::FIELD_DECLARATION => parse_field_declaration_node(node, parser_result),
+        node_types::LOCAL_VARIABLE_DECLARATION => {
+            parse_local_variable_declaration_node(node, parser_result)
+        }
+        node_types::FORMAL_PARAMETER => {
+            parse_formal_parameter_node(node, parser_result);
+            false
+        }
+        node_types::RESOURCE => {
+            parse_resource_node(node, parser_result);
+            false
+        }
+        // Expressions
+        node_types::OBJECT_CREATION_EXPRESSION
+        | node_types::ARRAY_CREATION_EXPRESSION
+        | node_types::THIS
+        | node_types::SUPER
+        | node_types::METHOD_INVOCATION
+        | node_types::METHOD_REFERENCE => {
+            if REFERENCE_PARENT_TYPES.contains(&node.parent().unwrap().kind().as_ref()) {
+                parse_reference_expression_node(node, parser_result);
+            }
+            false
+        }
+        node_types::ASSIGNMENT_EXPRESSION => {
+            parse_assignment_expression_node(node, parser_result);
+            false
+        }
+        _ => false,
+    }
+}
+
+pub fn parse_ast(ast: &AstRootNode) -> JavaAnalyzerResult {
+    let mut parser_result = JavaParseResult::default();
 
     if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE)
         && let Some(package_name) =
             get_child_by_kind(&package_declaration, node_types::SCOPED_IDENTIFIER)
     {
-        current_scope.push(JavaFqnPart {
+        parser_result.current_scope.push(JavaFqnPart {
             node_type: JavaFqnPartType::Package,
             node_name: package_name.text().to_string(),
-            range: node_to_range(&package_name),
+            range: node_to_range(&package_declaration),
             metadata: None,
         });
+
+        parser_result.definitions.push(JavaDefinitionInfo::new(
+            JavaDefinitionType::Package,
+            package_name.text().to_string(),
+            Arc::new(parser_result.current_scope.clone()),
+            node_to_range(&package_declaration),
+        ));
     }
 
     let mut stack: Vec<Option<Node<StrDoc<SupportLang>>>> = Vec::with_capacity(128);
@@ -131,39 +782,35 @@ pub fn extract_ast_information(ast: &AstRootNode) -> (JavaDefinitions, JavaImpor
 
     while let Some(node_option) = stack.pop() {
         if let Some(node) = node_option {
+            if !parser_result.visited_nodes.insert(node.node_id()) {
+                continue;
+            }
+
             let node_kind = node.kind();
             if node_kind == node_types::IMPORT_DECLARATION {
                 if let Some(import) = extract_import_declaration(&node) {
-                    imports.push(import);
+                    parser_result.imports.push(import);
                 }
-            } else if let Some(fqn_part) = process_node(&node) {
-                current_scope.push(fqn_part.clone());
+
+                continue;
+            } else if parse_node(&node, &mut parser_result) {
                 stack.push(None);
-
-                // add all children to the stack in reverse order
-                push_children_reverse(&node, &mut stack);
-
-                let fqn_part_type = fqn_part.node_type;
-                let fqn_part_name = fqn_part.node_name;
-
-                let range = node_to_range(&node);
-                definitions.push(JavaDefinitionInfo::new(
-                    JavaDefinitionType::from_fqn_part_type(&fqn_part_type).unwrap(),
-                    fqn_part_name,
-                    Arc::new(current_scope.clone()),
-                    range,
-                ));
-            } else {
-                // add all children to the stack in reverse order
-                push_children_reverse(&node, &mut stack);
             }
+
+            // add all children to the stack in reverse order
+            push_children_reverse(&node, &mut stack);
         } else {
             // pop the current scope
-            current_scope.pop();
+            parser_result.current_scope.pop();
+            parser_result.current_lexical_scope.pop();
         }
     }
 
-    (definitions, imports)
+    JavaAnalyzerResult {
+        definitions: parser_result.definitions,
+        imports: parser_result.imports,
+        references: parser_result.references,
+    }
 }
 
 /// Helper function to add children to stack in reverse order
@@ -217,30 +864,45 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
+        let definitions = parse_ast(&parse_result.ast).definitions;
 
-        assert_eq!(java_node_fqn_map.len(), 4);
+        assert_eq!(definitions.len(), 7);
+
+        println!("{:#?}", definitions);
 
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "MyClass",
             "MyClass",
             JavaDefinitionType::Class,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
+            "myField",
+            "MyClass.myField", // FQN is used as the scope of the fields
+            JavaDefinitionType::Field,
+        );
+        validate_definition_exists(
+            &definitions,
             "myMethod",
             "MyClass.myMethod",
             JavaDefinitionType::Method,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
-            "Main",
-            "Main",
-            JavaDefinitionType::Class,
+            &definitions,
+            "args",
+            "Main.main.args", // FQN is used as the scope of the parameters
+            JavaDefinitionType::Parameter,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
+            "obj",
+            "Main.main.obj", // FQN is used as the scope of the local variables
+            JavaDefinitionType::LocalVariable,
+        );
+        validate_definition_exists(&definitions, "Main", "Main", JavaDefinitionType::Class);
+        validate_definition_exists(
+            &definitions,
             "main",
             "Main.main",
             JavaDefinitionType::Method,
@@ -266,7 +928,7 @@ mod tests {
 
         public class Main {
             public static void main(String[] args) {
-                MyClass obj = new MyClass();
+                var obj = new MyClass();
                 obj.myMethod();
             }
         }
@@ -275,36 +937,47 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
-
-        assert_eq!(java_node_fqn_map.len(), 5);
+        let definitions = parse_ast(&parse_result.ast).definitions;
+        assert_eq!(definitions.len(), 7);
 
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "MyClass",
             "com.example.test.MyClass",
             JavaDefinitionType::Class,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
-            "MyClass",
-            "com.example.test.MyClass.MyClass",
-            JavaDefinitionType::Constructor,
+            &definitions,
+            "myField",
+            "com.example.test.MyClass.myField",
+            JavaDefinitionType::Field,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "myMethod",
             "com.example.test.MyClass.myMethod",
             JavaDefinitionType::Method,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "Main",
             "com.example.test.Main",
             JavaDefinitionType::Class,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
+            "args",
+            "com.example.test.Main.main.args",
+            JavaDefinitionType::Parameter,
+        );
+        validate_definition_exists(
+            &definitions,
+            "obj",
+            "com.example.test.Main.main.obj",
+            JavaDefinitionType::LocalVariable,
+        );
+        validate_definition_exists(
+            &definitions,
             "main",
             "com.example.test.Main.main",
             JavaDefinitionType::Method,
@@ -330,27 +1003,40 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
+        let definitions = parse_ast(&parse_result.ast).definitions;
 
-        assert_eq!(java_node_fqn_map.len(), 3);
+        assert_eq!(definitions.len(), 6);
 
+        validate_definition_exists(&definitions, "Main", "Main", JavaDefinitionType::Class);
         validate_definition_exists(
-            &java_node_fqn_map,
-            "Main",
-            "Main",
-            JavaDefinitionType::Class,
-        );
-        validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "main",
             "Main.main",
             JavaDefinitionType::Method,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
+            "args",
+            "Main.main.args",
+            JavaDefinitionType::Parameter,
+        );
+        validate_definition_exists(
+            &definitions,
+            "myLocalVariable",
+            "Main.main.myLocalVariable",
+            JavaDefinitionType::LocalVariable,
+        );
+        validate_definition_exists(
+            &definitions,
             "LocalClass",
             "Main.main.LocalClass",
             JavaDefinitionType::Class,
+        );
+        validate_definition_exists(
+            &definitions,
+            "localClassField",
+            "Main.main.LocalClass.localClassField",
+            JavaDefinitionType::Field,
         );
     }
 
@@ -369,24 +1055,24 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
+        let definitions = parse_ast(&parse_result.ast).definitions;
 
-        assert_eq!(java_node_fqn_map.len(), 3);
+        assert_eq!(definitions.len(), 3);
 
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "OuterClass",
             "OuterClass",
             JavaDefinitionType::Class,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "InnerClass",
             "OuterClass.InnerClass",
             JavaDefinitionType::Class,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "innerMethod",
             "OuterClass.InnerClass.innerMethod",
             JavaDefinitionType::Method,
@@ -417,45 +1103,69 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
+        let definitions = parse_ast(&parse_result.ast).definitions;
 
-        assert_eq!(java_node_fqn_map.len(), 6);
+        assert_eq!(definitions.len(), 10);
 
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "Repository",
             "Repository",
             JavaDefinitionType::Interface,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "findById",
             "Repository.findById",
             JavaDefinitionType::Method,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
+            "id",
+            "Repository.findById.id",
+            JavaDefinitionType::Parameter,
+        );
+        validate_definition_exists(
+            &definitions,
             "save",
             "Repository.save",
             JavaDefinitionType::Method,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
+            "entity",
+            "Repository.save.entity",
+            JavaDefinitionType::Parameter,
+        );
+        validate_definition_exists(
+            &definitions,
             "UserRepository",
             "UserRepository",
             JavaDefinitionType::Class,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "findById",
             "UserRepository.findById",
             JavaDefinitionType::Method,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
+            "id",
+            "UserRepository.findById.id",
+            JavaDefinitionType::Parameter,
+        );
+        validate_definition_exists(
+            &definitions,
             "save",
             "UserRepository.save",
             JavaDefinitionType::Method,
+        );
+        validate_definition_exists(
+            &definitions,
+            "entity",
+            "UserRepository.save.entity",
+            JavaDefinitionType::Parameter,
         );
     }
 
@@ -481,36 +1191,31 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
+        let definitions = parse_ast(&parse_result.ast).definitions;
 
-        assert_eq!(java_node_fqn_map.len(), 5);
+        assert_eq!(definitions.len(), 6);
 
+        validate_definition_exists(&definitions, "Status", "Status", JavaDefinitionType::Enum);
         validate_definition_exists(
-            &java_node_fqn_map,
-            "Status",
-            "Status",
-            JavaDefinitionType::Enum,
-        );
-        validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "ACTIVE",
             "Status.ACTIVE",
             JavaDefinitionType::EnumConstant,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "INACTIVE",
             "Status.INACTIVE",
             JavaDefinitionType::EnumConstant,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
-            "Status",
-            "Status.Status",
-            JavaDefinitionType::Constructor,
+            &definitions,
+            "value",
+            "Status.value",
+            JavaDefinitionType::Field,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "getValue",
             "Status.getValue",
             JavaDefinitionType::Method,
@@ -536,24 +1241,21 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
+        let analysis_result = parse_ast(&parse_result.ast);
+        let definitions = analysis_result.definitions;
 
-        assert_eq!(java_node_fqn_map.len(), 3);
+        assert_eq!(definitions.len(), 4);
 
+        validate_definition_exists(&definitions, "Person", "Person", JavaDefinitionType::Record);
         validate_definition_exists(
-            &java_node_fqn_map,
-            "Person",
-            "Person",
-            JavaDefinitionType::Record,
+            &definitions,
+            "name",
+            "Person.name",
+            JavaDefinitionType::Field,
         );
+        validate_definition_exists(&definitions, "age", "Person.age", JavaDefinitionType::Field);
         validate_definition_exists(
-            &java_node_fqn_map,
-            "Person",
-            "Person.Person",
-            JavaDefinitionType::Constructor,
-        );
-        validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "getDisplayName",
             "Person.getDisplayName",
             JavaDefinitionType::Method,
@@ -581,36 +1283,36 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
+        let definitions = parse_ast(&parse_result.ast).definitions;
 
-        assert_eq!(java_node_fqn_map.len(), 5);
+        assert_eq!(definitions.len(), 5);
 
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "MyAnnotation",
             "MyAnnotation",
             JavaDefinitionType::Annotation,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "value",
             "MyAnnotation.value",
             JavaDefinitionType::AnnotationDeclaration,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "count",
             "MyAnnotation.count",
             JavaDefinitionType::AnnotationDeclaration,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "AnnotatedClass",
             "AnnotatedClass",
             JavaDefinitionType::Class,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "myMethod",
             "AnnotatedClass.myMethod",
             JavaDefinitionType::Method,
@@ -634,58 +1336,27 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
+        let definitions = parse_ast(&parse_result.ast).definitions;
 
-        assert_eq!(java_node_fqn_map.len(), 3);
+        assert_eq!(definitions.len(), 5);
 
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "MyClass",
             "MyClass",
             JavaDefinitionType::Class,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
+            "a",
+            "MyClass.myMethod.a",
+            JavaDefinitionType::Parameter,
+        );
+        validate_definition_exists(
+            &definitions,
             "myMethod",
             "MyClass.myMethod",
             JavaDefinitionType::Method,
-        );
-    }
-
-    #[test]
-    fn test_constructors_are_included_in_fqn() {
-        let java_code = r#"
-        public class MyClass {
-            private int value;
-
-            public MyClass() {
-                this.value = 0;
-            }
-
-            public MyClass(int value) {
-                this.value = value;
-            }
-        }
-        "#;
-
-        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
-        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
-
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
-
-        assert_eq!(java_node_fqn_map.len(), 3);
-
-        validate_definition_exists(
-            &java_node_fqn_map,
-            "MyClass",
-            "MyClass",
-            JavaDefinitionType::Class,
-        );
-        validate_definition_exists(
-            &java_node_fqn_map,
-            "MyClass",
-            "MyClass.MyClass",
-            JavaDefinitionType::Constructor,
         );
     }
 
@@ -701,15 +1372,27 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
+        let definitions = parse_ast(&parse_result.ast).definitions;
 
-        assert_eq!(java_node_fqn_map.len(), 1);
+        assert_eq!(definitions.len(), 3);
 
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "MyClass",
             "MyClass",
             JavaDefinitionType::Class,
+        );
+        validate_definition_exists(
+            &definitions,
+            "MY_CONSTANT",
+            "MyClass.MY_CONSTANT",
+            JavaDefinitionType::Field,
+        );
+        validate_definition_exists(
+            &definitions,
+            "myField",
+            "MyClass.myField",
+            JavaDefinitionType::Field,
         );
     }
 
@@ -728,24 +1411,24 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
+        let definitions = parse_ast(&parse_result.ast).definitions;
 
-        assert_eq!(java_node_fqn_map.len(), 3);
+        assert_eq!(definitions.len(), 3);
 
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "OuterClass",
             "OuterClass",
             JavaDefinitionType::Class,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "StaticInnerClass",
             "OuterClass.StaticInnerClass",
             JavaDefinitionType::Class,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "staticInnerMethod",
             "OuterClass.StaticInnerClass.staticInnerMethod",
             JavaDefinitionType::Method,
@@ -767,24 +1450,24 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (java_node_fqn_map, _) = extract_ast_information(&parse_result.ast);
+        let definitions = parse_ast(&parse_result.ast).definitions;
 
-        assert_eq!(java_node_fqn_map.len(), 3);
+        assert_eq!(definitions.len(), 3);
 
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "AbstractClass",
             "AbstractClass",
             JavaDefinitionType::Class,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "abstractMethod",
             "AbstractClass.abstractMethod",
             JavaDefinitionType::Method,
         );
         validate_definition_exists(
-            &java_node_fqn_map,
+            &definitions,
             "concreteMethod",
             "AbstractClass.concreteMethod",
             JavaDefinitionType::Method,
@@ -807,7 +1490,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (definitions, _) = extract_ast_information(&parse_result.ast);
+        let definitions = parse_ast(&parse_result.ast).definitions;
 
         assert_eq!(definitions.len(), 5);
 
@@ -849,7 +1532,7 @@ mod tests {
         let parser = GenericParser::default_for_language(SupportedLanguage::Java);
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
-        let (_, imports) = extract_ast_information(&parse_result.ast);
+        let imports = parse_ast(&parse_result.ast).imports;
 
         validate_import_exists(&imports, "java.util", "List", JavaImportType::Import);
         validate_import_exists(

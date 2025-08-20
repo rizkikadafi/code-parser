@@ -1,25 +1,65 @@
+use std::collections::HashMap;
+
 use crate::{
-    AnalysisResult, Analyzer, ParseResult, Result,
+    Analyzer, ParseResult, Result,
     java::{
-        ast::{extract_ast_information, java_fqn_to_string},
-        types::{JavaDefinitionType, JavaFqn, JavaImportType},
+        ast::{java_fqn_to_string, parse_ast},
+        types::{
+            JavaDefinitionInfo, JavaDefinitionType, JavaFqn, JavaImportType,
+            JavaImportedSymbolInfo, JavaReferenceInfo,
+        },
     },
 };
 
-pub type JavaAnalyzer = Analyzer<JavaFqn, JavaDefinitionType, JavaImportType>;
-pub type JavaAnalyzerResult = AnalysisResult<JavaFqn, JavaDefinitionType, JavaImportType>;
+pub type JavaAnalyzer = Analyzer<JavaFqn, JavaDefinitionInfo, JavaImportType>;
+
+pub struct JavaAnalyzerResult {
+    pub definitions: Vec<JavaDefinitionInfo>,
+    pub imports: Vec<JavaImportedSymbolInfo>,
+    pub references: Vec<JavaReferenceInfo>,
+}
 
 impl JavaAnalyzer {
     pub fn analyze(&self, parser_result: &ParseResult) -> Result<JavaAnalyzerResult> {
-        let (definitions, imports) = extract_ast_information(&parser_result.ast);
-
-        Ok(JavaAnalyzerResult::new(definitions, imports, vec![]))
+        Ok(parse_ast(&parser_result.ast))
     }
 }
 
 impl JavaAnalyzerResult {
     pub fn java_definition_fqn_strings(&self) -> Vec<String> {
-        self.definition_fqn_strings(java_fqn_to_string)
+        self.definitions
+            .iter()
+            .map(|def| java_fqn_to_string(&def.fqn))
+            .collect()
+    }
+
+    pub fn definitions_of_type(&self, def_type: &JavaDefinitionType) -> Vec<&JavaDefinitionInfo> {
+        self.definitions
+            .iter()
+            .filter(|def| def.definition_type == *def_type)
+            .collect()
+    }
+
+    pub fn definitions_by_name(&self, name: &str) -> Vec<&JavaDefinitionInfo> {
+        self.definitions
+            .iter()
+            .filter(|def| def.name == name)
+            .collect()
+    }
+
+    pub fn imports_of_type(&self, import_type: &JavaImportType) -> Vec<&JavaImportedSymbolInfo> {
+        self.imports
+            .iter()
+            .filter(|import| import.import_type == *import_type)
+            .collect()
+    }
+
+    pub fn count_definitions_by_type(&self) -> HashMap<JavaDefinitionType, usize> {
+        let mut counts = HashMap::new();
+        for def in &self.definitions {
+            *counts.entry(def.definition_type).or_insert(0) += 1;
+        }
+        counts
     }
 }
 
@@ -52,11 +92,6 @@ mod tests {
         assert!(
             !result
                 .definitions_of_type(&JavaDefinitionType::Method)
-                .is_empty()
-        );
-        assert!(
-            !result
-                .definitions_of_type(&JavaDefinitionType::Constructor)
                 .is_empty()
         );
         assert!(
@@ -142,7 +177,6 @@ mod tests {
         validate_definition_exists(&result, "Time", JavaDefinitionType::Class);
 
         validate_definition_exists(&result, "Project", JavaDefinitionType::Record);
-        validate_definition_exists(&result, "Project", JavaDefinitionType::Constructor);
         validate_definition_exists(&result, "default", JavaDefinitionType::Method);
         validate_definition_exists(&result, "display", JavaDefinitionType::Method);
 
@@ -168,14 +202,6 @@ mod tests {
         validate_definition_exists(&result, "Main", JavaDefinitionType::Class);
         validate_definition_exists(&result, "printServiceUrl", JavaDefinitionType::Lambda);
         validate_definition_exists(&result, "main", JavaDefinitionType::Method);
-
-        // Test for multiple definitions with the same name (constructors)
-        validate_definition_exists_with_count(
-            &result,
-            "ProjectAccessService",
-            JavaDefinitionType::Constructor,
-            2,
-        );
     }
 
     fn validate_definition_exists(

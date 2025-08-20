@@ -298,7 +298,11 @@ fn analyze_file(
             if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
                 let analyzer = parser_core::java::analyzer::JavaAnalyzer::new();
                 match analyzer.analyze(ast_result) {
-                    Ok(analysis_result) => Ok(Stats::from_analysis_result_simple(&analysis_result)),
+                    Ok(analysis_result) => Ok(Stats::from_definitions_imports_and_expressions(
+                        &analysis_result.definitions,
+                        &analysis_result.imports,
+                        &analysis_result.references,
+                    )),
                     Err(e) => {
                         error!("Error analyzing file: {:?}", e);
                         Ok(Stats::default())
