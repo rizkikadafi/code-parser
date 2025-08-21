@@ -1,3 +1,4 @@
+use super::types::TypeScriptAst;
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart,
     TypeScriptScopeStack,
@@ -6,12 +7,11 @@ use crate::utils::{Position, Range};
 use smallvec::smallvec;
 use std::sync::Arc;
 use swc_common::Span;
+use swc_common::Spanned;
 use swc_ecma_ast::{
-    ClassDecl, Decl, FnDecl, Module, ModuleItem, Stmt, TsEnumDecl, TsInterfaceDecl,
-    TsModuleDecl, TsTypeAliasDecl, VarDecl, VarDeclKind, VarDeclarator,
+    ClassDecl, Decl, FnDecl, TsEnumDecl, TsInterfaceDecl, TsModuleDecl, TsTypeAliasDecl, VarDecl,
+    VarDeclKind, VarDeclarator,
 };
-use super::types::TypeScriptAst;
-use swc_common::{Spanned, SourceMap};
 use swc_ecma_visit::{Visit, VisitWith};
 
 /// Extracts definitions from an SWC Module AST
@@ -46,19 +46,19 @@ impl SwcDefinitionExtractor {
         )
     }
 
-    fn create_fqn(&self, name: &str, def_type: TypeScriptDefinitionType, span: Span) -> TypeScriptFqn {
+    fn create_fqn(
+        &self,
+        name: &str,
+        def_type: TypeScriptDefinitionType,
+        span: Span,
+    ) -> TypeScriptFqn {
         let mut fqn_parts = self.scope_stack.clone();
         let new_part = TypeScriptFqnPart::new(def_type, name.to_string(), self.span_to_range(span));
         fqn_parts.push(new_part);
         Arc::new(fqn_parts)
     }
 
-    fn add_definition(
-        &mut self,
-        name: &str,
-        def_type: TypeScriptDefinitionType,
-        span: Span,
-    ) {
+    fn add_definition(&mut self, name: &str, def_type: TypeScriptDefinitionType, span: Span) {
         let fqn = self.create_fqn(name, def_type, span);
         let definition = TypeScriptDefinitionInfo::new(
             def_type,
@@ -113,26 +113,26 @@ impl Visit for SwcDefinitionExtractor {
     fn visit_class_decl(&mut self, class_decl: &ClassDecl) {
         let name = class_decl.ident.sym.as_ref();
         self.add_definition(name, TypeScriptDefinitionType::Class, class_decl.span());
-        
+
         // Enter class scope for methods
         self.enter_scope(name, TypeScriptDefinitionType::Class, class_decl.span());
-        
+
         // Visit class body for methods
         class_decl.class.visit_with(self);
-        
+
         self.exit_scope();
     }
 
     fn visit_fn_decl(&mut self, fn_decl: &FnDecl) {
         let name = fn_decl.ident.sym.as_ref();
         self.add_definition(name, TypeScriptDefinitionType::Function, fn_decl.span());
-        
+
         // Enter function scope
         self.enter_scope(name, TypeScriptDefinitionType::Function, fn_decl.span());
-        
+
         // Visit function body
         fn_decl.function.visit_with(self);
-        
+
         self.exit_scope();
     }
 
@@ -144,14 +144,22 @@ impl Visit for SwcDefinitionExtractor {
 
     fn visit_ts_interface_decl(&mut self, interface_decl: &TsInterfaceDecl) {
         let name = interface_decl.id.sym.as_ref();
-        self.add_definition(name, TypeScriptDefinitionType::Interface, interface_decl.span());
-        
+        self.add_definition(
+            name,
+            TypeScriptDefinitionType::Interface,
+            interface_decl.span(),
+        );
+
         // Enter interface scope
-        self.enter_scope(name, TypeScriptDefinitionType::Interface, interface_decl.span());
-        
+        self.enter_scope(
+            name,
+            TypeScriptDefinitionType::Interface,
+            interface_decl.span(),
+        );
+
         // Visit interface body
         interface_decl.visit_children_with(self);
-        
+
         self.exit_scope();
     }
 
@@ -163,27 +171,35 @@ impl Visit for SwcDefinitionExtractor {
     fn visit_ts_enum_decl(&mut self, enum_decl: &TsEnumDecl) {
         let name = enum_decl.id.sym.as_ref();
         self.add_definition(name, TypeScriptDefinitionType::Enum, enum_decl.span());
-        
+
         // Enter enum scope
         self.enter_scope(name, TypeScriptDefinitionType::Enum, enum_decl.span());
-        
+
         // Visit enum members
         enum_decl.visit_children_with(self);
-        
+
         self.exit_scope();
     }
 
     fn visit_ts_module_decl(&mut self, module_decl: &TsModuleDecl) {
         if let Some(name) = module_decl.id.as_ident() {
             let name_str = name.sym.as_ref();
-            self.add_definition(name_str, TypeScriptDefinitionType::Namespace, module_decl.span());
-            
+            self.add_definition(
+                name_str,
+                TypeScriptDefinitionType::Namespace,
+                module_decl.span(),
+            );
+
             // Enter namespace scope
-            self.enter_scope(name_str, TypeScriptDefinitionType::Namespace, module_decl.span());
-            
+            self.enter_scope(
+                name_str,
+                TypeScriptDefinitionType::Namespace,
+                module_decl.span(),
+            );
+
             // Visit namespace body
             module_decl.visit_children_with(self);
-            
+
             self.exit_scope();
         }
     }
@@ -193,7 +209,7 @@ impl SwcDefinitionExtractor {
     fn visit_var_declarator(&mut self, declarator: &VarDeclarator, _kind: VarDeclKind) {
         if let Some(name) = declarator.name.as_ident() {
             let name_str = name.id.sym.as_ref();
-            
+
             // Check if this is a function assignment
             if let Some(init) = &declarator.init {
                 match init.as_ref() {
@@ -251,22 +267,26 @@ mod tests {
                 }
             }
         "#;
-        
+
         let ast = parse_ast(
             crate::typescript::parser::EcmaDialect::TypeScript,
             "test.ts",
             code,
-        ).unwrap();
+        )
+        .unwrap();
 
         for item in &ast.module.body {
             println!("Item: {:?}", item);
         }
-        
+
         let definitions = extract_swc_definitions(&ast);
-        
+
         assert_eq!(definitions.len(), 1);
         assert_eq!(definitions[0].name, "MyClass");
-        assert_eq!(definitions[0].definition_type, TypeScriptDefinitionType::Class);
+        assert_eq!(
+            definitions[0].definition_type,
+            TypeScriptDefinitionType::Class
+        );
 
         for definition in definitions {
             println!("Definition: {:?}", definition);
@@ -280,18 +300,22 @@ mod tests {
                 return 42;
             }
         "#;
-        
+
         let module = parse_ast(
             crate::typescript::parser::EcmaDialect::TypeScript,
             "test.ts",
             code,
-        ).unwrap();
-        
+        )
+        .unwrap();
+
         let definitions = extract_swc_definitions(&module);
-        
+
         assert_eq!(definitions.len(), 1);
         assert_eq!(definitions[0].name, "myFunction");
-        assert_eq!(definitions[0].definition_type, TypeScriptDefinitionType::Function);
+        assert_eq!(
+            definitions[0].definition_type,
+            TypeScriptDefinitionType::Function
+        );
     }
 
     #[test]
@@ -311,28 +335,41 @@ mod tests {
                 export const value = 42;
             }
         "#;
-        
+
         let module = parse_ast(
             crate::typescript::parser::EcmaDialect::TypeScript,
             "test.ts",
             code,
-        ).unwrap();
-        
+        )
+        .unwrap();
+
         let definitions = extract_swc_definitions(&module);
-        
+
         assert_eq!(definitions.len(), 4);
-        
-        let interface_def = definitions.iter().find(|d| d.name == "MyInterface").unwrap();
-        assert_eq!(interface_def.definition_type, TypeScriptDefinitionType::Interface);
-        
+
+        let interface_def = definitions
+            .iter()
+            .find(|d| d.name == "MyInterface")
+            .unwrap();
+        assert_eq!(
+            interface_def.definition_type,
+            TypeScriptDefinitionType::Interface
+        );
+
         let type_def = definitions.iter().find(|d| d.name == "MyType").unwrap();
         assert_eq!(type_def.definition_type, TypeScriptDefinitionType::Type);
-        
+
         let enum_def = definitions.iter().find(|d| d.name == "MyEnum").unwrap();
         assert_eq!(enum_def.definition_type, TypeScriptDefinitionType::Enum);
-        
-        let namespace_def = definitions.iter().find(|d| d.name == "MyNamespace").unwrap();
-        assert_eq!(namespace_def.definition_type, TypeScriptDefinitionType::Namespace);
+
+        let namespace_def = definitions
+            .iter()
+            .find(|d| d.name == "MyNamespace")
+            .unwrap();
+        assert_eq!(
+            namespace_def.definition_type,
+            TypeScriptDefinitionType::Namespace
+        );
     }
 
     #[test]
@@ -347,18 +384,25 @@ mod tests {
                 return "hello";
             });
         "#;
-        
+
         let module = parse_ast(
             crate::typescript::parser::EcmaDialect::TypeScript,
             "test.ts",
             code,
-        ).unwrap();
-        
+        )
+        .unwrap();
+
         let definitions = extract_swc_definitions(&module);
-        
+
         assert_eq!(definitions.len(), 1);
-        
-        let arrow_def = definitions.iter().find(|d| d.name == "myArrowFunction").unwrap();
-        assert_eq!(arrow_def.definition_type, TypeScriptDefinitionType::NamedArrowFunction);
+
+        let arrow_def = definitions
+            .iter()
+            .find(|d| d.name == "myArrowFunction")
+            .unwrap();
+        assert_eq!(
+            arrow_def.definition_type,
+            TypeScriptDefinitionType::NamedArrowFunction
+        );
     }
 }

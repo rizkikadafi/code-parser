@@ -1,10 +1,9 @@
+use super::types::TypeScriptAst;
 use crate::parser::{ParseResult, SupportedLanguage};
 use crate::{Error, Result};
 use std::path::Path;
-use swc_common::{FileName, SourceMap, errors::Handler, sync::Lrc};
-use swc_ecma_ast::Module;
+use swc_common::{FileName, SourceMap, sync::Lrc};
 use swc_ecma_parser::{Parser, StringInput, Syntax, TsSyntax, lexer::Lexer};
-use super::types::TypeScriptAst;
 
 // NOTE: Tsx/Jsx will be supported in the future, but not yet
 #[derive(Debug, PartialEq, Eq)]
@@ -72,12 +71,12 @@ impl TypeScriptParser {
             return Err(Error::Parse("Unsupported language".to_string()));
         }
         match file_path {
-            Some(path) => {
-                match parse_ast(dialect, path, code) {
-                    Ok(module_and_sm) => Ok(ParseResult::new(self.language(), Some(path), module_and_sm)),
-                    Err(e) => Err(e),
+            Some(path) => match parse_ast(dialect, path, code) {
+                Ok(module_and_sm) => {
+                    Ok(ParseResult::new(self.language(), Some(path), module_and_sm))
                 }
-            }
+                Err(e) => Err(e),
+            },
             None => Err(Error::Parse("File path is required".to_string())),
         }
     }
