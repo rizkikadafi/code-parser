@@ -10,13 +10,14 @@ use swc_ecma_ast::{
     ClassDecl, Decl, FnDecl, Module, ModuleItem, Stmt, TsEnumDecl, TsInterfaceDecl,
     TsModuleDecl, TsTypeAliasDecl, VarDecl, VarDeclKind, VarDeclarator,
 };
+use super::types::TypeScriptAst;
 use swc_common::{Spanned, SourceMap};
 use swc_ecma_visit::{Visit, VisitWith};
 
 /// Extracts definitions from an SWC Module AST
-pub fn extract_swc_definitions(module: &Module) -> Vec<TypeScriptDefinitionInfo> {
+pub fn extract_swc_definitions(ast: &TypeScriptAst) -> Vec<TypeScriptDefinitionInfo> {
     let mut extractor = SwcDefinitionExtractor::new();
-    module.visit_with(&mut extractor);
+    ast.module.visit_with(&mut extractor);
     extractor.definitions
 }
 
@@ -251,17 +252,17 @@ mod tests {
             }
         "#;
         
-        let module = parse_ast(
+        let ast = parse_ast(
             crate::typescript::parser::EcmaDialect::TypeScript,
             "test.ts",
             code,
         ).unwrap();
 
-        for item in &module.body {
+        for item in &ast.module.body {
             println!("Item: {:?}", item);
         }
         
-        let definitions = extract_swc_definitions(&module);
+        let definitions = extract_swc_definitions(&ast);
         
         assert_eq!(definitions.len(), 1);
         assert_eq!(definitions[0].name, "MyClass");

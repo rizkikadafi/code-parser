@@ -4,6 +4,7 @@ use std::path::Path;
 use swc_common::{FileName, SourceMap, errors::Handler, sync::Lrc};
 use swc_ecma_ast::Module;
 use swc_ecma_parser::{Parser, StringInput, Syntax, TsSyntax, lexer::Lexer};
+use super::types::TypeScriptAst;
 
 // NOTE: Tsx/Jsx will be supported in the future, but not yet
 #[derive(Debug, PartialEq, Eq)]
@@ -65,26 +66,27 @@ impl TypeScriptParser {
         &self,
         code: &'a str,
         file_path: Option<&'a str>,
-    ) -> Result<ParseResult<'a, Module>> {
+    ) -> Result<ParseResult<'a, TypeScriptAst>> {
         let dialect = EcmaDialect::from_path(file_path);
         if dialect == EcmaDialect::Unknown {
             return Err(Error::Parse("Unsupported language".to_string()));
         }
         match file_path {
             Some(path) => {
-                let module = parse_ast(dialect, path, code)?;
-                Ok(ParseResult::new(self.language(), Some(path), module))
+                match parse_ast(dialect, path, code) {
+                    Ok(module_and_sm) => Ok(ParseResult::new(self.language(), Some(path), module_and_sm)),
+                    Err(e) => Err(e),
+                }
             }
             None => Err(Error::Parse("File path is required".to_string())),
         }
     }
 }
 
-pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<Module> {
+pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<TypeScriptAst> {
     let cm: Lrc<SourceMap> = Lrc::<SourceMap>::default();
     let filename = Lrc::new(FileName::Custom(file_path.into()));
     let fm = cm.new_source_file(filename.clone(), code.to_string());
-    let handler = Handler::with_emitter_writer(Box::new(std::io::stderr()), Some(cm.clone()));
     let syntax = dialect.to_syntax();
 
     if syntax.is_none() {
@@ -99,16 +101,13 @@ pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<Mo
     );
 
     let mut parser = Parser::new_from(lexer);
-
-    for e in parser.take_errors() {
-        e.into_diagnostic(&handler).emit();
+    match parser.parse_module() {
+        Ok(module) => Ok(TypeScriptAst::new(module, cm.clone())),
+        Err(e) => {
+            println!("Error: {:?}", e);
+            Err(Error::Parse("Failed to parse module".to_string()))
+        }
     }
-
-    let module = parser.parse_module().map_err(|e| {
-        e.into_diagnostic(&handler).emit();
-        Error::Parse("Failed to parse module".to_string())
-    })?;
-    Ok(module)
 }
 
 #[cfg(test)]
@@ -118,11 +117,17 @@ mod parser_tests {
 
     fn parse_module(dialect: EcmaDialect, code: &str) -> (Vec<ModuleDecl>, Vec<Stmt>) {
         let file_path = "test.ts";
-        let module = parse_ast(dialect, file_path, code).unwrap();
+        let module_and_sm = parse_ast(dialect, file_path, code);
+        if module_and_sm.is_err() {
+            println!("Error: {:?}", module_and_sm.err());
+            return (Vec::new(), Vec::new());
+        }
+        let ast = module_and_sm.unwrap();
+
         let mut declarations: Vec<ModuleDecl> = Vec::new();
         let mut statements: Vec<Stmt> = Vec::new();
 
-        for module_item in module.body {
+        for module_item in ast.module.body {
             match module_item {
                 ModuleItem::ModuleDecl(decl) => {
                     declarations.push(decl);
@@ -156,5 +161,18 @@ mod parser_tests {
         let (declarations, statements) = parse_module(EcmaDialect::TypeScript, code);
         assert_eq!(declarations.len(), 2);
         assert_eq!(statements.len(), 2);
+    }
+
+    #[test]
+    fn parse_bad_code() {
+        let code = r#"
+        const a = 1;
+        const b = 2;
+        fhv;;;
+        let let = 3;
+        "#;
+        let (declarations, statements) = parse_module(EcmaDialect::TypeScript, code);
+        assert_eq!(declarations.len(), 0);
+        assert_eq!(statements.len(), 0);
     }
 }
