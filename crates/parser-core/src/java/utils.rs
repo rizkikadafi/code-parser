@@ -17,7 +17,11 @@ pub(in crate::java) mod node_types {
     pub const VARIABLE_DECLARATOR: &str = "variable_declarator";
     pub const IMPORT_DECLARATION: &str = "import_declaration";
     pub const IDENTIFIER: &str = "identifier";
+    pub const CONSTRUCTOR_DECLARATION: &str = "constructor_declaration";
+    pub const FORMAL_PARAMETERS: &str = "formal_parameters";
     pub const FORMAL_PARAMETER: &str = "formal_parameter";
+    pub const EXTENDS_INTERFACES: &str = "extends_interfaces";
+    pub const TYPE_LIST: &str = "type_list";
     pub const ARRAY_TYPE: &str = "array_type";
     pub const GENERIC_TYPE: &str = "generic_type";
     pub const FOR_STATEMENT: &str = "for_statement"; // Covers the binding in the for loop.

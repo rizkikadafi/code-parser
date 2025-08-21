@@ -19,7 +19,7 @@ use smallvec::{SmallVec, smallvec};
 use std::{collections::HashSet, sync::Arc};
 
 type ScopeStack = SmallVec<[JavaFqnPart; 8]>;
-type LexicalScopeStack = SmallVec<[Range; 8]>;
+type LexicalScopeStack = SmallVec<[LexicalScope; 8]>;
 
 const REFERENCE_PARENT_TYPES: &[&str] = &[
     node_types::RETURN_STATEMENT,
@@ -34,6 +34,27 @@ const REFERENCE_PARENT_TYPES: &[&str] = &[
     node_types::THROW_STATEMENT,
     node_types::VARIABLE_DECLARATOR,
 ];
+
+struct LexicalScope {
+    range: Range,
+    created_by_definition: bool,
+}
+
+impl LexicalScope {
+    fn created_by_definition(range: Range) -> Self {
+        Self {
+            range,
+            created_by_definition: true,
+        }
+    }
+
+    fn created_by_block(range: Range) -> Self {
+        Self {
+            range,
+            created_by_definition: false,
+        }
+    }
+}
 
 struct JavaParseResult {
     definitions: JavaDefinitions,
@@ -86,7 +107,9 @@ fn parse_simple_node(
         range,
     ));
 
-    parser_result.current_lexical_scope.push(range);
+    parser_result
+        .current_lexical_scope
+        .push(LexicalScope::created_by_definition(range));
 
     true
 }
@@ -105,22 +128,24 @@ fn parse_class_declaration_node(
         let super_class_type_node = super_class_node.child(0);
 
         if let Some(super_class_type_node) = super_class_type_node
-            && let Some(super_class_type) = parse_type_node(&super_class_type_node) {
-                super_types.push(super_class_type);
-            }
-    }
-
-    if let Some(interfaces_node) = node.field("interfaces") {
-        for interface_node in interfaces_node.children() {
-            if interface_node.text() == "," {
-                continue;
-            }
-
-            if let Some(interface_type) = parse_type_node(&interface_node) {
-                super_types.push(interface_type);
-            }
+            && let Some(super_class_type) = parse_type_node(&super_class_type_node)
+        {
+            super_types.push(super_class_type);
         }
     }
+
+    if let Some(interfaces_node) = node.field("interfaces")
+        && let Some(type_list_node) = get_child_by_kind(&interfaces_node, node_types::TYPE_LIST) {
+            for type_node in type_list_node.children() {
+                if type_node.text() == "," {
+                    continue;
+                }
+
+                if let Some(interface_type) = parse_type_node(&type_node) {
+                    super_types.push(interface_type);
+                }
+            }
+        }
 
     let class_name = class_name.unwrap().text().into_owned();
     let class_range = node_to_range(node);
@@ -143,7 +168,60 @@ fn parse_class_declaration_node(
             JavaDefinitionMetadata::Class { super_types },
         ));
 
-    parser_result.current_lexical_scope.push(class_range);
+    parser_result
+        .current_lexical_scope
+        .push(LexicalScope::created_by_definition(class_range));
+
+    true
+}
+
+fn parse_interface_declaration_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) -> bool {
+    let class_name = node.field("name");
+    if class_name.is_none() {
+        return false;
+    }
+
+    let mut super_types = Vec::new();
+    if let Some(interfaces_node) = get_child_by_kind(node, node_types::EXTENDS_INTERFACES)
+        && let Some(type_list_node) = get_child_by_kind(&interfaces_node, node_types::TYPE_LIST) {
+            for type_node in type_list_node.children() {
+                if type_node.text() == "," {
+                    continue;
+                }
+
+                if let Some(interface_type) = parse_type_node(&type_node) {
+                    super_types.push(interface_type);
+                }
+            }
+        }
+
+    let class_name = class_name.unwrap().text().into_owned();
+    let class_range = node_to_range(node);
+
+    let fqn_part = JavaFqnPart {
+        node_type: JavaFqnPartType::Interface,
+        node_name: class_name.clone(),
+        range: class_range,
+        metadata: None,
+    };
+
+    parser_result.current_scope.push(fqn_part.clone());
+    parser_result
+        .definitions
+        .push(JavaDefinitionInfo::new_with_metadata(
+            JavaDefinitionType::Interface,
+            class_name,
+            Arc::new(parser_result.current_scope.clone()),
+            class_range,
+            JavaDefinitionMetadata::Class { super_types },
+        ));
+
+    parser_result
+        .current_lexical_scope
+        .push(LexicalScope::created_by_definition(class_range));
 
     true
 }
@@ -161,17 +239,18 @@ fn parse_record_declaration_node(
     let record_range = node_to_range(node);
 
     let mut super_types = Vec::new();
-    if let Some(interfaces_node) = node.field("interfaces") {
-        for interface_node in interfaces_node.children() {
-            if interface_node.text() == "," {
-                continue;
-            }
+    if let Some(interfaces_node) = node.field("interfaces")
+        && let Some(type_list_node) = get_child_by_kind(&interfaces_node, node_types::TYPE_LIST) {
+            for type_node in type_list_node.children() {
+                if type_node.text() == "," {
+                    continue;
+                }
 
-            if let Some(interface_type) = parse_type_node(&interface_node) {
-                super_types.push(interface_type);
+                if let Some(interface_type) = parse_type_node(&type_node) {
+                    super_types.push(interface_type);
+                }
             }
         }
-    }
 
     let fqn_part = JavaFqnPart {
         node_type: JavaFqnPartType::Record,
@@ -191,7 +270,9 @@ fn parse_record_declaration_node(
             JavaDefinitionMetadata::Class { super_types },
         ));
 
-    parser_result.current_lexical_scope.push(record_range);
+    parser_result
+        .current_lexical_scope
+        .push(LexicalScope::created_by_definition(record_range));
 
     true
 }
@@ -234,7 +315,9 @@ fn parse_method_declaration_node(
             },
         ));
 
-    parser_result.current_lexical_scope.push(method_range);
+    parser_result
+        .current_lexical_scope
+        .push(LexicalScope::created_by_definition(method_range));
 
     true
 }
@@ -280,7 +363,7 @@ fn parse_field_declaration_node(
                 JavaDefinitionType::Field,
                 variable_name,
                 Arc::new(fqn),
-                *parser_result.current_lexical_scope.last().unwrap(),
+                parser_result.current_lexical_scope.last().unwrap().range,
                 JavaDefinitionMetadata::Field {
                     field_type: parse_type_node(&variable_type.unwrap()).unwrap(),
                 },
@@ -304,7 +387,9 @@ fn parse_field_declaration_node(
         variable_range,
     ));
 
-    parser_result.current_lexical_scope.push(variable_range);
+    parser_result
+        .current_lexical_scope
+        .push(LexicalScope::created_by_definition(variable_range));
 
     true
 }
@@ -365,7 +450,7 @@ fn parse_local_variable_declaration_node(
                 JavaDefinitionType::LocalVariable,
                 variable_name,
                 Arc::new(fqn),
-                *parser_result.current_lexical_scope.last().unwrap(),
+                parser_result.current_lexical_scope.last().unwrap().range,
                 JavaDefinitionMetadata::LocalVariable {
                     variable_type: variable_java_type,
                     init,
@@ -389,9 +474,106 @@ fn parse_local_variable_declaration_node(
         variable_range,
     ));
 
-    parser_result.current_lexical_scope.push(variable_range);
+    parser_result
+        .current_lexical_scope
+        .push(LexicalScope::created_by_definition(variable_range));
 
     true
+}
+
+fn parse_formal_parameters_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) -> bool {
+    if let Some(current_scope) = parser_result.current_scope.last() {
+        // In this function we're only interested in parsing a record constructor.
+        if !matches!(current_scope.node_type, JavaFqnPartType::Record) {
+            return false;
+        }
+
+        let fqn_part = JavaFqnPart {
+            node_type: JavaFqnPartType::Constructor,
+            node_name: current_scope.node_name.clone(),
+            range: node_to_range(node),
+            metadata: None,
+        };
+
+        let mut fqn = parser_result.current_scope.clone();
+        fqn.push(fqn_part);
+
+        parser_result.definitions.push(JavaDefinitionInfo::new(
+            JavaDefinitionType::Constructor,
+            current_scope.node_name.clone(),
+            Arc::new(fqn),
+            node_to_range(node),
+        ));
+    }
+
+    for parameter_node in node.children() {
+        if parameter_node.kind() == node_types::FORMAL_PARAMETER {
+            parser_result.visited_nodes.insert(parameter_node.node_id());
+
+            let parameter_type = parameter_node.field("type");
+            let parameter_name = parameter_node.field("name");
+
+            if parameter_type.is_none() || parameter_name.is_none() {
+                continue;
+            }
+
+            let parameter_java_type = parse_type_node(&parameter_type.unwrap());
+            if parameter_java_type.is_none() {
+                continue;
+            }
+
+            let parameter_name = parameter_name.unwrap().text().into_owned();
+
+            // Create the field
+            let fqn_part = JavaFqnPart {
+                node_type: JavaFqnPartType::Field,
+                node_name: parameter_name.clone(),
+                range: node_to_range(&parameter_node),
+                metadata: None,
+            };
+
+            let mut fqn = parser_result.current_scope.clone();
+            fqn.push(fqn_part);
+
+            parser_result
+                .definitions
+                .push(JavaDefinitionInfo::new_with_metadata(
+                    JavaDefinitionType::Field,
+                    parameter_name.clone(),
+                    Arc::new(fqn.clone()),
+                    node_to_range(&parameter_node),
+                    JavaDefinitionMetadata::Field {
+                        field_type: parameter_java_type.clone().unwrap(),
+                    },
+                ));
+
+            // Create the access method
+            fqn.pop();
+            fqn.push(JavaFqnPart {
+                node_type: JavaFqnPartType::Method,
+                node_name: parameter_name.clone(),
+                range: node_to_range(&parameter_node),
+                metadata: None,
+            });
+
+            parser_result
+                .definitions
+                .push(JavaDefinitionInfo::new_with_metadata(
+                    JavaDefinitionType::Method,
+                    parameter_name,
+                    Arc::new(fqn),
+                    node_to_range(&parameter_node),
+                    JavaDefinitionMetadata::Method {
+                        return_type: parameter_java_type.unwrap(),
+                    },
+                ));
+        }
+    }
+
+    false
 }
 
 fn parse_formal_parameter_node(
@@ -410,17 +592,9 @@ fn parse_formal_parameter_node(
         return;
     }
 
-    let current_scope = parser_result.current_scope.last();
-    if current_scope.is_none() {
-        return;
-    }
-
     let parameter_name = parameter_name.unwrap().text().into_owned();
     let fqn_part = JavaFqnPart {
-        node_type: match current_scope.unwrap().node_type {
-            JavaFqnPartType::Record => JavaFqnPartType::Field,
-            _ => JavaFqnPartType::Parameter,
-        },
+        node_type: JavaFqnPartType::Parameter,
         node_name: parameter_name.clone(),
         range: node_to_range(node),
         metadata: None,
@@ -432,13 +606,10 @@ fn parse_formal_parameter_node(
     parser_result
         .definitions
         .push(JavaDefinitionInfo::new_with_metadata(
-            match current_scope.unwrap().node_type {
-                JavaFqnPartType::Record => JavaDefinitionType::Field,
-                _ => JavaDefinitionType::Parameter,
-            },
+            JavaDefinitionType::Parameter,
             parameter_name,
             Arc::new(fqn),
-            *parser_result.current_lexical_scope.last().unwrap(),
+            parser_result.current_lexical_scope.last().unwrap().range,
             JavaDefinitionMetadata::Parameter {
                 parameter_type: parameter_java_type.unwrap(),
             },
@@ -488,7 +659,9 @@ fn parse_enhanced_for_statement_node(
             },
         ));
 
-    parser_result.current_lexical_scope.push(for_range);
+    parser_result
+        .current_lexical_scope
+        .push(LexicalScope::created_by_block(for_range));
 
     true
 }
@@ -525,7 +698,7 @@ fn parse_resource_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut Jav
             JavaDefinitionType::LocalVariable,
             resource_name,
             Arc::new(fqn),
-            *parser_result.current_lexical_scope.last().unwrap(),
+            parser_result.current_lexical_scope.last().unwrap().range,
             JavaDefinitionMetadata::LocalVariable {
                 variable_type: binding_type,
                 init,
@@ -534,7 +707,7 @@ fn parse_resource_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut Jav
 
     parser_result
         .current_lexical_scope
-        .push(node_to_range(node));
+        .push(LexicalScope::created_by_block(node_to_range(node)));
 }
 
 fn parse_expression_node(
@@ -622,21 +795,23 @@ fn parse_expression_node(
         }
         node_types::OBJECT_CREATION_EXPRESSION => {
             if let Some(type_node) = node.field("type")
-                && let Some(java_type) = parse_type_node(&type_node) {
-                    return Some(JavaExpression::ObjectCreation {
-                        target: Box::new(java_type),
-                    });
-                }
+                && let Some(java_type) = parse_type_node(&type_node)
+            {
+                return Some(JavaExpression::ObjectCreation {
+                    target: Box::new(java_type),
+                });
+            }
 
             Some(JavaExpression::Literal)
         }
         node_types::ARRAY_CREATION_EXPRESSION => {
             if let Some(type_node) = node.field("type")
-                && let Some(java_type) = parse_type_node(&type_node) {
-                    return Some(JavaExpression::ArrayCreation {
-                        target: Box::new(java_type),
-                    });
-                }
+                && let Some(java_type) = parse_type_node(&type_node)
+            {
+                return Some(JavaExpression::ArrayCreation {
+                    target: Box::new(java_type),
+                });
+            }
 
             Some(JavaExpression::Literal)
         }
@@ -696,7 +871,7 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
     match node.kind().as_ref() {
         // Definitions
         node_types::CLASS => parse_class_declaration_node(node, parser_result),
-        node_types::INTERFACE => parse_simple_node(node, JavaFqnPartType::Interface, parser_result),
+        node_types::INTERFACE => parse_interface_declaration_node(node, parser_result),
         node_types::ENUM => parse_simple_node(node, JavaFqnPartType::Enum, parser_result),
         node_types::ENUM_CONSTANT => {
             parse_simple_node(node, JavaFqnPartType::EnumConstant, parser_result)
@@ -708,6 +883,10 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
         node_types::ANNOTATION_DECLARATION => {
             parse_simple_node(node, JavaFqnPartType::AnnotationDeclaration, parser_result)
         }
+        node_types::CONSTRUCTOR_DECLARATION => {
+            parse_simple_node(node, JavaFqnPartType::Constructor, parser_result)
+        }
+        node_types::FORMAL_PARAMETERS => parse_formal_parameters_node(node, parser_result),
         node_types::METHOD => parse_method_declaration_node(node, parser_result),
         // Lexical Scopes,
         node_types::BLOCK
@@ -716,7 +895,7 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
         | node_types::FOR_STATEMENT => {
             parser_result
                 .current_lexical_scope
-                .push(node_to_range(node));
+                .push(LexicalScope::created_by_block(node_to_range(node)));
             true
         }
         node_types::ENHANCED_FOR_STATEMENT => {
@@ -755,6 +934,7 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
     }
 }
 
+// FIXME: Should use a visitor pattern instead of a stack
 pub fn parse_ast(ast: &AstRootNode) -> JavaAnalyzerResult {
     let mut parser_result = JavaParseResult::default();
 
@@ -801,8 +981,10 @@ pub fn parse_ast(ast: &AstRootNode) -> JavaAnalyzerResult {
             push_children_reverse(&node, &mut stack);
         } else {
             // pop the current scope
-            parser_result.current_scope.pop();
-            parser_result.current_lexical_scope.pop();
+            if let Some(popped_scope) = parser_result.current_lexical_scope.pop()
+                && popped_scope.created_by_definition {
+                    parser_result.current_scope.pop();
+                }
         }
     }
 
@@ -867,8 +1049,6 @@ mod tests {
         let definitions = parse_ast(&parse_result.ast).definitions;
 
         assert_eq!(definitions.len(), 7);
-
-        println!("{:#?}", definitions);
 
         validate_definition_exists(
             &definitions,
@@ -938,13 +1118,25 @@ mod tests {
         let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
 
         let definitions = parse_ast(&parse_result.ast).definitions;
-        assert_eq!(definitions.len(), 7);
+        assert_eq!(definitions.len(), 9);
 
+        validate_definition_exists(
+            &definitions,
+            "com.example.test",
+            "com.example.test",
+            JavaDefinitionType::Package,
+        );
         validate_definition_exists(
             &definitions,
             "MyClass",
             "com.example.test.MyClass",
             JavaDefinitionType::Class,
+        );
+        validate_definition_exists(
+            &definitions,
+            "MyClass",
+            "com.example.test.MyClass.MyClass",
+            JavaDefinitionType::Constructor,
         );
         validate_definition_exists(
             &definitions,
@@ -1193,7 +1385,7 @@ mod tests {
 
         let definitions = parse_ast(&parse_result.ast).definitions;
 
-        assert_eq!(definitions.len(), 6);
+        assert_eq!(definitions.len(), 7);
 
         validate_definition_exists(&definitions, "Status", "Status", JavaDefinitionType::Enum);
         validate_definition_exists(
@@ -1207,6 +1399,18 @@ mod tests {
             "INACTIVE",
             "Status.INACTIVE",
             JavaDefinitionType::EnumConstant,
+        );
+        validate_definition_exists(
+            &definitions,
+            "Status",
+            "Status.Status",
+            JavaDefinitionType::Constructor,
+        );
+        validate_definition_exists(
+            &definitions,
+            "value",
+            "Status.Status.value",
+            JavaDefinitionType::Parameter,
         );
         validate_definition_exists(
             &definitions,
@@ -1244,16 +1448,34 @@ mod tests {
         let analysis_result = parse_ast(&parse_result.ast);
         let definitions = analysis_result.definitions;
 
-        assert_eq!(definitions.len(), 4);
+        assert_eq!(definitions.len(), 7);
 
         validate_definition_exists(&definitions, "Person", "Person", JavaDefinitionType::Record);
+        validate_definition_exists(
+            &definitions,
+            "Person",
+            "Person.Person",
+            JavaDefinitionType::Constructor,
+        );
         validate_definition_exists(
             &definitions,
             "name",
             "Person.name",
             JavaDefinitionType::Field,
         );
+        validate_definition_exists(
+            &definitions,
+            "name",
+            "Person.name",
+            JavaDefinitionType::Method,
+        );
         validate_definition_exists(&definitions, "age", "Person.age", JavaDefinitionType::Field);
+        validate_definition_exists(
+            &definitions,
+            "age",
+            "Person.age",
+            JavaDefinitionType::Method,
+        );
         validate_definition_exists(
             &definitions,
             "getDisplayName",
@@ -1544,6 +1766,88 @@ mod tests {
         validate_import_exists(&imports, "java.io", "*", JavaImportType::WildcardImport);
     }
 
+    // TODO: Implement this test correctly
+    #[test]
+    fn try_catch_blocks_dont_mess_up_the_scope() {
+        let java_code = r#"
+        package com.example.test;
+
+        public class McpSchema {
+        	public record Tool(
+		        String name,
+		        String title,
+		        String description,
+		        JsonSchema inputSchema,
+		        Map<String, Object> outputSchema,
+		        ToolAnnotations annotations,
+		        Map<String, Object> meta
+            ) {}
+
+            private static Map<String, Object> schemaToMap(String schema) {
+                try {
+                    return OBJECT_MAPPER.readValue(schema, MAP_TYPE_REF);
+                }
+                catch (IOException e) {
+                    throw new IllegalArgumentException("Invalid schema: " + schema, e);
+                }
+            }
+
+            private static JsonSchema parseSchema(String schema) {
+                try {
+                    return OBJECT_MAPPER.readValue(schema, JsonSchema.class);
+                }
+                catch (IOException e) {
+                    throw new IllegalArgumentException("Invalid schema: " + schema, e);
+                }
+            }
+
+            public record MyTool() {}
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
+        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
+
+        let definitions = parse_ast(&parse_result.ast).definitions;
+
+        println!("{:#?}", definitions);
+    }
+
+    #[test]
+    fn test_t() {
+        let java_code = r#"
+        public class Test {
+            public Mono<Void> sendNotification(String method, Object params) {
+                McpSchema.JSONRPCNotification jsonrpcNotification = new McpSchema.JSONRPCNotification(JSONRPC_VERSION,
+                    method, params);
+		        return this.transport.sendMessage(jsonrpcNotification);
+	        }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
+        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
+
+        let references = parse_ast(&parse_result.ast).references;
+
+        println!("{:#?}", references);
+    }
+
+    #[test]
+    fn test_interface_extends_interface() {
+        let java_code = r#"
+        public interface MyInterface extends MySuperInterface {
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
+        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
+
+        let definitions = parse_ast(&parse_result.ast).definitions;
+
+        println!("{:#?}", definitions);
+    }
+
     fn validate_definition_exists(
         definitions: &JavaDefinitions,
         name: &str,
@@ -1551,19 +1855,13 @@ mod tests {
         expected_type: JavaDefinitionType,
     ) {
         let definition = definitions.iter().find(|definition| {
-            definition.name == name && java_fqn_to_string(&definition.fqn) == fqn
+            definition.name == name
+                && java_fqn_to_string(&definition.fqn) == fqn
+                && definition.definition_type == expected_type
         });
         assert!(
             definition.is_some(),
-            "Definition with name {name} and FQN {fqn} not found"
-        );
-
-        let definition = definition.unwrap();
-        let definition_type = definition.definition_type;
-
-        assert_eq!(
-            definition_type, expected_type,
-            "Definition type for definition {name} does not match expected value"
+            "Definition with name {name}, FQN {fqn} and type {expected_type:?} not found"
         );
     }
 
