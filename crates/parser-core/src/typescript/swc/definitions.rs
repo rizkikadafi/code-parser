@@ -1,14 +1,14 @@
-use super::types::TypeScriptAst;
+use super::super::types::TypeScriptAst;
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart,
     TypeScriptScopeStack,
 };
 use crate::utils::{Position, Range};
 use smallvec::smallvec;
-use swc_common::source_map::SmallPos;
 use std::sync::Arc;
-use swc_common::{Span, SourceMap, sync::Lrc};
 use swc_common::Spanned;
+use swc_common::source_map::SmallPos;
+use swc_common::{SourceMap, Span, sync::Lrc};
 use swc_ecma_ast::{
     ClassDecl, Decl, FnDecl, TsEnumDecl, TsInterfaceDecl, TsModuleDecl, TsTypeAliasDecl, VarDecl,
     VarDeclKind, VarDeclarator,

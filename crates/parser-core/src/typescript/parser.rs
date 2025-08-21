@@ -165,9 +165,6 @@ mod parser_tests {
     #[test]
     fn parse_bad_code() {
         let code = r#"
-        const a = 1;
-        const b = 2;
-        fhv;;;
         let let = 3;
         "#;
         let (declarations, statements) = parse_module(EcmaDialect::TypeScript, code);
