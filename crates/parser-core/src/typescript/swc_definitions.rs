@@ -39,9 +39,6 @@ impl SwcDefinitionExtractor {
     }
 
     fn span_to_range(&self, span: Span) -> Range {
-        // Convert SWC span to our Range type
-        // Note: SWC spans are byte offsets, we'll need to convert to line/column
-        // For now, using byte positions as a placeholder
         let lo = self.source_map.lookup_char_pos_adj(span.lo);
         let hi = self.source_map.lookup_char_pos_adj(span.hi);
         Range::new(
@@ -126,6 +123,12 @@ impl Visit for SwcDefinitionExtractor {
         class_decl.class.visit_with(self);
 
         self.exit_scope();
+    }
+
+    fn visit_class_method(&mut self, node: &swc_ecma_ast::ClassMethod) {
+        let name = node.key.as_ident().expect("Expected method name");
+        let name = name.sym.as_ref();
+        self.add_definition(name, TypeScriptDefinitionType::Method, node.span());
     }
 
     fn visit_fn_decl(&mut self, fn_decl: &FnDecl) {
@@ -286,11 +289,17 @@ mod tests {
 
         let definitions = extract_swc_definitions(&ast);
 
-        assert_eq!(definitions.len(), 1);
+        assert_eq!(definitions.len(), 2);
         assert_eq!(definitions[0].name, "MyClass");
         assert_eq!(
             definitions[0].definition_type,
             TypeScriptDefinitionType::Class
+        );
+
+        assert_eq!(definitions[1].name, "method");
+        assert_eq!(
+            definitions[1].definition_type,
+            TypeScriptDefinitionType::Method
         );
 
         for definition in definitions {
