@@ -5,8 +5,9 @@ use crate::typescript::types::{
 };
 use crate::utils::{Position, Range};
 use smallvec::smallvec;
+use swc_common::source_map::SmallPos;
 use std::sync::Arc;
-use swc_common::Span;
+use swc_common::{Span, SourceMap, sync::Lrc};
 use swc_common::Spanned;
 use swc_ecma_ast::{
     ClassDecl, Decl, FnDecl, TsEnumDecl, TsInterfaceDecl, TsModuleDecl, TsTypeAliasDecl, VarDecl,
@@ -16,7 +17,7 @@ use swc_ecma_visit::{Visit, VisitWith};
 
 /// Extracts definitions from an SWC Module AST
 pub fn extract_swc_definitions(ast: &TypeScriptAst) -> Vec<TypeScriptDefinitionInfo> {
-    let mut extractor = SwcDefinitionExtractor::new();
+    let mut extractor = SwcDefinitionExtractor::new(ast.source_map.clone());
     ast.module.visit_with(&mut extractor);
     extractor.definitions
 }
@@ -25,11 +26,13 @@ pub fn extract_swc_definitions(ast: &TypeScriptAst) -> Vec<TypeScriptDefinitionI
 struct SwcDefinitionExtractor {
     definitions: Vec<TypeScriptDefinitionInfo>,
     scope_stack: TypeScriptScopeStack,
+    source_map: Lrc<SourceMap>,
 }
 
 impl SwcDefinitionExtractor {
-    fn new() -> Self {
+    fn new(source_map: Lrc<SourceMap>) -> Self {
         Self {
+            source_map,
             definitions: Vec::new(),
             scope_stack: smallvec![],
         }
@@ -39,10 +42,12 @@ impl SwcDefinitionExtractor {
         // Convert SWC span to our Range type
         // Note: SWC spans are byte offsets, we'll need to convert to line/column
         // For now, using byte positions as a placeholder
+        let lo = self.source_map.lookup_char_pos_adj(span.lo);
+        let hi = self.source_map.lookup_char_pos_adj(span.hi);
         Range::new(
-            Position::new(0, span.lo.0 as usize), // line, column
-            Position::new(0, span.hi.0 as usize),
-            (span.lo.0 as usize, span.hi.0 as usize), // byte range
+            Position::new(lo.line, lo.col.to_usize()),
+            Position::new(hi.line, hi.col.to_usize()),
+            (span.lo.to_usize(), span.hi.to_usize()),
         )
     }
 
@@ -261,11 +266,11 @@ mod tests {
     #[test]
     fn test_swc_class_definition_extraction() {
         let code = r#"
-            class MyClass {
-                method() {
-                    return 42;
-                }
+        class MyClass {
+            method() {
+                return 42;
             }
+        }
         "#;
 
         let ast = parse_ast(
