@@ -1,4 +1,4 @@
-use super::super::types::TypeScriptAst;
+use super::super::types::TypeScriptSwcAst;
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart,
     TypeScriptScopeStack,
@@ -17,7 +17,7 @@ use swc_ecma_ast::{
 use swc_ecma_visit::{Visit, VisitWith};
 
 /// Extracts definitions from an SWC Module AST
-pub fn extract_swc_definitions(ast: &TypeScriptAst) -> Vec<TypeScriptDefinitionInfo> {
+pub fn extract_swc_definitions(ast: &TypeScriptSwcAst) -> Vec<TypeScriptDefinitionInfo> {
     let mut extractor = SwcDefinitionExtractor::new(ast.source_map.clone());
     ast.module.visit_with(&mut extractor);
     extractor.definitions

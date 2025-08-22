@@ -1,4 +1,4 @@
-use super::types::TypeScriptAst;
+use super::types::TypeScriptSwcAst;
 use crate::parser::{ParseResult, SupportedLanguage};
 use crate::{Error, Result};
 use std::path::Path;
@@ -20,12 +20,14 @@ impl EcmaDialect {
         let extension = path_str.and_then(|path| Path::new(path).extension());
         match extension {
             Some(ext) => {
-                let ext_str = ext.to_str().unwrap();
-                match ext_str {
-                    "js" => Self::JavaScript,
-                    "ts" => Self::TypeScript,
-                    "tsx" => Self::Tsx,
-                    "jsx" => Self::Jsx,
+                match ext.to_str() {
+                    Some(ext) => match ext {
+                        "js" => Self::JavaScript,
+                        "ts" => Self::TypeScript,
+                        "tsx" => Self::Tsx,
+                        "jsx" => Self::Jsx,
+                        _ => Self::Unknown,
+                    },
                     _ => Self::Unknown,
                 }
             }
@@ -69,7 +71,7 @@ impl TypeScriptParser {
         &self,
         code: &'a str,
         file_path: Option<&'a str>,
-    ) -> Result<ParseResult<'a, TypeScriptAst>> {
+    ) -> Result<ParseResult<'a, TypeScriptSwcAst>> {
         let dialect = EcmaDialect::from_path(file_path);
         if dialect == EcmaDialect::Unknown {
             return Err(Error::Parse("Unsupported language".to_string()));
@@ -86,7 +88,7 @@ impl TypeScriptParser {
     }
 }
 
-pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<TypeScriptAst> {
+pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<TypeScriptSwcAst> {
     let cm: Lrc<SourceMap> = Lrc::<SourceMap>::default();
     let filename = Lrc::new(FileName::Custom(file_path.into()));
     let fm = cm.new_source_file(filename.clone(), code.to_string());
@@ -105,9 +107,9 @@ pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<Ty
 
     let mut parser = Parser::new_from(lexer);
     match parser.parse_module() {
-        Ok(module) => Ok(TypeScriptAst::new(module, cm.clone())),
+        Ok(module) => Ok(TypeScriptSwcAst::new(module, cm.clone())),
         Err(e) => {
-            println!("Error: {:?} for dialect: {:?}", e, dialect);
+            tracing::error!("Error: {:?} for dialect: {:?}", e, dialect);
             Err(Error::Parse("Failed to parse module".to_string()))
         }
     }

@@ -15,12 +15,12 @@ use swc_common::{SourceMap, sync::Lrc};
 use swc_ecma_ast::Module;
 
 // typescript/parser.rs
-pub struct TypeScriptAst {
+pub struct TypeScriptSwcAst {
     pub module: Module,
     pub source_map: Lrc<SourceMap>,
 }
 
-impl TypeScriptAst {
+impl TypeScriptSwcAst {
     pub fn new(module: Module, source_map: Lrc<SourceMap>) -> Self {
         Self { module, source_map }
     }

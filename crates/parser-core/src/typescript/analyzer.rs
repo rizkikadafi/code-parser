@@ -16,8 +16,6 @@ pub type TypeScriptAnalysisResult = AnalysisResult<
     TypeScriptReferenceInfo,
 >;
 
-use super::types::TypeScriptAst;
-
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
     pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
@@ -30,19 +28,6 @@ impl TypeScriptAnalyzer {
             definitions,
             imports: imports.into_vec(),
             references,
-        })
-    }
-
-    pub fn analyze_swc(
-        &self,
-        parser_result: &ParseResult<TypeScriptAst>,
-    ) -> crate::Result<TypeScriptAnalysisResult> {
-        use crate::typescript::swc::definitions::extract_swc_definitions;
-        let definitions = extract_swc_definitions(&parser_result.ast);
-        Ok(TypeScriptAnalysisResult {
-            definitions,
-            imports: vec![],
-            references: vec![],
         })
     }
 }
