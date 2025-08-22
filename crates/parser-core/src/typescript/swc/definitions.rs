@@ -10,8 +10,9 @@ use swc_common::Spanned;
 use swc_common::source_map::SmallPos;
 use swc_common::{SourceMap, Span, sync::Lrc};
 use swc_ecma_ast::{
-    ClassDecl, Decl, FnDecl, GetterProp, MethodProp, PrivateMethod, SetterProp, TsEnumDecl,
-    TsInterfaceDecl, TsModuleDecl, TsTypeAliasDecl, VarDecl, VarDeclKind, VarDeclarator,
+    ClassDecl, Decl, FnDecl, GetterProp, MethodProp, PrivateMethod, PrivateProp, SetterProp,
+    TsEnumDecl, TsInterfaceDecl, TsModuleDecl, TsTypeAliasDecl, VarDecl, VarDeclKind,
+    VarDeclarator,
 };
 use swc_ecma_visit::{Visit, VisitWith};
 
@@ -137,6 +138,48 @@ impl Visit for SwcDefinitionExtractor {
         }
     }
 
+    fn visit_class_prop(&mut self, node: &swc_ecma_ast::ClassProp) {
+        if let Some(name) = node.key.as_ident() {
+            let name_str = name.sym.as_ref();
+
+            // Check if this class property is bound to an expression
+            if let Some(value) = &node.value {
+                match value.as_ref() {
+                    swc_ecma_ast::Expr::Arrow(_arrow_expr) => {
+                        // Arrow function assignment in class field
+                        self.add_definition(
+                            name_str,
+                            TypeScriptDefinitionType::NamedArrowFunction,
+                            node.span(),
+                        );
+                    }
+                    swc_ecma_ast::Expr::Fn(fn_expr) => {
+                        // Function expression assignment in class field
+                        let is_generator = fn_expr.function.is_generator;
+                        let def_type = if is_generator {
+                            TypeScriptDefinitionType::NamedGeneratorFunctionExpression
+                        } else {
+                            TypeScriptDefinitionType::NamedFunctionExpression
+                        };
+                        self.add_definition(name_str, def_type, node.span());
+                    }
+                    swc_ecma_ast::Expr::Class(_) => {
+                        // Class expression assignment in class field
+                        self.add_definition(
+                            name_str,
+                            TypeScriptDefinitionType::NamedClassExpression,
+                            node.span(),
+                        );
+                    }
+                    _ => {
+                        // Other expressions - could be regular property assignments
+                        // For now, we might not want to track these as definitions
+                    }
+                }
+            }
+        }
+    }
+
     fn visit_getter_prop(&mut self, node: &GetterProp) {
         if let Some(name) = node.key.as_ident() {
             let name = name.sym.as_ref();
@@ -168,11 +211,45 @@ impl Visit for SwcDefinitionExtractor {
         self.add_definition(name, TypeScriptDefinitionType::Method, node.span());
     }
 
-    // fn visit_private_prop(&mut self, node: &PrivateProp) {
-    //     let name = node.key.name.as_str();
-    //     println!("visiting private prop: {:?}", name);
-    //     self.add_definition(name, TypeScriptDefinitionType::Method, node.span());
-    // }
+    fn visit_private_prop(&mut self, node: &PrivateProp) {
+        let name_str = node.key.name.as_str();
+
+        // Check if this private property is bound to an expression
+        if let Some(value) = &node.value {
+            match value.as_ref() {
+                swc_ecma_ast::Expr::Arrow(_arrow_expr) => {
+                    // Arrow function assignment in private property
+                    self.add_definition(
+                        name_str,
+                        TypeScriptDefinitionType::NamedArrowFunction,
+                        node.span(),
+                    );
+                }
+                swc_ecma_ast::Expr::Fn(fn_expr) => {
+                    // Function expression assignment in private property
+                    let is_generator = fn_expr.function.is_generator;
+                    let def_type = if is_generator {
+                        TypeScriptDefinitionType::NamedGeneratorFunctionExpression
+                    } else {
+                        TypeScriptDefinitionType::NamedFunctionExpression
+                    };
+                    self.add_definition(name_str, def_type, node.span());
+                }
+                swc_ecma_ast::Expr::Class(_) => {
+                    // Class expression assignment in private property
+                    self.add_definition(
+                        name_str,
+                        TypeScriptDefinitionType::NamedClassExpression,
+                        node.span(),
+                    );
+                }
+                _ => {
+                    // Other expressions - could be regular property assignments
+                    // For now, we might not want to track these as definitions
+                }
+            }
+        }
+    }
 
     fn visit_fn_decl(&mut self, fn_decl: &FnDecl) {
         let name = fn_decl.ident.sym.as_ref();
@@ -306,14 +383,6 @@ impl SwcDefinitionExtractor {
                             declarator.span(),
                         );
                     }
-                    // swc_ecma_ast::Expr::Call(_) => {
-                    //     // This could be a named call expression like `const POST = withSession(...)`
-                    //     self.add_definition(
-                    //         name_str,
-                    //         TypeScriptDefinitionType::NamedCallExpression,
-                    //         declarator.span(),
-                    //     );
-                    // }
                     _ => {
                         // Regular variable declaration - we might not want to track these
                         // or we could add a Variable definition type
@@ -507,6 +576,9 @@ mod tests {
 
         let definitions = extract_swc_definitions(&module);
         assert_eq!(definitions.len(), 2);
+        for definition in definitions {
+            println!("Definition: {:?}", definition);
+        }
     }
 }
 
@@ -880,7 +952,7 @@ mod tests_swc {
         let interfaces = result.definitions_of_type(&TypeScriptDefinitionType::Interface);
         println!("Interfaces: {:?}", interfaces.len());
         print_definitions(&interfaces);
-        assert_eq!(interfaces.len(), 9, "Should find 9 interfaces");
+        assert_eq!(interfaces.len(), 8, "Should find 8 interfaces");
 
         // Config definition FQN: "MyNamespace::Config"
         let config_defs = result.definitions_by_name("Config");

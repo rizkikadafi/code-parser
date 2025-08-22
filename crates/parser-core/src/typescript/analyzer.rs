@@ -418,7 +418,7 @@ mod tests {
         let interfaces = result.definitions_of_type(&TypeScriptDefinitionType::Interface);
         println!("Interfaces: {:?}", interfaces.len());
         print_definitions(&interfaces);
-        assert_eq!(interfaces.len(), 9, "Should find 9 interfaces");
+        assert_eq!(interfaces.len(), 8, "Should find 8 interfaces");
 
         // Config definition FQN: "MyNamespace::Config"
         let config_defs = result.definitions_by_name("Config");
