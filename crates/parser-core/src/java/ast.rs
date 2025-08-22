@@ -33,6 +33,7 @@ const REFERENCE_PARENT_TYPES: &[&str] = &[
     node_types::ARGUMENT_LIST,
     node_types::THROW_STATEMENT,
     node_types::VARIABLE_DECLARATOR,
+    node_types::LAMBDA_EXPRESSION,
 ];
 
 struct LexicalScope {
@@ -399,7 +400,8 @@ fn parse_field_declaration_node(
     let variable_name = variable_name.unwrap();
 
     // If the field is not a lambda, we just need the binding and thats it.
-    let is_lambda = get_child_by_kind(&variable_declarator, "lambda_expression").is_some();
+    let is_lambda =
+        get_child_by_kind(&variable_declarator, node_types::LAMBDA_EXPRESSION).is_some();
     if !is_lambda {
         let fqn_part = JavaFqnPart {
             node_type: JavaFqnPartType::Field,
@@ -832,7 +834,7 @@ fn parse_expression_node(
         }
         node_types::METHOD_REFERENCE => {
             let target = node
-                .field("object")
+                .child(0)
                 .map(|n| {
                     Box::new(
                         parse_expression_node(&n, parser_result).unwrap_or(JavaExpression::Literal),
@@ -898,7 +900,7 @@ fn parse_assignment_expression_node(
     node: &Node<StrDoc<SupportLang>>,
     parser_result: &mut JavaParseResult,
 ) {
-    let right = node.field("expression");
+    let right = node.field("right");
     if right.is_none() {
         return;
     }
