@@ -3,7 +3,7 @@ use crate::parser::{ParseResult, SupportedLanguage};
 use crate::{Error, Result};
 use std::path::Path;
 use swc_common::{FileName, SourceMap, sync::Lrc};
-use swc_ecma_parser::{Parser, StringInput, Syntax, TsSyntax, lexer::Lexer, EsSyntax};
+use swc_ecma_parser::{EsSyntax, Parser, StringInput, Syntax, TsSyntax, lexer::Lexer};
 
 // NOTE: Tsx/Jsx will be supported in the future, but not yet
 #[derive(Debug, PartialEq, Eq)]

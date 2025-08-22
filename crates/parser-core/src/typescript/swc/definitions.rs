@@ -10,8 +10,8 @@ use swc_common::Spanned;
 use swc_common::source_map::SmallPos;
 use swc_common::{SourceMap, Span, sync::Lrc};
 use swc_ecma_ast::{
-    ClassDecl, Decl, FnDecl, GetterProp, MethodProp, PrivateMethod, PrivateProp, SetterProp, 
-    TsEnumDecl, TsInterfaceDecl, TsModuleDecl, TsTypeAliasDecl, VarDecl, VarDeclKind, VarDeclarator,
+    ClassDecl, Decl, FnDecl, GetterProp, MethodProp, PrivateMethod, SetterProp, TsEnumDecl,
+    TsInterfaceDecl, TsModuleDecl, TsTypeAliasDecl, VarDecl, VarDeclKind, VarDeclarator,
 };
 use swc_ecma_visit::{Visit, VisitWith};
 
@@ -45,7 +45,10 @@ impl SwcDefinitionExtractor {
             // SWC uses 1-based line numbers, but the codebase expects 0-based indexing
             Position::new(lo.line.saturating_sub(1), lo.col.to_usize()),
             Position::new(hi.line.saturating_sub(1), hi.col.to_usize()),
-            (span.lo.to_usize().saturating_sub(1), span.hi.to_usize().saturating_sub(1)),
+            (
+                span.lo.to_usize().saturating_sub(1),
+                span.hi.to_usize().saturating_sub(1),
+            ),
         )
     }
 
@@ -56,7 +59,8 @@ impl SwcDefinitionExtractor {
         span: Span,
     ) -> TypeScriptFqn {
         let mut fqn_parts = self.scope_stack.clone();
-        let new_part = TypeScriptFqnPart::new(def_type, name.to_string(), self.span_to_range(span));
+        let range = self.span_to_range(span);
+        let new_part = TypeScriptFqnPart::new(def_type, name.to_string(), range);
         fqn_parts.push(new_part);
         Arc::new(fqn_parts)
     }
@@ -103,9 +107,6 @@ impl Visit for SwcDefinitionExtractor {
             Decl::TsEnum(enum_decl) => {
                 self.visit_ts_enum_decl(enum_decl);
             }
-            // Decl::TsModule(module_decl) => {
-            //     self.visit_ts_module_decl(module_decl);
-            // }
             _ => {
                 // Handle other declaration types or continue visiting children
                 decl.visit_children_with(self);
@@ -162,8 +163,14 @@ impl Visit for SwcDefinitionExtractor {
         self.add_definition(name, TypeScriptDefinitionType::Method, node.span());
     }
 
+    fn visit_constructor(&mut self, node: &swc_ecma_ast::Constructor) {
+        let name = "constructor";
+        self.add_definition(name, TypeScriptDefinitionType::Method, node.span());
+    }
+
     // fn visit_private_prop(&mut self, node: &PrivateProp) {
     //     let name = node.key.name.as_str();
+    //     println!("visiting private prop: {:?}", name);
     //     self.add_definition(name, TypeScriptDefinitionType::Method, node.span());
     // }
 
@@ -290,11 +297,7 @@ impl SwcDefinitionExtractor {
                         } else {
                             TypeScriptDefinitionType::NamedFunctionExpression
                         };
-                        self.add_definition(
-                            name_str,
-                            def_type,
-                            declarator.span(),
-                        );
+                        self.add_definition(name_str, def_type, declarator.span());
                     }
                     swc_ecma_ast::Expr::Class(_) => {
                         self.add_definition(
@@ -505,25 +508,21 @@ mod tests {
         let definitions = extract_swc_definitions(&module);
         assert_eq!(definitions.len(), 2);
     }
-
 }
-
 
 #[cfg(test)]
 mod tests_swc {
     use super::*;
     use crate::definitions::DefinitionLookup;
+    use crate::typescript::analyzer::TypeScriptAnalysisResult;
     use crate::typescript::ast::typescript_fqn_to_string;
+    use crate::typescript::parser::TypeScriptParser;
     use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType};
     use crate::utils::{Position, Range};
-    use crate::typescript::parser::TypeScriptParser;
-    use crate::typescript::analyzer::{TypeScriptAnalysisResult};
 
     use std::fs;
 
-    fn get_analysis_result(
-        test_path: &str,
-    ) -> crate::Result<TypeScriptAnalysisResult> {
+    fn get_analysis_result(test_path: &str) -> crate::Result<TypeScriptAnalysisResult> {
         let parser = TypeScriptParser::new();
         let code = fs::read_to_string(test_path).expect("Error in reading JS file");
         let parse_result = parser.parse(&code, Some(test_path))?;

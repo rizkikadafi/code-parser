@@ -33,7 +33,10 @@ impl TypeScriptAnalyzer {
         })
     }
 
-    pub fn analyze_swc(&self, parser_result: &ParseResult<TypeScriptAst>) -> crate::Result<TypeScriptAnalysisResult> {
+    pub fn analyze_swc(
+        &self,
+        parser_result: &ParseResult<TypeScriptAst>,
+    ) -> crate::Result<TypeScriptAnalysisResult> {
         use crate::typescript::swc::definitions::extract_swc_definitions;
         let definitions = extract_swc_definitions(&parser_result.ast);
         Ok(TypeScriptAnalysisResult {
