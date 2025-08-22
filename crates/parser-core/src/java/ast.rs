@@ -124,28 +124,31 @@ fn parse_class_declaration_node(
     }
 
     let mut super_types = Vec::new();
-    if let Some(super_class_node) = node.field("super_class") {
-        let super_class_type_node = super_class_node.child(0);
+    if let Some(super_class_node) = node.field("superclass") {
+        for type_node in super_class_node.children() {
+            if type_node.text() == "extends" {
+                continue;
+            }
 
-        if let Some(super_class_type_node) = super_class_type_node
-            && let Some(super_class_type) = parse_type_node(&super_class_type_node)
-        {
-            super_types.push(super_class_type);
+            if let Some(super_class_type) = parse_type_node(&type_node) {
+                super_types.push(super_class_type.clone());
+            }
         }
     }
 
     if let Some(interfaces_node) = node.field("interfaces")
-        && let Some(type_list_node) = get_child_by_kind(&interfaces_node, node_types::TYPE_LIST) {
-            for type_node in type_list_node.children() {
-                if type_node.text() == "," {
-                    continue;
-                }
+        && let Some(type_list_node) = get_child_by_kind(&interfaces_node, node_types::TYPE_LIST)
+    {
+        for type_node in type_list_node.children() {
+            if type_node.text() == "," {
+                continue;
+            }
 
-                if let Some(interface_type) = parse_type_node(&type_node) {
-                    super_types.push(interface_type);
-                }
+            if let Some(interface_type) = parse_type_node(&type_node) {
+                super_types.push(interface_type);
             }
         }
+    }
 
     let class_name = class_name.unwrap().text().into_owned();
     let class_range = node_to_range(node);
@@ -186,17 +189,18 @@ fn parse_interface_declaration_node(
 
     let mut super_types = Vec::new();
     if let Some(interfaces_node) = get_child_by_kind(node, node_types::EXTENDS_INTERFACES)
-        && let Some(type_list_node) = get_child_by_kind(&interfaces_node, node_types::TYPE_LIST) {
-            for type_node in type_list_node.children() {
-                if type_node.text() == "," {
-                    continue;
-                }
+        && let Some(type_list_node) = get_child_by_kind(&interfaces_node, node_types::TYPE_LIST)
+    {
+        for type_node in type_list_node.children() {
+            if type_node.text() == "," {
+                continue;
+            }
 
-                if let Some(interface_type) = parse_type_node(&type_node) {
-                    super_types.push(interface_type);
-                }
+            if let Some(interface_type) = parse_type_node(&type_node) {
+                super_types.push(interface_type);
             }
         }
+    }
 
     let class_name = class_name.unwrap().text().into_owned();
     let class_range = node_to_range(node);
@@ -226,6 +230,55 @@ fn parse_interface_declaration_node(
     true
 }
 
+fn parse_enum_declaration_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) -> bool {
+    let enum_name = node.field("name");
+    if enum_name.is_none() {
+        return false;
+    }
+
+    let enum_name = enum_name.unwrap().text().into_owned();
+    let enum_range = node_to_range(node);
+
+    let mut super_types = Vec::new();
+    if let Some(super_interface_node) = node.field("interfaces") {
+        let super_interface_type_node =
+            get_child_by_kind(&super_interface_node, node_types::TYPE_LIST);
+        if let Some(super_interface_type_node) = super_interface_type_node
+            && let Some(super_interface_type) = parse_type_node(&super_interface_type_node)
+        {
+            super_types.push(super_interface_type);
+        }
+    }
+
+    let fqn_part = JavaFqnPart {
+        node_type: JavaFqnPartType::Enum,
+        node_name: enum_name.clone(),
+        range: enum_range,
+        metadata: None,
+    };
+
+    parser_result.current_scope.push(fqn_part.clone());
+
+    parser_result
+        .definitions
+        .push(JavaDefinitionInfo::new_with_metadata(
+            JavaDefinitionType::Enum,
+            enum_name,
+            Arc::new(parser_result.current_scope.clone()),
+            enum_range,
+            JavaDefinitionMetadata::Class { super_types },
+        ));
+
+    parser_result
+        .current_lexical_scope
+        .push(LexicalScope::created_by_definition(enum_range));
+
+    true
+}
+
 fn parse_record_declaration_node(
     node: &Node<StrDoc<SupportLang>>,
     parser_result: &mut JavaParseResult,
@@ -240,17 +293,18 @@ fn parse_record_declaration_node(
 
     let mut super_types = Vec::new();
     if let Some(interfaces_node) = node.field("interfaces")
-        && let Some(type_list_node) = get_child_by_kind(&interfaces_node, node_types::TYPE_LIST) {
-            for type_node in type_list_node.children() {
-                if type_node.text() == "," {
-                    continue;
-                }
+        && let Some(type_list_node) = get_child_by_kind(&interfaces_node, node_types::TYPE_LIST)
+    {
+        for type_node in type_list_node.children() {
+            if type_node.text() == "," {
+                continue;
+            }
 
-                if let Some(interface_type) = parse_type_node(&type_node) {
-                    super_types.push(interface_type);
-                }
+            if let Some(interface_type) = parse_type_node(&type_node) {
+                super_types.push(interface_type);
             }
         }
+    }
 
     let fqn_part = JavaFqnPart {
         node_type: JavaFqnPartType::Record,
@@ -872,7 +926,7 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
         // Definitions
         node_types::CLASS => parse_class_declaration_node(node, parser_result),
         node_types::INTERFACE => parse_interface_declaration_node(node, parser_result),
-        node_types::ENUM => parse_simple_node(node, JavaFqnPartType::Enum, parser_result),
+        node_types::ENUM => parse_enum_declaration_node(node, parser_result),
         node_types::ENUM_CONSTANT => {
             parse_simple_node(node, JavaFqnPartType::EnumConstant, parser_result)
         }
@@ -982,9 +1036,10 @@ pub fn parse_ast(ast: &AstRootNode) -> JavaAnalyzerResult {
         } else {
             // pop the current scope
             if let Some(popped_scope) = parser_result.current_lexical_scope.pop()
-                && popped_scope.created_by_definition {
-                    parser_result.current_scope.pop();
-                }
+                && popped_scope.created_by_definition
+            {
+                parser_result.current_scope.pop();
+            }
         }
     }
 
@@ -1766,22 +1821,13 @@ mod tests {
         validate_import_exists(&imports, "java.io", "*", JavaImportType::WildcardImport);
     }
 
-    // TODO: Implement this test correctly
     #[test]
-    fn try_catch_blocks_dont_mess_up_the_scope() {
+    fn test_creating_lexical_scope_exit_doesnt_always_exit_the_fqn_scope() {
         let java_code = r#"
         package com.example.test;
 
         public class McpSchema {
-        	public record Tool(
-		        String name,
-		        String title,
-		        String description,
-		        JsonSchema inputSchema,
-		        Map<String, Object> outputSchema,
-		        ToolAnnotations annotations,
-		        Map<String, Object> meta
-            ) {}
+        	public record Tool(String name) {}
 
             private static Map<String, Object> schemaToMap(String schema) {
                 try {
@@ -1801,7 +1847,7 @@ mod tests {
                 }
             }
 
-            public record MyTool() {}
+            public record Resource() {}
         }
         "#;
 
@@ -1810,33 +1856,52 @@ mod tests {
 
         let definitions = parse_ast(&parse_result.ast).definitions;
 
-        println!("{:#?}", definitions);
+        validate_definition_exists(
+            &definitions,
+            "McpSchema",
+            "com.example.test.McpSchema",
+            JavaDefinitionType::Class,
+        );
+        validate_definition_exists(
+            &definitions,
+            "Tool",
+            "com.example.test.McpSchema.Tool",
+            JavaDefinitionType::Record,
+        );
+        validate_definition_exists(
+            &definitions,
+            "schemaToMap",
+            "com.example.test.McpSchema.schemaToMap",
+            JavaDefinitionType::Method,
+        );
+        validate_definition_exists(
+            &definitions,
+            "parseSchema",
+            "com.example.test.McpSchema.parseSchema",
+            JavaDefinitionType::Method,
+        );
+        validate_definition_exists(
+            &definitions,
+            "Resource",
+            "com.example.test.McpSchema.Resource",
+            JavaDefinitionType::Record,
+        );
     }
 
     #[test]
-    fn test_t() {
+    fn test_super_types_are_included_in_declaration() {
         let java_code = r#"
-        public class Test {
-            public Mono<Void> sendNotification(String method, Object params) {
-                McpSchema.JSONRPCNotification jsonrpcNotification = new McpSchema.JSONRPCNotification(JSONRPC_VERSION,
-                    method, params);
-		        return this.transport.sendMessage(jsonrpcNotification);
-	        }
+        class MyClass extends MySuperClass implements MyInterface {
         }
-        "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
-        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
+        interface MyInterface extends MySuperInterface {
+        }
 
-        let references = parse_ast(&parse_result.ast).references;
+        record MyRecord() implements MyInterface {
+        }
 
-        println!("{:#?}", references);
-    }
-
-    #[test]
-    fn test_interface_extends_interface() {
-        let java_code = r#"
-        public interface MyInterface extends MySuperInterface {
+        enum MyEnum implements MyInterface {
+            A,
         }
         "#;
 
@@ -1845,7 +1910,54 @@ mod tests {
 
         let definitions = parse_ast(&parse_result.ast).definitions;
 
-        println!("{:#?}", definitions);
+        let my_class = definitions
+            .iter()
+            .find(|definition| definition.name == "MyClass")
+            .unwrap();
+        assert_eq!(my_class.definition_type, JavaDefinitionType::Class);
+        match my_class.metadata.as_ref().unwrap() {
+            JavaDefinitionMetadata::Class { super_types } => {
+                assert_eq!(super_types[0].name, "MySuperClass");
+                assert_eq!(super_types[1].name, "MyInterface");
+            }
+            _ => panic!("Expected JavaDefinitionMetadata::Class"),
+        }
+
+        let my_interface = definitions
+            .iter()
+            .find(|definition| definition.name == "MyInterface")
+            .unwrap();
+        assert_eq!(my_interface.definition_type, JavaDefinitionType::Interface);
+        match my_interface.metadata.as_ref().unwrap() {
+            JavaDefinitionMetadata::Class { super_types } => {
+                assert_eq!(super_types[0].name, "MySuperInterface");
+            }
+            _ => panic!("Expected JavaDefinitionMetadata::Class"),
+        }
+
+        let my_record = definitions
+            .iter()
+            .find(|definition| definition.name == "MyRecord")
+            .unwrap();
+        assert_eq!(my_record.definition_type, JavaDefinitionType::Record);
+        match my_record.metadata.as_ref().unwrap() {
+            JavaDefinitionMetadata::Class { super_types } => {
+                assert_eq!(super_types[0].name, "MyInterface");
+            }
+            _ => panic!("Expected JavaDefinitionMetadata::Record"),
+        }
+
+        let my_enum = definitions
+            .iter()
+            .find(|definition| definition.name == "MyEnum")
+            .unwrap();
+        assert_eq!(my_enum.definition_type, JavaDefinitionType::Enum);
+        match my_enum.metadata.as_ref().unwrap() {
+            JavaDefinitionMetadata::Class { super_types } => {
+                assert_eq!(super_types[0].name, "MyInterface");
+            }
+            _ => panic!("Expected JavaDefinitionMetadata::Enum"),
+        }
     }
 
     fn validate_definition_exists(
