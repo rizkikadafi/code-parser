@@ -344,7 +344,7 @@ pub enum UnifiedParseResult<'a> {
         >,
     ),
     Ruby(ParseResult<'a, ruby_prism::ParseResult<'a>>),
-    TypeScript(ParseResult<'a, swc_ecma_ast::Module>),
+    TypeScript(ParseResult<'a, crate::typescript::types::TypeScriptSwcAst>),
 }
 
 impl ParserType {

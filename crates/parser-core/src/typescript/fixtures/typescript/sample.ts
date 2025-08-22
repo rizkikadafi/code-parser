@@ -391,11 +391,11 @@ namespace MyNamespace {
 }
 
 // Module augmentation
-declare module "existing-module" {
-  interface ExistingInterface {
-    newProperty: string;
-  }
-}
+// declare module "existing-module" {
+//   interface ExistingInterface {
+//     newProperty: string;
+//   }
+// }
 
 // // Global augmentation
 // declare global {

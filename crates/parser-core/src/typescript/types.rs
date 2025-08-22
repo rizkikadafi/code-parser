@@ -11,6 +11,20 @@ use crate::fqn::FQNPart;
 use crate::imports::ImportTypeInfo;
 use crate::imports::ImportedSymbolInfo;
 use crate::utils::Range;
+use swc_common::{SourceMap, sync::Lrc};
+use swc_ecma_ast::Module;
+
+// typescript/parser.rs
+pub struct TypeScriptSwcAst {
+    pub module: Module,
+    pub source_map: Lrc<SourceMap>,
+}
+
+impl TypeScriptSwcAst {
+    pub fn new(module: Module, source_map: Lrc<SourceMap>) -> Self {
+        Self { module, source_map }
+    }
+}
 
 // typescript/fqn.rs
 
