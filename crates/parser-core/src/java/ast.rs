@@ -27,13 +27,21 @@ const REFERENCE_PARENT_TYPES: &[&str] = &[
     node_types::BINARY_EXPRESSION,
     node_types::UNARY_EXPRESSION,
     node_types::UPDATE_EXPRESSION,
-    node_types::INSTANCE_OF_EXPRESSION,
     node_types::PARENTHESIZED_EXPRESSION,
     node_types::EXPRESSION_STATEMENT,
     node_types::ARGUMENT_LIST,
     node_types::THROW_STATEMENT,
     node_types::VARIABLE_DECLARATOR,
     node_types::LAMBDA_EXPRESSION,
+];
+
+const CALLABLE_EXPRESSIONS: &[&str] = &[
+    node_types::OBJECT_CREATION_EXPRESSION,
+    node_types::ARRAY_CREATION_EXPRESSION,
+    node_types::THIS,
+    node_types::SUPER,
+    node_types::METHOD_INVOCATION,
+    node_types::METHOD_REFERENCE,
 ];
 
 struct LexicalScope {
@@ -771,15 +779,24 @@ fn parse_expression_node(
     parser_result: &mut JavaParseResult,
 ) -> Option<JavaExpression> {
     // Mark as visited but do not early-return; we still need to parse this node
-    parser_result.visited_nodes.insert(node.node_id());
 
     match node.kind().as_ref() {
-        node_types::IDENTIFIER => Some(JavaExpression::Identifier {
-            name: node.text().into_owned(),
-        }),
-        node_types::THIS => Some(JavaExpression::This),
-        node_types::SUPER => Some(JavaExpression::Super),
+        node_types::IDENTIFIER => {
+            parser_result.visited_nodes.insert(node.node_id());
+            Some(JavaExpression::Identifier {
+                name: node.text().into_owned(),
+            })
+        }
+        node_types::THIS => {
+            parser_result.visited_nodes.insert(node.node_id());
+            Some(JavaExpression::This)
+        }
+        node_types::SUPER => {
+            parser_result.visited_nodes.insert(node.node_id());
+            Some(JavaExpression::Super)
+        }
         node_types::FIELD_ACCESS => {
+            parser_result.visited_nodes.insert(node.node_id());
             let target = node
                 .field("object")
                 .map(|n| {
@@ -797,6 +814,7 @@ fn parse_expression_node(
             Some(JavaExpression::FieldAccess { target, member })
         }
         node_types::METHOD_INVOCATION => {
+            parser_result.visited_nodes.insert(node.node_id());
             let target = node.field("object");
 
             if let Some(target_node) = target {
@@ -821,6 +839,7 @@ fn parse_expression_node(
             }
         }
         node_types::ARRAY_ACCESS => {
+            parser_result.visited_nodes.insert(node.node_id());
             let target = node
                 .field("array")
                 .map(|n| {
@@ -833,6 +852,7 @@ fn parse_expression_node(
             Some(JavaExpression::ArrayAccess { target })
         }
         node_types::METHOD_REFERENCE => {
+            parser_result.visited_nodes.insert(node.node_id());
             let target = node
                 .child(0)
                 .map(|n| {
@@ -850,6 +870,7 @@ fn parse_expression_node(
             Some(JavaExpression::MethodReference { target, member })
         }
         node_types::OBJECT_CREATION_EXPRESSION => {
+            parser_result.visited_nodes.insert(node.node_id());
             if let Some(type_node) = node.field("type")
                 && let Some(java_type) = parse_type_node(&type_node)
             {
@@ -861,6 +882,7 @@ fn parse_expression_node(
             Some(JavaExpression::Literal)
         }
         node_types::ARRAY_CREATION_EXPRESSION => {
+            parser_result.visited_nodes.insert(node.node_id());
             if let Some(type_node) = node.field("type")
                 && let Some(java_type) = parse_type_node(&type_node)
             {
@@ -908,6 +930,50 @@ fn parse_assignment_expression_node(
     parse_reference_expression_node(&right.unwrap(), parser_result);
 }
 
+fn parse_instance_of_expression_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) {
+    let left = node.field("left");
+
+    if let Some(left) = left
+        && CALLABLE_EXPRESSIONS.contains(&left.kind().as_ref()) {
+            parse_reference_expression_node(&left, parser_result);
+        }
+
+    let right = node.field("right");
+    let name = node.field("name");
+    if name.is_none() || right.is_none() {
+        return;
+    }
+
+    let name = name.unwrap().text().into_owned();
+    let java_type = parse_type_node(&right.unwrap());
+
+    let fqn_part = JavaFqnPart {
+        node_type: JavaFqnPartType::Parameter,
+        node_name: name.clone(),
+        range: node_to_range(node),
+        metadata: None,
+    };
+
+    let mut fqn = parser_result.current_scope.clone();
+    fqn.push(fqn_part);
+
+    parser_result
+        .definitions
+        .push(JavaDefinitionInfo::new_with_metadata(
+            JavaDefinitionType::LocalVariable, // Let's count pattern variables as local variables
+            name,
+            Arc::new(fqn),
+            parser_result.current_lexical_scope.last().unwrap().range,
+            JavaDefinitionMetadata::LocalVariable {
+                variable_type: java_type,
+                init: None,
+            },
+        ));
+}
+
 fn parse_type_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaType> {
     match node.kind().as_ref() {
         node_types::ARRAY_TYPE => parse_type_node(&node.child(0)?),
@@ -946,6 +1012,7 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
         node_types::METHOD => parse_method_declaration_node(node, parser_result),
         // Lexical Scopes,
         node_types::BLOCK
+        | node_types::IF_STATEMENT
         | node_types::TRY_WITH_RESOURCES_STATEMENT
         | node_types::CATCH_CLAUSE
         | node_types::FOR_STATEMENT => {
@@ -986,6 +1053,10 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
             parse_assignment_expression_node(node, parser_result);
             false
         }
+        node_types::INSTANCE_OF_EXPRESSION => {
+            parse_instance_of_expression_node(node, parser_result);
+            false
+        }
         _ => false,
     }
 }
@@ -1019,6 +1090,8 @@ pub fn parse_ast(ast: &AstRootNode) -> JavaAnalyzerResult {
     while let Some(node_option) = stack.pop() {
         if let Some(node) = node_option {
             if !parser_result.visited_nodes.insert(node.node_id()) {
+                // add all children to the stack in reverse order, some of them may have not been visited yet.
+                push_children_reverse(&node, &mut stack);
                 continue;
             }
 
@@ -1960,6 +2033,27 @@ mod tests {
             }
             _ => panic!("Expected JavaDefinitionMetadata::Enum"),
         }
+    }
+
+    #[test]
+    fn test_on_the_fly() {
+        let java_code = r#"
+        class MyClass {
+            private void completionCompleteRequestHandler(Object a) {
+		        if (!uriTemplateManagerFactory.create(resourceSpec.resource().uri())
+					.getVariableNames()
+					.anything()) {
+				}
+            }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
+        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
+
+        let result = parse_ast(&parse_result.ast);
+
+        println!("{:#?}", result.references);
     }
 
     fn validate_definition_exists(

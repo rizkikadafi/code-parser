@@ -30,6 +30,7 @@ pub(in crate::java) mod node_types {
     pub const BLOCK: &str = "BLOCK"; // Covers, normal try, finally, if, if else, else, switch expressions, do while, while.
     pub const CATCH_CLAUSE: &str = "catch_clause"; // Covers the exception binding in the catch clause.
     pub const RESOURCE: &str = "resource"; // Covers the resource binding in the try with resources statement.
+    pub const IF_STATEMENT: &str = "if_statement"; // Covers the binding in the if statement. (ex: instanceof)
     // EXPRESSIONS
     pub const OBJECT_CREATION_EXPRESSION: &str = "object_creation_expression";
     pub const ARRAY_CREATION_EXPRESSION: &str = "array_creation_expression";
@@ -37,7 +38,7 @@ pub(in crate::java) mod node_types {
     pub const BINARY_EXPRESSION: &str = "binary_expression";
     pub const UNARY_EXPRESSION: &str = "unary_expression";
     pub const UPDATE_EXPRESSION: &str = "update_expression";
-    pub const INSTANCE_OF_EXPRESSION: &str = "instance_of_expression";
+    pub const INSTANCE_OF_EXPRESSION: &str = "instanceof_expression";
     pub const METHOD_INVOCATION: &str = "method_invocation";
     pub const FIELD_ACCESS: &str = "field_access";
     pub const ARRAY_ACCESS: &str = "array_access";
