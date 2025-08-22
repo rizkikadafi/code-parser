@@ -3,7 +3,7 @@ use crate::parser::{ParseResult, SupportedLanguage};
 use crate::{Error, Result};
 use std::path::Path;
 use swc_common::{FileName, SourceMap, sync::Lrc};
-use swc_ecma_parser::{Parser, StringInput, Syntax, TsSyntax, lexer::Lexer};
+use swc_ecma_parser::{Parser, StringInput, Syntax, TsSyntax, lexer::Lexer, EsSyntax};
 
 // NOTE: Tsx/Jsx will be supported in the future, but not yet
 #[derive(Debug, PartialEq, Eq)]
@@ -35,7 +35,11 @@ impl EcmaDialect {
 
     fn to_syntax(&self) -> Option<Syntax> {
         match self {
-            Self::JavaScript => Some(Syntax::default()),
+            Self::JavaScript => Some(Syntax::Es(EsSyntax {
+                decorators: true,
+                decorators_before_export: false,
+                ..Default::default()
+            })),
             Self::TypeScript => Some(Syntax::Typescript(TsSyntax::default())),
             Self::Tsx => Some(Syntax::Typescript(TsSyntax::default())),
             Self::Jsx => Some(Syntax::Typescript(TsSyntax::default())),
@@ -103,7 +107,7 @@ pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<Ty
     match parser.parse_module() {
         Ok(module) => Ok(TypeScriptAst::new(module, cm.clone())),
         Err(e) => {
-            println!("Error: {:?}", e);
+            println!("Error: {:?} for dialect: {:?}", e, dialect);
             Err(Error::Parse("Failed to parse module".to_string()))
         }
     }
