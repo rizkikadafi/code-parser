@@ -19,18 +19,16 @@ impl EcmaDialect {
     fn from_path(path_str: Option<&str>) -> Self {
         let extension = path_str.and_then(|path| Path::new(path).extension());
         match extension {
-            Some(ext) => {
-                match ext.to_str() {
-                    Some(ext) => match ext {
-                        "js" => Self::JavaScript,
-                        "ts" => Self::TypeScript,
-                        "tsx" => Self::Tsx,
-                        "jsx" => Self::Jsx,
-                        _ => Self::Unknown,
-                    },
+            Some(ext) => match ext.to_str() {
+                Some(ext) => match ext {
+                    "js" => Self::JavaScript,
+                    "ts" => Self::TypeScript,
+                    "tsx" => Self::Tsx,
+                    "jsx" => Self::Jsx,
                     _ => Self::Unknown,
-                }
-            }
+                },
+                _ => Self::Unknown,
+            },
             None => Self::Unknown,
         }
     }
