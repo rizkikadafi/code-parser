@@ -7,8 +7,10 @@ pub(in crate::java) mod node_types {
     pub const ENUM: &str = "enum_declaration";
     pub const ENUM_CONSTANT: &str = "enum_constant";
     pub const RECORD: &str = "record_declaration";
-    pub const ANNOTATION: &str = "annotation_type_declaration";
-    pub const ANNOTATION_DECLARATION: &str = "annotation_type_element_declaration";
+    pub const ANNOTATION: &str = "annotation";
+    pub const MARKER_ANNOTATION: &str = "marker_annotation";
+    pub const ANNOTATION_DECLARATION: &str = "annotation_type_declaration";
+    pub const ANNOTATION_ELEMENT_DECLARATION: &str = "annotation_type_element_declaration";
     pub const METHOD: &str = "method_declaration";
     pub const PACKAGE: &str = "package_declaration";
     pub const SCOPED_IDENTIFIER: &str = "scoped_identifier";
@@ -50,6 +52,8 @@ pub(in crate::java) mod node_types {
     pub const EXPRESSION_STATEMENT: &str = "expression_statement";
     pub const LAMBDA_EXPRESSION: &str = "lambda_expression";
     pub const ARGUMENT_LIST: &str = "argument_list";
+    pub const ELEMENT_VALUE_PAIR: &str = "element_value_pair";
+    pub const ANNOTATION_ARGUMENT_LIST: &str = "annotation_argument_list";
     pub const THROW_STATEMENT: &str = "throw_statement";
     pub const ASSIGNMENT_EXPRESSION: &str = "assignment_expression";
 }

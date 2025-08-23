@@ -33,6 +33,7 @@ const REFERENCE_PARENT_TYPES: &[&str] = &[
     node_types::THROW_STATEMENT,
     node_types::VARIABLE_DECLARATOR,
     node_types::LAMBDA_EXPRESSION,
+    node_types::ANNOTATION_ARGUMENT_LIST,
 ];
 
 const CALLABLE_EXPRESSIONS: &[&str] = &[
@@ -937,9 +938,10 @@ fn parse_instance_of_expression_node(
     let left = node.field("left");
 
     if let Some(left) = left
-        && CALLABLE_EXPRESSIONS.contains(&left.kind().as_ref()) {
-            parse_reference_expression_node(&left, parser_result);
-        }
+        && CALLABLE_EXPRESSIONS.contains(&left.kind().as_ref())
+    {
+        parse_reference_expression_node(&left, parser_result);
+    }
 
     let right = node.field("right");
     let name = node.field("name");
@@ -974,6 +976,38 @@ fn parse_instance_of_expression_node(
         ));
 }
 
+fn parse_element_value_pair_node(
+    node: &Node<StrDoc<SupportLang>>,
+    parser_result: &mut JavaParseResult,
+) {
+    let value = node.field("value");
+
+    if let Some(value) = value
+        && CALLABLE_EXPRESSIONS.contains(&value.kind().as_ref())
+    {
+        parse_reference_expression_node(&value, parser_result);
+    }
+}
+
+fn parse_annotation_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseResult) {
+    let name = node.field("name");
+    if name.is_none() {
+        return;
+    }
+
+    let name = name.unwrap().text().to_string();
+    parser_result.references.push(JavaReferenceInfo {
+        name: name.clone(),
+        range: node_to_range(node),
+        target: ReferenceTarget::Unresolved(),
+        reference_type: JavaReferenceType::Call,
+        metadata: Some(JavaExpression::Annotation {
+            name: JavaType { name: name.clone() },
+        }),
+        scope: Some(Arc::new(parser_result.current_scope.clone())),
+    });
+}
+
 fn parse_type_node(node: &Node<StrDoc<SupportLang>>) -> Option<JavaType> {
     match node.kind().as_ref() {
         node_types::ARRAY_TYPE => parse_type_node(&node.child(0)?),
@@ -999,10 +1033,10 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
             parse_simple_node(node, JavaFqnPartType::EnumConstant, parser_result)
         }
         node_types::RECORD => parse_record_declaration_node(node, parser_result),
-        node_types::ANNOTATION => {
+        node_types::ANNOTATION_DECLARATION => {
             parse_simple_node(node, JavaFqnPartType::Annotation, parser_result)
         }
-        node_types::ANNOTATION_DECLARATION => {
+        node_types::ANNOTATION_ELEMENT_DECLARATION => {
             parse_simple_node(node, JavaFqnPartType::AnnotationDeclaration, parser_result)
         }
         node_types::CONSTRUCTOR_DECLARATION => {
@@ -1055,6 +1089,14 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
         }
         node_types::INSTANCE_OF_EXPRESSION => {
             parse_instance_of_expression_node(node, parser_result);
+            false
+        }
+        node_types::ELEMENT_VALUE_PAIR => {
+            parse_element_value_pair_node(node, parser_result);
+            false
+        }
+        node_types::ANNOTATION | node_types::MARKER_ANNOTATION => {
+            parse_annotation_node(node, parser_result);
             false
         }
         _ => false,

@@ -202,6 +202,9 @@ pub enum JavaExpression {
     ArrayItem {
         target: Box<JavaExpression>,
     },
+    Annotation {
+        name: JavaType,
+    },
     This,
     Super,
     Literal,
