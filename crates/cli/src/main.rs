@@ -298,7 +298,7 @@ fn analyze_file(
             if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
                 let analyzer = parser_core::java::analyzer::JavaAnalyzer::new();
                 match analyzer.analyze(ast_result) {
-                    Ok(analysis_result) => Ok(Stats::from_definitions_imports_and_expressions(
+                    Ok(analysis_result) => Ok(Stats::from_destructured_analysis_result(
                         &analysis_result.definitions,
                         &analysis_result.imports,
                         &analysis_result.references,

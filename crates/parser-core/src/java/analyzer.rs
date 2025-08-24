@@ -12,7 +12,6 @@ use crate::{
 };
 
 pub type JavaAnalyzer = Analyzer<JavaFqn, JavaDefinitionInfo, JavaImportType>;
-
 pub struct JavaAnalyzerResult {
     pub definitions: Vec<JavaDefinitionInfo>,
     pub imports: Vec<JavaImportedSymbolInfo>,
@@ -65,10 +64,7 @@ impl JavaAnalyzerResult {
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        DefinitionLookup, LanguageParser, SupportedLanguage, imports::ImportLookup,
-        parser::GenericParser,
-    };
+    use crate::{LanguageParser, SupportedLanguage, parser::GenericParser};
 
     use super::*;
 
@@ -143,6 +139,8 @@ mod tests {
                 .imports_of_type(&JavaImportType::StaticImport)
                 .is_empty()
         );
+
+        assert!(!result.references.is_empty());
     }
 
     #[test]
@@ -249,35 +247,6 @@ mod tests {
                 .iter()
                 .map(|import| import.import_type)
                 .collect::<Vec<_>>()
-        );
-    }
-
-    fn validate_definition_exists_with_count(
-        result: &JavaAnalyzerResult,
-        name: &str,
-        expected_type: JavaDefinitionType,
-        expected_count: usize,
-    ) {
-        let defs = result.definitions_by_name(name);
-
-        assert!(!defs.is_empty(), "Should find {name} definition");
-        let matching_defs: Vec<_> = defs
-            .iter()
-            .filter(|def| def.definition_type == expected_type)
-            .collect();
-        assert!(
-            !matching_defs.is_empty(),
-            "Definition type mismatch for {}, expected {:?}, but found types: {:?}",
-            name,
-            expected_type,
-            defs.iter()
-                .map(|def| def.definition_type)
-                .collect::<Vec<_>>()
-        );
-        assert_eq!(
-            matching_defs.len(),
-            expected_count,
-            "Should find exactly {expected_count} {name} definitions of type {expected_type:?}"
         );
     }
 }

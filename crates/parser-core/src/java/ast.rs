@@ -1001,9 +1001,7 @@ fn parse_annotation_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut J
         range: node_to_range(node),
         target: ReferenceTarget::Unresolved(),
         reference_type: JavaReferenceType::Call,
-        metadata: Some(JavaExpression::Annotation {
-            name: JavaType { name: name.clone() },
-        }),
+        metadata: Some(JavaExpression::Annotation { name: name.clone() }),
         scope: Some(Arc::new(parser_result.current_scope.clone())),
     });
 }
@@ -2078,14 +2076,14 @@ mod tests {
     }
 
     #[test]
-    fn test_on_the_fly() {
+    fn test_local_bindings_range_last_the_current_lexical_scope() {
         let java_code = r#"
         class MyClass {
-            private void completionCompleteRequestHandler(Object a) {
-		        if (!uriTemplateManagerFactory.create(resourceSpec.resource().uri())
-					.getVariableNames()
-					.anything()) {
-				}
+            public void myMethod(int z) {
+                int x = 1;
+                if (true) {
+                    int y = 2;
+                }
             }
         }
         "#;
@@ -2095,7 +2093,180 @@ mod tests {
 
         let result = parse_ast(&parse_result.ast);
 
-        println!("{:#?}", result.references);
+        let x_definition = result
+            .definitions
+            .iter()
+            .find(|definition| definition.name == "x");
+        assert!(x_definition.is_some());
+        let x_definition = x_definition.unwrap();
+        assert_eq!(
+            x_definition.definition_type,
+            JavaDefinitionType::LocalVariable
+        );
+        assert_eq!(x_definition.range.start.line, 2); // Range is all of the method
+        assert_eq!(x_definition.range.end.line, 7);
+
+        let z_definition = result
+            .definitions
+            .iter()
+            .find(|definition| definition.name == "z");
+        assert!(z_definition.is_some());
+        let z_definition = z_definition.unwrap();
+        assert_eq!(z_definition.definition_type, JavaDefinitionType::Parameter);
+        assert_eq!(z_definition.range.start.line, 2); // Range is all of the method
+        assert_eq!(z_definition.range.end.line, 7);
+
+        let y_definition = result
+            .definitions
+            .iter()
+            .find(|definition| definition.name == "y");
+        assert!(y_definition.is_some());
+        let y_definition = y_definition.unwrap();
+        assert_eq!(
+            y_definition.definition_type,
+            JavaDefinitionType::LocalVariable
+        );
+        assert_eq!(y_definition.range.start.line, 4); // Range is all of the if block
+        assert_eq!(y_definition.range.end.line, 6);
+    }
+
+    #[test]
+    fn test_call_expressions_are_included_in_references() {
+        let java_code = r#"
+        public class Main : Application {
+            Foo myParameter;
+
+            public Main() {
+                myParameter = new Foo();
+            }
+
+            @Traceable
+            public void main() {
+                if (this.myParameter.bar() instanceof Bar bar) {
+                    bar.baz();
+                }
+
+                myParameter.executor.execute(Executor::executeFn);
+                await(() -> super.run());
+            }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
+        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
+
+        let references = parse_ast(&parse_result.ast).references;
+        assert_eq!(references.len(), 8);
+
+        let foo_creation_reference = find_expression_by_name(&references, "new Foo()");
+        match foo_creation_reference {
+            JavaExpression::ObjectCreation { target } => {
+                assert_eq!(target.name, "Foo");
+            }
+            _ => panic!("Expected JavaExpression::ObjectCreation"),
+        }
+
+        let traceable_annotation_reference = find_expression_by_name(&references, "Traceable");
+        match traceable_annotation_reference {
+            JavaExpression::Annotation { name } => {
+                assert_eq!(name, "Traceable");
+            }
+            _ => panic!("Expected JavaExpression::Annotation"),
+        }
+
+        let bar_reference = find_expression_by_name(&references, "this.myParameter.bar()");
+        match bar_reference {
+            JavaExpression::MemberMethodCall { target, member } => {
+                match target.as_ref() {
+                    JavaExpression::FieldAccess { target, member } => {
+                        assert!(matches!(target.as_ref(), JavaExpression::This));
+                        assert_eq!(member, "myParameter");
+                    }
+                    _ => panic!("Expected JavaExpression::FieldAccess"),
+                }
+                assert_eq!(member, "bar");
+            }
+            _ => panic!("Expected JavaExpression::MethodCall"),
+        }
+
+        let baz_reference = find_expression_by_name(&references, "bar.baz()");
+        match baz_reference {
+            JavaExpression::MemberMethodCall { target, member } => {
+                match target.as_ref() {
+                    JavaExpression::Identifier { name } => {
+                        assert_eq!(name, "bar");
+                    }
+                    _ => panic!("Expected JavaExpression::Identifier"),
+                }
+                assert_eq!(member, "baz");
+            }
+            _ => panic!("Expected JavaExpression::MethodCall"),
+        }
+
+        let execute_reference = find_expression_by_name(
+            &references,
+            "myParameter.executor.execute(Executor::executeFn)",
+        );
+        match execute_reference {
+            JavaExpression::MemberMethodCall { target, member } => {
+                match target.as_ref() {
+                    JavaExpression::FieldAccess { target, member } => {
+                        match target.as_ref() {
+                            JavaExpression::Identifier { name } => {
+                                assert_eq!(name, "myParameter");
+                            }
+                            _ => panic!("Expected JavaExpression::Identifier"),
+                        }
+                        assert_eq!(member, "executor");
+                    }
+                    _ => panic!("Expected JavaExpression::FieldAccess"),
+                }
+                assert_eq!(member, "execute");
+            }
+            _ => panic!("Expected JavaExpression::MethodCall"),
+        }
+
+        let executor_reference = find_expression_by_name(&references, "Executor::executeFn");
+        match executor_reference {
+            JavaExpression::MethodReference { target, member } => {
+                match target.as_ref() {
+                    JavaExpression::Identifier { name } => {
+                        assert_eq!(name, "Executor");
+                    }
+                    _ => panic!("Expected JavaExpression::Identifier"),
+                }
+                assert_eq!(member, "executeFn");
+            }
+            _ => panic!("Expected JavaExpression::MethodReference"),
+        }
+
+        let await_reference = find_expression_by_name(&references, "await(() -> super.run())");
+        match await_reference {
+            JavaExpression::MethodCall { name } => {
+                assert_eq!(name, "await");
+            }
+            _ => panic!("Expected JavaExpression::MethodCall"),
+        }
+
+        let run_reference = find_expression_by_name(&references, "super.run()");
+        match run_reference {
+            JavaExpression::MemberMethodCall { target, member } => {
+                assert!(matches!(target.as_ref(), JavaExpression::Super));
+                assert_eq!(member, "run");
+            }
+            _ => panic!("Expected JavaExpression::MethodCall"),
+        }
+    }
+
+    fn find_expression_by_name(references: &JavaReferences, name: &str) -> JavaExpression {
+        references
+            .iter()
+            .find(|reference| reference.name == name)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .clone()
     }
 
     fn validate_definition_exists(

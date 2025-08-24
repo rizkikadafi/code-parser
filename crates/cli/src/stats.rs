@@ -64,10 +64,10 @@ impl Stats {
         }
     }
 
-    pub fn from_definitions_imports_and_expressions<DefinitionType, ImportType, ReferenceType>(
-        definitions: &Vec<DefinitionType>,
-        imports: &Vec<ImportType>,
-        references: &Vec<ReferenceType>,
+    pub fn from_destructured_analysis_result<DefinitionType, ImportType, ReferenceType>(
+        definitions: &[DefinitionType],
+        imports: &[ImportType],
+        references: &[ReferenceType],
     ) -> Self {
         Stats {
             definitions: definitions.len(),

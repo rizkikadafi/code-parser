@@ -203,7 +203,7 @@ pub enum JavaExpression {
         target: Box<JavaExpression>,
     },
     Annotation {
-        name: JavaType,
+        name: String,
     },
     This,
     Super,
