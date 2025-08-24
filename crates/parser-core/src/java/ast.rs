@@ -2133,7 +2133,7 @@ mod tests {
     #[test]
     fn test_call_expressions_are_included_in_references() {
         let java_code = r#"
-        public class Main : Application {
+        public class Main extends Application {
             Foo myParameter;
 
             public Main() {
