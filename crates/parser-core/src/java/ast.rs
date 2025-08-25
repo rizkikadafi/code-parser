@@ -976,6 +976,47 @@ fn parse_instance_of_expression_node(
         ));
 }
 
+fn parse_pattern_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseResult) {
+    let pattern_node = get_child_by_kind(node, node_types::TYPE_PATTERN);
+    if pattern_node.is_none() {
+        return;
+    }
+
+    let pattern_node = pattern_node.unwrap();
+    let type_node = pattern_node.child(0);
+    let name_node = pattern_node.child(1);
+
+    if type_node.is_none() || name_node.is_none() {
+        return;
+    }
+
+    let name = name_node.unwrap().text().to_string();
+    let java_type = parse_type_node(&type_node.unwrap());
+
+    let fqn_part = JavaFqnPart {
+        node_type: JavaFqnPartType::LocalVariable,
+        node_name: name.clone(),
+        range: node_to_range(node),
+        metadata: None,
+    };
+
+    let mut fqn = parser_result.current_scope.clone();
+    fqn.push(fqn_part);
+
+    parser_result
+        .definitions
+        .push(JavaDefinitionInfo::new_with_metadata(
+            JavaDefinitionType::LocalVariable,
+            name,
+            Arc::new(fqn),
+            parser_result.current_lexical_scope.last().unwrap().range,
+            JavaDefinitionMetadata::LocalVariable {
+                variable_type: java_type,
+                init: None,
+            },
+        ));
+}
+
 fn parse_element_value_pair_node(
     node: &Node<StrDoc<SupportLang>>,
     parser_result: &mut JavaParseResult,
@@ -1045,6 +1086,7 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
         // Lexical Scopes,
         node_types::BLOCK
         | node_types::IF_STATEMENT
+        | node_types::SWITCH_RULE
         | node_types::TRY_WITH_RESOURCES_STATEMENT
         | node_types::CATCH_CLAUSE
         | node_types::FOR_STATEMENT => {
@@ -1091,6 +1133,10 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
         }
         node_types::ELEMENT_VALUE_PAIR => {
             parse_element_value_pair_node(node, parser_result);
+            false
+        }
+        node_types::PATTERN => {
+            parse_pattern_node(node, parser_result);
             false
         }
         node_types::ANNOTATION | node_types::MARKER_ANNOTATION => {
@@ -2128,6 +2174,98 @@ mod tests {
         );
         assert_eq!(y_definition.range.start.line, 4); // Range is all of the if block
         assert_eq!(y_definition.range.end.line, 6);
+    }
+
+    #[test]
+    fn test_pattern_bindings_are_included_in_references() {
+        let java_code = r#"
+        public class Main {
+            Foo myParameter;
+
+            public void main() {
+                switch (myParameter.randomType()) {
+                    case Foo foo -> foo.foo();
+                    case Bar bar -> bar.bar();
+                    default -> throw new IllegalArgumentException("Invalid type");
+                }
+
+                if (myParameter instanceof Foo ifFoo) {
+                    ifFoo.foo();
+                }
+            }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
+        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
+
+        let definitions = parse_ast(&parse_result.ast).definitions;
+
+        let foo_definition = definitions
+            .iter()
+            .find(|definition| definition.name == "foo");
+        assert!(foo_definition.is_some());
+        let foo_definition = foo_definition.unwrap();
+        assert_eq!(
+            foo_definition.definition_type,
+            JavaDefinitionType::LocalVariable
+        );
+        assert_eq!(foo_definition.range.start.line, 6);
+        assert_eq!(foo_definition.range.end.line, 6);
+        match foo_definition.metadata.as_ref().unwrap() {
+            JavaDefinitionMetadata::LocalVariable {
+                variable_type,
+                init,
+            } => {
+                assert_eq!(variable_type.as_ref().unwrap().name, "Foo");
+                assert!(init.is_none());
+            }
+            _ => panic!("Expected JavaDefinitionMetadata::LocalVariable"),
+        }
+
+        let bar_definition = definitions
+            .iter()
+            .find(|definition| definition.name == "bar");
+        assert!(bar_definition.is_some());
+        let bar_definition = bar_definition.unwrap();
+        assert_eq!(
+            bar_definition.definition_type,
+            JavaDefinitionType::LocalVariable
+        );
+        assert_eq!(bar_definition.range.start.line, 7);
+        assert_eq!(bar_definition.range.end.line, 7);
+        match bar_definition.metadata.as_ref().unwrap() {
+            JavaDefinitionMetadata::LocalVariable {
+                variable_type,
+                init,
+            } => {
+                assert_eq!(variable_type.as_ref().unwrap().name, "Bar");
+                assert!(init.is_none());
+            }
+            _ => panic!("Expected JavaDefinitionMetadata::LocalVariable"),
+        }
+
+        let if_foo_definition = definitions
+            .iter()
+            .find(|definition| definition.name == "ifFoo");
+        assert!(if_foo_definition.is_some());
+        let if_foo_definition = if_foo_definition.unwrap();
+        assert_eq!(
+            if_foo_definition.definition_type,
+            JavaDefinitionType::LocalVariable
+        );
+        assert_eq!(if_foo_definition.range.start.line, 11);
+        assert_eq!(if_foo_definition.range.end.line, 13);
+        match if_foo_definition.metadata.as_ref().unwrap() {
+            JavaDefinitionMetadata::LocalVariable {
+                variable_type,
+                init,
+            } => {
+                assert_eq!(variable_type.as_ref().unwrap().name, "Foo");
+                assert!(init.is_none());
+            }
+            _ => panic!("Expected JavaDefinitionMetadata::LocalVariable"),
+        }
     }
 
     #[test]

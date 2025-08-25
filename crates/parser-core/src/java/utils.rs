@@ -26,6 +26,8 @@ pub(in crate::java) mod node_types {
     pub const TYPE_LIST: &str = "type_list";
     pub const ARRAY_TYPE: &str = "array_type";
     pub const GENERIC_TYPE: &str = "generic_type";
+    pub const PATTERN: &str = "pattern";
+    pub const TYPE_PATTERN: &str = "type_pattern";
     pub const FOR_STATEMENT: &str = "for_statement"; // Covers the binding in the for loop.
     pub const ENHANCED_FOR_STATEMENT: &str = "enhanced_for_statement"; // Covers the binding in the enhanced for loop.
     pub const TRY_WITH_RESOURCES_STATEMENT: &str = "try_with_resources_statement"; // Covers the binding in the try with resources statement.
@@ -33,6 +35,7 @@ pub(in crate::java) mod node_types {
     pub const CATCH_CLAUSE: &str = "catch_clause"; // Covers the exception binding in the catch clause.
     pub const RESOURCE: &str = "resource"; // Covers the resource binding in the try with resources statement.
     pub const IF_STATEMENT: &str = "if_statement"; // Covers the binding in the if statement. (ex: instanceof)
+    pub const SWITCH_RULE: &str = "switch_rule"; // Covers the binding in the switch rule.
     // EXPRESSIONS
     pub const OBJECT_CREATION_EXPRESSION: &str = "object_creation_expression";
     pub const ARRAY_CREATION_EXPRESSION: &str = "array_creation_expression";
