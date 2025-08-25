@@ -8,6 +8,7 @@ use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
 use crate::imports::{ImportTypeInfo, ImportedSymbolInfo};
 
 use crate::fqn::FQNPart;
+use crate::references::{ReferenceInfo, TargetResolution};
 
 // ast types
 
@@ -25,10 +26,13 @@ pub enum JavaFqnPartType {
     Record,
     Annotation,
     AnnotationDeclaration,
-    Method,
     Constructor,
+    Method,
     Lambda,
     Package,
+    Field,
+    Parameter,
+    LocalVariable,
 }
 
 /// Java-specific metadata for FQN parts (currently empty, placeholder for future use)
@@ -43,9 +47,29 @@ pub type JavaFqn = Arc<SmallVec<[JavaFqnPart; 8]>>;
 
 // Definition types
 
+#[derive(Debug, Clone)]
+pub enum JavaDefinitionMetadata {
+    Class {
+        super_types: Vec<JavaType>,
+    },
+    Method {
+        return_type: JavaType,
+    },
+    Parameter {
+        parameter_type: JavaType,
+    },
+    Field {
+        field_type: JavaType,
+    },
+    LocalVariable {
+        variable_type: Option<JavaType>,
+        init: Option<JavaExpression>,
+    },
+}
+
 /// Represents a Java definition found in the code
 /// This is now a type alias using the generic DefinitionInfo with Java-specific types
-pub type JavaDefinitionInfo = DefinitionInfo<JavaDefinitionType, JavaFqn>;
+pub type JavaDefinitionInfo = DefinitionInfo<JavaDefinitionType, JavaFqn, JavaDefinitionMetadata>;
 pub type JavaDefinitions = Vec<JavaDefinitionInfo>;
 
 /// Types of definitions that can be found in Java code
@@ -59,9 +83,14 @@ pub enum JavaDefinitionType {
     Record,
     Annotation,
     AnnotationDeclaration,
-    Method,
     Constructor,
+    Method,
     Lambda,
+    // Exported but not indexed
+    Package,
+    Parameter,
+    Field,
+    LocalVariable,
 }
 
 impl JavaDefinitionType {
@@ -73,11 +102,14 @@ impl JavaDefinitionType {
             JavaFqnPartType::Record => Some(Self::Record),
             JavaFqnPartType::Annotation => Some(Self::Annotation),
             JavaFqnPartType::Method => Some(Self::Method),
-            JavaFqnPartType::Constructor => Some(Self::Constructor),
             JavaFqnPartType::Lambda => Some(Self::Lambda),
             JavaFqnPartType::EnumConstant => Some(Self::EnumConstant),
             JavaFqnPartType::AnnotationDeclaration => Some(Self::AnnotationDeclaration),
-            JavaFqnPartType::Package => None,
+            JavaFqnPartType::Constructor => Some(Self::Constructor),
+            JavaFqnPartType::Field => Some(Self::Field),
+            JavaFqnPartType::Parameter => Some(Self::Parameter),
+            JavaFqnPartType::LocalVariable => Some(Self::LocalVariable),
+            JavaFqnPartType::Package => Some(Self::Package),
         }
     }
 }
@@ -93,9 +125,13 @@ impl DefinitionTypeInfo for JavaDefinitionType {
             JavaDefinitionType::Record => "Record",
             JavaDefinitionType::Annotation => "Annotation",
             JavaDefinitionType::AnnotationDeclaration => "AnnotationDeclaration",
-            JavaDefinitionType::Method => "Method",
             JavaDefinitionType::Constructor => "Constructor",
+            JavaDefinitionType::Method => "Method",
             JavaDefinitionType::Lambda => "Lambda",
+            JavaDefinitionType::Parameter => "Parameter",
+            JavaDefinitionType::Field => "Field",
+            JavaDefinitionType::LocalVariable => "LocalVariable",
+            JavaDefinitionType::Package => "Package",
         }
     }
 }
@@ -121,3 +157,66 @@ impl ImportTypeInfo for JavaImportType {
         }
     }
 }
+
+// Reference types
+
+#[derive(Debug, Clone)]
+pub struct JavaType {
+    pub name: String,
+}
+
+pub type JavaExpressions = Vec<JavaExpression>;
+
+#[derive(Debug, Clone)]
+pub enum JavaExpression {
+    ArrayAccess {
+        target: Box<JavaExpression>,
+    },
+    FieldAccess {
+        target: Box<JavaExpression>,
+        member: String,
+    },
+    MemberMethodCall {
+        target: Box<JavaExpression>,
+        member: String,
+    },
+    Identifier {
+        name: String,
+    },
+    MethodCall {
+        name: String,
+    },
+    MethodReference {
+        target: Box<JavaExpression>,
+        member: String,
+    },
+    Index {
+        target: Box<JavaExpression>,
+    },
+    ObjectCreation {
+        target: Box<JavaType>,
+    },
+    ArrayCreation {
+        target: Box<JavaType>,
+    },
+    ArrayItem {
+        target: Box<JavaExpression>,
+    },
+    Annotation {
+        name: String,
+    },
+    This,
+    Super,
+    Literal,
+}
+
+#[derive(Debug, Clone)]
+pub enum JavaReferenceType {
+    Call,
+}
+
+pub type JavaTargetResolution =
+    TargetResolution<JavaDefinitionInfo, JavaImportedSymbolInfo, JavaExpression>;
+pub type JavaReferences = Vec<JavaReferenceInfo>;
+pub type JavaReferenceInfo =
+    ReferenceInfo<JavaTargetResolution, JavaReferenceType, JavaExpression, JavaFqn>;
