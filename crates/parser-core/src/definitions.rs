@@ -36,7 +36,7 @@ use crate::{AnalysisResult, Range};
 /// type RubyDefinitionInfo = DefinitionInfo<RubyDefinitionType, RubyFqn>;
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct DefinitionInfo<DefinitionType, FqnType = Fqn<String>> {
+pub struct DefinitionInfo<DefinitionType, FqnType = Fqn<String>, Metadata = ()> {
     /// The type of definition (class, method, etc.) - language-specific
     pub definition_type: DefinitionType,
     /// The name of the definition
@@ -45,9 +45,11 @@ pub struct DefinitionInfo<DefinitionType, FqnType = Fqn<String>> {
     pub fqn: FqnType,
     /// The match information from the rule engine
     pub range: Range,
+    /// The metadata for the definition
+    pub metadata: Option<Metadata>,
 }
 
-impl<DefinitionType, FqnType> DefinitionInfo<DefinitionType, FqnType> {
+impl<DefinitionType, FqnType, Metadata> DefinitionInfo<DefinitionType, FqnType, Metadata> {
     /// Create a new definition info with the specified parameters
     pub fn new(definition_type: DefinitionType, name: String, fqn: FqnType, range: Range) -> Self {
         Self {
@@ -55,6 +57,23 @@ impl<DefinitionType, FqnType> DefinitionInfo<DefinitionType, FqnType> {
             name,
             fqn,
             range,
+            metadata: None,
+        }
+    }
+
+    pub fn new_with_metadata(
+        definition_type: DefinitionType,
+        name: String,
+        fqn: FqnType,
+        range: Range,
+        metadata: Metadata,
+    ) -> Self {
+        Self {
+            definition_type,
+            name,
+            fqn,
+            range,
+            metadata: Some(metadata),
         }
     }
 }
