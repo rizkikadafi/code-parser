@@ -2393,7 +2393,7 @@ mod tests {
     }
 
     #[test]
-    fn test_regression_where_scope_is_not_created_for_try_with_resource() {
+    fn test_should_not_create_scope_for_resource_in_try_with_resource() {
         let java_code = r#"
         class MyClass {
             void methodWithTryWithResource() {
