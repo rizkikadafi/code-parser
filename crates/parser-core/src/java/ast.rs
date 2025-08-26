@@ -769,10 +769,6 @@ fn parse_resource_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut Jav
                 init,
             },
         ));
-
-    parser_result
-        .current_lexical_scope
-        .push(LexicalScope::created_by_block(node_to_range(node)));
 }
 
 fn parse_expression_node(
@@ -2394,6 +2390,50 @@ mod tests {
             }
             _ => panic!("Expected JavaExpression::MethodCall"),
         }
+    }
+
+    #[test]
+    fn test_should_not_create_scope_for_resource_in_try_with_resource() {
+        let java_code = r#"
+        class MyClass {
+            void methodWithTryWithResource() {
+                try(var resource = 1) {}
+            }
+
+            void otherMethod() {
+            }
+        }
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
+        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
+
+        let definitions = parse_ast(&parse_result.ast).definitions;
+
+        validate_definition_exists(
+            &definitions,
+            "MyClass",
+            "MyClass",
+            JavaDefinitionType::Class,
+        );
+        validate_definition_exists(
+            &definitions,
+            "methodWithTryWithResource",
+            "MyClass.methodWithTryWithResource",
+            JavaDefinitionType::Method,
+        );
+        validate_definition_exists(
+            &definitions,
+            "resource",
+            "MyClass.methodWithTryWithResource.resource",
+            JavaDefinitionType::LocalVariable,
+        );
+        validate_definition_exists(
+            &definitions,
+            "otherMethod",
+            "MyClass.otherMethod",
+            JavaDefinitionType::Method,
+        );
     }
 
     fn find_expression_by_name(references: &JavaReferences, name: &str) -> JavaExpression {
