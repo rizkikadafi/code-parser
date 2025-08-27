@@ -1,3 +1,16 @@
+## [0.17.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.16.1...v0.17.0) (2025-08-25)
+
+### :sparkles: Features
+
+* **java:** parse Java references ([9f5bbf3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/9f5bbf3d21abf6e0b461140d5cda6efddb9772f5)) by Jean-Gabriel Doyon
+* **ts:** integrating swc parser for js/ts ([1390ff6](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/1390ff6d2a056e4cfc63e42aea0e5f2f5e546164)) by Michael Usachenko
+* **ts:** migrating ts/js definition parsing to swc ([805a69f](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/805a69f9435fab41150fe99812c6b0bb07569c01)) by Michael Usachenko
+
+### :repeat: Chore
+
+* **deps:** bump dependencies ([af53ff5](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/af53ff56eabd1921fdd3bba615b6ae178e2e1474)) by Michael Usachenko
+* **deps:** update rust crate thiserror to v2.0.15 ([561e41b](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/561e41b3d91b59aa108ce50fc199410c9238befe)) by GitLab Renovate Bot
+
 ## [0.16.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.16.0...v0.16.1) (2025-08-19)
 
 ### :bug: Fixes

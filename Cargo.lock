@@ -385,7 +385,7 @@ checksum = "2fd1289c04a9ea8cb22300a459a72a385d7c73d3259e2ed7dcb2af674838cfa9"
 
 [[package]]
 name = "chunker"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "ast-grep-core",
  "ast-grep-language",
@@ -454,7 +454,7 @@ checksum = "b94f61472cee1439c0b966b47e3aca9ae07e45d070759512cd390ea2bebc6675"
 
 [[package]]
 name = "cli"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "anyhow",
  "ast-grep-config",
@@ -1271,9 +1271,9 @@ dependencies = [
 
 [[package]]
 name = "libmimalloc-sys"
-version = "0.1.43"
+version = "0.1.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf88cd67e9de251c1781dbe2f641a1a3ad66eaae831b8a2c38fbdc5ddae16d4d"
+checksum = "667f4fec20f29dfc6bc7357c582d91796c169ad7e2fce709468aefeb2c099870"
 dependencies = [
  "cc",
  "libc",
@@ -1320,9 +1320,9 @@ checksum = "32a282da65faaf38286cf3be983213fcf1d2e2a58700e808f83f4ea9a4804bc0"
 
 [[package]]
 name = "mimalloc"
-version = "0.1.47"
+version = "0.1.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1791cbe101e95af5764f06f20f6760521f7158f69dbf9d6baf941ee1bf6bc40"
+checksum = "e1ee66a4b64c74f4ef288bcbb9192ad9c3feaad75193129ac8509af543894fd8"
 dependencies = [
  "libmimalloc-sys",
 ]
@@ -1529,7 +1529,7 @@ dependencies = [
 
 [[package]]
 name = "parser-c-bindings"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "cbindgen",
  "chunker",
@@ -1537,7 +1537,7 @@ dependencies = [
 
 [[package]]
 name = "parser-core"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "ast-grep-config",
  "ast-grep-core",
@@ -2503,7 +2503,7 @@ dependencies = [
 
 [[package]]
 name = "testing"
-version = "0.16.1"
+version = "0.17.0"
 dependencies = [
  "anyhow",
  "gitalisk-core",
