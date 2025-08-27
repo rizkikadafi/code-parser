@@ -385,7 +385,7 @@ impl Visit for SwcImportExtractor {
 
 
 #[cfg(test)]
-mod import_tests {
+mod swc_import_tests {
     use super::*;
     use rustc_hash::FxHashSet;
     use crate::typescript::parser::parse_ast;
