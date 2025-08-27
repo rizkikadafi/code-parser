@@ -383,12 +383,11 @@ impl Visit for SwcImportExtractor {
     }
 }
 
-
 #[cfg(test)]
 mod swc_import_tests {
     use super::*;
-    use rustc_hash::FxHashSet;
     use crate::typescript::parser::parse_ast;
+    use rustc_hash::FxHashSet;
 
     fn get_imports(code: &str) -> Vec<TypeScriptImportedSymbolInfo> {
         let ast = parse_ast(
@@ -398,7 +397,7 @@ mod swc_import_tests {
         )
         .unwrap();
 
-        extract_swc_imports(&ast).into_iter().map(|i| i.into()).collect()
+        extract_swc_imports(&ast).into_iter().collect()
     }
 
     fn test_import_extraction(
@@ -920,4 +919,3 @@ mod swc_import_tests {
         test_import_extraction(code, expected_imported_symbols, "Type only imports");
     }
 }
-

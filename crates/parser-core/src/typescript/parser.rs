@@ -127,7 +127,6 @@ mod parser_tests {
         }
         let ast = ast.unwrap();
 
-
         let mut declarations: Vec<ModuleDecl> = Vec::new();
         let mut statements: Vec<Stmt> = Vec::new();
 
