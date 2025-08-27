@@ -383,19 +383,14 @@ impl Visit for SwcImportExtractor {
     }
 }
 
+
 #[cfg(test)]
-mod tests {
+mod import_tests {
     use super::*;
+    use rustc_hash::FxHashSet;
     use crate::typescript::parser::parse_ast;
 
-    #[test]
-    fn test_swc_import_extraction_es6() {
-        let code = r#"
-        import React, { useState, useEffect } from 'react';
-        import * as fs from 'fs';
-        import './styles.css';
-        "#;
-
+    fn get_imports(code: &str) -> Vec<TypeScriptImportedSymbolInfo> {
         let ast = parse_ast(
             crate::typescript::parser::EcmaDialect::TypeScript,
             "test.ts",
@@ -403,176 +398,526 @@ mod tests {
         )
         .unwrap();
 
-        let imports = extract_swc_imports(&ast);
+        extract_swc_imports(&ast).into_iter().map(|i| i.into()).collect()
+    }
 
-        assert_eq!(imports.len(), 5);
+    fn test_import_extraction(
+        code: &str,
+        expected_imported_symbols: Vec<(TypeScriptImportType, &str, Option<ImportIdentifier>)>,
+        description: &str,
+    ) {
+        println!("\n=== Testing: {description} ===");
+        println!("Code snippet:\n{code}");
 
-        // Check default import
-        let default_import = imports
-            .iter()
-            .find(|i| matches!(i.import_type, TypeScriptImportType::DefaultImport))
-            .unwrap();
-        assert_eq!(default_import.import_path, "react");
-        assert_eq!(default_import.identifier.as_ref().unwrap().name, "React");
+        let imports = get_imports(code);
 
-        // Check named imports
-        let named_imports: Vec<_> = imports
-            .iter()
-            .filter(|i| matches!(i.import_type, TypeScriptImportType::NamedImport))
-            .collect();
-        assert_eq!(named_imports.len(), 2);
+        for symbol in &imports {
+            println!("symbol: {symbol:?}");
+        }
 
-        // Check namespace import
-        let namespace_import = imports
-            .iter()
-            .find(|i| matches!(i.import_type, TypeScriptImportType::NamespaceImport))
-            .unwrap();
-        assert_eq!(namespace_import.import_path, "fs");
-        assert_eq!(namespace_import.identifier.as_ref().unwrap().name, "*");
         assert_eq!(
-            namespace_import.identifier.as_ref().unwrap().alias,
-            Some("fs".to_string())
+            imports.len(),
+            expected_imported_symbols.len(),
+            "Expected {} imported symbols, found {}",
+            expected_imported_symbols.len(),
+            imports.len()
         );
 
-        // Check side effect import
-        let side_effect_import = imports
-            .iter()
-            .find(|i| matches!(i.import_type, TypeScriptImportType::SideEffectImport))
-            .unwrap();
-        assert_eq!(side_effect_import.import_path, "./styles.css");
-        assert!(side_effect_import.identifier.is_none());
+        let ranges = FxHashSet::from_iter(imports.iter().map(|i| i.range.byte_offset));
+        assert_eq!(
+            ranges.len(),
+            imports.len(),
+            "Imported symbols have duplicate ranges"
+        );
+
+        println!("Found {} imported symbols:", imports.len());
+        for (expected_type, expected_path, expected_identifier) in expected_imported_symbols {
+            let _matching_symbol = imports
+                .iter()
+                .find(|i| {
+                    i.import_type == expected_type
+                        && i.import_path == expected_path
+                        && i.identifier == expected_identifier.clone()
+                })
+                .unwrap_or_else(|| {
+                    panic!(
+                        "Could not find: type={:?}, path={}, name={:?}, alias={:?}",
+                        expected_type,
+                        expected_path,
+                        expected_identifier.as_ref().unwrap().name,
+                        expected_identifier.as_ref().unwrap().alias
+                    )
+                });
+
+            if expected_identifier.is_some() {
+                println!(
+                    "Found: type={:?}, path={}, name={:?}, alias={:?}",
+                    expected_type,
+                    expected_path,
+                    expected_identifier.as_ref().unwrap().name,
+                    expected_identifier.as_ref().unwrap().alias
+                );
+            } else {
+                println!(
+                    "Found: type={:?}, path={}, name={:?}, alias={:?}",
+                    expected_type, expected_path, "None", "None"
+                );
+            }
+        }
+        println!("✅ All assertions passed for: {description}\n");
     }
 
     #[test]
-    fn test_swc_import_extraction_require() {
+    fn test_import_extraction_typescript_code() -> crate::Result<()> {
+        let path = "src/typescript/fixtures/typescript/imports.ts";
+        let code = std::fs::read_to_string(path)?;
+        let imports = get_imports(&code);
+        for symbol in &imports {
+            println!(
+                "Found: type={:?}, path={}, name={:?}, alias={:?}",
+                symbol.import_type, symbol.import_path, "None", "None"
+            );
+            let range = symbol.range;
+            println!("Imported symbol range: {range:?}");
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_mixed_imports() -> crate::Result<()> {
         let code = r#"
-        const fs = require('fs');
-        const { readFile, writeFile } = require('fs');
-        const { readFile: fsRead } = require('fs');
-        require('reflect-metadata');
+        import React, { useState, useEffect, banana as apple } from 'react';
         "#;
-
-        let ast = parse_ast(
-            crate::typescript::parser::EcmaDialect::TypeScript,
-            "test.ts",
-            code,
-        )
-        .unwrap();
-
-        let imports = extract_swc_imports(&ast);
-
-        assert_eq!(imports.len(), 5);
-
-        // Check simple require
-        let simple_require = imports
-            .iter()
-            .find(|i| matches!(i.import_type, TypeScriptImportType::SvaRequireOrImport))
-            .unwrap();
-        assert_eq!(simple_require.import_path, "fs");
-        assert_eq!(simple_require.identifier.as_ref().unwrap().name, "fs");
-
-        // Check destructured require
-        let destructured_imports: Vec<_> = imports
-            .iter()
-            .filter(|i| {
-                matches!(
-                    i.import_type,
-                    TypeScriptImportType::DestructuredImportOrRequire
-                )
-            })
-            .collect();
-        assert_eq!(destructured_imports.len(), 2);
-
-        // Check aliased destructured require
-        let aliased_import = imports
-            .iter()
-            .find(|i| matches!(i.import_type, TypeScriptImportType::AliasedImportOrRequire))
-            .unwrap();
-        assert_eq!(aliased_import.import_path, "fs");
-        assert_eq!(aliased_import.identifier.as_ref().unwrap().name, "readFile");
-        assert_eq!(
-            aliased_import.identifier.as_ref().unwrap().alias,
-            Some("fsRead".to_string())
-        );
-
-        // Check side effect require
-        let side_effect_require = imports
-            .iter()
-            .find(|i| {
-                matches!(
-                    i.import_type,
-                    TypeScriptImportType::SideEffectImportOrRequire
-                )
-            })
-            .unwrap();
-        assert_eq!(side_effect_require.import_path, "reflect-metadata");
-        assert!(side_effect_require.identifier.is_none());
+        let expected_imported_symbols = vec![
+            (
+                TypeScriptImportType::DefaultImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "React".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::NamedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "useState".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::NamedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "useEffect".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "banana".to_string(),
+                    alias: Some("apple".to_string()),
+                }),
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Mixed imports");
+        Ok(())
     }
 
     #[test]
-    fn test_swc_import_extraction_typescript_import_equals() {
+    fn test_sva_require_or_import() -> crate::Result<()> {
+        let code = r#"
+        const VAR_NAME_1 = await require("hello1");
+        const VAR_NAME_2 = require("hello2");
+        const VAR_NAME_3 = import("hello3");
+        const VAR_NAME_4 = await import("hello4");
+        "#;
+        let expected_imported_symbols = vec![
+            (
+                TypeScriptImportType::SvaRequireOrImport,
+                "hello1",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_1".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::SvaRequireOrImport,
+                "hello2",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_2".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::SvaRequireOrImport,
+                "hello3",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_3".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::SvaRequireOrImport,
+                "hello4",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_4".to_string(),
+                    alias: None,
+                }),
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "SvaRequireOrImport");
+        Ok(())
+    }
+
+    #[test]
+    fn test_import_with_assignment() -> crate::Result<()> {
         let code = r#"
         import express = require('express');
         "#;
-
-        let ast = parse_ast(
-            crate::typescript::parser::EcmaDialect::TypeScript,
-            "test.ts",
-            code,
-        )
-        .unwrap();
-
-        let imports = extract_swc_imports(&ast);
-
-        assert_eq!(imports.len(), 1);
-
-        let import_equals = &imports[0];
-        assert!(matches!(
-            import_equals.import_type,
-            TypeScriptImportType::ImportAndRequire
-        ));
-        assert_eq!(import_equals.import_path, "express");
-        assert_eq!(import_equals.identifier.as_ref().unwrap().name, "express");
-        assert!(import_equals.identifier.as_ref().unwrap().alias.is_none());
+        let expected_imported_symbols = vec![(
+            TypeScriptImportType::ImportAndRequire,
+            "express",
+            Some(ImportIdentifier {
+                name: "express".to_string(),
+                alias: None,
+            }),
+        )];
+        test_import_extraction(code, expected_imported_symbols, "Import with assignment");
+        Ok(())
     }
 
     #[test]
-    fn test_swc_import_extraction_await_calls() {
+    fn test_advanced_import_or_require() -> crate::Result<()> {
+        // const { NAME: ALIAS } = opt<await> either(require('SOURCE'), import('SOURCE'))
+        // const { NAME } = opt<await> either(require('SOURCE'), import('SOURCE'))
         let code = r#"
-        const mod1 = await import('module1');
-        const mod2 = await require('module2');
-        await import('side-effect');
+        const { VAR_NAME_1: ALIAS_1 } = await require("hello1");
+        const { VAR_NAME_2: ALIAS_2 } = require("hello2");
+        const { VAR_NAME_3: ALIAS_3 } = import("hello3");
+        const { VAR_NAME_4: ALIAS_4 } = await import("hello4");
+        const { VAR_NAME_5 } = await require("hello5");
+        const { VAR_NAME_6 } = require("hello6");
+        const { VAR_NAME_7 } = import("hello7");
+        const { VAR_NAME_8 } = await import("hello8");
+        const { VAR_NAME_9: ALIAS_9, VAR_NAME_10: ALIAS_10 } = await require("hello9");
         "#;
-
-        let ast = parse_ast(
-            crate::typescript::parser::EcmaDialect::TypeScript,
-            "test.ts",
+        let expected_imported_symbols = vec![
+            (
+                TypeScriptImportType::AliasedImportOrRequire,
+                "hello1",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_1".to_string(),
+                    alias: Some("ALIAS_1".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedImportOrRequire,
+                "hello2",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_2".to_string(),
+                    alias: Some("ALIAS_2".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedImportOrRequire,
+                "hello3",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_3".to_string(),
+                    alias: Some("ALIAS_3".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedImportOrRequire,
+                "hello4",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_4".to_string(),
+                    alias: Some("ALIAS_4".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::DestructuredImportOrRequire,
+                "hello5",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_5".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::DestructuredImportOrRequire,
+                "hello6",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_6".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::DestructuredImportOrRequire,
+                "hello7",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_7".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::DestructuredImportOrRequire,
+                "hello8",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_8".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedImportOrRequire,
+                "hello9",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_9".to_string(),
+                    alias: Some("ALIAS_9".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedImportOrRequire,
+                "hello9",
+                Some(ImportIdentifier {
+                    name: "VAR_NAME_10".to_string(),
+                    alias: Some("ALIAS_10".to_string()),
+                }),
+            ),
+        ];
+        test_import_extraction(
             code,
-        )
-        .unwrap();
+            expected_imported_symbols,
+            "Advanced import or require",
+        );
+        Ok(())
+    }
 
-        let imports = extract_swc_imports(&ast);
+    #[test]
+    fn test_dynamic_imports() -> crate::Result<()> {
+        let code = r#"
+        await import('reflect-metadata-3');
+        import('reflect-metadata-4');
+        await require('reflect-metadata-5');
+        require('reflect-metadata-6');
+        "#;
+        let expected_imported_symbols = vec![
+            (
+                TypeScriptImportType::SideEffectImportOrRequire,
+                "reflect-metadata-3",
+                None,
+            ),
+            (
+                TypeScriptImportType::SideEffectImportOrRequire,
+                "reflect-metadata-4",
+                None,
+            ),
+            (
+                TypeScriptImportType::SideEffectImportOrRequire,
+                "reflect-metadata-5",
+                None,
+            ),
+            (
+                TypeScriptImportType::SideEffectImportOrRequire,
+                "reflect-metadata-6",
+                None,
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Dynamic imports");
+        Ok(())
+    }
 
-        assert_eq!(imports.len(), 3);
+    #[test]
+    fn test_require_imports_advanced() -> crate::Result<()> {
+        let code = r#"
+        const APP = require('SOURCE_1');
+        const { BigApple } = require('SOURCE_2');
+        const { MyApp : MyAppAlias } = require('SOURCE_3');
+        const { MyApp : MyAppAlias, BigApple } = require('SOURCE_4');
+        "#;
+        let expected_imported_symbols = vec![
+            (
+                TypeScriptImportType::SvaRequireOrImport,
+                "SOURCE_1",
+                Some(ImportIdentifier {
+                    name: "APP".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::DestructuredImportOrRequire,
+                "SOURCE_2",
+                Some(ImportIdentifier {
+                    name: "BigApple".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedImportOrRequire,
+                "SOURCE_3",
+                Some(ImportIdentifier {
+                    name: "MyApp".to_string(),
+                    alias: Some("MyAppAlias".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedImportOrRequire,
+                "SOURCE_4",
+                Some(ImportIdentifier {
+                    name: "MyApp".to_string(),
+                    alias: Some("MyAppAlias".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::DestructuredImportOrRequire,
+                "SOURCE_4",
+                Some(ImportIdentifier {
+                    name: "BigApple".to_string(),
+                    alias: None,
+                }),
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Require imports");
+        Ok(())
+    }
 
-        // Check await import assignment
-        let await_imports: Vec<_> = imports
-            .iter()
-            .filter(|i| matches!(i.import_type, TypeScriptImportType::SvaRequireOrImport))
-            .collect();
-        assert_eq!(await_imports.len(), 2);
+    #[test]
+    fn test_side_effect_imports_all() -> crate::Result<()> {
+        let code = r#"
+        import 'reflect-metadata';
+        require('reflect-metadata-2');
+        "#;
+        let expected_imported_symbols = vec![
+            (
+                TypeScriptImportType::SideEffectImport,
+                "reflect-metadata",
+                None,
+            ),
+            (
+                TypeScriptImportType::SideEffectImportOrRequire,
+                "reflect-metadata-2",
+                None,
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Side effect imports");
+        Ok(())
+    }
 
-        // Check await side effect
-        let side_effect = imports
-            .iter()
-            .find(|i| {
-                matches!(
-                    i.import_type,
-                    TypeScriptImportType::SideEffectImportOrRequire
-                )
-            })
-            .unwrap();
-        assert_eq!(side_effect.import_path, "side-effect");
-        assert!(side_effect.identifier.is_none());
+    #[test]
+    fn test_namespace_imports() {
+        let code = r#"
+        import * as React from 'react';
+        import * as fs from 'fs';
+        "#;
+        let expected_imported_symbols = vec![
+            (
+                TypeScriptImportType::NamespaceImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "*".to_string(),
+                    alias: Some("React".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::NamespaceImport,
+                "fs",
+                Some(ImportIdentifier {
+                    name: "*".to_string(),
+                    alias: Some("fs".to_string()),
+                }),
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Namespace imports");
+    }
+
+    #[test]
+    fn test_type_only_imports() {
+        let code = r#"
+        import type { FC } from 'react';
+        import type React from 'react';
+        import { type FC2 } from 'react';
+        import { type FC3, type FC4 } from 'react';
+        import type { FC5, FC6 } from 'react';
+        import type { FC7 as FC8 } from 'react';
+        import { type FC9 as FC10 } from 'react';
+        "#;
+        let expected_imported_symbols = vec![
+            (
+                TypeScriptImportType::NamedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "FC".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::DefaultImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "React".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::NamedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "FC2".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::NamedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "FC3".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::NamedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "FC4".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::NamedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "FC5".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::NamedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "FC6".to_string(),
+                    alias: None,
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "FC7".to_string(),
+                    alias: Some("FC8".to_string()),
+                }),
+            ),
+            (
+                TypeScriptImportType::AliasedImport,
+                "react",
+                Some(ImportIdentifier {
+                    name: "FC9".to_string(),
+                    alias: Some("FC10".to_string()),
+                }),
+            ),
+        ];
+        test_import_extraction(code, expected_imported_symbols, "Type only imports");
     }
 }
+
