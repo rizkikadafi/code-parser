@@ -87,9 +87,9 @@ impl TypeScriptParser {
 }
 
 pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<TypeScriptSwcAst> {
-    let cm: Lrc<SourceMap> = Lrc::<SourceMap>::default();
+    let src_map: Lrc<SourceMap> = Lrc::<SourceMap>::default();
     let filename = Lrc::new(FileName::Custom(file_path.into()));
-    let fm = cm.new_source_file(filename.clone(), code.to_string());
+    let source_file = src_map.new_source_file(filename.clone(), code.to_string());
     let syntax = dialect.to_syntax();
 
     if syntax.is_none() {
@@ -99,13 +99,13 @@ pub fn parse_ast(dialect: EcmaDialect, file_path: &str, code: &str) -> Result<Ty
     let lexer = Lexer::new(
         syntax.unwrap(),
         Default::default(),
-        StringInput::from(&*fm),
+        StringInput::from(&*source_file),
         None,
     );
 
     let mut parser = Parser::new_from(lexer);
     match parser.parse_module() {
-        Ok(module) => Ok(TypeScriptSwcAst::new(module, cm.clone())),
+        Ok(module) => Ok(TypeScriptSwcAst::new(module, src_map.clone())),
         Err(e) => {
             tracing::error!("Error: {:?} for dialect: {:?}", e, dialect);
             Err(Error::Parse("Failed to parse module".to_string()))
@@ -118,14 +118,14 @@ mod parser_tests {
     use super::*;
     use swc_ecma_ast::{ModuleDecl, ModuleItem, Stmt};
 
-    fn parse_module(dialect: EcmaDialect, code: &str) -> (Vec<ModuleDecl>, Vec<Stmt>) {
+    fn parse_module(dialect: EcmaDialect, code: &str) -> Result<(Vec<ModuleDecl>, Vec<Stmt>)> {
         let file_path = "test.ts";
-        let module_and_sm = parse_ast(dialect, file_path, code);
-        if module_and_sm.is_err() {
-            println!("Error: {:?}", module_and_sm.err());
-            return (Vec::new(), Vec::new());
+        let ast = parse_ast(dialect, file_path, code);
+        if ast.is_err() {
+            println!("Error: {:?}", ast.err());
+            return Err(Error::Parse("Failed to parse module".to_string()));
         }
-        let ast = module_and_sm.unwrap();
+        let ast = ast.unwrap();
 
         let mut declarations: Vec<ModuleDecl> = Vec::new();
         let mut statements: Vec<Stmt> = Vec::new();
@@ -148,7 +148,7 @@ mod parser_tests {
             println!("Statement: {:?}", stmt);
         }
 
-        (declarations, statements)
+        Ok((declarations, statements))
     }
 
     #[test]
@@ -161,9 +161,13 @@ mod parser_tests {
         }
         export { c };
         "#;
-        let (declarations, statements) = parse_module(EcmaDialect::TypeScript, code);
-        assert_eq!(declarations.len(), 2);
-        assert_eq!(statements.len(), 2);
+        match parse_module(EcmaDialect::TypeScript, code) {
+            Ok((declarations, statements)) => {
+                assert_eq!(declarations.len(), 2);
+                assert_eq!(statements.len(), 2);
+            }
+            Err(e) => panic!("Error: {:?}", e),
+        }
     }
 
     #[test]
@@ -171,8 +175,14 @@ mod parser_tests {
         let code = r#"
         let let = 3;
         "#;
-        let (declarations, statements) = parse_module(EcmaDialect::TypeScript, code);
-        assert_eq!(declarations.len(), 0);
-        assert_eq!(statements.len(), 0);
+        match parse_module(EcmaDialect::TypeScript, code) {
+            Ok(_) => {
+                panic!("Should have failed to parse bad code");
+            }
+            Err(e) => {
+                println!("Error: {:?}", e);
+                assert!(matches!(e, Error::Parse(_)));
+            }
+        }
     }
 }
