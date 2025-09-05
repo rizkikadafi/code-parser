@@ -1,7 +1,8 @@
 use crate::imports::ImportIdentifier;
 use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
 use crate::typescript::types::{
-    TypeScriptDefinitionInfo, TypeScriptFqn, TypeScriptImportedSymbolInfo, TypeScriptSwcDefinitionInfo,
+    TypeScriptDefinitionInfo, TypeScriptFqn, TypeScriptImportedSymbolInfo,
+    TypeScriptSwcDefinitionInfo,
 };
 use crate::utils::HasRange;
 use crate::utils::Range;
@@ -211,8 +212,11 @@ pub struct ExpressionSymbolInfo {
 pub type TypeScriptTargetResolution =
     TargetResolution<TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptExpression>;
 
-pub type TypeScriptSwcTargetResolution =
-    TargetResolution<TypeScriptSwcDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptExpression>;
+pub type TypeScriptSwcTargetResolution = TargetResolution<
+    TypeScriptSwcDefinitionInfo,
+    TypeScriptImportedSymbolInfo,
+    TypeScriptExpression,
+>;
 pub type TypeScriptReferenceTarget = ReferenceTarget<TypeScriptTargetResolution>;
 pub type TypeScriptReferenceInfo = ReferenceInfo<
     TypeScriptTargetResolution,

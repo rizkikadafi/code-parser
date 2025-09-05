@@ -1,18 +1,16 @@
 use super::super::types::TypeScriptSwcAst;
+use super::utils::apply_swc_resolver;
+use crate::references::ReferenceTarget;
 use crate::typescript::swc::types::{
     TypeScriptReferenceInfo, TypeScriptReferenceTarget, TypeScriptReferenceType,
     TypeScriptSwcTargetResolution,
 };
-use crate::typescript::types::{
-    TypeScriptSwcDefinitionInfo, TypeScriptImportedSymbolInfo,
-};
+use crate::typescript::types::{TypeScriptImportedSymbolInfo, TypeScriptSwcDefinitionInfo};
 use crate::utils::{Position, Range};
-use crate::references::ReferenceTarget;
 use std::collections::HashMap;
 use swc_common::{Mark, SourceMap, Span, SyntaxContext, sync::Lrc};
 use swc_ecma_ast::{CallExpr, Callee, Expr, NewExpr};
 use swc_ecma_visit::{Visit, VisitWith};
-use super::utils::apply_swc_resolver;
 
 /// Extracts references from an SWC Module AST using the SWC resolver for proper scope analysis
 pub fn extract_swc_references(
@@ -22,10 +20,10 @@ pub fn extract_swc_references(
 ) -> Vec<TypeScriptReferenceInfo> {
     apply_swc_resolver(ast, |module, unresolved_mark, top_level_mark| {
         let mut extractor = SwcReferenceExtractor::new(
-            ast.source_map.clone(), 
-            definitions, 
+            ast.source_map.clone(),
+            definitions,
             unresolved_mark,
-            top_level_mark
+            top_level_mark,
         );
         module.visit_with(&mut extractor);
         extractor.references
@@ -43,14 +41,14 @@ struct SwcReferenceExtractor {
 
 impl SwcReferenceExtractor {
     fn new(
-        source_map: Lrc<SourceMap>, 
+        source_map: Lrc<SourceMap>,
         definitions: &[TypeScriptSwcDefinitionInfo],
         unresolved_mark: Mark,
         top_level_mark: Mark,
     ) -> Self {
         let definition_lookup = definitions
             .iter()
-            .map(|def| (def.range.clone(), def.clone()))
+            .map(|def| (def.range, def.clone()))
             .collect();
 
         Self {
@@ -72,38 +70,49 @@ impl SwcReferenceExtractor {
         )
     }
 
-    fn resolve_reference(&self, name: &str, syntax_context: SyntaxContext) -> TypeScriptReferenceTarget {
+    fn resolve_reference(
+        &self,
+        name: &str,
+        syntax_context: SyntaxContext,
+    ) -> TypeScriptReferenceTarget {
         // Check if this is an unresolved reference (global/external)
         if syntax_context.has_mark(self.unresolved_mark) {
             return ReferenceTarget::Unresolved();
         }
-        
+
+        // TODO: Implement this properly
+        if syntax_context.has_mark(self.top_level_mark) {
+            return ReferenceTarget::Unresolved();
+        }
+
         // Find all definitions with matching name
-        let matching_definitions: Vec<_> = self.definition_lookup
+        let matching_definitions: Vec<_> = self
+            .definition_lookup
             .values()
             .filter(|def| def.name == name)
             .collect();
-        
+
         if matching_definitions.is_empty() {
             return ReferenceTarget::Unresolved();
         }
-        
+
         // Implement proper scope-based resolution using syntax contexts
         // First, try to find a definition with the exact same syntax context (same scope)
         for definition in &matching_definitions {
-            if let Some(metadata) = &definition.metadata {
-                if let Some(def_context) = metadata.syntax_context {
-                    if def_context == syntax_context {
-                        return ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition((*definition).clone()));
-                    }
-                }
+            if let Some(metadata) = &definition.metadata
+                && let Some(def_context) = metadata.syntax_context
+                && def_context == syntax_context
+            {
+                return ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition(
+                    (*definition).clone(),
+                ));
             }
         }
-        
+
         // If no exact match, find the "closest" definition by checking scope hierarchy
         // This is a simplified approach - in a real implementation, we'd traverse the scope chain
         let mut best_definition = None;
-        
+
         for definition in &matching_definitions {
             if let Some(metadata) = &definition.metadata {
                 if let Some(_def_context) = metadata.syntax_context {
@@ -119,9 +128,11 @@ impl SwcReferenceExtractor {
                 }
             }
         }
-        
+
         if let Some(definition) = best_definition {
-            ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition(definition.clone()))
+            ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition(
+                definition.clone(),
+            ))
         } else {
             ReferenceTarget::Unresolved()
         }
@@ -146,8 +157,8 @@ impl SwcReferenceExtractor {
             range,
             target,
             reference_type,
-            None,  // metadata
-            None,  // scope - we'll add this later
+            None, // metadata
+            None, // scope - we'll add this later
         );
 
         self.references.push(reference);
@@ -156,8 +167,8 @@ impl SwcReferenceExtractor {
 
 impl Visit for SwcReferenceExtractor {
     fn visit_call_expr(&mut self, call: &CallExpr) {
-        match &call.callee {
-            Callee::Expr(expr) => match expr.as_ref() {
+        if let Callee::Expr(expr) = &call.callee {
+            match expr.as_ref() {
                 // Simple function call: func()
                 Expr::Ident(ident) => {
                     self.add_reference(
@@ -179,8 +190,7 @@ impl Visit for SwcReferenceExtractor {
                     }
                 }
                 _ => {}
-            },
-            _ => {}
+            }
         }
 
         // Continue visiting children
@@ -208,7 +218,12 @@ mod tests {
     use crate::typescript::parser::parse_ast;
     use crate::typescript::swc::definitions::extract_swc_definitions;
 
-    fn get_references_and_definitions(code: &str) -> (Vec<TypeScriptReferenceInfo>, Vec<TypeScriptSwcDefinitionInfo>) {
+    fn get_references_and_definitions(
+        code: &str,
+    ) -> (
+        Vec<TypeScriptReferenceInfo>,
+        Vec<TypeScriptSwcDefinitionInfo>,
+    ) {
         let ast = parse_ast(
             crate::typescript::parser::EcmaDialect::TypeScript,
             "test.ts",
@@ -218,7 +233,7 @@ mod tests {
 
         let definitions = extract_swc_definitions(&ast);
         let references = extract_swc_references(&ast, &definitions, &[]);
-        
+
         (references, definitions)
     }
 
@@ -243,7 +258,7 @@ mod tests {
         "#;
 
         let (references, _) = get_references_and_definitions(code);
-        
+
         println!("References found: {}", references.len());
         for ref_ in &references {
             println!("  Reference: {} ({:?})", ref_.name, ref_.reference_type);
@@ -261,20 +276,20 @@ mod tests {
         "#;
 
         let (references, definitions) = get_references_and_definitions(code);
-        
+
         println!("Definitions found: {}", definitions.len());
         for def in &definitions {
             println!("  Definition: {}", def.name);
         }
-        
+
         println!("References found: {}", references.len());
         for ref_ in &references {
             println!("  Reference: {} ({:?})", ref_.name, ref_.reference_type);
         }
 
         assert!(definitions.iter().any(|d| d.name == "myFunction"));
-        assert!(references.iter().any(|r| r.name == "myFunction" && 
-            matches!(r.reference_type, TypeScriptReferenceType::FunctionCall)));
+        assert!(references.iter().any(|r| r.name == "myFunction"
+            && matches!(r.reference_type, TypeScriptReferenceType::FunctionCall)));
     }
 
     #[test]
@@ -290,17 +305,17 @@ mod tests {
         obj.method();
         "#;
 
-        let (references, definitions) = get_references_and_definitions(code);
-        
+        let (references, _definitions) = get_references_and_definitions(code);
+
         println!("References found: {}", references.len());
         for ref_ in &references {
             println!("  Reference: {} ({:?})", ref_.name, ref_.reference_type);
         }
 
-        assert!(references.iter().any(|r| r.name == "MyClass" && 
-            matches!(r.reference_type, TypeScriptReferenceType::ConstructorCall)));
-        assert!(references.iter().any(|r| r.name == "method" && 
-            matches!(r.reference_type, TypeScriptReferenceType::MethodCall)));
+        assert!(references.iter().any(|r| r.name == "MyClass"
+            && matches!(r.reference_type, TypeScriptReferenceType::ConstructorCall)));
+        assert!(references.iter().any(|r| r.name == "method"
+            && matches!(r.reference_type, TypeScriptReferenceType::MethodCall)));
     }
 
     #[test]
@@ -323,28 +338,40 @@ mod tests {
         "#;
 
         let (references, definitions) = get_references_and_definitions(code);
-        
+
         println!("Definitions found: {}", definitions.len());
         for def in &definitions {
             println!("  Definition: {}", def.name);
         }
-        
+
         println!("References found: {}", references.len());
         for ref_ in &references {
-            println!("  Reference: {} ({:?}) - {:?}", ref_.name, ref_.reference_type, ref_.target);
+            println!(
+                "  Reference: {} ({:?}) - {:?}",
+                ref_.name, ref_.reference_type, ref_.target
+            );
         }
 
         // Should have both global and local function definitions
-        assert_eq!(definitions.iter().filter(|d| d.name == "globalFunction").count(), 2);
-        
+        assert_eq!(
+            definitions
+                .iter()
+                .filter(|d| d.name == "globalFunction")
+                .count(),
+            2
+        );
+
         // Should have function call references
-        let function_calls: Vec<_> = references.iter()
-            .filter(|r| r.name == "globalFunction" && 
-                matches!(r.reference_type, TypeScriptReferenceType::FunctionCall))
+        let function_calls: Vec<_> = references
+            .iter()
+            .filter(|r| {
+                r.name == "globalFunction"
+                    && matches!(r.reference_type, TypeScriptReferenceType::FunctionCall)
+            })
             .collect();
-        
+
         assert_eq!(function_calls.len(), 2, "Should find 2 function calls");
-        
+
         // With SWC resolver, we should be able to distinguish between the calls
         // (though the exact resolution depends on our definition lookup implementation)
         for call in function_calls {

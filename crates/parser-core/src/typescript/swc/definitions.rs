@@ -1,7 +1,8 @@
 use super::super::types::TypeScriptSwcAst;
+use super::utils::apply_swc_resolver;
 use crate::typescript::types::{
-    TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart,
-    TypeScriptScopeStack, TypeScriptSyntaxContextMetadata, TypeScriptSwcDefinitionInfo,
+    TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart, TypeScriptScopeStack,
+    TypeScriptSwcDefinitionInfo, TypeScriptSyntaxContextMetadata,
 };
 use crate::utils::{Position, Range};
 use smallvec::smallvec;
@@ -15,7 +16,6 @@ use swc_ecma_ast::{
     VarDeclarator,
 };
 use swc_ecma_visit::{Visit, VisitWith};
-use super::utils::apply_swc_resolver;
 
 /// Extracts definitions from an SWC Module AST with syntax context resolution
 pub fn extract_swc_definitions(ast: &TypeScriptSwcAst) -> Vec<TypeScriptSwcDefinitionInfo> {
@@ -73,7 +73,13 @@ impl SwcDefinitionExtractor {
         self.add_definition_with_context(name, def_type, span, None);
     }
 
-    fn add_definition_with_context(&mut self, name: &str, def_type: TypeScriptDefinitionType, span: Span, syntax_context: Option<SyntaxContext>) {
+    fn add_definition_with_context(
+        &mut self,
+        name: &str,
+        def_type: TypeScriptDefinitionType,
+        span: Span,
+        syntax_context: Option<SyntaxContext>,
+    ) {
         let fqn = self.create_fqn(name, def_type, span);
         let metadata = TypeScriptSyntaxContextMetadata { syntax_context };
         let definition = TypeScriptSwcDefinitionInfo::new(
@@ -82,11 +88,11 @@ impl SwcDefinitionExtractor {
             fqn,
             self.span_to_range(span),
         );
-        
+
         // Set metadata using the definition's metadata field
         let mut definition_with_metadata = definition;
         definition_with_metadata.metadata = Some(metadata);
-        
+
         self.definitions.push(definition_with_metadata);
     }
 
@@ -603,17 +609,20 @@ mod tests_swc {
         let code = fs::read_to_string(test_path).expect("Error in reading JS file");
         let parse_result = parser.parse(&code, Some(test_path))?;
         let swc_defs = extract_swc_definitions(&parse_result.ast);
-        
+
         // Convert SWC definitions to standard definitions
-        let defs = swc_defs.into_iter().map(|swc_def| {
-            TypeScriptDefinitionInfo::new(
-                swc_def.definition_type,
-                swc_def.name,
-                swc_def.fqn,
-                swc_def.range,
-            )
-        }).collect();
-        
+        let defs = swc_defs
+            .into_iter()
+            .map(|swc_def| {
+                TypeScriptDefinitionInfo::new(
+                    swc_def.definition_type,
+                    swc_def.name,
+                    swc_def.fqn,
+                    swc_def.range,
+                )
+            })
+            .collect();
+
         Ok(TypeScriptAnalysisResultWithContext {
             definitions: defs,
             imports: vec![],

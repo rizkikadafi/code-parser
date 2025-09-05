@@ -43,7 +43,8 @@ pub struct TypeScriptSyntaxContextMetadata {
     pub syntax_context: Option<swc_common::SyntaxContext>,
 }
 
-pub type TypeScriptSwcDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, TypeScriptFqn, TypeScriptSyntaxContextMetadata>;
+pub type TypeScriptSwcDefinitionInfo =
+    DefinitionInfo<TypeScriptDefinitionType, TypeScriptFqn, TypeScriptSyntaxContextMetadata>;
 
 /// Types of definitions that can be found in TS/JS code
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Copy)]
