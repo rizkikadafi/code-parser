@@ -613,7 +613,18 @@ mod tests_swc {
         let parser = TypeScriptParser::new();
         let code = fs::read_to_string(test_path).expect("Error in reading JS file");
         let parse_result = parser.parse(&code, Some(test_path))?;
-        let defs = extract_swc_definitions(&parse_result.ast);
+        let swc_defs = extract_swc_definitions(&parse_result.ast);
+        
+        // Convert SWC definitions to standard definitions
+        let defs = swc_defs.into_iter().map(|swc_def| {
+            TypeScriptDefinitionInfo::new(
+                swc_def.definition_type,
+                swc_def.name,
+                swc_def.fqn,
+                swc_def.range,
+            )
+        }).collect();
+        
         Ok(TypeScriptAnalysisResultWithContext {
             definitions: defs,
             imports: vec![],

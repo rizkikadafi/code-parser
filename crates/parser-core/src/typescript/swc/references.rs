@@ -1,5 +1,5 @@
 use super::super::types::TypeScriptSwcAst;
-use crate::typescript::references::types::{
+use crate::typescript::swc::types::{
     TypeScriptReferenceInfo, TypeScriptReferenceTarget, TypeScriptReferenceType,
     TypeScriptSwcTargetResolution,
 };

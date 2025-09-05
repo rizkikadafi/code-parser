@@ -18,7 +18,7 @@ pub type TypeScriptAnalysisResult = AnalysisResult<
 
 pub type TypeScriptAnalysisResultWithContext = AnalysisResult<
     TypeScriptFqn,
-    TypeScriptSwcDefinitionInfo,
+    TypeScriptDefinitionType,
     TypeScriptImportType,
     TypeScriptReferenceInfo,
 >;

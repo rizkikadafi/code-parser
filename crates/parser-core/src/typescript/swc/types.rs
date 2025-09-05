@@ -209,13 +209,13 @@ pub struct ExpressionSymbolInfo {
 
 // Update the existing type aliases to use the new generic structures
 pub type TypeScriptTargetResolution =
-    TargetResolution<TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptExpression>;
+    TargetResolution<TypeScriptSwcDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptExpression>;
 
 pub type TypeScriptSwcTargetResolution =
     TargetResolution<TypeScriptSwcDefinitionInfo, TypeScriptImportedSymbolInfo, TypeScriptExpression>;
 pub type TypeScriptReferenceTarget = ReferenceTarget<TypeScriptTargetResolution>;
 pub type TypeScriptReferenceInfo = ReferenceInfo<
-    TypeScriptTargetResolution,
+    TypeScriptSwcTargetResolution,
     TypeScriptReferenceType,
     TypeScriptReferenceMetadata,
     TypeScriptFqn,
