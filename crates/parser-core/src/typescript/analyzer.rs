@@ -4,7 +4,7 @@ use crate::typescript::ast::parse_ast;
 use crate::typescript::definitions::find_definitions;
 use crate::typescript::references::resolve::resolve_references;
 use crate::typescript::references::types::TypeScriptReferenceInfo;
-use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
+use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptSwcDefinitionInfo, TypeScriptFqn, TypeScriptImportType};
 
 /// Type aliases for Typescript-specific analyzer and analysis result
 pub type TypeScriptAnalyzer =
@@ -15,6 +15,14 @@ pub type TypeScriptAnalysisResult = AnalysisResult<
     TypeScriptImportType,
     TypeScriptReferenceInfo,
 >;
+
+pub type TypeScriptAnalysisResultWithContext = AnalysisResult<
+    TypeScriptFqn,
+    TypeScriptSwcDefinitionInfo,
+    TypeScriptImportType,
+    TypeScriptReferenceInfo,
+>;
+
 
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation

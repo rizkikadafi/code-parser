@@ -1,31 +1,45 @@
 use super::super::types::TypeScriptSwcAst;
 use crate::typescript::types::{
-    TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart,
-    TypeScriptScopeStack,
+    TypeScriptDefinitionType, TypeScriptFqn, TypeScriptFqnPart,
+    TypeScriptScopeStack, TypeScriptSyntaxContextMetadata, TypeScriptSwcDefinitionInfo,
 };
 use crate::utils::{Position, Range};
 use smallvec::smallvec;
 use std::sync::Arc;
 use swc_common::Spanned;
 use swc_common::source_map::SmallPos;
-use swc_common::{SourceMap, Span, sync::Lrc};
+use swc_common::{Globals, Mark, SourceMap, Span, SyntaxContext, sync::Lrc, GLOBALS};
+use swc_ecma_transforms_base::resolver;
 use swc_ecma_ast::{
     ClassDecl, Decl, FnDecl, GetterProp, MethodProp, PrivateMethod, PrivateProp, SetterProp,
     TsEnumDecl, TsInterfaceDecl, TsModuleDecl, TsTypeAliasDecl, VarDecl, VarDeclKind,
     VarDeclarator,
 };
-use swc_ecma_visit::{Visit, VisitWith};
+use swc_ecma_visit::{Visit, VisitWith, VisitMutWith};
 
-/// Extracts definitions from an SWC Module AST
-pub fn extract_swc_definitions(ast: &TypeScriptSwcAst) -> Vec<TypeScriptDefinitionInfo> {
-    let mut extractor = SwcDefinitionExtractor::new(ast.source_map.clone());
-    ast.module.visit_with(&mut extractor);
-    extractor.definitions
+/// Extracts definitions from an SWC Module AST with syntax context resolution
+pub fn extract_swc_definitions(ast: &TypeScriptSwcAst) -> Vec<TypeScriptSwcDefinitionInfo> {
+    let globals = Globals::new();
+    GLOBALS.set(&globals, || {
+        // Clone the module for resolver transformation
+        let mut module = ast.module.clone();
+        
+        // Apply SWC resolver to get proper syntax contexts for identifiers
+        let unresolved_mark = Mark::new();
+        let top_level_mark = Mark::new();
+        let mut resolver_pass = resolver(unresolved_mark, top_level_mark, true);
+        module.visit_mut_with(&mut resolver_pass);
+        
+        // Now extract definitions with resolved syntax contexts
+        let mut extractor = SwcDefinitionExtractor::new(ast.source_map.clone());
+        module.visit_with(&mut extractor);
+        extractor.definitions
+    })
 }
 
 /// Visitor that extracts definitions from SWC AST nodes
 struct SwcDefinitionExtractor {
-    definitions: Vec<TypeScriptDefinitionInfo>,
+    definitions: Vec<TypeScriptSwcDefinitionInfo>,
     scope_stack: TypeScriptScopeStack,
     source_map: Lrc<SourceMap>,
 }
@@ -67,14 +81,24 @@ impl SwcDefinitionExtractor {
     }
 
     fn add_definition(&mut self, name: &str, def_type: TypeScriptDefinitionType, span: Span) {
+        self.add_definition_with_context(name, def_type, span, None);
+    }
+
+    fn add_definition_with_context(&mut self, name: &str, def_type: TypeScriptDefinitionType, span: Span, syntax_context: Option<SyntaxContext>) {
         let fqn = self.create_fqn(name, def_type, span);
-        let definition = TypeScriptDefinitionInfo::new(
+        let metadata = TypeScriptSyntaxContextMetadata { syntax_context };
+        let definition = TypeScriptSwcDefinitionInfo::new(
             def_type,
             name.to_string(),
             fqn,
             self.span_to_range(span),
         );
-        self.definitions.push(definition);
+        
+        // Set metadata using the definition's metadata field
+        let mut definition_with_metadata = definition;
+        definition_with_metadata.metadata = Some(metadata);
+        
+        self.definitions.push(definition_with_metadata);
     }
 
     fn enter_scope(&mut self, name: &str, def_type: TypeScriptDefinitionType, span: Span) {
@@ -260,7 +284,8 @@ impl Visit for SwcDefinitionExtractor {
             TypeScriptDefinitionType::Function
         };
 
-        self.add_definition(name, def_type, fn_decl.span());
+        // Capture the syntax context from the function identifier
+        self.add_definition_with_context(name, def_type, fn_decl.span(), Some(fn_decl.ident.ctxt));
 
         // Enter function scope
         self.enter_scope(name, def_type, fn_decl.span());
@@ -576,7 +601,7 @@ mod tests {
 mod tests_swc {
     use super::*;
     use crate::definitions::DefinitionLookup;
-    use crate::typescript::analyzer::TypeScriptAnalysisResult;
+    use crate::typescript::analyzer::TypeScriptAnalysisResultWithContext;
     use crate::typescript::ast::typescript_fqn_to_string;
     use crate::typescript::parser::TypeScriptParser;
     use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType};
@@ -584,12 +609,12 @@ mod tests_swc {
 
     use std::fs;
 
-    fn get_analysis_result(test_path: &str) -> crate::Result<TypeScriptAnalysisResult> {
+    fn get_analysis_result(test_path: &str) -> crate::Result<TypeScriptAnalysisResultWithContext> {
         let parser = TypeScriptParser::new();
         let code = fs::read_to_string(test_path).expect("Error in reading JS file");
         let parse_result = parser.parse(&code, Some(test_path))?;
         let defs = extract_swc_definitions(&parse_result.ast);
-        Ok(TypeScriptAnalysisResult {
+        Ok(TypeScriptAnalysisResultWithContext {
             definitions: defs,
             imports: vec![],
             references: vec![],

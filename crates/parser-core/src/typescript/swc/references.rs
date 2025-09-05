@@ -1,23 +1,23 @@
 use super::super::types::TypeScriptSwcAst;
 use crate::typescript::references::types::{
     TypeScriptReferenceInfo, TypeScriptReferenceTarget, TypeScriptReferenceType,
-    TypeScriptTargetResolution,
+    TypeScriptSwcTargetResolution,
 };
 use crate::typescript::types::{
-    TypeScriptDefinitionInfo, TypeScriptImportedSymbolInfo,
+    TypeScriptSwcDefinitionInfo, TypeScriptImportedSymbolInfo,
 };
 use crate::utils::{Position, Range};
 use crate::references::ReferenceTarget;
 use std::collections::HashMap;
 use swc_common::{Globals, Mark, SourceMap, Span, SyntaxContext, sync::Lrc, GLOBALS};
-use swc_ecma_ast::{CallExpr, Callee, Expr, MemberExpr, NewExpr};
+use swc_ecma_ast::{CallExpr, Callee, Expr, NewExpr};
 use swc_ecma_transforms_base::resolver;
 use swc_ecma_visit::{Visit, VisitWith, VisitMutWith};
 
 /// Extracts references from an SWC Module AST using the SWC resolver for proper scope analysis
 pub fn extract_swc_references(
     ast: &TypeScriptSwcAst,
-    definitions: &[TypeScriptDefinitionInfo],
+    definitions: &[TypeScriptSwcDefinitionInfo],
     _imports: &[TypeScriptImportedSymbolInfo],
 ) -> Vec<TypeScriptReferenceInfo> {
     let globals = Globals::new();
@@ -47,7 +47,7 @@ pub fn extract_swc_references(
 struct SwcReferenceExtractor {
     references: Vec<TypeScriptReferenceInfo>,
     source_map: Lrc<SourceMap>,
-    definition_lookup: HashMap<String, TypeScriptDefinitionInfo>,
+    definition_lookup: HashMap<Range, TypeScriptSwcDefinitionInfo>,
     unresolved_mark: Mark,
     top_level_mark: Mark,
 }
@@ -55,13 +55,13 @@ struct SwcReferenceExtractor {
 impl SwcReferenceExtractor {
     fn new(
         source_map: Lrc<SourceMap>, 
-        definitions: &[TypeScriptDefinitionInfo],
+        definitions: &[TypeScriptSwcDefinitionInfo],
         unresolved_mark: Mark,
         top_level_mark: Mark,
     ) -> Self {
         let definition_lookup = definitions
             .iter()
-            .map(|def| (def.name.clone(), def.clone()))
+            .map(|def| (def.range.clone(), def.clone()))
             .collect();
 
         Self {
@@ -89,16 +89,50 @@ impl SwcReferenceExtractor {
             return ReferenceTarget::Unresolved();
         }
         
-        // Check if this is a top-level reference
-        if syntax_context.has_mark(self.top_level_mark) {
-            if let Some(definition) = self.definition_lookup.get(name) {
-                return ReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(definition.clone()));
+        // Find all definitions with matching name
+        let matching_definitions: Vec<_> = self.definition_lookup
+            .values()
+            .filter(|def| def.name == name)
+            .collect();
+        
+        if matching_definitions.is_empty() {
+            return ReferenceTarget::Unresolved();
+        }
+        
+        // Implement proper scope-based resolution using syntax contexts
+        // First, try to find a definition with the exact same syntax context (same scope)
+        for definition in &matching_definitions {
+            if let Some(metadata) = &definition.metadata {
+                if let Some(def_context) = metadata.syntax_context {
+                    if def_context == syntax_context {
+                        return ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition((*definition).clone()));
+                    }
+                }
             }
         }
         
-        // Try to resolve with local definitions
-        if let Some(definition) = self.definition_lookup.get(name) {
-            ReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(definition.clone()))
+        // If no exact match, find the "closest" definition by checking scope hierarchy
+        // This is a simplified approach - in a real implementation, we'd traverse the scope chain
+        let mut best_definition = None;
+        
+        for definition in &matching_definitions {
+            if let Some(metadata) = &definition.metadata {
+                if let Some(_def_context) = metadata.syntax_context {
+                    // For now, prefer definitions that have a syntax context
+                    // In a more sophisticated implementation, we'd compare scope depths
+                    best_definition = Some(*definition);
+                    break;
+                }
+            } else {
+                // Fallback to definitions without metadata (legacy)
+                if best_definition.is_none() {
+                    best_definition = Some(*definition);
+                }
+            }
+        }
+        
+        if let Some(definition) = best_definition {
+            ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition(definition.clone()))
         } else {
             ReferenceTarget::Unresolved()
         }
@@ -115,12 +149,7 @@ impl SwcReferenceExtractor {
         let target = if let Some(ctx) = syntax_context {
             self.resolve_reference(&name, ctx)
         } else {
-            // Fallback to simple name-based resolution
-            if let Some(definition) = self.definition_lookup.get(&name) {
-                ReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(definition.clone()))
-            } else {
-                ReferenceTarget::Unresolved()
-            }
+            ReferenceTarget::Unresolved()
         };
 
         let reference = TypeScriptReferenceInfo::new(
@@ -190,7 +219,7 @@ mod tests {
     use crate::typescript::parser::parse_ast;
     use crate::typescript::swc::definitions::extract_swc_definitions;
 
-    fn get_references_and_definitions(code: &str) -> (Vec<TypeScriptReferenceInfo>, Vec<TypeScriptDefinitionInfo>) {
+    fn get_references_and_definitions(code: &str) -> (Vec<TypeScriptReferenceInfo>, Vec<TypeScriptSwcDefinitionInfo>) {
         let ast = parse_ast(
             crate::typescript::parser::EcmaDialect::TypeScript,
             "test.ts",
@@ -202,6 +231,34 @@ mod tests {
         let references = extract_swc_references(&ast, &definitions, &[]);
         
         (references, definitions)
+    }
+
+    #[test]
+    fn test_shared_scope_expressions() {
+        let code = r#"
+        function foo() {
+            return 1;
+        }
+
+        function bar() {
+            return 2;
+        }
+
+        function testScope() {
+            x = foo;    // assignment (call expression)
+            x();          // use (call expression)
+            
+            y = bar();    // assignment (call expression)
+            console.log(y); // use (call expression)
+        }
+        "#;
+
+        let (references, _) = get_references_and_definitions(code);
+        
+        println!("References found: {}", references.len());
+        for ref_ in &references {
+            println!("  Reference: {} ({:?})", ref_.name, ref_.reference_type);
+        }
     }
 
     #[test]
