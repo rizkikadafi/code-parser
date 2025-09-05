@@ -9,10 +9,10 @@ use crate::typescript::types::{
 use crate::utils::{Position, Range};
 use crate::references::ReferenceTarget;
 use std::collections::HashMap;
-use swc_common::{Globals, Mark, SourceMap, Span, SyntaxContext, sync::Lrc, GLOBALS};
+use swc_common::{Mark, SourceMap, Span, SyntaxContext, sync::Lrc};
 use swc_ecma_ast::{CallExpr, Callee, Expr, NewExpr};
-use swc_ecma_transforms_base::resolver;
-use swc_ecma_visit::{Visit, VisitWith, VisitMutWith};
+use swc_ecma_visit::{Visit, VisitWith};
+use super::utils::apply_swc_resolver;
 
 /// Extracts references from an SWC Module AST using the SWC resolver for proper scope analysis
 pub fn extract_swc_references(
@@ -20,18 +20,7 @@ pub fn extract_swc_references(
     definitions: &[TypeScriptSwcDefinitionInfo],
     _imports: &[TypeScriptImportedSymbolInfo],
 ) -> Vec<TypeScriptReferenceInfo> {
-    let globals = Globals::new();
-    GLOBALS.set(&globals, || {
-        // Clone the module for resolver transformation
-        let mut module = ast.module.clone();
-        
-        // Apply SWC resolver to get proper syntax contexts for identifiers
-        let unresolved_mark = Mark::new();
-        let top_level_mark = Mark::new();
-        let mut resolver_pass = resolver(unresolved_mark, top_level_mark, true);
-        module.visit_mut_with(&mut resolver_pass);
-        
-        // Now extract references with resolved syntax contexts
+    apply_swc_resolver(ast, |module, unresolved_mark, top_level_mark| {
         let mut extractor = SwcReferenceExtractor::new(
             ast.source_map.clone(), 
             definitions, 

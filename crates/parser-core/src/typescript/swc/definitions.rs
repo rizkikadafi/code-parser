@@ -8,29 +8,18 @@ use smallvec::smallvec;
 use std::sync::Arc;
 use swc_common::Spanned;
 use swc_common::source_map::SmallPos;
-use swc_common::{Globals, Mark, SourceMap, Span, SyntaxContext, sync::Lrc, GLOBALS};
-use swc_ecma_transforms_base::resolver;
+use swc_common::{SourceMap, Span, SyntaxContext, sync::Lrc};
 use swc_ecma_ast::{
     ClassDecl, Decl, FnDecl, GetterProp, MethodProp, PrivateMethod, PrivateProp, SetterProp,
     TsEnumDecl, TsInterfaceDecl, TsModuleDecl, TsTypeAliasDecl, VarDecl, VarDeclKind,
     VarDeclarator,
 };
-use swc_ecma_visit::{Visit, VisitWith, VisitMutWith};
+use swc_ecma_visit::{Visit, VisitWith};
+use super::utils::apply_swc_resolver;
 
 /// Extracts definitions from an SWC Module AST with syntax context resolution
 pub fn extract_swc_definitions(ast: &TypeScriptSwcAst) -> Vec<TypeScriptSwcDefinitionInfo> {
-    let globals = Globals::new();
-    GLOBALS.set(&globals, || {
-        // Clone the module for resolver transformation
-        let mut module = ast.module.clone();
-        
-        // Apply SWC resolver to get proper syntax contexts for identifiers
-        let unresolved_mark = Mark::new();
-        let top_level_mark = Mark::new();
-        let mut resolver_pass = resolver(unresolved_mark, top_level_mark, true);
-        module.visit_mut_with(&mut resolver_pass);
-        
-        // Now extract definitions with resolved syntax contexts
+    apply_swc_resolver(ast, |module, _, _| {
         let mut extractor = SwcDefinitionExtractor::new(ast.source_map.clone());
         module.visit_with(&mut extractor);
         extractor.definitions
