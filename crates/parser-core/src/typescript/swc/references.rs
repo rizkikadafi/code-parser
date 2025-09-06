@@ -9,7 +9,7 @@ use crate::typescript::types::{TypeScriptImportedSymbolInfo, TypeScriptSwcDefini
 use crate::utils::{Position, Range};
 use std::collections::HashMap;
 use swc_common::{Mark, SourceMap, Span, SyntaxContext, sync::Lrc};
-use swc_ecma_ast::{CallExpr, Callee, Expr, NewExpr};
+use swc_ecma_ast::{AssignExpr, CallExpr, Callee, Expr, MemberExpr, Module, NewExpr, VarDeclarator, ReturnStmt};
 use swc_ecma_visit::{Visit, VisitWith};
 
 /// Extracts references from an SWC Module AST using the SWC resolver for proper scope analysis
@@ -24,19 +24,45 @@ pub fn extract_swc_references(
             definitions,
             unresolved_mark,
             top_level_mark,
+            module.clone(),
         );
         module.visit_with(&mut extractor);
         extractor.references
     })
 }
 
+/// Represents an assignment relationship for backtracking
+#[derive(Debug, Clone)]
+struct AssignmentInfo {
+    target_name: String,
+    source_expression: AssignmentSource,
+    syntax_context: SyntaxContext,
+    _span: Span,
+}
+
+#[derive(Debug, Clone)]
+enum AssignmentSource {
+    Identifier(String, SyntaxContext),
+    MemberAccess {
+        object: String,
+        property: String,
+        object_context: SyntaxContext,
+    },
+    FunctionCall {
+        callee: String,
+        callee_context: SyntaxContext,
+    },
+}
+
 /// Visitor that extracts references from SWC AST nodes
 struct SwcReferenceExtractor {
     references: Vec<TypeScriptReferenceInfo>,
     source_map: Lrc<SourceMap>,
-    definition_lookup: HashMap<Range, TypeScriptSwcDefinitionInfo>,
+    definition_lookup: HashMap<Option<SyntaxContext>, Vec<TypeScriptSwcDefinitionInfo>>,
+    assignment_lookup: HashMap<SyntaxContext, Vec<AssignmentInfo>>,
     unresolved_mark: Mark,
-    top_level_mark: Mark,
+    _top_level_mark: Mark,
+    module: Module, // Store reference to the module for AST analysis
 }
 
 impl SwcReferenceExtractor {
@@ -45,18 +71,25 @@ impl SwcReferenceExtractor {
         definitions: &[TypeScriptSwcDefinitionInfo],
         unresolved_mark: Mark,
         top_level_mark: Mark,
+        module: Module,
     ) -> Self {
-        let definition_lookup = definitions
-            .iter()
-            .map(|def| (def.range, def.clone()))
-            .collect();
+
+        // Collect definitions by syntax context
+        let mut definition_lookup: HashMap<Option<SyntaxContext>, Vec<TypeScriptSwcDefinitionInfo>> = HashMap::new();
+        for definition in definitions {
+            let syntax_context = definition.metadata.as_ref()
+                .and_then(|metadata| metadata.syntax_context);
+            definition_lookup.entry(syntax_context).or_default().push(definition.clone());
+        }
 
         Self {
             source_map,
             references: Vec::new(),
-            definition_lookup,
+            definition_lookup: definition_lookup,
+            assignment_lookup: HashMap::new(),
             unresolved_mark,
-            top_level_mark,
+            _top_level_mark: top_level_mark,
+            module,
         }
     }
 
@@ -80,62 +113,270 @@ impl SwcReferenceExtractor {
             return ReferenceTarget::Unresolved();
         }
 
-        // TODO: Implement this properly
-        if syntax_context.has_mark(self.top_level_mark) {
-            return ReferenceTarget::Unresolved();
-        }
+        println!("Resolving reference: {} in syntax context: {:?}", name, syntax_context);
 
-        // Find all definitions with matching name
-        let matching_definitions: Vec<_> = self
-            .definition_lookup
-            .values()
-            .filter(|def| def.name == name)
-            .collect();
-
-        if matching_definitions.is_empty() {
-            return ReferenceTarget::Unresolved();
-        }
-
-        // Implement proper scope-based resolution using syntax contexts
-        // First, try to find a definition with the exact same syntax context (same scope)
-        for definition in &matching_definitions {
-            if let Some(metadata) = &definition.metadata
-                && let Some(def_context) = metadata.syntax_context
-                && def_context == syntax_context
-            {
-                return ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition(
-                    (*definition).clone(),
-                ));
-            }
-        }
-
-        // If no exact match, find the "closest" definition by checking scope hierarchy
-        // This is a simplified approach - in a real implementation, we'd traverse the scope chain
-        let mut best_definition = None;
-
-        for definition in &matching_definitions {
-            if let Some(metadata) = &definition.metadata {
-                if let Some(_def_context) = metadata.syntax_context {
-                    // For now, prefer definitions that have a syntax context
-                    // In a more sophisticated implementation, we'd compare scope depths
-                    best_definition = Some(*definition);
-                    break;
-                }
-            } else {
-                // Fallback to definitions without metadata (legacy)
-                if best_definition.is_none() {
-                    best_definition = Some(*definition);
+        // First, try direct definition lookup in the specific context
+        if let Some(definitions) = self.definition_lookup.get(&Some(syntax_context)) {
+            for definition in definitions {
+                if definition.name == name {
+                    return ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition(
+                        definition.clone(),
+                    ));
                 }
             }
         }
 
-        if let Some(definition) = best_definition {
-            ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition(
-                definition.clone(),
-            ))
-        } else {
-            ReferenceTarget::Unresolved()
+        // If not found in specific context, try the None context (global/class-level definitions)
+        if let Some(definitions) = self.definition_lookup.get(&None) {
+            for definition in definitions {
+                if definition.name == name {
+                    return ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition(
+                        definition.clone(),
+                    ));
+                }
+            }
         }
+
+        // If not found directly, try backtracking through assignments
+        self.backtrack_through_assignments(name, syntax_context)
+    }
+
+    fn backtrack_through_assignments(
+        &self,
+        name: &str,
+        syntax_context: SyntaxContext,
+    ) -> TypeScriptReferenceTarget {
+        println!("Backtracking assignments for: {} in context: {:?}", name, syntax_context);
+
+        // Look for assignments in the current context
+        if let Some(assignments) = self.assignment_lookup.get(&syntax_context) {
+            for assignment in assignments {
+                if assignment.target_name == name {
+                    println!("Found assignment: {} -> {:?}", name, assignment.source_expression);
+                    return self.resolve_assignment_source(&assignment.source_expression);
+                }
+            }
+        }
+
+        // If not found in current context, try other scopes
+        // This searches across all scopes for potential assignments
+        for (ctx, assignments) in &self.assignment_lookup {
+            if *ctx != syntax_context {
+                for assignment in assignments {
+                    if assignment.target_name == name {
+                        println!("Found assignment in different scope: {} -> {:?}", name, assignment.source_expression);
+                        return self.resolve_assignment_source(&assignment.source_expression);
+                    }
+                }
+            }
+        }
+
+        ReferenceTarget::Unresolved()
+    }
+
+    fn resolve_assignment_source(
+        &self,
+        source: &AssignmentSource,
+    ) -> TypeScriptReferenceTarget {
+        match source {
+            AssignmentSource::Identifier(ident_name, ident_context) => {
+                // Recursively resolve the identifier
+                self.resolve_reference(ident_name, *ident_context)
+            }
+            AssignmentSource::MemberAccess { object, property, object_context } => {
+                println!("Resolving member access: {}.{}", object, property);
+                
+                // First resolve the object
+                let object_target = self.resolve_reference(object, *object_context);
+                
+                match object_target {
+                    ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition(def)) => {
+                        println!("Looking for property {} in definition {}", property, def.name);
+                        
+                        // First, try to find the property directly in the resolved definition's scope
+                        let direct_result = self.find_property_in_definition_scope(&def, property);
+                        if let ReferenceTarget::Resolved(_) = direct_result {
+                            return direct_result;
+                        }
+                        
+                        // If not found directly, and this is a function, check if it returns a constructor
+                        if def.definition_type == crate::typescript::types::TypeScriptDefinitionType::Function {
+                            if let Some(constructor_type) = self.analyze_function_return_type(&def) {
+                                println!("Function {} returns constructor: {}", def.name, constructor_type);
+                                // Look for the property in the constructor's class
+                                return self.find_property_in_class(&constructor_type, property);
+                            }
+                        }
+                        
+                        ReferenceTarget::Unresolved()
+                    }
+                    _ => ReferenceTarget::Unresolved()
+                }
+            }
+            AssignmentSource::FunctionCall { callee, callee_context } => {
+                // Resolve the function being called
+                self.resolve_reference(callee, *callee_context)
+            }
+        }
+    }
+
+    fn is_definition_in_scope(
+        &self, 
+        container_def: &TypeScriptSwcDefinitionInfo,
+        target_def: &TypeScriptSwcDefinitionInfo
+    ) -> bool {
+        // Check if target_def's FQN starts with container_def's FQN
+        // This means target_def is defined within container_def's scope
+        
+        if container_def.fqn.len() >= target_def.fqn.len() {
+            return false;
+        }
+        
+        for (i, container_part) in container_def.fqn.iter().enumerate() {
+            if i >= target_def.fqn.len() {
+                return false;
+            }
+            
+                            if container_part.node_name != target_def.fqn[i].node_name {
+                return false;
+            }
+        }
+        
+        true
+    }
+
+    fn add_assignment(&mut self, assignment: AssignmentInfo) {
+        println!("Recording assignment: {} -> {:?}", assignment.target_name, assignment.source_expression);
+        self.assignment_lookup
+            .entry(assignment.syntax_context)
+            .or_default()
+            .push(assignment);
+    }
+
+    fn find_property_in_definition_scope(
+        &self,
+        def: &TypeScriptSwcDefinitionInfo,
+        property: &str,
+    ) -> TypeScriptReferenceTarget {
+        // Find definitions with the same base FQN as the object
+        for (_ctx, definitions) in &self.definition_lookup {
+            for definition in definitions {
+                if definition.name == property {
+                    // Check if this definition is within the same class/scope
+                    // by comparing FQN prefixes
+                    if self.is_definition_in_scope(def, definition) {
+                        println!("Found matching property definition: {}", definition.name);
+                        return ReferenceTarget::Resolved(
+                            TypeScriptSwcTargetResolution::Definition(definition.clone())
+                        );
+                    }
+                }
+            }
+        }
+        ReferenceTarget::Unresolved()
+    }
+
+    fn analyze_function_return_type(&self, def: &TypeScriptSwcDefinitionInfo) -> Option<String> {
+        // First try to analyze the actual function body by finding it in the AST
+        if let Some(constructor_type) = self.analyze_function_body(def) {
+            return Some(constructor_type);
+        }
+        
+        // Fallback to pattern-based analysis
+        self.analyze_function_return_pattern(def)
+    }
+
+    fn analyze_function_body(&self, def: &TypeScriptSwcDefinitionInfo) -> Option<String> {
+        // Find the function declaration in the module and analyze its body
+        let mut analyzer = FunctionBodyAnalyzer::new(&def.name);
+        self.module.visit_with(&mut analyzer);
+        analyzer.detected_constructor_type
+    }
+
+    fn analyze_function_return_pattern(&self, _def: &TypeScriptSwcDefinitionInfo) -> Option<String> {
+        // No pattern matching based on names - only rely on actual AST analysis
+        None
+    }
+
+    fn find_property_in_class(
+        &self,
+        class_name: &str,
+        property: &str,
+    ) -> TypeScriptReferenceTarget {
+        println!("Looking for property {} in class {}", property, class_name);
+        
+        
+        // Find the class definition first
+        for (_ctx, definitions) in &self.definition_lookup {
+            for class_def in definitions {
+                if class_def.name == class_name 
+                    && class_def.definition_type == crate::typescript::types::TypeScriptDefinitionType::Class {
+                    
+                    println!("Found class definition: {}", class_def.name);
+                    
+                    // Now look for the property within this class
+                    return self.find_property_in_definition_scope(class_def, property);
+                }
+            }
+        }
+        
+        ReferenceTarget::Unresolved()
+    }
+
+    fn create_assignment_from_expr(
+        &self,
+        target_name: &str,
+        target_context: SyntaxContext,
+        expr: &Expr,
+        span: Span,
+    ) -> Option<AssignmentInfo> {
+        let source = match expr {
+            // Simple identifier assignment: const x = y;
+            Expr::Ident(ident) => {
+                Some(AssignmentSource::Identifier(
+                    ident.sym.to_string(),
+                    ident.ctxt,
+                ))
+            }
+            // Member access assignment: const x = obj.prop;
+            Expr::Member(member_expr) => {
+                if let (Some(obj_ident), swc_ecma_ast::MemberProp::Ident(prop_ident)) = (
+                    member_expr.obj.as_ident(),
+                    &member_expr.prop,
+                ) {
+                    Some(AssignmentSource::MemberAccess {
+                        object: obj_ident.sym.to_string(),
+                        property: prop_ident.sym.to_string(),
+                        object_context: obj_ident.ctxt,
+                    })
+                } else {
+                    None
+                }
+            }
+            // Function call assignment: const x = func();
+            Expr::Call(call_expr) => {
+                if let Callee::Expr(callee_expr) = &call_expr.callee {
+                    if let Expr::Ident(ident) = callee_expr.as_ref() {
+                        Some(AssignmentSource::FunctionCall {
+                            callee: ident.sym.to_string(),
+                            callee_context: ident.ctxt,
+                        })
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+
+        source.map(|src| AssignmentInfo {
+            target_name: target_name.to_string(),
+            source_expression: src,
+            syntax_context: target_context,
+            _span: span,
+        })
     }
 
     fn add_reference(
@@ -179,12 +420,14 @@ impl Visit for SwcReferenceExtractor {
                     );
                 }
                 // Method call: obj.method()
-                Expr::Member(member) => {
-                    if let swc_ecma_ast::MemberProp::Ident(ident) = &member.prop {
+                Expr::Member(member_expr) => {
+                    // For member expressions, we need to handle the property access differently
+                    // The prop field in MemberExpr is an MemberProp enum, not an Ident directly
+                    if let swc_ecma_ast::MemberProp::Ident(prop_ident) = &member_expr.prop {
                         self.add_reference(
-                            ident.sym.to_string(),
-                            ident.span,
-                            None,
+                            prop_ident.sym.to_string(),
+                            prop_ident.span,
+                            None, // IdentName doesn't have syntax context
                             TypeScriptReferenceType::MethodCall,
                         );
                     }
@@ -209,6 +452,157 @@ impl Visit for SwcReferenceExtractor {
 
         // Continue visiting children
         new_expr.visit_children_with(self);
+    }
+
+    fn visit_var_declarator(&mut self, declarator: &VarDeclarator) {
+        if let Some(name_ident) = declarator.name.as_ident() {
+            if let Some(init) = &declarator.init {
+                let assignment = self.create_assignment_from_expr(
+                    &name_ident.id.sym.to_string(),
+                    name_ident.id.ctxt,
+                    init,
+                    declarator.span,
+                );
+                
+                if let Some(assignment) = assignment {
+                    self.add_assignment(assignment);
+                }
+            }
+        }
+
+        // Continue visiting children
+        declarator.visit_children_with(self);
+    }
+
+    fn visit_assign_expr(&mut self, assign: &AssignExpr) {
+        if let Some(left_ident) = assign.left.as_ident() {
+            let assignment = self.create_assignment_from_expr(
+                &left_ident.id.sym.to_string(),
+                left_ident.id.ctxt,
+                &assign.right,
+                assign.span,
+            );
+            
+            if let Some(assignment) = assignment {
+                self.add_assignment(assignment);
+            }
+        }
+
+        // Continue visiting children
+        assign.visit_children_with(self);
+    }
+
+    fn visit_member_expr(&mut self, member_expr: &MemberExpr) {
+        // Handle member access for property references
+        if let (Some(_obj_ident), swc_ecma_ast::MemberProp::Ident(prop_ident)) = (
+            member_expr.obj.as_ident(),
+            &member_expr.prop
+        ) {
+            // Add reference for the property access
+            self.add_reference(
+                prop_ident.sym.to_string(),
+                prop_ident.span,
+                None, // IdentName doesn't have syntax context
+                TypeScriptReferenceType::PropertyAccess,
+            );
+        }
+
+        // Continue visiting children
+        member_expr.visit_children_with(self);
+    }
+}
+
+/// Visitor that analyzes function bodies to detect return statement patterns
+struct FunctionBodyAnalyzer {
+    target_function_name: String,
+    detected_constructor_type: Option<String>,
+    in_target_function: bool,
+}
+
+impl FunctionBodyAnalyzer {
+    fn new(function_name: &str) -> Self {
+        Self {
+            target_function_name: function_name.to_string(),
+            detected_constructor_type: None,
+            in_target_function: false,
+        }
+    }
+}
+
+impl Visit for FunctionBodyAnalyzer {
+    fn visit_fn_decl(&mut self, fn_decl: &swc_ecma_ast::FnDecl) {
+        if fn_decl.ident.sym.as_ref() == self.target_function_name {
+            self.in_target_function = true;
+            fn_decl.function.visit_with(self);
+            self.in_target_function = false;
+        } else {
+            fn_decl.visit_children_with(self);
+        }
+    }
+
+    fn visit_return_stmt(&mut self, return_stmt: &ReturnStmt) {
+        if self.in_target_function {
+            if let Some(arg) = &return_stmt.arg {
+                self.analyze_return_expression(arg);
+            }
+        }
+        return_stmt.visit_children_with(self);
+    }
+}
+
+impl FunctionBodyAnalyzer {
+    fn analyze_return_expression(&mut self, expr: &Expr) {
+        match expr {
+            // Direct constructor call: return new MyClass()
+            Expr::New(new_expr) => {
+                if let Expr::Ident(ident) = new_expr.callee.as_ref() {
+                    self.detected_constructor_type = Some(ident.sym.to_string());
+                }
+            }
+            // Variable return: return instance; 
+            Expr::Ident(ident) => {
+                // We could trace this variable back to its assignment
+                // For now, we'll leave this as a future enhancement
+                let _var_name = ident.sym.as_ref();
+                // TODO: Trace variable assignments within the same function
+            }
+            // Call expression: return someFunction()
+            Expr::Call(_call_expr) => {
+                // This would require recursive analysis of the called function
+                // For now, we don't handle this case
+                // TODO: Could implement recursive function analysis
+            }
+            // Block expression: return { ... }
+            Expr::Object(_obj_lit) => {
+                // Object literal return - not a constructor
+            }
+            // Array expression: return [...]
+            Expr::Array(_arr_lit) => {
+                // Array literal return - not a constructor
+            }
+            // Assignment: return (variable = new Something())
+            Expr::Assign(assign_expr) => {
+                // Analyze the right side of the assignment
+                self.analyze_return_expression(&assign_expr.right);
+            }
+            // Sequence: return (expr1, expr2, ...)
+            Expr::Seq(seq_expr) => {
+                // The last expression in the sequence is what's returned
+                if let Some(last_expr) = seq_expr.exprs.last() {
+                    self.analyze_return_expression(last_expr);
+                }
+            }
+            // Conditional: return condition ? expr1 : expr2
+            Expr::Cond(cond_expr) => {
+                // We could analyze both branches, but for simplicity,
+                // we'll analyze the consequent (true branch)
+                self.analyze_return_expression(&cond_expr.cons);
+                // TODO: Could also analyze the alternate branch
+            }
+            _ => {
+                // Other expression types (literals, etc.) don't return constructors
+            }
+        }
     }
 }
 
@@ -380,6 +774,150 @@ mod tests {
                 ReferenceTarget::Unresolved() => println!("  ⚠ Unresolved call to globalFunction"),
                 ReferenceTarget::Ambiguous(_) => println!("  ? Ambiguous call to globalFunction"),
             }
+        }
+    }
+
+    #[test]
+    fn test_javascript_references_gfm_auto_complete() {
+        let code = include_str!("../fixtures/javascript/references/gfm_auto_complete.js");
+        let (references, _definitions) = get_references_and_definitions(code);
+        println!("References found: {}", references.len());
+        for ref_ in &references {
+            println!("  Reference: {} ({:?}) {:?}", ref_.name, ref_.reference_type, ref_.target);
+        }
+    }
+
+    #[test]
+    fn test_typescript_references_complex() {
+        let code = include_str!("../fixtures/typescript/references/complex.ts");
+        let (references, _definitions) = get_references_and_definitions(code);
+        println!("References found: {}", references.len());
+        for ref_ in &references {
+            println!("  Reference: {} ({:?}) {:?}", ref_.name, ref_.reference_type, ref_.target);
+        }
+    }
+
+    #[test]
+    fn test_same_scope_aliases() {
+        let code = r#"
+        class MyService {
+            getData() {
+                return this.processData();
+            }
+            
+            processData() {
+                return "processed";
+            }
+        }
+
+        function createService() {
+            return new MyService();
+        }
+        
+        // Various member access patterns
+        const service = createService();
+        const data = service.getData();        // obj.method()
+        const processor = service.processData; // obj.property
+        const result = processor();            // stored_method()
+        "#;
+
+        let (references, _definitions) = get_references_and_definitions(code);
+        println!("References found: {}", references.len());
+        for ref_ in &references {
+            println!("  Reference: {} ({:?}) {:?}", ref_.name, ref_.reference_type, ref_.target);
+        }
+    }
+
+    #[test]
+    fn test_general_factory_pattern() {
+        let code = r#"
+        class UserService {
+            authenticate() {
+                return "authenticated";
+            }
+            
+            validateUser() {
+                return true;
+            }
+        }
+
+        function makeUserService() {
+            return new UserService();
+        }
+        
+        // Test general pattern recognition
+        const userSvc = makeUserService();
+        const validator = userSvc.validateUser;
+        const isValid = validator();
+        "#;
+
+        let (references, _definitions) = get_references_and_definitions(code);
+        println!("References found: {}", references.len());
+        for ref_ in &references {
+            println!("  Reference: {} ({:?}) {:?}", ref_.name, ref_.reference_type, ref_.target);
+        }
+        
+        // Check that validator() resolves to UserService.validateUser
+        let validator_refs: Vec<_> = references.iter()
+            .filter(|r| r.name == "validator" && matches!(r.reference_type, TypeScriptReferenceType::FunctionCall))
+            .collect();
+        
+        assert_eq!(validator_refs.len(), 1, "Should find validator function call");
+        
+        if let ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition(def)) = &validator_refs[0].target {
+            assert_eq!(def.name, "validateUser", "Should resolve to validateUser method");
+            assert_eq!(def.definition_type, crate::typescript::types::TypeScriptDefinitionType::Method, "Should be a method");
+        } else {
+            panic!("validator() should resolve to validateUser method");
+        }
+    }
+
+    #[test]
+    fn test_pure_ast_analysis() {
+        let code = r#"
+        class DatabaseConnection {
+            query(sql) {
+                return "result";
+            }
+            
+            close() {
+                return true;
+            }
+        }
+
+        function randomFunctionName() {
+            return new DatabaseConnection();
+        }
+        
+        // Test with completely unrelated function name
+        const db = randomFunctionName();
+        const queryFunc = db.query;
+        const result = queryFunc("SELECT * FROM users");
+        "#;
+
+        let (references, _definitions) = get_references_and_definitions(code);
+        println!("References found: {}", references.len());
+        for ref_ in &references {
+            println!("  Reference: {} ({:?}) {:?}", ref_.name, ref_.reference_type, ref_.target);
+        }
+        
+        // Check that queryFunc() resolves to DatabaseConnection.query
+        let query_refs: Vec<_> = references.iter()
+            .filter(|r| r.name == "queryFunc" && matches!(r.reference_type, TypeScriptReferenceType::FunctionCall))
+            .collect();
+        
+        assert_eq!(query_refs.len(), 1, "Should find queryFunc function call");
+        
+        if let ReferenceTarget::Resolved(TypeScriptSwcTargetResolution::Definition(def)) = &query_refs[0].target {
+            assert_eq!(def.name, "query", "Should resolve to query method");
+            assert_eq!(def.definition_type, crate::typescript::types::TypeScriptDefinitionType::Method, "Should be a method");
+            
+            // Verify it's the query method from DatabaseConnection class
+            assert!(def.fqn.len() >= 2, "Should have class and method in FQN");
+            assert_eq!(def.fqn[0].node_name, "DatabaseConnection", "Should be from DatabaseConnection class");
+            assert_eq!(def.fqn[1].node_name, "query", "Should be the query method");
+        } else {
+            panic!("queryFunc() should resolve to DatabaseConnection.query method");
         }
     }
 }
