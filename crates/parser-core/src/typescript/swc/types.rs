@@ -6,6 +6,7 @@ use crate::typescript::types::{
 };
 use crate::utils::HasRange;
 use crate::utils::Range;
+use swc_common::{Span, SyntaxContext};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TypeScriptReferenceType {
@@ -14,6 +15,7 @@ pub enum TypeScriptReferenceType {
     PropertyAccess,
     ConstructorCall,
     VariableReference,
+    This,
 }
 
 // New comprehensive reference system based on generic structures
@@ -292,4 +294,27 @@ impl TypeScriptSymbol {
             _ => None,
         }
     }
+}
+
+/// Represents an assignment relationship for backtracking
+#[derive(Debug, Clone)]
+pub struct AssignmentInfo {
+    pub target_name: String,
+    pub source_expression: AssignmentSource,
+    pub syntax_context: SyntaxContext,
+    pub _span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum AssignmentSource {
+    Identifier(String, SyntaxContext),
+    MemberAccess {
+        object: String,
+        property: String,
+        object_context: SyntaxContext,
+    },
+    FunctionCall {
+        callee: String,
+        callee_context: SyntaxContext,
+    },
 }
