@@ -32,7 +32,7 @@ pub type TypeScriptFqnPart = FQNPart<TypeScriptDefinitionType>;
 pub type TypeScriptFqn = Arc<SmallVec<[TypeScriptFqnPart; 8]>>;
 
 pub type TypeScriptNodeFqnMap<'a> =
-    FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, TypeScriptFqn)>;
+    FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, TypeScriptFqn, Range)>;
 
 // typescript/definitions.rs
 pub type TypeScriptDefinitionInfo = DefinitionInfo<TypeScriptDefinitionType, TypeScriptFqn>;

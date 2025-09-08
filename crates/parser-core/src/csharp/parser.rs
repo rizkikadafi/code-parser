@@ -134,7 +134,6 @@ fn process_simple_node(
     Some(CSharpFqnPart {
         node_type,
         node_name: name,
-        range: node_to_range(node),
         metadata: None,
     })
 }
@@ -152,7 +151,6 @@ fn process_operator_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option
     Some(CSharpFqnPart {
         node_type: CSharpFqnPartType::Operator,
         node_name: name,
-        range: node_to_range(node),
         metadata: None,
     })
 }
@@ -161,7 +159,6 @@ fn process_indexer_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<
     Some(CSharpFqnPart {
         node_type: CSharpFqnPartType::Indexer,
         node_name: "indexer".to_string(),
-        range: node_to_range(node),
         metadata: None,
     })
 }
@@ -182,7 +179,6 @@ fn process_class_member_node(
     Some(CSharpFqnPart {
         node_type,
         node_name: name,
-        range: node_to_range(node),
         metadata: None,
     })
 }
@@ -209,7 +205,6 @@ fn process_variable_declarator_node(node: &Node<StrDoc<SupportLang>>) -> Option<
         Some(CSharpFqnPart {
             node_type: part_type,
             node_name: name,
-            range: node_to_range(node),
             metadata: None,
         })
     } else {
@@ -249,7 +244,6 @@ fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart
     Some(CSharpFqnPart {
         node_type,
         node_name: name,
-        range: node_to_range(node),
         metadata: None,
     })
 }
@@ -283,7 +277,6 @@ pub fn parse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> (CSharpDefinitions, CSha
         current_scope.push(CSharpFqnPart::new(
             CSharpFqnPartType::Namespace,
             namespace_name.text().to_string(),
-            node_to_range(&namespace_name),
         ));
     }
 
@@ -318,7 +311,7 @@ pub fn parse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> (CSharpDefinitions, CSha
                         definition_type,
                         last_fqn_part.node_name.clone(),
                         Arc::new(current_scope.clone()),
-                        last_fqn_part.range,
+                        node_to_range(&node),
                     ));
                 }
             } else {

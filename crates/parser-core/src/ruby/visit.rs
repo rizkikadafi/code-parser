@@ -115,8 +115,7 @@ impl<'a> RubyAstVisitor<'a> {
         start_offset: usize,
         end_offset: usize,
     ) -> RubyFqnPart {
-        let range = self.offset_to_range(start_offset, end_offset);
-        RubyFqnPart::new(node_type, String::from_utf8_lossy(name).to_string(), range)
+        RubyFqnPart::new(node_type, String::from_utf8_lossy(name).to_string())
     }
 
     fn offset_to_range(&self, start_offset: usize, end_offset: usize) -> Range {

@@ -9,14 +9,14 @@ use ast_grep_language::SupportLang;
 
 pub fn find_definitions(js_node_fqn_map: &TypeScriptNodeFqnMap) -> Vec<TypeScriptDefinitionInfo> {
     let mut definitions = Vec::new();
-    for (_range, (node, fqn)) in js_node_fqn_map.iter() {
+    for (_range, (node, fqn, def_range)) in js_node_fqn_map.iter() {
         let last_fqn_part = fqn.last().unwrap();
         let definition_type = last_fqn_part.node_type;
         definitions.push(TypeScriptDefinitionInfo::new(
             definition_type,
             node.text().to_string(),
             fqn.clone(),
-            last_fqn_part.range,
+            *def_range,
         ));
     }
 
@@ -172,17 +172,14 @@ fn handle_named_definition_node<'a>(
 
     // TODO: Add metadata to FQNPart
     let _metadata = compute_definition_metadata(name_node, definition_type);
-    let new_part = TypeScriptFqnPart::new(
-        definition_type,
-        name.to_string(),
-        node_to_range(definition_node),
-    );
+    let new_part = TypeScriptFqnPart::new(definition_type, name.to_string());
 
     fqn_parts.push(new_part.clone());
 
     let name_range = node_to_range(name_node);
+    let def_range = node_to_range(definition_node);
     let fqn = TypeScriptFqn::new(fqn_parts);
-    node_fqn_map.insert(name_range, (name_node.clone(), fqn));
+    node_fqn_map.insert(name_range, (name_node.clone(), fqn, def_range));
 
     Some(new_part)
 }

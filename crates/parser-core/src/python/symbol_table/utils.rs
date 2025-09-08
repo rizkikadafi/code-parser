@@ -15,10 +15,7 @@ pub fn build_definition_lookup_table(
 ) -> HashMap<Range, PythonDefinitionInfo> {
     definitions
         .into_iter()
-        .map(|definition| {
-            let range = definition.fqn.parts.last().unwrap().range;
-            (range, definition)
-        })
+        .map(|definition| (definition.range, definition))
         .collect()
 }
 

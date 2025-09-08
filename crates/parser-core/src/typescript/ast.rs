@@ -88,5 +88,5 @@ pub fn find_typescript_fqn_for_node<'a>(
 ) -> Option<TypeScriptFqn> {
     node_fqn_map
         .get(range)
-        .map(|(_, fqn_parts)| fqn_parts.clone())
+        .map(|(_, fqn_parts, _)| fqn_parts.clone())
 }

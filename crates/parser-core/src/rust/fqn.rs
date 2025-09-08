@@ -59,8 +59,8 @@ fn create_fqn_part(
     name: String,
     definition_node: &Node<StrDoc<SupportLang>>,
 ) -> RustFqnPart {
-    let range = node_to_range(definition_node);
-    RustFqnPart::new(fqn_part_type, name, range)
+    let _ = node_to_range(definition_node);
+    RustFqnPart::new(fqn_part_type, name)
 }
 
 /// Result of FQN processing for a node

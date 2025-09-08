@@ -424,25 +424,7 @@ mod tests {
             "Config definition range should be {config_def_range:?}"
         );
 
-        // FQN part range validation
-        for part in config_def.fqn.iter() {
-            if part.node_type == TypeScriptDefinitionType::Namespace {
-                assert_eq!(
-                    part.range,
-                    Range::new(Position::new(378, 0), Position::new(390, 1), (9084, 9309)),
-                    "Config definition range should be {:?}",
-                    part.range
-                );
-            }
-            if part.node_type == TypeScriptDefinitionType::Interface {
-                assert_eq!(
-                    part.range,
-                    Range::new(Position::new(379, 9), Position::new(381, 3), (9117, 9160)),
-                    "Config definition range should be {:?}",
-                    part.range
-                );
-            }
-        }
+        // Removed per-part range validation as FQN parts no longer store ranges
 
         let namespaces = result.definitions_of_type(&TypeScriptDefinitionType::Namespace);
         println!("Namespaces: {:?}", namespaces.len());

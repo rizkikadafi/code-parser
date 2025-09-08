@@ -68,7 +68,6 @@ mod tests {
     use crate::ruby::types::RubyFqnPart;
     use crate::ruby::types::RubyFqnPartType;
     use crate::ruby::visit::extract_definitions_and_references_from_prism;
-    use crate::utils::Position;
 
     #[test]
     fn test_ruby_fqn_string_operations() {
@@ -83,30 +82,14 @@ mod tests {
     #[test]
     fn test_ruby_fqn_metadata_types() {
         // Test that the metadata types are properly defined and work
-        let metadata = RubyFqnPart::new(
-            RubyFqnPartType::Class,
-            "MyClass".to_string(),
-            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
-        );
+        let metadata = RubyFqnPart::new(RubyFqnPartType::Class, "MyClass".to_string());
         assert_eq!(metadata.node_type, RubyFqnPartType::Class);
-        assert_eq!(
-            metadata.range,
-            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20))
-        );
 
-        let method_metadata = RubyFqnPart::new(
-            RubyFqnPartType::Method,
-            "MyMethod".to_string(),
-            Range::new(Position::new(30, 40), Position::new(30, 40), (30, 40)),
-        );
+        let method_metadata = RubyFqnPart::new(RubyFqnPartType::Method, "MyMethod".to_string());
         assert_eq!(method_metadata.node_type, RubyFqnPartType::Method);
 
         // Test RubyFqnPart creation
-        let part = RubyFqnPart::new(
-            RubyFqnPartType::Class,
-            "MyClass".to_string(),
-            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
-        );
+        let part = RubyFqnPart::new(RubyFqnPartType::Class, "MyClass".to_string());
         assert_eq!(part.node_type, RubyFqnPartType::Class);
         assert_eq!(part.node_name, "MyClass");
     }
@@ -115,16 +98,8 @@ mod tests {
     fn test_ruby_fqn_with_metadata() {
         // Test creating a Ruby FQN
         let parts = vec![
-            RubyFqnPart::new(
-                RubyFqnPartType::Class,
-                "MyClass".to_string(),
-                Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
-            ),
-            RubyFqnPart::new(
-                RubyFqnPartType::Method,
-                "my_method".to_string(),
-                Range::new(Position::new(30, 40), Position::new(30, 40), (30, 40)),
-            ),
+            RubyFqnPart::new(RubyFqnPartType::Class, "MyClass".to_string()),
+            RubyFqnPart::new(RubyFqnPartType::Method, "my_method".to_string()),
         ];
 
         let ruby_fqn = RubyFqn::new(parts.into_iter().collect());

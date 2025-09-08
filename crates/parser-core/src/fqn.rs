@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use crate::utils::Range;
-
 /// Generic FQN Part that can be language-specific
 /// This allows for future extensibility where different languages
 /// might need different metadata for their FQN parts
@@ -11,29 +9,25 @@ pub struct FQNPart<T = String, M = ()> {
     pub node_type: T,
     /// The simple name of the segment, e.g., "MyClass", "calculate_sum"
     pub node_name: String,
-    /// The range of the node in the source code
-    pub range: Range,
     /// Optional language-specific metadata
     pub metadata: Option<M>,
 }
 
 impl<T, M> FQNPart<T, M> {
     /// Create a new FQN part with just node type and name
-    pub fn new(node_type: T, node_name: String, range: Range) -> Self {
+    pub fn new(node_type: T, node_name: String) -> Self {
         Self {
             node_type,
             node_name,
-            range,
             metadata: None,
         }
     }
 
     /// Create a new FQN part with metadata
-    pub fn with_metadata(node_type: T, node_name: String, range: Range, metadata: M) -> Self {
+    pub fn with_metadata(node_type: T, node_name: String, metadata: M) -> Self {
         Self {
             node_type,
             node_name,
-            range,
             metadata: Some(metadata),
         }
     }
@@ -84,7 +78,6 @@ impl<T> Fqn<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::{Position, Range};
 
     #[test]
     fn test_fqn_creation_and_basic_operations() {
@@ -105,23 +98,15 @@ mod tests {
 
     #[test]
     fn test_fqn_part_creation() {
-        let part: FQNPart<String, ()> = FQNPart::new(
-            "Class".to_string(),
-            "MyClass".to_string(),
-            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
-        );
+        let part: FQNPart<String, ()> = FQNPart::new("Class".to_string(), "MyClass".to_string());
 
         assert_eq!(part.node_type, "Class");
         assert_eq!(part.node_name, "MyClass");
         assert!(part.metadata.is_none());
 
         // Test with String metadata
-        let part_with_metadata = FQNPart::with_metadata(
-            "Method".to_string(),
-            "my_method".to_string(),
-            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
-            "public".to_string(),
-        );
+        let part_with_metadata =
+            FQNPart::with_metadata("Method".to_string(), "my_method".to_string(), "public".to_string());
 
         assert_eq!(part_with_metadata.node_type, "Method");
         assert_eq!(part_with_metadata.node_name, "my_method");
@@ -131,21 +116,9 @@ mod tests {
     #[test]
     fn test_generic_fqn_with_fqn_parts() {
         let parts = vec![
-            FQNPart::new(
-                "Module".to_string(),
-                "MyModule".to_string(),
-                Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
-            ),
-            FQNPart::new(
-                "Class".to_string(),
-                "MyClass".to_string(),
-                Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
-            ),
-            FQNPart::new(
-                "Method".to_string(),
-                "my_method".to_string(),
-                Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
-            ),
+            FQNPart::new("Module".to_string(), "MyModule".to_string()),
+            FQNPart::new("Class".to_string(), "MyClass".to_string()),
+            FQNPart::new("Method".to_string(), "my_method".to_string()),
         ];
 
         let fqn: Fqn<FQNPart> = Fqn::new(parts);
@@ -169,11 +142,7 @@ mod tests {
         let part_with_custom_metadata = FQNPart::with_metadata(
             "Method".to_string(),
             "my_method".to_string(),
-            Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
-            CustomMetadata {
-                visibility: "public".to_string(),
-                is_static: false,
-            },
+            CustomMetadata { visibility: "public".to_string(), is_static: false },
         );
 
         assert_eq!(part_with_custom_metadata.node_type, "Method");

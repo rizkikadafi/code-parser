@@ -58,7 +58,7 @@ fn process_node<'a>(
             let definition_type = get_class_definition_type(&node);
 
             let mut fqn_parts = current_scope.clone();
-            let fqn_part = PythonFqnPart::new(definition_type, name.clone(), range);
+            let fqn_part = PythonFqnPart::new(definition_type, name.clone());
             fqn_parts.push(fqn_part.clone());
             node_fqn_map.insert(range, (name_node.clone(), PythonFqn::new(fqn_parts)));
 
@@ -71,8 +71,7 @@ fn process_node<'a>(
             let definition_type = get_function_definition_type(&node, current_scope);
 
             let mut fqn_parts = current_scope.clone();
-            let fqn_part =
-                PythonFqnPart::new(definition_type, name.clone(), node_to_range(&name_node));
+            let fqn_part = PythonFqnPart::new(definition_type, name.clone());
             fqn_parts.push(fqn_part.clone());
             node_fqn_map.insert(range, (name_node.clone(), PythonFqn::new(fqn_parts)));
 
@@ -93,7 +92,7 @@ fn process_node<'a>(
                 let definition_type = PythonDefinitionType::Lambda;
 
                 let mut fqn_parts = current_scope.clone();
-                let fqn_part = PythonFqnPart::new(definition_type, name.clone(), range);
+                let fqn_part = PythonFqnPart::new(definition_type, name.clone());
                 fqn_parts.push(fqn_part.clone());
                 node_fqn_map.insert(range, (node, PythonFqn::new(fqn_parts)));
 

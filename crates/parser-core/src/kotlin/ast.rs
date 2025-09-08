@@ -76,7 +76,7 @@ fn parse_simple_node<'a>(
     let range = node_to_range(&node);
 
     let mut fqn_parts = current_scope.clone();
-    let fqn_part = KotlinFqnPart::new(node_type, name_node.text().to_string(), range);
+    let fqn_part = KotlinFqnPart::new(node_type, name_node.text().to_string());
 
     fqn_parts.push(fqn_part.clone());
 
@@ -159,7 +159,6 @@ fn parse_property_declaration_node<'a>(
         let fqn_part = KotlinFqnPart::new(
             KotlinFqnPartType::Property,
             simple_identifier.text().to_string(),
-            node_range,
         );
 
         let mut fqn_parts = current_scope.clone();
@@ -319,7 +318,6 @@ fn parse_class_parameter_node<'a>(
     let fqn_part = KotlinFqnPart::new(
         KotlinFqnPartType::Property,
         name_node.text().to_string(),
-        node_range,
     );
     fqn_parts.push(fqn_part.clone());
 
@@ -399,7 +397,7 @@ fn parse_class_declaration_node<'a>(
     let class_name = class_name_node.text().to_string();
     let class_range = node_to_range(node);
 
-    let fqn_part = KotlinFqnPart::new(class_type, class_name.clone(), class_range);
+    let fqn_part = KotlinFqnPart::new(class_type, class_name.clone());
 
     fqn_parts.push(fqn_part.clone());
 
@@ -446,7 +444,7 @@ fn parse_object_declaration_node<'a>(
     let object_range = node_to_range(node);
 
     let mut fqn_parts = current_scope.clone();
-    let fqn_part = KotlinFqnPart::new(KotlinFqnPartType::Object, object_name.clone(), object_range);
+    let fqn_part = KotlinFqnPart::new(KotlinFqnPartType::Object, object_name.clone());
     fqn_parts.push(fqn_part.clone());
 
     let definition = KotlinDefinitionInfo::new(
@@ -492,7 +490,6 @@ fn parse_companion_object_node<'a>(
     let fqn_part = KotlinFqnPart::new(
         KotlinFqnPartType::CompanionObject,
         companion_object_name.to_string(),
-        companion_object_range,
     );
     fqn_parts.push(fqn_part.clone());
 
@@ -542,7 +539,6 @@ fn parse_function_declaration_node<'a>(
     let fqn_part = KotlinFqnPart::new(
         KotlinFqnPartType::Function,
         function_name.clone(),
-        function_range,
     );
     fqn_parts.push(fqn_part.clone());
 
@@ -680,7 +676,6 @@ fn parse_secondary_constructor_node<'a>(
     let fqn_part = KotlinFqnPart::new(
         KotlinFqnPartType::Constructor,
         constructor_name.to_string(),
-        constructor_range,
     );
     fqn_parts.push(fqn_part.clone());
 
@@ -717,7 +712,6 @@ fn parse_primary_constructor_node<'a>(
     let fqn_part = KotlinFqnPart::new(
         KotlinFqnPartType::Constructor,
         constructor_name.to_string(),
-        constructor_range,
     );
     fqn_parts.push(fqn_part.clone());
 
@@ -1283,7 +1277,6 @@ pub(in crate::kotlin) fn parse_ast_information(ast: &AstRootNode) -> AstParseRes
         current_scope.push(KotlinFqnPart::new(
             KotlinFqnPartType::Package,
             package_name.text().to_string(),
-            node_to_range(&package_name),
         ));
     }
 
