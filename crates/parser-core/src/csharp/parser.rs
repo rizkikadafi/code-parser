@@ -155,7 +155,7 @@ fn process_operator_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option
     })
 }
 
-fn process_indexer_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
+fn process_indexer_declaration_node(_node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
     Some(CSharpFqnPart {
         node_type: CSharpFqnPartType::Indexer,
         node_name: "indexer".to_string(),

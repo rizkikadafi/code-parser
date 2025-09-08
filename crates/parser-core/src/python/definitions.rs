@@ -199,8 +199,7 @@ fn find_fqn_for_definition(
             env_node.byte_offset,
         );
 
-        return find_python_fqn_for_node(name_range, node_fqn_map)
-            .map(|fqn| (fqn, name_range));
+        return find_python_fqn_for_node(name_range, node_fqn_map).map(|fqn| (fqn, name_range));
     }
 
     None
@@ -243,7 +242,10 @@ mod definition_tests {
         println!("Found {} definitions:", definitions.len());
         for def in &definitions {
             let fqn_str = python_fqn_to_string(&def.fqn);
-            println!("  {:?}: {} -> {}, ({})", def.definition_type, def.name, fqn_str, def.range);
+            println!(
+                "  {:?}: {} -> {}, ({})",
+                def.definition_type, def.name, fqn_str, def.range
+            );
         }
 
         assert_eq!(

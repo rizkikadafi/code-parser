@@ -112,8 +112,8 @@ impl<'a> RubyAstVisitor<'a> {
         &self,
         node_type: RubyFqnPartType,
         name: &[u8],
-        start_offset: usize,
-        end_offset: usize,
+        _start_offset: usize,
+        _end_offset: usize,
     ) -> RubyFqnPart {
         RubyFqnPart::new(node_type, String::from_utf8_lossy(name).to_string())
     }

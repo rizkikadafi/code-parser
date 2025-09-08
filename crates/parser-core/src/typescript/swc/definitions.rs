@@ -57,7 +57,7 @@ impl SwcDefinitionExtractor {
         &self,
         name: &str,
         def_type: TypeScriptDefinitionType,
-        span: Span,
+        _span: Span,
     ) -> TypeScriptFqn {
         let mut fqn_parts = self.scope_stack.clone();
         let new_part = TypeScriptFqnPart::new(def_type, name.to_string());
@@ -76,7 +76,7 @@ impl SwcDefinitionExtractor {
         self.definitions.push(definition);
     }
 
-    fn enter_scope(&mut self, name: &str, def_type: TypeScriptDefinitionType, span: Span) {
+    fn enter_scope(&mut self, name: &str, def_type: TypeScriptDefinitionType, _span: Span) {
         let new_part = TypeScriptFqnPart::new(def_type, name.to_string());
         self.scope_stack.push(new_part);
     }

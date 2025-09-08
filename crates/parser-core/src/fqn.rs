@@ -105,8 +105,11 @@ mod tests {
         assert!(part.metadata.is_none());
 
         // Test with String metadata
-        let part_with_metadata =
-            FQNPart::with_metadata("Method".to_string(), "my_method".to_string(), "public".to_string());
+        let part_with_metadata = FQNPart::with_metadata(
+            "Method".to_string(),
+            "my_method".to_string(),
+            "public".to_string(),
+        );
 
         assert_eq!(part_with_metadata.node_type, "Method");
         assert_eq!(part_with_metadata.node_name, "my_method");
@@ -142,7 +145,10 @@ mod tests {
         let part_with_custom_metadata = FQNPart::with_metadata(
             "Method".to_string(),
             "my_method".to_string(),
-            CustomMetadata { visibility: "public".to_string(), is_static: false },
+            CustomMetadata {
+                visibility: "public".to_string(),
+                is_static: false,
+            },
         );
 
         assert_eq!(part_with_custom_metadata.node_type, "Method");
