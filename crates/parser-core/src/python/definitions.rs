@@ -149,43 +149,14 @@ fn extract_definition_info(
     // Try each extractor until we find one that matches
     for extractor in create_definition_extractors() {
         if let Some(name) = (extractor.extractor)(env)
-            && let Some(fqn) =
+            && let Some((fqn, name_range)) =
                 find_fqn_for_definition(&extractor.definition_type, env, node_fqn_map)
         {
-            // Use the name-node range (from the same env capture used for FQN) as the definition range
-            let meta_var_name = match extractor.definition_type {
-                PythonDefinitionType::Class => meta_vars::CLASS_DEF_NAME,
-                PythonDefinitionType::DecoratedClass => meta_vars::DECORATED_CLASS_DEF_NAME,
-                PythonDefinitionType::Function => meta_vars::FUNCTION_DEF_NAME,
-                PythonDefinitionType::DecoratedFunction => meta_vars::DECORATED_FUNCTION_DEF_NAME,
-                PythonDefinitionType::AsyncFunction => meta_vars::ASYNC_FUNCTION_DEF_NAME,
-                PythonDefinitionType::DecoratedAsyncFunction => {
-                    meta_vars::DECORATED_ASYNC_FUNCTION_DEF_NAME
-                }
-                PythonDefinitionType::Method => meta_vars::METHOD_DEF_NAME,
-                PythonDefinitionType::AsyncMethod => meta_vars::ASYNC_METHOD_DEF_NAME,
-                PythonDefinitionType::DecoratedMethod => meta_vars::DECORATED_METHOD_DEF_NAME,
-                PythonDefinitionType::DecoratedAsyncMethod => {
-                    meta_vars::DECORATED_ASYNC_METHOD_DEF_NAME
-                }
-                PythonDefinitionType::Lambda => find_lambda_meta_var(env),
-            };
-
-            let def_range = if let Some(env_node) = env.get(meta_var_name) {
-                Range::new(
-                    Position::new(env_node.range.0, env_node.range.1),
-                    Position::new(env_node.range.2, env_node.range.3),
-                    env_node.byte_offset,
-                )
-            } else {
-                match_item.match_info.range
-            };
-
             return Some(PythonDefinitionInfo::new(
                 extractor.definition_type,
                 name,
                 fqn,
-                def_range,
+                name_range,
             ));
         }
         // If no FQN can be computed, skip this definition (don't index it)
@@ -199,7 +170,7 @@ fn find_fqn_for_definition(
     def_type: &PythonDefinitionType,
     env: &FxHashMap<String, crate::rules::MetaVarNode>,
     node_fqn_map: &PythonNodeFqnMap,
-) -> Option<PythonFqn> {
+) -> Option<(PythonFqn, Range)> {
     // Try to find the capture variable for this definition type
     let meta_var_name = match def_type {
         PythonDefinitionType::Class => meta_vars::CLASS_DEF_NAME,
@@ -222,13 +193,14 @@ fn find_fqn_for_definition(
 
     // Get the environment node for this definition
     if let Some(env_node) = env.get(meta_var_name) {
-        let range = Range::new(
+        let name_range = Range::new(
             Position::new(env_node.range.0, env_node.range.1),
             Position::new(env_node.range.2, env_node.range.3),
             env_node.byte_offset,
         );
 
-        return find_python_fqn_for_node(range, node_fqn_map);
+        return find_python_fqn_for_node(name_range, node_fqn_map)
+            .map(|fqn| (fqn, name_range));
     }
 
     None
@@ -271,7 +243,7 @@ mod definition_tests {
         println!("Found {} definitions:", definitions.len());
         for def in &definitions {
             let fqn_str = python_fqn_to_string(&def.fqn);
-            println!("  {:?}: {} -> {}", def.definition_type, def.name, fqn_str);
+            println!("  {:?}: {} -> {}, ({})", def.definition_type, def.name, fqn_str, def.range);
         }
 
         assert_eq!(
