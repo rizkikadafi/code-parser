@@ -1,3 +1,18 @@
+## [0.18.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.17.0...v0.18.0) (2025-09-14)
+
+### :sparkles: Features
+
+* **ts:** migrating ts/js imports to swc ([27ae6cb](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/27ae6cb143f5bb5a93eba3567fadfacbb24272d8)) by Michael Usachenko
+
+### :bug: Fixes
+
+* **java:** resource variables should not create a lexical scope ([2dba7fd](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/2dba7fd593c2a8b4bdbc4e034d22cf8bfcdd64fb)) by Jean-Gabriel Doyon
+
+### :repeat: Chore
+
+* **deps:** update rust crate mimalloc to v0.1.48 ([f205924](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/f2059249e028b2bd24f9cdc6bb8f70a696b4ec0c)) by GitLab Renovate Bot
+* **mr:** shorten performance analysis section in merge request ([a982520](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/a9825206a17d4d6e1e8900b3f011a78449891c88)) by Jean-Gabriel Doyon
+
 ## [0.17.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.16.1...v0.17.0) (2025-08-25)
 
 ### :sparkles: Features
