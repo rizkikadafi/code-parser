@@ -1147,6 +1147,12 @@ fn parse_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut JavaParseRes
 pub fn parse_ast(ast: &AstRootNode) -> JavaAnalyzerResult {
     let mut parser_result = JavaParseResult::default();
 
+    // Ensure the file always has a lexical scope
+    let file_range = node_to_range(&ast.root());
+    parser_result
+        .current_lexical_scope
+        .push(LexicalScope::created_by_block(file_range));
+
     if let Some(package_declaration) = get_child_by_kind(&ast.root(), node_types::PACKAGE)
         && let Some(package_name) =
             get_child_by_kind(&package_declaration, node_types::SCOPED_IDENTIFIER)
@@ -2434,6 +2440,20 @@ mod tests {
             "MyClass.otherMethod",
             JavaDefinitionType::Method,
         );
+    }
+
+    #[test]
+    fn test_creating_an_example_declaration_file_does_not_panic() {
+        let java_code = r#"
+            var x = 1;
+        "#;
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
+        let parse_result = parser.parse(java_code, Some("test.java")).unwrap();
+
+        let definitions = parse_ast(&parse_result.ast).definitions;
+
+        validate_definition_exists(&definitions, "x", "x", JavaDefinitionType::LocalVariable);
     }
 
     fn find_expression_by_name(references: &JavaReferences, name: &str) -> JavaExpression {
