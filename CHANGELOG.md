@@ -1,3 +1,9 @@
+## [0.18.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.18.0...v0.18.1) (2025-09-17)
+
+### :bug: Fixes
+
+* **java:** ensure java file is a lexical scope to support scripting file declarations ([066c9f6](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/066c9f6a628480b0598d9bcd4bb9e2cc4a170fc3)) by Jean-Gabriel Doyon
+
 ## [0.18.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.17.0...v0.18.0) (2025-09-14)
 
 ### :sparkles: Features
