@@ -49,6 +49,7 @@ pub enum TypeScriptDefinitionType {
     NamedGeneratorFunctionExpression,
     NamedGeneratorFunctionDeclaration,
     NamedCallExpression,
+    Variable,
     Interface,
     Namespace,
     Type,
@@ -71,6 +72,7 @@ impl TypeScriptDefinitionType {
                 "NamedGeneratorFunctionDeclaration"
             }
             TypeScriptDefinitionType::NamedCallExpression => "NamedCallExpression",
+            TypeScriptDefinitionType::Variable => "Variable",
             TypeScriptDefinitionType::Interface => "Interface",
             TypeScriptDefinitionType::Namespace => "Namespace",
             TypeScriptDefinitionType::Type => "Type",
@@ -93,6 +95,7 @@ impl TypeScriptDefinitionType {
                 Some(TypeScriptDefinitionType::NamedGeneratorFunctionDeclaration)
             }
             "call_expression" => Some(TypeScriptDefinitionType::NamedCallExpression),
+            "variable_declarator" => Some(TypeScriptDefinitionType::Variable),
             "interface_declaration" => Some(TypeScriptDefinitionType::Interface),
             "type_alias_declaration" => Some(TypeScriptDefinitionType::Type),
             "internal_module" => Some(TypeScriptDefinitionType::Namespace),
@@ -114,6 +117,7 @@ impl TypeScriptDefinitionType {
                 "generator_function_declaration"
             }
             TypeScriptDefinitionType::NamedCallExpression => "call_expression",
+            TypeScriptDefinitionType::Variable => "variable_declarator",
             TypeScriptDefinitionType::Interface => "interface_declaration",
             TypeScriptDefinitionType::Namespace => "internal_module",
             TypeScriptDefinitionType::Type => "type_alias_declaration",

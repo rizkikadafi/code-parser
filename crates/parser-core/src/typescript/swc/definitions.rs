@@ -341,44 +341,79 @@ impl Visit for SwcDefinitionExtractor {
 }
 
 impl SwcDefinitionExtractor {
-    fn visit_var_declarator(&mut self, declarator: &VarDeclarator, _kind: VarDeclKind) {
+    fn visit_var_declarator(&mut self, declarator: &VarDeclarator, kind: VarDeclKind) {
         if let Some(name) = declarator.name.as_ident() {
             let name_str = name.id.sym.as_ref();
+            let handled_special_case = declarator
+                .init
+                .as_ref()
+                .map(|init| self.handle_var_init(name_str, init.as_ref(), declarator.span()))
+                .unwrap_or(false);
 
-            // Check if this is a function assignment
-            if let Some(init) = &declarator.init {
-                match init.as_ref() {
-                    swc_ecma_ast::Expr::Arrow(_arrow_expr) => {
-                        // Arrow functions should always be classified as NamedArrowFunction
-                        // regardless of what they return (including class expressions)
-                        self.add_definition(
-                            name_str,
-                            TypeScriptDefinitionType::NamedArrowFunction,
-                            declarator.span(),
-                        );
-                    }
-                    swc_ecma_ast::Expr::Fn(fn_expr) => {
-                        let is_generator = fn_expr.function.is_generator;
-                        let def_type = if is_generator {
-                            TypeScriptDefinitionType::NamedGeneratorFunctionExpression
-                        } else {
-                            TypeScriptDefinitionType::NamedFunctionExpression
-                        };
-                        self.add_definition(name_str, def_type, declarator.span());
-                    }
-                    swc_ecma_ast::Expr::Class(_) => {
-                        self.add_definition(
-                            name_str,
-                            TypeScriptDefinitionType::NamedClassExpression,
-                            declarator.span(),
-                        );
-                    }
-                    _ => {
-                        // Regular variable declaration - we might not want to track these
-                        // or we could add a Variable definition type
-                    }
+            let is_uppercase_identifier = name_str.chars().all(|c| !c.is_ascii_lowercase());
+
+            if !handled_special_case
+                && matches!(kind, VarDeclKind::Const)
+                && is_uppercase_identifier
+            {
+                self.add_definition(
+                    name_str,
+                    TypeScriptDefinitionType::Variable,
+                    declarator.span(),
+                );
+            }
+        }
+    }
+}
+
+impl SwcDefinitionExtractor {
+    fn handle_var_init(&mut self, name: &str, expr: &swc_ecma_ast::Expr, span: Span) -> bool {
+        match expr {
+            swc_ecma_ast::Expr::Arrow(_) => {
+                self.add_definition(name, TypeScriptDefinitionType::NamedArrowFunction, span);
+                true
+            }
+            swc_ecma_ast::Expr::Fn(fn_expr) => {
+                let is_generator = fn_expr.function.is_generator;
+                let def_type = if is_generator {
+                    TypeScriptDefinitionType::NamedGeneratorFunctionExpression
+                } else {
+                    TypeScriptDefinitionType::NamedFunctionExpression
+                };
+                self.add_definition(name, def_type, span);
+                true
+            }
+            swc_ecma_ast::Expr::Class(_) => {
+                self.add_definition(name, TypeScriptDefinitionType::NamedClassExpression, span);
+                true
+            }
+            swc_ecma_ast::Expr::Call(_) => {
+                self.add_definition(name, TypeScriptDefinitionType::NamedCallExpression, span);
+                true
+            }
+            swc_ecma_ast::Expr::Await(await_expr) => {
+                self.handle_var_init(name, await_expr.arg.as_ref(), span)
+            }
+            swc_ecma_ast::Expr::TsAs(ts_as) => {
+                self.handle_var_init(name, ts_as.expr.as_ref(), span)
+            }
+            swc_ecma_ast::Expr::TsConstAssertion(ts_const) => {
+                self.handle_var_init(name, ts_const.expr.as_ref(), span)
+            }
+            swc_ecma_ast::Expr::TsNonNull(ts_non_null) => {
+                self.handle_var_init(name, ts_non_null.expr.as_ref(), span)
+            }
+            swc_ecma_ast::Expr::Paren(paren) => {
+                self.handle_var_init(name, paren.expr.as_ref(), span)
+            }
+            swc_ecma_ast::Expr::Seq(seq) => {
+                if let Some(last) = seq.exprs.last() {
+                    self.handle_var_init(name, last.as_ref(), span)
+                } else {
+                    false
                 }
             }
+            _ => false,
         }
     }
 }
@@ -482,7 +517,7 @@ mod tests {
 
         let definitions = extract_swc_definitions(&module);
 
-        assert_eq!(definitions.len(), 4);
+        assert_eq!(definitions.len(), 5);
 
         let interface_def = definitions
             .iter()
@@ -506,6 +541,12 @@ mod tests {
         assert_eq!(
             namespace_def.definition_type,
             TypeScriptDefinitionType::Namespace
+        );
+
+        let value_def = definitions.iter().find(|d| d.name == "value").unwrap();
+        assert_eq!(
+            value_def.definition_type,
+            TypeScriptDefinitionType::Variable
         );
     }
 
@@ -531,7 +572,7 @@ mod tests {
 
         let definitions = extract_swc_definitions(&module);
 
-        assert_eq!(definitions.len(), 1);
+        assert_eq!(definitions.len(), 2);
 
         let arrow_def = definitions
             .iter()
@@ -540,6 +581,15 @@ mod tests {
         assert_eq!(
             arrow_def.definition_type,
             TypeScriptDefinitionType::NamedArrowFunction
+        );
+
+        let call_expr_def = definitions
+            .iter()
+            .find(|d| d.name == "myCallExpression")
+            .unwrap();
+        assert_eq!(
+            call_expr_def.definition_type,
+            TypeScriptDefinitionType::NamedCallExpression
         );
     }
 
@@ -569,6 +619,68 @@ mod tests {
         for definition in definitions {
             println!("Definition: {:?}", definition);
         }
+    }
+
+    #[test]
+    fn test_exported_const_variable_extraction() {
+        let code = r#"
+            export const POST = withWorkspace(async () => {
+                return new Response();
+            });
+        "#;
+
+        let module = parse_ast(
+            crate::typescript::parser::EcmaDialect::TypeScript,
+            "test.ts",
+            code,
+        )
+        .unwrap();
+
+        let definitions = extract_swc_definitions(&module);
+
+        let post_def = definitions
+            .iter()
+            .find(|d| d.name == "POST")
+            .expect("POST definition should be present");
+        assert_eq!(
+            post_def.definition_type,
+            TypeScriptDefinitionType::NamedCallExpression
+        );
+    }
+
+    #[test]
+    fn test_call_expression_assignment_extraction() {
+        let code = r#"
+            const GET = compose(handler);
+            const POST = await compose(async () => {});
+        "#;
+
+        let module = parse_ast(
+            crate::typescript::parser::EcmaDialect::TypeScript,
+            "test.ts",
+            code,
+        )
+        .unwrap();
+
+        let definitions = extract_swc_definitions(&module);
+
+        let get_def = definitions
+            .iter()
+            .find(|d| d.name == "GET")
+            .expect("GET definition should exist");
+        assert_eq!(
+            get_def.definition_type,
+            TypeScriptDefinitionType::NamedCallExpression
+        );
+
+        let post_def = definitions
+            .iter()
+            .find(|d| d.name == "POST")
+            .expect("POST definition should exist");
+        assert_eq!(
+            post_def.definition_type,
+            TypeScriptDefinitionType::NamedCallExpression
+        );
     }
 }
 
@@ -616,7 +728,7 @@ mod tests_swc {
         for def in definitions {
             println!("Definition: {:?}", typescript_fqn_to_string(&def.fqn));
         }
-        assert_eq!(result.definitions.len(), 33, "Should find 33 definitions");
+        assert_eq!(result.definitions.len(), 45, "Should find 45 definitions");
 
         // Check named call expressions
         let named_call_exprs =
@@ -708,7 +820,7 @@ mod tests_swc {
             println!("Definition: {:?}", def.name);
         }
         println!("Total # of Definitions: {:?}", result.definitions.len());
-        assert_eq!(result.definitions.len(), 40, "Should find 40 definitions");
+        assert_eq!(result.definitions.len(), 41, "Should find 41 definitions");
 
         // make sure we find all functions
         let functions = result.definitions_of_type(&TypeScriptDefinitionType::Function);
@@ -826,7 +938,7 @@ mod tests_swc {
             .map(|def| def.definition_type)
             .collect::<std::collections::HashSet<_>>();
         println!("Unique Types: {:?}", unique_types.len());
-        assert_eq!(unique_types.len(), 7, "Should find 7 unique types");
+        assert_eq!(unique_types.len(), 8, "Should find 8 unique types");
         println!("Unique Types: {unique_types:?}");
 
         Ok(())
@@ -1018,7 +1130,7 @@ mod tests_swc {
 
         // Check that we found definitions
         assert!(!result.definitions.is_empty(), "Should find definitions");
-        assert_eq!(result.definitions.len(), 23, "Should find 23 definitions");
+        assert_eq!(result.definitions.len(), 25, "Should find 25 definitions");
         println!("Total # of Definitions: {:?}", result.definitions.len());
 
         // Check specific constructs

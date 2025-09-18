@@ -73,6 +73,8 @@ pub struct RubyAstVisitor<'a> {
     >,
     imports: Vec<RubyImportedSymbolInfo>,
     current_scope: SmallVec<[RubyFqnPart; 8]>,
+    // Cache the current scope FQN once per scope change to avoid per-reference cloning
+    current_scope_fqn: RubyFqn,
     source_code: &'a str,
     line_cache: LineOffsetCache,
     /// Stack to track call context (lambda calls, assignments, etc.)
@@ -90,6 +92,7 @@ impl<'a> RubyAstVisitor<'a> {
             references: Vec::with_capacity(estimated_references),
             imports: Vec::new(),
             current_scope: SmallVec::new(),
+            current_scope_fqn: RubyFqn::new(SmallVec::new()),
             source_code,
             line_cache: LineOffsetCache::new(source_code),
             call_context_stack: SmallVec::new(),
@@ -102,6 +105,7 @@ impl<'a> RubyAstVisitor<'a> {
             references: Vec::new(),
             imports: Vec::new(),
             current_scope: SmallVec::new(),
+            current_scope_fqn: RubyFqn::new(SmallVec::new()),
             source_code,
             line_cache: LineOffsetCache::new(source_code),
             call_context_stack: SmallVec::new(),
@@ -154,14 +158,19 @@ impl<'a> RubyAstVisitor<'a> {
     ) {
         let fqn_part = self.create_fqn_part(node_type, name, start_offset, end_offset);
         self.current_scope.push(fqn_part);
+        // Refresh cached FQN when scope changes
+        self.current_scope_fqn = RubyFqn::new(self.current_scope.clone());
     }
 
     fn pop_scope(&mut self) {
         self.current_scope.pop();
+        // Refresh cached FQN when scope changes
+        self.current_scope_fqn = RubyFqn::new(self.current_scope.clone());
     }
 
     fn create_scope_reference(&self) -> RubyFqn {
-        RubyFqn::new(self.current_scope.clone())
+        // Return the cached scope FQN (Arc cloned, no new allocation of parts)
+        self.current_scope_fqn.clone()
     }
 
     /// Push a call context onto the stack
@@ -199,16 +208,12 @@ impl<'a> RubyAstVisitor<'a> {
             RubyReferenceType::Call
         };
 
-        // Create the reference name efficiently
-        let name = if symbols.len() == 1 {
-            symbols[0].name.to_string()
-        } else {
-            symbols
-                .iter()
-                .map(|s| s.name.as_ref())
-                .collect::<SmallVec<[&str; 4]>>()
-                .join(".")
-        };
+        // Use only the final symbol name to minimize string allocation
+        // The full chain exists in metadata when needed for resolution
+        let name = symbols
+            .last()
+            .map(|s| s.name.to_string())
+            .unwrap_or_else(String::new);
 
         // Create metadata with the symbols for later resolution
         let metadata = Some(RubyExpressionMetadata {

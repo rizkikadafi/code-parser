@@ -120,6 +120,28 @@ pub fn process_definition_node<'a>(
             }
         }
 
+        TypeScriptDefinitionType::Variable => {
+            if node.kind() == "variable_declarator" {
+                if let Some(name_node) = node.field("name") {
+                    let name_text = name_node.text();
+                    let is_uppercase_identifier =
+                        name_text.chars().all(|c| !c.is_ascii_lowercase());
+
+                    if !is_uppercase_identifier {
+                        return None;
+                    }
+
+                    return handle_named_definition_node(
+                        &name_node,
+                        &node,
+                        def_type,
+                        current_scope,
+                        node_fqn_map,
+                    );
+                }
+            }
+        }
+
         // Capture type declarations
         TypeScriptDefinitionType::Type
         | TypeScriptDefinitionType::Interface
@@ -238,6 +260,23 @@ mod definition_tests {
             );
         }
         println!("✅ All assertions passed for: {description}\n");
+    }
+
+    #[test]
+    fn test_variable_definition_extraction() {
+        let code = r#"
+            export const POST = withWorkspace(async () => {
+                return new Response();
+            });
+        "#;
+
+        let expected_definitions = vec![("POST", TypeScriptDefinitionType::Variable, "POST")];
+
+        test_definition_extraction(
+            code,
+            expected_definitions,
+            "Exported const variable definition",
+        );
     }
 
     #[test]
