@@ -1,3 +1,9 @@
+## [0.19.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.18.1...v0.19.0) (2025-09-29)
+
+### :sparkles: Features
+
+* **kotlin:** parse kotlin expressions ([e9a8e8b](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/e9a8e8b09b32d7831aca5e70ffd251af6a52e3ab)) by Jean-Gabriel Doyon
+
 ## [0.18.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.18.0...v0.18.1) (2025-09-17)
 
 ### :bug: Fixes
