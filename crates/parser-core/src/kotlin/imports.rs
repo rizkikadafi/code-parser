@@ -7,12 +7,11 @@ use crate::{
     utils::node_to_range,
 };
 
-/// Extracts import information from a Kotlin import AST node
-pub(in crate::kotlin) fn extract_import_declaration(
+/// Parses a Kotlin import AST node into a `KotlinImportedSymbolInfo`
+pub(in crate::kotlin) fn parse_import_node(
     import_node: &AstNode,
 ) -> Option<KotlinImportedSymbolInfo> {
     let (import_path, symbol_name, alias) = parse_import_components(import_node)?;
-
     let import_type = determine_import_type(&symbol_name, &alias);
 
     let identifier = ImportIdentifier {

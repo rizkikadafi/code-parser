@@ -1,6 +1,5 @@
 use ast_grep_core::AstGrep;
 use rustc_hash::FxHashMap;
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use ast_grep_core::{Node, tree_sitter::StrDoc};
@@ -10,9 +9,7 @@ use smallvec::SmallVec;
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
 use crate::fqn::FQNPart;
 use crate::imports::{ImportTypeInfo, ImportedSymbolInfo};
-use crate::kotlin::symbols::table::KotlinSymbolTable;
-use crate::kotlin::symbols::types::SymbolId;
-use crate::references::{ReferenceInfo, ReferenceTarget, TargetResolution};
+use crate::references::{ReferenceInfo, TargetResolution};
 use crate::utils::Range;
 
 // ast types
@@ -31,9 +28,12 @@ pub(in crate::kotlin) mod node_types {
     pub const CLASS_PARAMETER: &str = "class_parameter";
     pub const PRIMARY_CONSTRUCTOR: &str = "primary_constructor";
     pub const SECONDARY_CONSTRUCTOR: &str = "secondary_constructor";
+    pub const CONSTRUCTOR_INVOCATION: &str = "constructor_invocation";
     pub const VARIABLE_DECLARATION: &str = "variable_declaration";
     pub const SIMPLE_IDENTIFIER: &str = "simple_identifier";
     pub const TYPE_IDENTIFIER: &str = "type_identifier";
+    pub const TYPE_ARGUMENTS: &str = "type_arguments";
+    pub const TYPE_PROJECTION: &str = "type_projection";
     pub const FUNCTION_TYPE: &str = "function_type";
     pub const IDENTIFIER: &str = "identifier";
     pub const LAMBDA_LITERAL: &str = "lambda_literal";
@@ -50,6 +50,7 @@ pub(in crate::kotlin) mod node_types {
     pub const FUNCTION_VALUE_PARAMETERS: &str = "function_value_parameters";
     pub const PARAMETER: &str = "parameter";
     pub const CALL_EXPRESSION: &str = "call_expression";
+    pub const CALL_SUFFIX: &str = "call_suffix";
     pub const NAVIGATION_EXPRESSION: &str = "navigation_expression";
     pub const PARENTHESIZED_EXPRESSION: &str = "parenthesized_expression";
     pub const INDEXING_EXPRESSION: &str = "indexing_expression";
@@ -68,10 +69,9 @@ pub(in crate::kotlin) mod node_types {
     pub const IF_EXPRESSION: &str = "if_expression";
     pub const TRY_EXPRESSION: &str = "try_expression";
     pub const CATCH_BLOCK: &str = "catch_block";
-    pub const FINALLY_BLOCK: &str = "finally_block";
     pub const CONTROL_STRUCTURE_BODY: &str = "control_structure_body";
     pub const INTERPOLATED_IDENTIFIER: &str = "interpolated_identifier";
-    pub const INTERPOLATION_EXPRESSION: &str = "interpolation_expression";
+    pub const INTERPOLATED_EXPRESSION: &str = "interpolated_expression";
     pub const DISJUNCTION_EXPRESSION: &str = "disjunction_expression";
     pub const CONJUNCTION_EXPRESSION: &str = "conjunction_expression";
     pub const ADDITIVE_EXPRESSION: &str = "additive_expression";
@@ -87,20 +87,13 @@ pub(in crate::kotlin) mod node_types {
     pub const INDEXING_SUFFIX: &str = "indexing_suffix";
     pub const VALUE_ARGUMENT: &str = "value_argument";
     pub const CHECK_EXPRESSION: &str = "check_expression";
-    pub const INTERPOLATED_EXPRESSION: &str = "interpolated_expression";
     pub const SOURCE_FILE: &str = "source_file";
     pub const STRING_LITERAL: &str = "string_literal";
     pub const JUMP_EXPRESSION: &str = "jump_expression";
     pub const WHEN_CONDITION: &str = "when_condition";
     pub const THIS_EXPRESSION: &str = "this_expression";
-}
-
-pub(in crate::kotlin) struct AstParseResult {
-    pub definitions: KotlinDefinitions,
-    pub imports: KotlinImports,
-    pub symbol_table: KotlinSymbolTable,
-    pub references: Vec<SymbolId>, // The ids of each reference symbol in the code.
-    pub visited_nodes: HashSet<usize>,
+    pub const SUPER_EXPRESSION: &str = "super_expression";
+    pub const ANNOTATION: &str = "annotation";
 }
 
 // FQN types
@@ -116,11 +109,13 @@ pub enum KotlinFqnPartType {
     EnumEntry,
     AnnotationClass,
     Function,
-    Property,
     CompanionObject,
     Constructor,
     Object,
     Lambda,
+    Property,
+    Parameter,
+    LocalVariable,
 }
 
 /// Kotlin-specific FQN part with metadata
@@ -136,12 +131,38 @@ pub type KotlinNodeFqnMap<'a> = FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>,
 
 /// Represents a Kotlin definition found in the code
 /// This is now a type alias using the generic DefinitionInfo with Kotlin-specific types
-pub type KotlinDefinitionInfo = DefinitionInfo<KotlinDefinitionType, KotlinFqn>;
+
+#[derive(Debug, Clone)]
+pub enum KotlinDefinitionMetadata {
+    Class {
+        super_class: Option<String>,
+        super_interfaces: Vec<String>,
+    },
+    Function {
+        receiver: Option<String>,
+        return_type: Option<String>,
+        init: Option<KotlinExpressionInfo>,
+    },
+    Parameter {
+        parameter_type: String,
+        range: Range,
+    },
+    Field {
+        receiver: Option<String>,
+        field_type: Option<String>,
+        init: Option<KotlinExpressionInfo>,
+        range: Range,
+    },
+}
+
+pub type KotlinDefinitionInfo =
+    DefinitionInfo<KotlinDefinitionType, KotlinFqn, KotlinDefinitionMetadata>;
 pub type KotlinDefinitions = Vec<KotlinDefinitionInfo>;
 
 /// Types of definitions that can be found in Kotlin code
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum KotlinDefinitionType {
+    Package,
     Class,
     DataClass,
     ValueClass,
@@ -155,6 +176,8 @@ pub enum KotlinDefinitionType {
     Constructor,
     Object,
     Lambda,
+    Parameter,
+    LocalVariable,
 }
 
 impl KotlinDefinitionType {
@@ -173,7 +196,9 @@ impl KotlinDefinitionType {
             KotlinFqnPartType::EnumEntry => Some(Self::EnumEntry),
             KotlinFqnPartType::CompanionObject => Some(Self::CompanionObject),
             KotlinFqnPartType::AnnotationClass => Some(Self::AnnotationClass),
-            KotlinFqnPartType::Package => None,
+            KotlinFqnPartType::Parameter => Some(Self::Parameter),
+            KotlinFqnPartType::LocalVariable => Some(Self::LocalVariable),
+            KotlinFqnPartType::Package => Some(Self::Package),
         }
     }
 }
@@ -195,6 +220,9 @@ impl DefinitionTypeInfo for KotlinDefinitionType {
             KotlinDefinitionType::Constructor => "Constructor",
             KotlinDefinitionType::Object => "Object",
             KotlinDefinitionType::Lambda => "Lambda",
+            KotlinDefinitionType::Parameter => "Parameter",
+            KotlinDefinitionType::LocalVariable => "LocalVariable",
+            KotlinDefinitionType::Package => "Package",
         }
     }
 }
@@ -223,38 +251,89 @@ impl ImportTypeInfo for KotlinImportType {
 
 // Reference types
 
+pub type KotlinExpressions = Vec<KotlinExpression>;
+
+#[derive(Debug, Clone)]
+pub struct KotlinExpressionInfo {
+    pub range: Range,
+    pub generics: Vec<String>,
+    pub expression: KotlinExpression,
+}
+
+#[derive(Debug, Clone)]
+pub enum KotlinExpression {
+    // Simple expressions
+    Identifier {
+        name: String,
+    },
+    Call {
+        name: String,
+    },
+    Index {
+        target: Box<KotlinExpressionInfo>,
+    },
+    FieldAccess {
+        target: Box<KotlinExpressionInfo>,
+        member: String,
+    },
+    MemberFunctionCall {
+        target: Box<KotlinExpressionInfo>,
+        member: String,
+    },
+    MethodReference {
+        target: Option<Box<KotlinExpressionInfo>>,
+        member: String,
+    },
+    Annotation {
+        name: String,
+    },
+    This {
+        label: Option<String>,
+    },
+    Super,
+    // Complex expressions
+    Elvis {
+        left: Box<KotlinExpressionInfo>,
+        right: Option<Box<KotlinExpressionInfo>>,
+    },
+    When {
+        entries: Vec<KotlinExpressionInfo>,
+    },
+    If {
+        bodies: Vec<KotlinExpressionInfo>,
+    },
+    Try {
+        body: Option<Box<KotlinExpressionInfo>>,
+        catch_clauses: Vec<KotlinExpressionInfo>,
+    },
+    Lambda {
+        expression: Box<KotlinExpressionInfo>,
+    },
+    // Operator expressions
+    Parenthesized {
+        expression: Box<KotlinExpressionInfo>,
+    },
+    Unary {
+        operator: String,
+        target: Box<KotlinExpressionInfo>,
+    },
+    Binary {
+        left: Box<KotlinExpressionInfo>,
+        operator: String,
+        right: Box<KotlinExpressionInfo>,
+    },
+    // Number, String, Boolean, Unit, etc.
+    Literal,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum KotlinReferenceType {
-    MethodCall,
-    PropertyReference,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum KotlinExpressionPartType {
-    This,
-    Identifier,
     Call,
-    Index,
+    FieldAccess,
 }
 
-#[derive(Debug, Clone)]
-pub struct KotlinExpressionPart {
-    pub name: String,
-    pub part_type: KotlinExpressionPartType,
-    pub target: Option<KotlinReferenceTarget>,
-}
-
-#[derive(Debug, Clone)]
-pub struct KotlinExpression {
-    pub parts: Vec<KotlinExpressionPart>,
-}
-
-// The type of a resolved target. Either a definition, an imported symbol, or a partially resolved expression.
 pub type KotlinTargetResolution =
-    TargetResolution<KotlinDefinitionInfo, KotlinImportedSymbolInfo, KotlinExpression>;
-// The type of a reference target. Either a resolved target, an ambiguous target, or an unresolved target.
-pub type KotlinReferenceTarget = ReferenceTarget<KotlinTargetResolution>;
-// The type of a reference.
-pub type KotlinReferenceInfo =
-    ReferenceInfo<KotlinTargetResolution, KotlinReferenceType, (), KotlinFqn>;
+    TargetResolution<KotlinDefinitionInfo, KotlinImportedSymbolInfo, KotlinExpressionInfo>;
 pub type KotlinReferences = Vec<KotlinReferenceInfo>;
+pub type KotlinReferenceInfo =
+    ReferenceInfo<KotlinTargetResolution, KotlinReferenceType, KotlinExpressionInfo, KotlinFqn>;
