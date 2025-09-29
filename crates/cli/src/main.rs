@@ -320,7 +320,11 @@ fn analyze_file(
             if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
                 let analyzer = parser_core::kotlin::analyzer::KotlinAnalyzer::new();
                 match analyzer.analyze(ast_result) {
-                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+                    Ok(analysis_result) => Ok(Stats::from_destructured_analysis_result(
+                        &analysis_result.definitions,
+                        &analysis_result.imports,
+                        &analysis_result.references,
+                    )),
                     Err(e) => {
                         error!("Error analyzing file: {:?}", e);
                         Ok(Stats::default())
