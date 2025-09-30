@@ -1,3 +1,10 @@
+## [0.19.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.19.0...v0.19.1) (2025-09-30)
+
+### :fast_forward: Performance
+
+* **parsing:** reduce memory usage with fqn parts interning ([727648a](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/727648a21cfd27089aaa76a3c753c9f657ab4312)) by Bohdan Parkhomchuk
+* **parsing:** use empty name for Kotlin and Java expressions ([9f7babd](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/9f7babd3d786205555bf39a83c50ce317591da73)) by Jean-Gabriel Doyon
+
 ## [0.19.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.18.1...v0.19.0) (2025-09-29)
 
 ### :sparkles: Features
