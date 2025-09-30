@@ -1468,7 +1468,7 @@ fn parse_reference_expression_node<'a>(
                 | KotlinExpression::Call { .. }
         ) {
             parse_result.references.push(KotlinReferenceInfo {
-                name: node.text().to_string(),
+                name: "".to_string(),
                 range: node_to_range(node),
                 target: ReferenceTarget::Unresolved(),
                 reference_type: KotlinReferenceType::Call,
@@ -1512,7 +1512,7 @@ fn parse_annotation_reference_node<'a>(
 
     let annotation_name = identifier_node.unwrap();
     parse_result.references.push(KotlinReferenceInfo {
-        name: annotation_name.clone(),
+        name: "".to_string(),
         range: node_to_range(node),
         target: ReferenceTarget::Unresolved(),
         reference_type: KotlinReferenceType::Call,
@@ -2563,6 +2563,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::get_first)]
     fn test_call_expressions_are_included_in_references() {
         let kotlin_code = r#"
         annotation class Traceable
@@ -2611,7 +2612,37 @@ mod tests {
         let references = parse_ast(&parse_result.ast).references;
         assert_eq!(references.len(), 10);
 
-        let foo_creation_reference = find_expression_by_name(&references, "Foo()");
+        let executor_creation_reference = &references
+            .get(0)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
+        match executor_creation_reference {
+            KotlinExpression::Call { name } => assert_eq!(name, "Executor"),
+            _ => panic!("Expected KotlinExpression::Call"),
+        }
+
+        let bar_creation_reference = &references
+            .get(1)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
+        match bar_creation_reference {
+            KotlinExpression::Call { name } => assert_eq!(name, "Bar"),
+            _ => panic!("Expected KotlinExpression::Call"),
+        }
+
+        let foo_creation_reference = &references
+            .get(2)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match foo_creation_reference {
             KotlinExpression::Call { name } => {
                 assert_eq!(name, "Foo");
@@ -2619,7 +2650,13 @@ mod tests {
             _ => panic!("Expected KotlinExpression::Call"),
         }
 
-        let traceable_annotation_reference = find_expression_by_name(&references, "Traceable");
+        let traceable_annotation_reference = &references
+            .get(3)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match traceable_annotation_reference {
             KotlinExpression::Annotation { name } => {
                 assert_eq!(name, "Traceable");
@@ -2627,24 +2664,18 @@ mod tests {
             _ => panic!("Expected KotlinExpression::Annotation"),
         }
 
-        let executor_creation_reference = find_expression_by_name(&references, "Executor()");
-        match executor_creation_reference {
-            KotlinExpression::Call { name } => assert_eq!(name, "Executor"),
-            _ => panic!("Expected KotlinExpression::Call"),
-        }
-
-        let bar_creation_reference = find_expression_by_name(&references, "Bar()");
-        match bar_creation_reference {
-            KotlinExpression::Call { name } => assert_eq!(name, "Bar"),
-            _ => panic!("Expected KotlinExpression::Call"),
-        }
-
-        let bar_call_reference = find_expression_by_name(&references, "this.myParameter.bar()");
+        let bar_call_reference = &references
+            .get(4)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match bar_call_reference {
             KotlinExpression::MemberFunctionCall { target, member } => {
-                match target.as_ref().expression.clone() {
+                match &target.as_ref().expression {
                     KotlinExpression::FieldAccess { target, member } => {
-                        match target.as_ref().expression.clone() {
+                        match &target.as_ref().expression {
                             KotlinExpression::This { .. } => {}
                             _ => panic!("Expected KotlinExpression::This"),
                         }
@@ -2657,10 +2688,16 @@ mod tests {
             _ => panic!("Expected KotlinExpression::MemberFunctionCall"),
         }
 
-        let baz_call_reference = find_expression_by_name(&references, "bar.baz()");
+        let baz_call_reference = &references
+            .get(5)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match baz_call_reference {
             KotlinExpression::MemberFunctionCall { target, member } => {
-                match target.as_ref().expression.clone() {
+                match &target.as_ref().expression {
                     KotlinExpression::Identifier { name } => {
                         assert_eq!(name, "bar");
                     }
@@ -2671,15 +2708,18 @@ mod tests {
             _ => panic!("Expected KotlinExpression::MemberFunctionCall"),
         }
 
-        let execute_reference = find_expression_by_name(
-            &references,
-            "myParameter.executor.execute(Executor::executeFn)",
-        );
+        let execute_reference = &references
+            .get(6)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match execute_reference {
             KotlinExpression::MemberFunctionCall { target, member } => {
-                match target.as_ref().expression.clone() {
+                match &target.as_ref().expression {
                     KotlinExpression::FieldAccess { target, member } => {
-                        match target.as_ref().expression.clone() {
+                        match &target.as_ref().expression {
                             KotlinExpression::Identifier { name } => {
                                 assert_eq!(name, "myParameter");
                             }
@@ -2694,7 +2734,13 @@ mod tests {
             _ => panic!("Expected KotlinExpression::MemberFunctionCall"),
         }
 
-        let await_reference = find_expression_by_name(&references, "await({ super.run() })");
+        let await_reference = &references
+            .get(7)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match await_reference {
             KotlinExpression::Call { name } => {
                 assert_eq!(name, "await");
@@ -2702,10 +2748,16 @@ mod tests {
             _ => panic!("Expected KotlinExpression::Call"),
         }
 
-        let run_reference = find_expression_by_name(&references, "super.run()");
+        let run_reference = &references
+            .get(8)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match run_reference {
             KotlinExpression::MemberFunctionCall { target, member } => {
-                match target.as_ref().expression.clone() {
+                match &target.as_ref().expression {
                     KotlinExpression::Super => {}
                     _ => panic!("Expected KotlinExpression::Super"),
                 }
@@ -2716,6 +2768,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::get_first)]
     fn test_when_expressions_are_included_in_references() {
         let kotlin_code = r#"
         class Foo { fun baz() {} }
@@ -2736,16 +2789,28 @@ mod tests {
         let references = parse_ast(&parse_result.ast).references;
         assert_eq!(references.len(), 3);
 
-        let print_one_ref = find_expression_by_name(&references, "printOne()");
+        let print_one_ref = &references
+            .get(0)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match print_one_ref {
             KotlinExpression::Call { name } => assert_eq!(name, "printOne"),
             _ => panic!("Expected KotlinExpression::Call"),
         }
 
-        let baz_ref = find_expression_by_name(&references, "foo.baz()");
+        let baz_ref = &references
+            .get(1)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match baz_ref {
             KotlinExpression::MemberFunctionCall { target, member } => {
-                match target.as_ref().expression.clone() {
+                match &target.as_ref().expression {
                     KotlinExpression::Identifier { name } => assert_eq!(name, "foo"),
                     _ => panic!("Expected KotlinExpression::Identifier"),
                 }
@@ -2754,7 +2819,13 @@ mod tests {
             _ => panic!("Expected KotlinExpression::MemberFunctionCall"),
         }
 
-        let println_ref = find_expression_by_name(&references, "println(\"other\")");
+        let println_ref = &references
+            .get(2)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match println_ref {
             KotlinExpression::Call { name } => assert_eq!(name, "println"),
             _ => panic!("Expected KotlinExpression::Call"),
@@ -2762,6 +2833,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::get_first)]
     fn test_if_expressions_are_included_in_references() {
         let kotlin_code = r#"
         class Foo { fun baz() {} }
@@ -2778,10 +2850,16 @@ mod tests {
         let references = parse_ast(&parse_result.ast).references;
         assert_eq!(references.len(), 2);
 
-        let baz_ref = find_expression_by_name(&references, "foo.baz()");
+        let baz_ref = &references
+            .get(0)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match baz_ref {
             KotlinExpression::MemberFunctionCall { target, member } => {
-                match target.as_ref().expression.clone() {
+                match &target.as_ref().expression {
                     KotlinExpression::Identifier { name } => assert_eq!(name, "foo"),
                     _ => panic!("Expected KotlinExpression::Identifier"),
                 }
@@ -2790,7 +2868,13 @@ mod tests {
             _ => panic!("Expected KotlinExpression::MemberFunctionCall"),
         }
 
-        let print_one_ref = find_expression_by_name(&references, "printOne()");
+        let print_one_ref = &references
+            .get(1)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match print_one_ref {
             KotlinExpression::Call { name } => assert_eq!(name, "printOne"),
             _ => panic!("Expected KotlinExpression::Call"),
@@ -2798,6 +2882,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::get_first)]
     fn test_try_expressions_are_included_in_references() {
         let kotlin_code = r#"
         fun mayThrow() {}
@@ -2818,13 +2903,25 @@ mod tests {
         let references = parse_ast(&parse_result.ast).references;
         assert_eq!(references.len(), 2);
 
-        let try_ref = find_expression_by_name(&references, "mayThrow()");
+        let try_ref = &references
+            .get(0)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match try_ref {
             KotlinExpression::Call { name } => assert_eq!(name, "mayThrow"),
             _ => panic!("Expected KotlinExpression::Call"),
         }
 
-        let catch_ref = find_expression_by_name(&references, "onError()");
+        let catch_ref = &references
+            .get(1)
+            .unwrap()
+            .metadata
+            .as_ref()
+            .unwrap()
+            .expression;
         match catch_ref {
             KotlinExpression::Call { name } => assert_eq!(name, "onError"),
             _ => panic!("Expected KotlinExpression::Call"),
@@ -2930,20 +3027,6 @@ mod tests {
             }
             _ => panic!("Expected KotlinDefinitionMetadata::Function for function"),
         }
-    }
-
-    fn find_expression_by_name(references: &KotlinReferences, name: &str) -> KotlinExpression {
-        if let Some(reference) = references.iter().find(|reference| reference.name == name) {
-            return reference.metadata.as_ref().unwrap().expression.clone();
-        }
-
-        let available = references
-            .iter()
-            .map(|r| r.name.clone())
-            .collect::<Vec<_>>()
-            .join(", ");
-
-        panic!("Reference named '{name}' not found. Available: [{available}]");
     }
 
     fn validate_definition_exists(

@@ -861,7 +861,7 @@ fn parse_reference_expression_node(
     let expression = parse_expression_node(node, parser_result);
     if let Some(expression) = expression {
         parser_result.references.push(JavaReferenceInfo {
-            name: node.text().to_string(),
+            name: "".to_string(),
             range: node_to_range(node),
             target: ReferenceTarget::Unresolved(),
             reference_type: JavaReferenceType::Call,
@@ -992,7 +992,7 @@ fn parse_annotation_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut J
 
     let name = name.unwrap().text().to_string();
     parser_result.references.push(JavaReferenceInfo {
-        name: name.clone(),
+        name: "".to_string(),
         range: node_to_range(node),
         target: ReferenceTarget::Unresolved(),
         reference_type: JavaReferenceType::Call,
@@ -2228,6 +2228,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::get_first)]
     fn test_call_expressions_are_included_in_references() {
         let java_code = r#"
         public class Main extends Application {
@@ -2255,7 +2256,7 @@ mod tests {
         let references = parse_ast(&parse_result.ast).references;
         assert_eq!(references.len(), 8);
 
-        let foo_creation_reference = find_expression_by_name(&references, "new Foo()");
+        let foo_creation_reference = references.get(0).unwrap().metadata.as_ref().unwrap();
         match foo_creation_reference {
             JavaExpression::ObjectCreation { target } => {
                 assert_eq!(target.name, "Foo");
@@ -2263,7 +2264,7 @@ mod tests {
             _ => panic!("Expected JavaExpression::ObjectCreation"),
         }
 
-        let traceable_annotation_reference = find_expression_by_name(&references, "Traceable");
+        let traceable_annotation_reference = references.get(1).unwrap().metadata.as_ref().unwrap();
         match traceable_annotation_reference {
             JavaExpression::Annotation { name } => {
                 assert_eq!(name, "Traceable");
@@ -2271,7 +2272,7 @@ mod tests {
             _ => panic!("Expected JavaExpression::Annotation"),
         }
 
-        let bar_reference = find_expression_by_name(&references, "this.myParameter.bar()");
+        let bar_reference = references.get(2).unwrap().metadata.as_ref().unwrap();
         match bar_reference {
             JavaExpression::MemberMethodCall { target, member } => {
                 match target.as_ref() {
@@ -2286,7 +2287,7 @@ mod tests {
             _ => panic!("Expected JavaExpression::MethodCall"),
         }
 
-        let baz_reference = find_expression_by_name(&references, "bar.baz()");
+        let baz_reference = references.get(3).unwrap().metadata.as_ref().unwrap();
         match baz_reference {
             JavaExpression::MemberMethodCall { target, member } => {
                 match target.as_ref() {
@@ -2300,10 +2301,7 @@ mod tests {
             _ => panic!("Expected JavaExpression::MethodCall"),
         }
 
-        let execute_reference = find_expression_by_name(
-            &references,
-            "myParameter.executor.execute(Executor::executeFn)",
-        );
+        let execute_reference = references.get(4).unwrap().metadata.as_ref().unwrap();
         match execute_reference {
             JavaExpression::MemberMethodCall { target, member } => {
                 match target.as_ref() {
@@ -2323,7 +2321,7 @@ mod tests {
             _ => panic!("Expected JavaExpression::MethodCall"),
         }
 
-        let executor_reference = find_expression_by_name(&references, "Executor::executeFn");
+        let executor_reference = references.get(5).unwrap().metadata.as_ref().unwrap();
         match executor_reference {
             JavaExpression::MethodReference { target, member } => {
                 match target.as_ref() {
@@ -2337,7 +2335,7 @@ mod tests {
             _ => panic!("Expected JavaExpression::MethodReference"),
         }
 
-        let await_reference = find_expression_by_name(&references, "await(() -> super.run())");
+        let await_reference = references.get(6).unwrap().metadata.as_ref().unwrap();
         match await_reference {
             JavaExpression::MethodCall { name } => {
                 assert_eq!(name, "await");
@@ -2345,7 +2343,7 @@ mod tests {
             _ => panic!("Expected JavaExpression::MethodCall"),
         }
 
-        let run_reference = find_expression_by_name(&references, "super.run()");
+        let run_reference = references.get(7).unwrap().metadata.as_ref().unwrap();
         match run_reference {
             JavaExpression::MemberMethodCall { target, member } => {
                 assert!(matches!(target.as_ref(), JavaExpression::Super));
@@ -2411,17 +2409,6 @@ mod tests {
         let definitions = parse_ast(&parse_result.ast).definitions;
 
         validate_definition_exists(&definitions, "x", "x", JavaDefinitionType::LocalVariable);
-    }
-
-    fn find_expression_by_name(references: &JavaReferences, name: &str) -> JavaExpression {
-        references
-            .iter()
-            .find(|reference| reference.name == name)
-            .unwrap()
-            .metadata
-            .as_ref()
-            .unwrap()
-            .clone()
     }
 
     fn validate_definition_exists(
