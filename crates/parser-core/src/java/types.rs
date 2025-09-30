@@ -5,9 +5,8 @@ use ast_grep_language::SupportLang;
 use smallvec::SmallVec;
 
 use crate::definitions::{DefinitionInfo, DefinitionTypeInfo};
-use crate::imports::{ImportTypeInfo, ImportedSymbolInfo};
-
 use crate::fqn::FQNPart;
+use crate::imports::{ImportTypeInfo, ImportedSymbolInfo};
 use crate::references::{ReferenceInfo, TargetResolution};
 
 // ast types

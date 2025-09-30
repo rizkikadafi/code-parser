@@ -1,41 +1,130 @@
+use std::hash::Hash;
+use std::ops::Deref;
 use std::sync::Arc;
 
 use crate::utils::Range;
+use internment::ArcIntern;
 
 /// Generic FQN Part that can be language-specific
 /// This allows for future extensibility where different languages
 /// might need different metadata for their FQN parts
+#[derive(Clone)]
+pub struct FQNPart<T = String, M = ()>
+where
+    T: Eq + Hash + Send + Sync + 'static,
+    M: Eq + Hash + Send + Sync + 'static,
+{
+    inner: ArcIntern<FQNPartData<T, M>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct FQNPart<T = String, M = ()> {
-    /// The node type (e.g., "Module", "Class", "Function", "Method", "Variable")
+pub struct FQNPartData<T, M>
+where
+    T: Eq + Hash + Send + Sync + 'static,
+    M: Eq + Hash + Send + Sync + 'static,
+{
     pub node_type: T,
-    /// The simple name of the segment, e.g., "MyClass", "calculate_sum"
     pub node_name: String,
-    /// The range of the node in the source code
     pub range: Range,
-    /// Optional language-specific metadata
     pub metadata: Option<M>,
 }
 
-impl<T, M> FQNPart<T, M> {
+impl<T, M> std::fmt::Debug for FQNPart<T, M>
+where
+    T: std::fmt::Debug + Eq + Hash + Send + Sync + 'static,
+    M: std::fmt::Debug + Eq + Hash + Send + Sync + 'static,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.inner.fmt(f)
+    }
+}
+
+impl<T, M> PartialEq for FQNPart<T, M>
+where
+    T: Eq + Hash + Send + Sync + 'static,
+    M: Eq + Hash + Send + Sync + 'static,
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.inner == other.inner
+    }
+}
+
+impl<T, M> Eq for FQNPart<T, M>
+where
+    T: Eq + Hash + Send + Sync + 'static,
+    M: Eq + Hash + Send + Sync + 'static,
+{
+}
+
+impl<T, M> std::hash::Hash for FQNPart<T, M>
+where
+    T: Eq + Hash + Send + Sync + 'static,
+    M: Eq + Hash + Send + Sync + 'static,
+{
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.inner.hash(state);
+    }
+}
+
+impl<T, M> FQNPart<T, M>
+where
+    T: Eq + Hash + Send + Sync + 'static,
+    M: Eq + Hash + Send + Sync + 'static,
+{
     /// Create a new FQN part with just node type and name
     pub fn new(node_type: T, node_name: String, range: Range) -> Self {
         Self {
-            node_type,
-            node_name,
-            range,
-            metadata: None,
+            inner: ArcIntern::new(FQNPartData {
+                node_type,
+                node_name,
+                range,
+                metadata: None,
+            }),
         }
     }
 
     /// Create a new FQN part with metadata
     pub fn with_metadata(node_type: T, node_name: String, range: Range, metadata: M) -> Self {
         Self {
-            node_type,
-            node_name,
-            range,
-            metadata: Some(metadata),
+            inner: ArcIntern::new(FQNPartData {
+                node_type,
+                node_name,
+                range,
+                metadata: Some(metadata),
+            }),
         }
+    }
+
+    pub fn node_type(&self) -> &T {
+        &self.inner.node_type
+    }
+
+    pub fn node_name(&self) -> &str {
+        &self.inner.node_name
+    }
+
+    pub fn range(&self) -> Range {
+        self.inner.range
+    }
+
+    pub fn metadata(&self) -> Option<&M> {
+        self.inner.metadata.as_ref()
+    }
+
+    pub fn into_inner(self) -> ArcIntern<FQNPartData<T, M>> {
+        self.inner
+    }
+}
+
+impl<T, M> Deref for FQNPart<T, M>
+where
+    T: Eq + Hash + Send + Sync + 'static,
+    M: Eq + Hash + Send + Sync + 'static,
+{
+    type Target = FQNPartData<T, M>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
     }
 }
 
@@ -43,7 +132,7 @@ impl Fqn<FQNPart<String>> {
     pub fn to_string(&self, separator: &str) -> String {
         self.parts
             .iter()
-            .map(|part| part.node_name.clone())
+            .map(|part| part.node_name().to_string())
             .collect::<Vec<_>>()
             .join(separator)
     }
@@ -111,9 +200,9 @@ mod tests {
             Range::new(Position::new(10, 20), Position::new(10, 20), (10, 20)),
         );
 
-        assert_eq!(part.node_type, "Class");
-        assert_eq!(part.node_name, "MyClass");
-        assert!(part.metadata.is_none());
+        assert_eq!(part.node_type(), "Class");
+        assert_eq!(part.node_name(), "MyClass");
+        assert!(part.metadata().is_none());
 
         // Test with String metadata
         let part_with_metadata = FQNPart::with_metadata(
@@ -123,9 +212,9 @@ mod tests {
             "public".to_string(),
         );
 
-        assert_eq!(part_with_metadata.node_type, "Method");
-        assert_eq!(part_with_metadata.node_name, "my_method");
-        assert_eq!(part_with_metadata.metadata, Some("public".to_string()));
+        assert_eq!(part_with_metadata.node_type(), "Method");
+        assert_eq!(part_with_metadata.node_name(), "my_method");
+        assert_eq!(part_with_metadata.metadata(), Some(&"public".to_string()));
     }
 
     #[test]
@@ -152,9 +241,9 @@ mod tests {
 
         assert_eq!(fqn.len(), 3);
         assert!(!fqn.is_top_level());
-        assert_eq!(fqn.parts[0].node_type, "Module");
-        assert_eq!(fqn.parts[1].node_name, "MyClass");
-        assert_eq!(fqn.parts[2].node_type, "Method");
+        assert_eq!(fqn.parts[0].node_type(), "Module");
+        assert_eq!(fqn.parts[1].node_name(), "MyClass");
+        assert_eq!(fqn.parts[2].node_type(), "Method");
     }
 
     #[test]
@@ -176,11 +265,11 @@ mod tests {
             },
         );
 
-        assert_eq!(part_with_custom_metadata.node_type, "Method");
-        assert_eq!(part_with_custom_metadata.node_name, "my_method");
-        assert!(part_with_custom_metadata.metadata.is_some());
+        assert_eq!(part_with_custom_metadata.node_type(), "Method");
+        assert_eq!(part_with_custom_metadata.node_name(), "my_method");
+        assert!(part_with_custom_metadata.metadata().is_some());
         assert_eq!(
-            part_with_custom_metadata.metadata.unwrap().visibility,
+            part_with_custom_metadata.metadata().unwrap().visibility,
             "public"
         );
     }

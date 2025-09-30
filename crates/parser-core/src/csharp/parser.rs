@@ -131,12 +131,7 @@ fn process_simple_node(
 ) -> Option<CSharpFqnPart> {
     let identifier_node = node.field("name")?;
     let name = identifier_node.text().into_owned();
-    Some(CSharpFqnPart {
-        node_type,
-        node_name: name,
-        range: node_to_range(node),
-        metadata: None,
-    })
+    Some(CSharpFqnPart::new(node_type, name, node_to_range(node)))
 }
 
 fn process_operator_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
@@ -149,21 +144,19 @@ fn process_operator_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option
 
     let name = format!("operator{}", identifier_node.text());
 
-    Some(CSharpFqnPart {
-        node_type: CSharpFqnPartType::Operator,
-        node_name: name,
-        range: node_to_range(node),
-        metadata: None,
-    })
+    Some(CSharpFqnPart::new(
+        CSharpFqnPartType::Operator,
+        name,
+        node_to_range(node),
+    ))
 }
 
 fn process_indexer_declaration_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
-    Some(CSharpFqnPart {
-        node_type: CSharpFqnPartType::Indexer,
-        node_name: "indexer".to_string(),
-        range: node_to_range(node),
-        metadata: None,
-    })
+    Some(CSharpFqnPart::new(
+        CSharpFqnPartType::Indexer,
+        "indexer".to_string(),
+        node_to_range(node),
+    ))
 }
 
 fn process_class_member_node(
@@ -179,12 +172,7 @@ fn process_class_member_node(
     let identifier_node = variable_declarator_node.field("name")?;
     let name = identifier_node.text().into_owned();
 
-    Some(CSharpFqnPart {
-        node_type,
-        node_name: name,
-        range: node_to_range(node),
-        metadata: None,
-    })
+    Some(CSharpFqnPart::new(node_type, name, node_to_range(node)))
 }
 
 fn process_variable_declarator_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
@@ -202,19 +190,12 @@ fn process_variable_declarator_node(node: &Node<StrDoc<SupportLang>>) -> Option<
         None
     };
 
-    if let Some(part_type) = part_type {
+    part_type.and_then(|part_type| {
         let identifier_node = node.field("name")?;
         let name = identifier_node.text().into_owned();
 
-        Some(CSharpFqnPart {
-            node_type: part_type,
-            node_name: name,
-            range: node_to_range(node),
-            metadata: None,
-        })
-    } else {
-        None
-    }
+        Some(CSharpFqnPart::new(part_type, name, node_to_range(node)))
+    })
 }
 
 fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
@@ -246,12 +227,7 @@ fn process_method_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart
         CSharpFqnPartType::InstanceMethod
     };
 
-    Some(CSharpFqnPart {
-        node_type,
-        node_name: name,
-        range: node_to_range(node),
-        metadata: None,
-    })
+    Some(CSharpFqnPart::new(node_type, name, node_to_range(node)))
 }
 
 fn process_node(node: &Node<StrDoc<SupportLang>>) -> Option<CSharpFqnPart> {
@@ -316,9 +292,9 @@ pub fn parse_ast(ast: &AstGrep<StrDoc<SupportLang>>) -> (CSharpDefinitions, CSha
                 {
                     fqn_definitions.push(CSharpDefinitionInfo::new(
                         definition_type,
-                        last_fqn_part.node_name.clone(),
+                        last_fqn_part.node_name().to_string(),
                         Arc::new(current_scope.clone()),
-                        last_fqn_part.range,
+                        last_fqn_part.range(),
                     ));
                 }
             } else {

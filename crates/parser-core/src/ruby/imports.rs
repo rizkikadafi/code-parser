@@ -435,7 +435,7 @@ end
                 Some(scope) => scope
                     .parts
                     .iter()
-                    .map(|part| part.node_name.to_string())
+                    .map(|part| part.node_name().to_string())
                     .collect(),
                 None => vec![],
             }

@@ -139,7 +139,7 @@ fn parse_simple_node<'a>(
 
     let definition = KotlinDefinitionInfo::new(
         KotlinDefinitionType::from_fqn_part_type(&fqn_part.node_type).unwrap(),
-        fqn_part.node_name.clone(),
+        fqn_part.node_name().to_string(),
         Arc::new(parse_result.current_scope.clone()),
         range,
     );
@@ -348,7 +348,7 @@ fn parse_when_subject_node<'a>(node: &AstNode<'a>, parse_result: &mut AstParseRe
         .definitions
         .push(KotlinDefinitionInfo::new_with_metadata(
             KotlinDefinitionType::Parameter,
-            fqn_part.node_name.clone(),
+            fqn_part.node_name().to_string(),
             Arc::new(fqn_parts),
             node_range,
             KotlinDefinitionMetadata::Field {
@@ -436,8 +436,8 @@ fn parse_class_declaration_node<'a>(
     let (super_class, super_interfaces) = parse_super_types_node(node);
 
     let definition = KotlinDefinitionInfo::new_with_metadata(
-        KotlinDefinitionType::from_fqn_part_type(&fqn_part.node_type).unwrap(),
-        fqn_part.node_name.clone(),
+        KotlinDefinitionType::from_fqn_part_type(fqn_part.node_type()).unwrap(),
+        fqn_part.node_name().to_string(),
         Arc::new(parse_result.current_scope.clone()),
         class_range,
         KotlinDefinitionMetadata::Class {
@@ -489,7 +489,7 @@ fn parse_class_parameter_node<'a>(node: &AstNode<'a>, parse_result: &mut AstPars
 
     let definition = KotlinDefinitionInfo::new_with_metadata(
         KotlinDefinitionType::Property,
-        fqn_part.node_name.clone(),
+        fqn_part.node_name().to_string(),
         Arc::new(fqn_parts),
         node_range,
         KotlinDefinitionMetadata::Field {
@@ -525,7 +525,7 @@ fn parse_object_declaration_node<'a>(
 
     let definition = KotlinDefinitionInfo::new_with_metadata(
         KotlinDefinitionType::Object,
-        fqn_part.node_name.clone(),
+        fqn_part.node_name().to_string(),
         Arc::new(parse_result.current_scope.clone()),
         object_range,
         KotlinDefinitionMetadata::Class {
@@ -563,7 +563,7 @@ fn parse_companion_object_node<'a>(
 
     let definition = KotlinDefinitionInfo::new_with_metadata(
         KotlinDefinitionType::CompanionObject,
-        fqn_part.node_name.clone(),
+        fqn_part.node_name().to_string(),
         Arc::new(parse_result.current_scope.clone()),
         companion_object_range,
         KotlinDefinitionMetadata::Class {
@@ -683,7 +683,7 @@ fn parse_function_value_parameters_node<'a>(
             .definitions
             .push(KotlinDefinitionInfo::new_with_metadata(
                 KotlinDefinitionType::Parameter,
-                parameter_name.clone(),
+                parameter_name,
                 Arc::new(fqn_parts),
                 parameter_range,
                 KotlinDefinitionMetadata::Parameter {
@@ -713,7 +713,7 @@ fn parse_secondary_constructor_node<'a>(
 
     let definition = KotlinDefinitionInfo::new(
         KotlinDefinitionType::Constructor,
-        fqn_part.node_name.clone(),
+        fqn_part.node_name().to_string(),
         Arc::new(parse_result.current_scope.clone()),
         constructor_range,
     );
@@ -740,7 +740,7 @@ fn parse_primary_constructor_node<'a>(
 
     let definition = KotlinDefinitionInfo::new(
         KotlinDefinitionType::Constructor,
-        fqn_part.node_name.clone(),
+        fqn_part.node_name().to_string(),
         Arc::new(fqn_parts),
         constructor_range,
     );
@@ -1444,7 +1444,7 @@ fn parse_for_statement_node<'a>(
         .definitions
         .push(KotlinDefinitionInfo::new_with_metadata(
             KotlinDefinitionType::Property,
-            fqn_part.node_name.clone(),
+            fqn_part.node_name().to_string(),
             Arc::new(fqn_parts),
             node_range,
             KotlinDefinitionMetadata::Field {

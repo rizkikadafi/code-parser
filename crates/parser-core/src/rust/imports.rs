@@ -755,8 +755,11 @@ impl TopLevelStruct {
             let import = found.unwrap();
 
             if let Some(scope) = &import.scope {
-                let scope_parts: Vec<String> =
-                    scope.parts.iter().map(|p| p.node_name.clone()).collect();
+                let scope_parts: Vec<String> = scope
+                    .parts
+                    .iter()
+                    .map(|p| p.node_name().to_string())
+                    .collect();
                 assert_eq!(
                     scope_parts, expected_scope_parts,
                     "Import {expected_path} should have scope {expected_scope_parts:?}, got {scope_parts:?}"
@@ -780,8 +783,11 @@ impl TopLevelStruct {
             let import = found.unwrap();
 
             if let Some(scope) = &import.scope {
-                let scope_parts: Vec<String> =
-                    scope.parts.iter().map(|p| p.node_name.clone()).collect();
+                let scope_parts: Vec<String> = scope
+                    .parts
+                    .iter()
+                    .map(|p| p.node_name().to_string())
+                    .collect();
                 assert!(
                     scope_parts.contains(&"my_module".to_string()),
                     "Import {expected_path} should be in my_module scope"
@@ -804,7 +810,7 @@ impl TopLevelStruct {
                         scope
                             .parts
                             .iter()
-                            .any(|part| part.node_name.contains(expected_impl))
+                            .any(|part| part.node_name().contains(expected_impl))
                     } else {
                         false
                     }
