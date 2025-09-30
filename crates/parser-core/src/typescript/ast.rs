@@ -76,7 +76,7 @@ pub fn typescript_fqn_to_string(fqn: &TypeScriptFqn) -> String {
     }
     fqn.as_ref()
         .iter()
-        .map(|part| part.node_name.as_str())
+        .map(|part| part.node_name().to_string())
         .collect::<Vec<_>>()
         .join(TS_FQN_SEPARATOR)
 }

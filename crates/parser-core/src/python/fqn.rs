@@ -11,7 +11,7 @@ type ScopeStack = Vec<PythonFqnPart>;
 pub fn python_fqn_to_string(fqn: &PythonFqn) -> String {
     fqn.parts
         .iter()
-        .map(|part| part.node_name.replace('.', "#"))
+        .map(|part| part.node_name().replace('.', "#"))
         .collect::<Vec<_>>()
         .join(".")
 }

@@ -102,12 +102,7 @@ fn parse_simple_node(
     let name = identifier_node.text().into_owned();
     let range = node_to_range(node);
 
-    let fqn_part = JavaFqnPart {
-        node_type,
-        node_name: name.clone(),
-        range,
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(node_type, name.clone(), range);
 
     parser_result.current_scope.push(fqn_part.clone());
     parser_result.definitions.push(JavaDefinitionInfo::new(
@@ -163,12 +158,7 @@ fn parse_class_declaration_node(
     let class_name = class_name.unwrap().text().into_owned();
     let class_range = node_to_range(node);
 
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::Class,
-        node_name: class_name.clone(),
-        range: class_range,
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(JavaFqnPartType::Class, class_name.clone(), class_range);
 
     parser_result.current_scope.push(fqn_part.clone());
     parser_result
@@ -215,12 +205,7 @@ fn parse_interface_declaration_node(
     let class_name = class_name.unwrap().text().into_owned();
     let class_range = node_to_range(node);
 
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::Interface,
-        node_name: class_name.clone(),
-        range: class_range,
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(JavaFqnPartType::Interface, class_name.clone(), class_range);
 
     parser_result.current_scope.push(fqn_part.clone());
     parser_result
@@ -263,12 +248,7 @@ fn parse_enum_declaration_node(
         }
     }
 
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::Enum,
-        node_name: enum_name.clone(),
-        range: enum_range,
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(JavaFqnPartType::Enum, enum_name.clone(), enum_range);
 
     parser_result.current_scope.push(fqn_part.clone());
 
@@ -316,12 +296,7 @@ fn parse_record_declaration_node(
         }
     }
 
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::Record,
-        node_name: record_name.clone(),
-        range: record_range,
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(JavaFqnPartType::Record, record_name.clone(), record_range);
 
     parser_result.current_scope.push(fqn_part.clone());
     parser_result
@@ -359,12 +334,7 @@ fn parse_method_declaration_node(
     let method_name = method_name.unwrap().text().into_owned();
     let method_range = node_to_range(node);
 
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::Method,
-        node_name: method_name.clone(),
-        range: method_range,
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(JavaFqnPartType::Method, method_name.clone(), method_range);
 
     parser_result.current_scope.push(fqn_part.clone());
     parser_result
@@ -412,12 +382,11 @@ fn parse_field_declaration_node(
     let is_lambda =
         get_child_by_kind(&variable_declarator, node_types::LAMBDA_EXPRESSION).is_some();
     if !is_lambda {
-        let fqn_part = JavaFqnPart {
-            node_type: JavaFqnPartType::Field,
-            node_name: variable_name.clone(),
-            range: variable_range,
-            metadata: None,
-        };
+        let fqn_part = JavaFqnPart::new(
+            JavaFqnPartType::Field,
+            variable_name.clone(),
+            variable_range,
+        );
 
         let mut fqn = parser_result.current_scope.clone();
         fqn.push(fqn_part);
@@ -437,12 +406,11 @@ fn parse_field_declaration_node(
         return false;
     }
 
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::Lambda,
-        node_name: variable_name.clone(),
-        range: variable_range,
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(
+        JavaFqnPartType::Lambda,
+        variable_name.clone(),
+        variable_range,
+    );
 
     parser_result.current_scope.push(fqn_part.clone());
     parser_result.definitions.push(JavaDefinitionInfo::new(
@@ -499,12 +467,11 @@ fn parse_local_variable_declaration_node(
     let is_lambda =
         variable_value.is_some() && variable_value.unwrap().kind() == node_types::LAMBDA_EXPRESSION;
     if !is_lambda {
-        let fqn_part = JavaFqnPart {
-            node_type: JavaFqnPartType::LocalVariable,
-            node_name: variable_name.clone(),
-            range: variable_range,
-            metadata: None,
-        };
+        let fqn_part = JavaFqnPart::new(
+            JavaFqnPartType::LocalVariable,
+            variable_name.clone(),
+            variable_range,
+        );
 
         let mut fqn = parser_result.current_scope.clone();
         fqn.push(fqn_part);
@@ -524,12 +491,11 @@ fn parse_local_variable_declaration_node(
         return false;
     }
 
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::Lambda,
-        node_name: variable_name.clone(),
-        range: variable_range,
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(
+        JavaFqnPartType::Lambda,
+        variable_name.clone(),
+        variable_range,
+    );
 
     parser_result.current_scope.push(fqn_part.clone());
     parser_result.definitions.push(JavaDefinitionInfo::new(
@@ -556,19 +522,18 @@ fn parse_formal_parameters_node(
             return false;
         }
 
-        let fqn_part = JavaFqnPart {
-            node_type: JavaFqnPartType::Constructor,
-            node_name: current_scope.node_name.clone(),
-            range: node_to_range(node),
-            metadata: None,
-        };
+        let fqn_part = JavaFqnPart::new(
+            JavaFqnPartType::Constructor,
+            current_scope.node_name().to_string(),
+            node_to_range(node),
+        );
 
         let mut fqn = parser_result.current_scope.clone();
         fqn.push(fqn_part);
 
         parser_result.definitions.push(JavaDefinitionInfo::new(
             JavaDefinitionType::Constructor,
-            current_scope.node_name.clone(),
+            current_scope.node_name().to_string(),
             Arc::new(fqn),
             node_to_range(node),
         ));
@@ -593,12 +558,11 @@ fn parse_formal_parameters_node(
             let parameter_name = parameter_name.unwrap().text().into_owned();
 
             // Create the field
-            let fqn_part = JavaFqnPart {
-                node_type: JavaFqnPartType::Field,
-                node_name: parameter_name.clone(),
-                range: node_to_range(&parameter_node),
-                metadata: None,
-            };
+            let fqn_part = JavaFqnPart::new(
+                JavaFqnPartType::Field,
+                parameter_name.clone(),
+                node_to_range(&parameter_node),
+            );
 
             let mut fqn = parser_result.current_scope.clone();
             fqn.push(fqn_part);
@@ -617,12 +581,11 @@ fn parse_formal_parameters_node(
 
             // Create the access method
             fqn.pop();
-            fqn.push(JavaFqnPart {
-                node_type: JavaFqnPartType::Method,
-                node_name: parameter_name.clone(),
-                range: node_to_range(&parameter_node),
-                metadata: None,
-            });
+            fqn.push(JavaFqnPart::new(
+                JavaFqnPartType::Method,
+                parameter_name.clone(),
+                node_to_range(&parameter_node),
+            ));
 
             parser_result
                 .definitions
@@ -658,12 +621,11 @@ fn parse_formal_parameter_node(
     }
 
     let parameter_name = parameter_name.unwrap().text().into_owned();
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::Parameter,
-        node_name: parameter_name.clone(),
-        range: node_to_range(node),
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(
+        JavaFqnPartType::Parameter,
+        parameter_name.clone(),
+        node_to_range(node),
+    );
 
     let mut fqn = parser_result.current_scope.clone();
     fqn.push(fqn_part);
@@ -701,12 +663,11 @@ fn parse_enhanced_for_statement_node(
         _ => None, // No initialization required if we already know the type.
     };
 
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::LocalVariable,
-        node_name: for_variable_name.clone(),
-        range: for_range,
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(
+        JavaFqnPartType::LocalVariable,
+        for_variable_name.clone(),
+        for_range,
+    );
 
     let mut fqn = parser_result.current_scope.clone();
     fqn.push(fqn_part);
@@ -747,12 +708,11 @@ fn parse_resource_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut Jav
     };
 
     let resource_name = resource_name.unwrap().text().into_owned();
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::LocalVariable,
-        node_name: resource_name.clone(),
-        range: node_to_range(node),
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(
+        JavaFqnPartType::LocalVariable,
+        resource_name.clone(),
+        node_to_range(node),
+    );
 
     let mut fqn = parser_result.current_scope.clone();
     fqn.push(fqn_part);
@@ -948,12 +908,11 @@ fn parse_instance_of_expression_node(
     let name = name.unwrap().text().into_owned();
     let java_type = parse_type_node(&right.unwrap());
 
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::Parameter,
-        node_name: name.clone(),
-        range: node_to_range(node),
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(
+        JavaFqnPartType::Parameter,
+        name.clone(),
+        node_to_range(node),
+    );
 
     let mut fqn = parser_result.current_scope.clone();
     fqn.push(fqn_part);
@@ -989,12 +948,11 @@ fn parse_pattern_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut Java
     let name = name_node.unwrap().text().to_string();
     let java_type = parse_type_node(&type_node.unwrap());
 
-    let fqn_part = JavaFqnPart {
-        node_type: JavaFqnPartType::LocalVariable,
-        node_name: name.clone(),
-        range: node_to_range(node),
-        metadata: None,
-    };
+    let fqn_part = JavaFqnPart::new(
+        JavaFqnPartType::LocalVariable,
+        name.clone(),
+        node_to_range(node),
+    );
 
     let mut fqn = parser_result.current_scope.clone();
     fqn.push(fqn_part);
@@ -1157,12 +1115,11 @@ pub fn parse_ast(ast: &AstRootNode) -> JavaAnalyzerResult {
         && let Some(package_name) =
             get_child_by_kind(&package_declaration, node_types::SCOPED_IDENTIFIER)
     {
-        parser_result.current_scope.push(JavaFqnPart {
-            node_type: JavaFqnPartType::Package,
-            node_name: package_name.text().to_string(),
-            range: node_to_range(&package_declaration),
-            metadata: None,
-        });
+        parser_result.current_scope.push(JavaFqnPart::new(
+            JavaFqnPartType::Package,
+            package_name.text().to_string(),
+            node_to_range(&package_declaration),
+        ));
 
         parser_result.definitions.push(JavaDefinitionInfo::new(
             JavaDefinitionType::Package,
@@ -1229,7 +1186,7 @@ fn push_children_reverse<'a>(
 /// The parts are joined by '.' to form the full FQN string
 pub fn java_fqn_to_string(fqn: &JavaFqn) -> String {
     fqn.iter()
-        .map(|part| part.node_name.clone())
+        .map(|part| part.node_name().to_string())
         .collect::<Vec<_>>()
         .join(".")
 }

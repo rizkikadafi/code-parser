@@ -17,13 +17,13 @@ pub fn ruby_fqn_to_string(fqn: &RubyFqn) -> String {
     if fqn.parts.len() == 1 {
         let part = &fqn.parts[0];
         // Single part methods should just be the method name
-        part.node_name.to_string()
+        part.node_name().to_string()
     } else {
         let mut total_capacity = 0;
         let mut singleton_methods = 0;
 
         for part in fqn.parts.iter() {
-            total_capacity += part.node_name.len();
+            total_capacity += part.node_name().len();
             if part.node_type == RubyFqnPartType::SingletonMethod {
                 singleton_methods += 1;
             }
@@ -53,7 +53,7 @@ pub fn ruby_fqn_to_string(fqn: &RubyFqn) -> String {
             if part.node_type == RubyFqnPartType::SingletonMethod && i < fqn.parts.len() - 1 {
                 result.push('#');
             }
-            result.push_str(&part.node_name);
+            result.push_str(part.node_name());
         }
 
         result

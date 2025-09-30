@@ -41,7 +41,7 @@ fn store_fqn_mapping<'a>(
         if let Some(definition) = create_definition_from_fqn(
             &name_node,
             last_part.node_type,
-            last_part.node_name.clone(),
+            last_part.node_name().to_string(),
             fqn,
             range,
         ) {
@@ -595,7 +595,7 @@ fn has_self_parameter(node: &Node<StrDoc<SupportLang>>) -> bool {
 pub fn rust_fqn_to_string(fqn: &RustFqn) -> String {
     fqn.parts
         .iter()
-        .map(|part| part.node_name.clone())
+        .map(|part| part.node_name().to_string())
         .collect::<Vec<_>>()
         .join("::")
 }
