@@ -1,3 +1,9 @@
+## [0.19.2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.19.1...v0.19.2) (2025-10-01)
+
+### :fast_forward: Performance
+
+* reduce memory usage by using dynamic structures and shrinking them ([08e2c57](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/08e2c57c21f3fa6ae92e5b57a027f82bbdb377b5)) by Bohdan Parkhomchuk
+
 ## [0.19.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.19.0...v0.19.1) (2025-09-30)
 
 ### :fast_forward: Performance
