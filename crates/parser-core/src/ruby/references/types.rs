@@ -5,7 +5,6 @@ use crate::ruby::definitions::RubyDefinitionInfo;
 use crate::ruby::imports::RubyImportedSymbolInfo;
 use crate::ruby::references::expressions::RubyExpressionSymbol;
 use crate::ruby::types::RubyFqn;
-use smallvec::SmallVec;
 
 /// Type alias for Ruby reference information to reduce type complexity
 pub type RubyReferenceInfo =
@@ -37,8 +36,7 @@ pub struct RubyExpressionMetadata {
     pub assignment_target: Option<RubyExpressionSymbol>,
     /// An ordered sequence of symbols representing the expression's logic.
     /// For `user.profile.update`, this would be `[user, profile, update]`.
-    /// Using SmallVec since most expressions have 1-4 symbols
-    pub symbols: SmallVec<[RubyExpressionSymbol; 4]>,
+    pub symbols: Vec<RubyExpressionSymbol>,
 }
 
 /// Ruby-specific target resolution types
