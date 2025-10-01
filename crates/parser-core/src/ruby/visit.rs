@@ -38,6 +38,9 @@ pub fn extract_definitions_and_references_from_prism(
     // Visit the program node to extract all definitions, expressions, and imports
     extractor.visit(&parse_result.node());
 
+    // Shrink vectors to fit their current data size to reduce memory usage
+    extractor.shrink_to_fit();
+
     (
         extractor.definitions,
         extractor.imports,
@@ -187,7 +190,7 @@ impl<'a> RubyAstVisitor<'a> {
     /// Create a reference directly from symbol chain, avoiding intermediate expression allocation
     fn create_reference_from_symbols(
         &self,
-        symbols: SmallVec<[RubyExpressionSymbol; 4]>,
+        symbols: Vec<RubyExpressionSymbol>,
         assignment_target: Option<RubyExpressionSymbol>,
         range: Range,
     ) -> ReferenceInfo<RubyTargetResolution, RubyReferenceType, RubyExpressionMetadata, RubyFqn>
@@ -206,7 +209,7 @@ impl<'a> RubyAstVisitor<'a> {
             symbols
                 .iter()
                 .map(|s| s.name.as_ref())
-                .collect::<SmallVec<[&str; 4]>>()
+                .collect::<Vec<&str>>()
                 .join(".")
         };
 
@@ -436,6 +439,13 @@ impl<'a> RubyAstVisitor<'a> {
             scope,
         ))
     }
+
+    /// Shrink vectors to fit their current data size to reduce memory usage
+    fn shrink_to_fit(&mut self) {
+        self.definitions.shrink_to_fit();
+        self.references.shrink_to_fit();
+        self.imports.shrink_to_fit();
+    }
 }
 
 impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
@@ -620,7 +630,7 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
         ));
 
         // Extract symbols and create reference directly
-        let mut symbols = SmallVec::new();
+        let mut symbols = Vec::new();
         extract_symbol_chain_from_node_with_cache(&node.value(), &mut symbols, &self.line_cache);
 
         if !symbols.is_empty() {
@@ -662,7 +672,7 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
             &self.line_cache,
         ));
 
-        let mut symbols = SmallVec::new();
+        let mut symbols = Vec::new();
         extract_symbol_chain_from_node_with_cache(&node.value(), &mut symbols, &self.line_cache);
 
         if !symbols.is_empty() {
@@ -704,7 +714,7 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
             &self.line_cache,
         ));
 
-        let mut symbols = SmallVec::new();
+        let mut symbols = Vec::new();
         extract_symbol_chain_from_node_with_cache(&node.value(), &mut symbols, &self.line_cache);
 
         if !symbols.is_empty() {
@@ -748,7 +758,7 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
             &self.line_cache,
         ));
 
-        let mut symbols = SmallVec::new();
+        let mut symbols = Vec::new();
         extract_symbol_chain_from_node_with_cache(&node.value(), &mut symbols, &self.line_cache);
 
         // Always create a reference for assignments, even if RHS has no symbols (e.g., literals)
@@ -759,7 +769,7 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
         } else {
             // Create reference for literal assignments (e.g., @@count = 0)
             let metadata = Some(RubyExpressionMetadata {
-                symbols: SmallVec::new(),
+                symbols: Vec::new(),
                 assignment_target: assignment_target.clone(),
             });
             let target = ReferenceTarget::Unresolved();
@@ -809,7 +819,7 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
             &self.line_cache,
         ));
 
-        let mut symbols = SmallVec::new();
+        let mut symbols = Vec::new();
         extract_symbol_chain_from_node_with_cache(&node.value(), &mut symbols, &self.line_cache);
 
         // Always create a reference for assignments, even if RHS has no symbols (e.g., literals)
@@ -820,7 +830,7 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
         } else {
             // Create reference for literal assignments (e.g., $var = 0)
             let metadata = Some(RubyExpressionMetadata {
-                symbols: SmallVec::new(),
+                symbols: Vec::new(),
                 assignment_target: assignment_target.clone(),
             });
             let target = ReferenceTarget::Unresolved();
@@ -846,7 +856,7 @@ impl<'a, 'pr> Visit<'pr> for RubyAstVisitor<'a> {
     }
 
     fn visit_call_node(&mut self, node: &ruby_prism::CallNode) {
-        let mut symbols = SmallVec::new();
+        let mut symbols = Vec::new();
         extract_symbol_chain_from_node_with_cache(&node.as_node(), &mut symbols, &self.line_cache);
 
         if !symbols.is_empty() {

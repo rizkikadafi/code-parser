@@ -1,7 +1,6 @@
 use crate::ruby::utils::LineOffsetCache;
 use crate::utils::Range;
 use ruby_prism::Node;
-use smallvec::SmallVec;
 use std::sync::Arc;
 
 /// Represents the type of a symbol within a Ruby expression.
@@ -53,7 +52,7 @@ impl RubyExpressionSymbol {
 /// Truly stack-based symbol chain extraction using immediate data extraction
 pub fn extract_symbol_chain_from_node_with_cache(
     node: &Node<'_>,
-    symbols: &mut SmallVec<[RubyExpressionSymbol; 4]>,
+    symbols: &mut Vec<RubyExpressionSymbol>,
     cache: &LineOffsetCache,
 ) {
     // Use a work queue that stores extracted data rather than Node references
@@ -214,7 +213,7 @@ fn extract_terminal_node_symbol(
 /// Stack-based traversal of a prism node to build a symbol chain.
 pub fn extract_symbol_chain_from_node(
     node: &Node<'_>,
-    symbols: &mut SmallVec<[RubyExpressionSymbol; 4]>,
+    symbols: &mut Vec<RubyExpressionSymbol>,
     source: &str,
 ) {
     let cache = LineOffsetCache::new(source);
