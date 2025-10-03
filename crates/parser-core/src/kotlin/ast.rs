@@ -1472,7 +1472,7 @@ fn parse_reference_expression_node<'a>(
                 range: node_to_range(node),
                 target: ReferenceTarget::Unresolved(),
                 reference_type: KotlinReferenceType::Call,
-                metadata: Some(expression.clone()),
+                metadata: Some(Box::new(expression.clone())),
                 scope: Some(Arc::new(parse_result.current_scope.clone())),
             });
         }
@@ -1516,13 +1516,13 @@ fn parse_annotation_reference_node<'a>(
         range: node_to_range(node),
         target: ReferenceTarget::Unresolved(),
         reference_type: KotlinReferenceType::Call,
-        metadata: Some(KotlinExpressionInfo {
+        metadata: Some(Box::new(KotlinExpressionInfo {
             range: node_to_range(node),
             generics: vec![],
             expression: KotlinExpression::Annotation {
                 name: annotation_name,
             },
-        }),
+        })),
         scope: Some(Arc::new(parse_result.current_scope.clone())),
     });
 }

@@ -47,7 +47,7 @@ pub fn find_references(scope_tree: &SymbolTableTree) -> Vec<PythonReferenceInfo>
                     ReferenceTarget::Ambiguous(targets)
                 } else if targets.len() == 1 {
                     // TODO: Technically, even a single target can be ambiguous (if the alternative is a dead-end)
-                    ReferenceTarget::Resolved(targets[0].clone())
+                    ReferenceTarget::Resolved(Box::new(targets[0].clone()))
                 } else {
                     ReferenceTarget::Unresolved()
                 },
@@ -656,7 +656,7 @@ foo()
 
         // Should resolve to the function definition
         match &reference.target {
-            ReferenceTarget::Resolved(target) => match target {
+            ReferenceTarget::Resolved(target) => match &**target {
                 crate::python::types::PythonTargetResolution::Definition(def_info) => {
                     assert_eq!(def_info.name, "foo".to_string());
                 }
@@ -686,7 +686,7 @@ obj.method()
 
         // Should resolve to the method definition
         match &reference.target {
-            ReferenceTarget::Resolved(target) => match target {
+            ReferenceTarget::Resolved(target) => match &**target {
                 crate::python::types::PythonTargetResolution::Definition(def_info) => {
                     assert_eq!(def_info.name, "method".to_string());
                 }
@@ -730,7 +730,7 @@ sqrt()
 
         // Should resolve to imported symbol
         match &reference.target {
-            ReferenceTarget::Resolved(target) => match target {
+            ReferenceTarget::Resolved(target) => match &**target {
                 crate::python::types::PythonTargetResolution::ImportedSymbol(import_info) => {
                     assert!(import_info.identifier.as_ref().unwrap().name == "sqrt");
                 }
@@ -756,7 +756,7 @@ np.array()
 
         match &reference.target {
             ReferenceTarget::Resolved(target) => {
-                match target {
+                match &**target {
                     crate::python::types::PythonTargetResolution::PartialResolution(partial) => {
                         assert_eq!(partial.symbol_chain.as_str(), "np.array()");
                         // The partial resolution should point to the import
@@ -858,7 +858,7 @@ my_lambda()
 
         match &reference.target {
             ReferenceTarget::Resolved(target) => {
-                match target {
+                match &**target {
                     crate::python::types::PythonTargetResolution::Definition(def_info) => {
                         // Lambda functions get special names
                         assert_eq!(def_info.name, "my_lambda".to_string());
@@ -953,7 +953,7 @@ class MyClass:
         let reference = get_reference_by_name(&result, "self.method2()")
             .expect("Should find self.method2() reference");
         match &reference.target {
-            ReferenceTarget::Resolved(target) => match target {
+            ReferenceTarget::Resolved(target) => match &**target {
                 crate::python::types::PythonTargetResolution::Definition(def_info) => {
                     assert_eq!(def_info.name, "method2".to_string());
                 }
@@ -1008,7 +1008,7 @@ x()
 
         // Should resolve to bar (the latest assignment)
         match &reference.target {
-            ReferenceTarget::Resolved(target) => match target {
+            ReferenceTarget::Resolved(target) => match &**target {
                 crate::python::types::PythonTargetResolution::Definition(def_info) => {
                     assert_eq!(def_info.name, "bar".to_string());
                 }
@@ -1153,7 +1153,7 @@ decorated()
             .expect("Should find decorated() reference");
 
         match &reference.target {
-            ReferenceTarget::Resolved(target) => match target {
+            ReferenceTarget::Resolved(target) => match &**target {
                 crate::python::types::PythonTargetResolution::Definition(def_info) => {
                     assert_eq!(def_info.name, "decorated".to_string());
                 }
@@ -1181,7 +1181,7 @@ func()
         // Should resolve to the second import (latest binding)
         match &reference.target {
             ReferenceTarget::Resolved(target) => {
-                match target {
+                match &**target {
                     crate::python::types::PythonTargetResolution::ImportedSymbol(import_info) => {
                         // Should resolve to module2.func
                         assert!(import_info.import_path.contains("module2"));
@@ -1297,7 +1297,7 @@ frequently_called()
         // All should resolve to the same definition (cache should help here)
         for reference in references {
             match &reference.target {
-                ReferenceTarget::Resolved(target) => match target {
+                ReferenceTarget::Resolved(target) => match &**target {
                     crate::python::types::PythonTargetResolution::Definition(def_info) => {
                         assert_eq!(def_info.name, "frequently_called".to_string());
                     }
@@ -1479,7 +1479,7 @@ decorated_func()  # Should resolve to the decorated function
             .expect("Should find decorated_func() call");
 
         match &reference.target {
-            ReferenceTarget::Resolved(target) => match target {
+            ReferenceTarget::Resolved(target) => match &**target {
                 crate::python::types::PythonTargetResolution::Definition(def_info) => {
                     assert_eq!(def_info.name, "decorated_func".to_string());
                 }
@@ -1574,7 +1574,7 @@ factorial(5)  # External call
 
         for call in calls {
             match &call.target {
-                ReferenceTarget::Resolved(target) => match target {
+                ReferenceTarget::Resolved(target) => match &**target {
                     crate::python::types::PythonTargetResolution::Definition(def_info) => {
                         assert_eq!(def_info.name, "factorial".to_string());
                     }
@@ -1608,7 +1608,7 @@ sys.exit()  # Should be partial resolution
         // Both should result in partial resolution
         for reference in [os_call, sys_call].iter().filter_map(|r| *r) {
             if let ReferenceTarget::Resolved(target) = &reference.target {
-                match target {
+                match &**target {
                     crate::python::types::PythonTargetResolution::PartialResolution(_) => {}
                     _ => panic!("Expected PartialResolution for module function calls"),
                 }

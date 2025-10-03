@@ -1,13 +1,73 @@
 //! Tests for Ruby expression extraction and reference creation
 
 use super::expressions::RubySymbolType;
-use super::types::RubyReferenceType;
+use super::types::{RubyReferenceInfo, RubyReferenceType};
 use crate::ruby::visit::extract_definitions_and_references_from_prism;
 use ruby_prism::parse;
 
 #[cfg(test)]
 mod expression_tests {
     use super::*;
+
+    // Helper functions to find references by their symbol chains instead of name
+    fn find_reference_by_symbols<'a>(
+        references: &'a [RubyReferenceInfo],
+        expected_symbols: &[(&str, RubySymbolType)],
+        reference_type: Option<RubyReferenceType>,
+        has_assignment_target: bool,
+    ) -> Option<&'a RubyReferenceInfo> {
+        references.iter().find(|r| {
+            if let Some(ref_type) = &reference_type
+                && r.reference_type != *ref_type
+            {
+                return false;
+            }
+            if let Some(metadata) = &r.metadata {
+                // Check assignment target presence
+                if has_assignment_target != metadata.assignment_target.is_some() {
+                    return false;
+                }
+                // Check symbol chain matches
+                if metadata.symbols.len() != expected_symbols.len() {
+                    return false;
+                }
+                for (i, (expected_name, expected_type)) in expected_symbols.iter().enumerate() {
+                    if metadata.symbols[i].name.as_ref() != *expected_name
+                        || metadata.symbols[i].symbol_type != *expected_type
+                    {
+                        return false;
+                    }
+                }
+                true
+            } else {
+                false
+            }
+        })
+    }
+
+    fn find_call_reference_by_symbols<'a>(
+        references: &'a [RubyReferenceInfo],
+        expected_symbols: &[(&str, RubySymbolType)],
+    ) -> Option<&'a RubyReferenceInfo> {
+        find_reference_by_symbols(
+            references,
+            expected_symbols,
+            Some(RubyReferenceType::Call),
+            false,
+        )
+    }
+
+    fn find_assignment_reference_by_symbols<'a>(
+        references: &'a [RubyReferenceInfo],
+        expected_symbols: &[(&str, RubySymbolType)],
+    ) -> Option<&'a RubyReferenceInfo> {
+        find_reference_by_symbols(
+            references,
+            expected_symbols,
+            Some(RubyReferenceType::Assignment),
+            true,
+        )
+    }
 
     #[test]
     fn test_expression_extraction_for_basic_use_cases() -> crate::Result<()> {
@@ -58,10 +118,14 @@ user.profile.update(name: "new")
         assert!(references.len() >= 4, "Should find at least 4 references");
 
         // --- Validation for: User.find_by_name("test") ---
-        let ref1 = references
-            .iter()
-            .find(|r| r.name == "User.find_by_name")
-            .expect("Should find reference for User.find_by_name");
+        let ref1 = find_call_reference_by_symbols(
+            &references,
+            &[
+                ("User", RubySymbolType::Constant),
+                ("find_by_name", RubySymbolType::MethodCall),
+            ],
+        )
+        .expect("Should find reference for User.find_by_name");
         assert_eq!(ref1.reference_type, RubyReferenceType::Call);
         let metadata1 = ref1.metadata.as_ref().unwrap();
         assert!(metadata1.assignment_target.is_none());
@@ -72,10 +136,14 @@ user.profile.update(name: "new")
         assert_eq!(metadata1.symbols[1].symbol_type, RubySymbolType::MethodCall);
 
         // --- Validation for: user = User.new ---
-        let ref2 = references
-            .iter()
-            .find(|r| r.reference_type == RubyReferenceType::Assignment && r.name == "User.new")
-            .expect("Should find reference for user = User.new");
+        let ref2 = find_assignment_reference_by_symbols(
+            &references,
+            &[
+                ("User", RubySymbolType::Constant),
+                ("new", RubySymbolType::MethodCall),
+            ],
+        )
+        .expect("Should find reference for user = User.new");
         let metadata2 = ref2.metadata.as_ref().unwrap();
         let assignment_target2 = metadata2.assignment_target.as_ref().unwrap();
         assert_eq!(assignment_target2.name.as_ref(), "user");
@@ -87,10 +155,14 @@ user.profile.update(name: "new")
         assert_eq!(metadata2.symbols[1].symbol_type, RubySymbolType::MethodCall);
 
         // --- Validation for: user.save ---
-        let ref3 = references
-            .iter()
-            .find(|r| r.name == "user.save")
-            .expect("Should find reference for user.save");
+        let ref3 = find_call_reference_by_symbols(
+            &references,
+            &[
+                ("user", RubySymbolType::Identifier),
+                ("save", RubySymbolType::MethodCall),
+            ],
+        )
+        .expect("Should find reference for user.save");
         assert_eq!(ref3.reference_type, RubyReferenceType::Call);
         let metadata3 = ref3.metadata.as_ref().unwrap();
         assert!(metadata3.assignment_target.is_none());
@@ -101,10 +173,15 @@ user.profile.update(name: "new")
         assert_eq!(metadata3.symbols[1].symbol_type, RubySymbolType::MethodCall);
 
         // --- Validation for: user.profile.update(name: "new") ---
-        let ref4 = references
-            .iter()
-            .find(|r| r.name == "user.profile.update")
-            .expect("Should find reference for user.profile.update");
+        let ref4 = find_call_reference_by_symbols(
+            &references,
+            &[
+                ("user", RubySymbolType::Identifier),
+                ("profile", RubySymbolType::MethodCall),
+                ("update", RubySymbolType::MethodCall),
+            ],
+        )
+        .expect("Should find reference for user.profile.update");
         assert_eq!(ref4.reference_type, RubyReferenceType::Call);
         let metadata4 = ref4.metadata.as_ref().unwrap();
         assert!(metadata4.assignment_target.is_none());
@@ -141,10 +218,14 @@ end
             extract_definitions_and_references_from_prism(code, &result);
 
         // Find the assignment reference
-        let assignment_ref = references
-            .iter()
-            .find(|r| r.reference_type == RubyReferenceType::Assignment && r.name == "Profile.new")
-            .expect("Should find assignment reference for some_var = Profile.new");
+        let assignment_ref = find_assignment_reference_by_symbols(
+            &references,
+            &[
+                ("Profile", RubySymbolType::Constant),
+                ("new", RubySymbolType::MethodCall),
+            ],
+        )
+        .expect("Should find assignment reference for some_var = Profile.new");
 
         let metadata = assignment_ref.metadata.as_ref().unwrap();
         let assignment_target = metadata.assignment_target.as_ref().unwrap();
@@ -152,10 +233,14 @@ end
         assert_eq!(assignment_target.symbol_type, RubySymbolType::Identifier);
 
         // Find the method call reference
-        let call_ref = references
-            .iter()
-            .find(|r| r.name == "some_var.settings")
-            .expect("Should find call reference for some_var.settings()");
+        let call_ref = find_call_reference_by_symbols(
+            &references,
+            &[
+                ("some_var", RubySymbolType::Identifier),
+                ("settings", RubySymbolType::MethodCall),
+            ],
+        )
+        .expect("Should find call reference for some_var.settings()");
 
         assert_eq!(call_ref.reference_type, RubyReferenceType::Call);
         let call_metadata = call_ref.metadata.as_ref().unwrap();
@@ -208,10 +293,14 @@ end
         );
 
         // Find the instance variable call
-        let call_ref = references
-            .iter()
-            .find(|r| r.name == "@user.save")
-            .expect("Should find call reference for @user.save");
+        let call_ref = find_call_reference_by_symbols(
+            &references,
+            &[
+                ("@user", RubySymbolType::InstanceVariable),
+                ("save", RubySymbolType::MethodCall),
+            ],
+        )
+        .expect("Should find call reference for @user.save");
 
         assert_eq!(call_ref.reference_type, RubyReferenceType::Call);
         let call_metadata = call_ref.metadata.as_ref().unwrap();
@@ -264,8 +353,16 @@ service.authenticate(creds)
         }
 
         // The parser may not handle :: constant access as expected - let's be more flexible
-        let has_authentication_service_call =
-            references.iter().any(|r| r.name.contains("authenticate"));
+        let has_authentication_service_call = references.iter().any(|r| {
+            if let Some(metadata) = &r.metadata {
+                metadata
+                    .symbols
+                    .iter()
+                    .any(|s| s.name.as_ref().contains("authenticate"))
+            } else {
+                false
+            }
+        });
 
         assert!(
             has_authentication_service_call,
@@ -314,10 +411,17 @@ user.posts.where(published: true).order(:created_at).limit(10)
             extract_definitions_and_references_from_prism(code, &result);
 
         // Find the long method chain
-        let chain_call = references
-            .iter()
-            .find(|r| r.name == "user.posts.where.order.limit")
-            .expect("Should find the full method chain");
+        let chain_call = find_call_reference_by_symbols(
+            &references,
+            &[
+                ("user", RubySymbolType::Identifier),
+                ("posts", RubySymbolType::MethodCall),
+                ("where", RubySymbolType::MethodCall),
+                ("order", RubySymbolType::MethodCall),
+                ("limit", RubySymbolType::MethodCall),
+            ],
+        )
+        .expect("Should find the full method chain");
 
         assert_eq!(chain_call.reference_type, RubyReferenceType::Call);
         let metadata = chain_call.metadata.as_ref().unwrap();
@@ -447,10 +551,14 @@ collection.process { |x| x.transform }
             extract_definitions_and_references_from_prism(code, &result);
 
         // Find the each method call with block
-        let each_call = references
-            .iter()
-            .find(|r| r.name == "collection.each")
-            .expect("Should find collection.each call");
+        let each_call = find_call_reference_by_symbols(
+            &references,
+            &[
+                ("collection", RubySymbolType::Identifier),
+                ("each", RubySymbolType::MethodCall),
+            ],
+        )
+        .expect("Should find collection.each call");
 
         assert_eq!(each_call.reference_type, RubyReferenceType::Call);
         let metadata = each_call.metadata.as_ref().unwrap();
@@ -459,10 +567,14 @@ collection.process { |x| x.transform }
         assert_eq!(metadata.symbols[1].name.as_ref(), "each");
 
         // Find the process method call with block
-        let process_call = references
-            .iter()
-            .find(|r| r.name == "collection.process")
-            .expect("Should find collection.process call");
+        let process_call = find_call_reference_by_symbols(
+            &references,
+            &[
+                ("collection", RubySymbolType::Identifier),
+                ("process", RubySymbolType::MethodCall),
+            ],
+        )
+        .expect("Should find collection.process call");
 
         assert_eq!(process_call.reference_type, RubyReferenceType::Call);
 
@@ -494,7 +606,19 @@ user&.profile&.settings
         let safe_nav_call = references
             .iter()
             .find(|r| {
-                r.name.contains("user") && r.name.contains("profile") && r.name.contains("settings")
+                if let Some(metadata) = &r.metadata {
+                    metadata.symbols.iter().any(|s| s.name.as_ref() == "user")
+                        && metadata
+                            .symbols
+                            .iter()
+                            .any(|s| s.name.as_ref() == "profile")
+                        && metadata
+                            .symbols
+                            .iter()
+                            .any(|s| s.name.as_ref() == "settings")
+                } else {
+                    false
+                }
             })
             .expect("Should find safe navigation chain");
 
@@ -525,10 +649,15 @@ service.find_user(123).update_attributes(name: "John")
             extract_definitions_and_references_from_prism(code, &result);
 
         // Find the chained call on method return value
-        let chain_call = references
-            .iter()
-            .find(|r| r.name == "service.find_user.update_attributes")
-            .expect("Should find service.find_user.update_attributes chain");
+        let chain_call = find_call_reference_by_symbols(
+            &references,
+            &[
+                ("service", RubySymbolType::Identifier),
+                ("find_user", RubySymbolType::MethodCall),
+                ("update_attributes", RubySymbolType::MethodCall),
+            ],
+        )
+        .expect("Should find service.find_user.update_attributes chain");
 
         assert_eq!(chain_call.reference_type, RubyReferenceType::Call);
         let metadata = chain_call.metadata.as_ref().unwrap();
@@ -571,9 +700,19 @@ x, y = complex_method.split_result
             .iter()
             .find(|r| {
                 r.reference_type == RubyReferenceType::Assignment
-                    && r.name.contains("DatabaseConnection")
-                    && r.name.contains("establish")
-                    && r.name.contains("where")
+                    && if let Some(metadata) = &r.metadata {
+                        metadata
+                            .symbols
+                            .iter()
+                            .any(|s| s.name.as_ref() == "DatabaseConnection")
+                            && metadata
+                                .symbols
+                                .iter()
+                                .any(|s| s.name.as_ref() == "establish")
+                            && metadata.symbols.iter().any(|s| s.name.as_ref() == "where")
+                    } else {
+                        false
+                    }
             })
             .expect("Should find complex assignment");
 
@@ -621,7 +760,16 @@ controller_class.authenticate
         }
 
         // Look for any authenticate call - the parser might not capture the full :: path
-        let has_authenticate_call = references.iter().any(|r| r.name.contains("authenticate"));
+        let has_authenticate_call = references.iter().any(|r| {
+            if let Some(metadata) = &r.metadata {
+                metadata
+                    .symbols
+                    .iter()
+                    .any(|s| s.name.as_ref().contains("authenticate"))
+            } else {
+                false
+            }
+        });
 
         assert!(has_authenticate_call, "Should find some authenticate call");
 

@@ -865,7 +865,7 @@ fn parse_reference_expression_node(
             range: node_to_range(node),
             target: ReferenceTarget::Unresolved(),
             reference_type: JavaReferenceType::Call,
-            metadata: Some(expression.clone()),
+            metadata: Some(Box::new(expression.clone())),
             scope: Some(Arc::new(parser_result.current_scope.clone())),
         });
 
@@ -996,7 +996,7 @@ fn parse_annotation_node(node: &Node<StrDoc<SupportLang>>, parser_result: &mut J
         range: node_to_range(node),
         target: ReferenceTarget::Unresolved(),
         reference_type: JavaReferenceType::Call,
-        metadata: Some(JavaExpression::Annotation { name: name.clone() }),
+        metadata: Some(Box::new(JavaExpression::Annotation { name: name.clone() })),
         scope: Some(Arc::new(parser_result.current_scope.clone())),
     });
 }
@@ -2257,7 +2257,7 @@ mod tests {
         assert_eq!(references.len(), 8);
 
         let foo_creation_reference = references.get(0).unwrap().metadata.as_ref().unwrap();
-        match foo_creation_reference {
+        match &**foo_creation_reference {
             JavaExpression::ObjectCreation { target } => {
                 assert_eq!(target.name, "Foo");
             }
@@ -2265,7 +2265,7 @@ mod tests {
         }
 
         let traceable_annotation_reference = references.get(1).unwrap().metadata.as_ref().unwrap();
-        match traceable_annotation_reference {
+        match &**traceable_annotation_reference {
             JavaExpression::Annotation { name } => {
                 assert_eq!(name, "Traceable");
             }
@@ -2273,7 +2273,7 @@ mod tests {
         }
 
         let bar_reference = references.get(2).unwrap().metadata.as_ref().unwrap();
-        match bar_reference {
+        match &**bar_reference {
             JavaExpression::MemberMethodCall { target, member } => {
                 match target.as_ref() {
                     JavaExpression::FieldAccess { target, member } => {
@@ -2288,7 +2288,7 @@ mod tests {
         }
 
         let baz_reference = references.get(3).unwrap().metadata.as_ref().unwrap();
-        match baz_reference {
+        match &**baz_reference {
             JavaExpression::MemberMethodCall { target, member } => {
                 match target.as_ref() {
                     JavaExpression::Identifier { name } => {
@@ -2302,7 +2302,7 @@ mod tests {
         }
 
         let execute_reference = references.get(4).unwrap().metadata.as_ref().unwrap();
-        match execute_reference {
+        match &**execute_reference {
             JavaExpression::MemberMethodCall { target, member } => {
                 match target.as_ref() {
                     JavaExpression::FieldAccess { target, member } => {
@@ -2322,7 +2322,7 @@ mod tests {
         }
 
         let executor_reference = references.get(5).unwrap().metadata.as_ref().unwrap();
-        match executor_reference {
+        match &**executor_reference {
             JavaExpression::MethodReference { target, member } => {
                 match target.as_ref() {
                     JavaExpression::Identifier { name } => {
@@ -2336,7 +2336,7 @@ mod tests {
         }
 
         let await_reference = references.get(6).unwrap().metadata.as_ref().unwrap();
-        match await_reference {
+        match &**await_reference {
             JavaExpression::MethodCall { name } => {
                 assert_eq!(name, "await");
             }
@@ -2344,7 +2344,7 @@ mod tests {
         }
 
         let run_reference = references.get(7).unwrap().metadata.as_ref().unwrap();
-        match run_reference {
+        match &**run_reference {
             JavaExpression::MemberMethodCall { target, member } => {
                 assert!(matches!(target.as_ref(), JavaExpression::Super));
                 assert_eq!(member, "run");
