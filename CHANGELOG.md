@@ -1,3 +1,9 @@
+## [0.19.3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.19.2...v0.19.3) (2025-10-03)
+
+### :fast_forward: Performance
+
+* **indexing:** optimize referenceinfo for memory ([cd2121d](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/cd2121db66fb2db9a640a436739531cf377bb14c)) by Bohdan Parkhomchuk
+
 ## [0.19.2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.19.1...v0.19.2) (2025-10-01)
 
 ### :fast_forward: Performance
