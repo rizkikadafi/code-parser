@@ -49,8 +49,8 @@ pub fn find_references(
                 references.push(TypeScriptReferenceInfo::new(
                     symbol.name.clone(),
                     symbol.range,
-                    references::ReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(
-                        definition.clone(),
+                    references::ReferenceTarget::Resolved(Box::new(
+                        TypeScriptTargetResolution::Definition(definition.clone()),
                     )),
                     TypeScriptReferenceType::MethodCall,
                     None,
@@ -83,8 +83,8 @@ pub fn find_references(
                 references.push(TypeScriptReferenceInfo::new(
                     symbol.name.clone(),
                     symbol.range,
-                    references::ReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(
-                        definition.clone(),
+                    references::ReferenceTarget::Resolved(Box::new(
+                        TypeScriptTargetResolution::Definition(definition.clone()),
                     )),
                     TypeScriptReferenceType::ConstructorCall,
                     None,
@@ -187,8 +187,8 @@ fn resolve_simple_call(
                 return Some(TypeScriptReferenceInfo::new(
                     head.name.clone(),
                     head.range,
-                    references::ReferenceTarget::Resolved(TypeScriptTargetResolution::Definition(
-                        definition.clone(),
+                    references::ReferenceTarget::Resolved(Box::new(
+                        TypeScriptTargetResolution::Definition(definition.clone()),
                     )),
                     TypeScriptReferenceType::FunctionCall,
                     None,

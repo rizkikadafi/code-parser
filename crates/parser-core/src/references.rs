@@ -5,7 +5,7 @@ use crate::{fqn::Fqn, utils::Range};
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ReferenceTarget<TargetResolutionType> {
     // Single, unambiguous target
-    Resolved(TargetResolutionType),
+    Resolved(Box<TargetResolutionType>),
     // Multiple possible targets (ambiguous reference)
     Ambiguous(Vec<TargetResolutionType>),
     // No target found
@@ -76,7 +76,7 @@ pub struct ReferenceInfo<TargetResolutionType, ReferenceType, Metadata = (), Fqn
     // Language-specific reference type
     pub reference_type: ReferenceType,
     // Language-specific metadata (e.g. argument types)
-    pub metadata: Option<Metadata>,
+    pub metadata: Option<Box<Metadata>>,
     // The scope of the reference
     pub scope: Option<FqnType>,
 }
@@ -97,7 +97,7 @@ impl<TargetResolutionType, ReferenceType, Metadata, FqnType>
             range,
             target,
             reference_type,
-            metadata,
+            metadata: metadata.map(Box::new),
             scope,
         }
     }

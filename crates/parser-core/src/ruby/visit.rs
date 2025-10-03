@@ -202,16 +202,8 @@ impl<'a> RubyAstVisitor<'a> {
             RubyReferenceType::Call
         };
 
-        // Create the reference name efficiently
-        let name = if symbols.len() == 1 {
-            symbols[0].name.to_string()
-        } else {
-            symbols
-                .iter()
-                .map(|s| s.name.as_ref())
-                .collect::<Vec<&str>>()
-                .join(".")
-        };
+        // Name is never used for Ruby references
+        let name = "".to_string();
 
         // Create metadata with the symbols for later resolution
         let metadata = Some(RubyExpressionMetadata {
