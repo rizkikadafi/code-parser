@@ -1186,7 +1186,7 @@ fn push_children_reverse<'a>(
 /// The parts are joined by '.' to form the full FQN string
 pub fn java_fqn_to_string(fqn: &JavaFqn) -> String {
     fqn.iter()
-        .map(|part| part.node_name().to_string())
+        .map(|part| part.node_name())
         .collect::<Vec<_>>()
         .join(".")
 }

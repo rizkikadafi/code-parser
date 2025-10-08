@@ -595,7 +595,7 @@ fn has_self_parameter(node: &Node<StrDoc<SupportLang>>) -> bool {
 pub fn rust_fqn_to_string(fqn: &RustFqn) -> String {
     fqn.parts
         .iter()
-        .map(|part| part.node_name().to_string())
+        .map(|part| part.node_name())
         .collect::<Vec<_>>()
         .join("::")
 }

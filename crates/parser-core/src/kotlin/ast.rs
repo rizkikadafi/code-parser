@@ -1729,7 +1729,7 @@ pub fn find_kotlin_fqn_for_node<'a>(
 /// The parts are joined by '.' to form the full FQN string
 pub fn kotlin_fqn_to_string(fqn: &KotlinFqn) -> String {
     fqn.iter()
-        .map(|part| part.node_name.clone())
+        .map(|part| part.node_name.as_str())
         .collect::<Vec<_>>()
         .join(".")
 }
