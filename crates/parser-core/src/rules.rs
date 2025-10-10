@@ -256,6 +256,10 @@ impl RuleManager {
                 let rust_rules = &*crate::rust::rust_ast::RULES_CONFIG;
                 rust_rules.iter().collect()
             }
+            SupportedLanguage::Go => {
+                // Go definitions are extracted directly from AST, no YAML rules needed
+                vec![]
+            }
         }
     }
 

@@ -376,5 +376,23 @@ fn analyze_file(
                 Ok(Stats::default())
             }
         }
+        SupportedLanguage::Go => {
+            if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
+                let analyzer = parser_core::go::analyzer::GoAnalyzer::new();
+                match analyzer.analyze(ast_result) {
+                    Ok(analysis_result) => Ok(Stats::from_destructured_analysis_result(
+                        &analysis_result.definitions,
+                        &analysis_result.imports,
+                        &analysis_result.references,
+                    )),
+                    Err(e) => {
+                        error!("Error analyzing Go file: {:?}", e);
+                        Ok(Stats::default())
+                    }
+                }
+            } else {
+                Ok(Stats::default())
+            }
+        }
     }
 }
