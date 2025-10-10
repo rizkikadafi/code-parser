@@ -362,3 +362,85 @@ type Repository[T any] interface {
 	Save(entity T) error
 	Delete(id int) error
 }
+
+// Reference examples for testing
+// These demonstrate function calls, method calls, and struct instantiations
+
+// ExampleUsage demonstrates various reference types
+func ExampleUsage() {
+	// Function calls
+	fmt.Println("Starting example")
+	password := "secret"
+	hashed, err := hashPassword(password)
+	if err != nil {
+		fmt.Printf("Error: %v\n", err)
+		return
+	}
+
+	// Struct instantiation
+	user := User{
+		Username: "testuser",
+		Email:    "test@example.com",
+		Password: hashed,
+	}
+
+	// Method calls
+	id := user.GetID()
+	fullName := user.FullName()
+	isActive := user.IsActive()
+
+	// More function calls
+	fmt.Printf("User ID: %d, Name: %s, Active: %v\n", id, fullName, isActive)
+
+	// Nested struct instantiation
+	admin := AdminUser{
+		User:        user,
+		Permissions: []string{"read", "write"},
+		Level:       10,
+	}
+
+	// Method call on nested struct
+	adminName := admin.FullName()
+	fmt.Println(adminName)
+
+	// Multiple function calls in sequence
+	valid := validateEmail(user.Email)
+	if valid {
+		fmt.Println("Email is valid")
+	}
+
+	// Variable references
+	count := MaxLoginAttempts
+	timeout := SessionTimeout
+	fmt.Printf("Config: attempts=%d, timeout=%d\n", count, timeout)
+}
+
+// ServiceExample demonstrates service method calls
+func ServiceExample(db *sql.DB) {
+	// Function call to create service
+	service := NewUserService(db)
+
+	// Method calls on service
+	user, err := service.GetUser(1)
+	if err != nil {
+		fmt.Printf("Error: %v\n", err)
+		return
+	}
+
+	// More method calls
+	users, err := service.ListUsers()
+	if err != nil {
+		fmt.Printf("Error: %v\n", err)
+		return
+	}
+
+	fmt.Printf("Found %d users\n", len(users))
+
+	// Create new user with function call
+	newUser := NewUser("alice", "alice@example.com")
+	err = service.CreateUser(newUser)
+	if err != nil {
+		fmt.Printf("Error: %v\n", err)
+		return
+	}
+}

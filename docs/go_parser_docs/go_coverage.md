@@ -80,15 +80,23 @@ This document provides an overview of Go definitions and features that are curre
 |----------------|--------|-------------|---------|-------------|
 | **Method Overloading** | ⚠️ Not Applicable | Go doesn't support method overloading | N/A | Go language limitation |
 
+### Reference Tracking
+| Feature | Status | Description | Example |
+|---------|--------|-------------|---------|
+| **Function Calls** | ✅ Supported | Track function invocations | `fmt.Println()`, `processData()` |
+| **Method Calls** | ✅ Supported | Track method invocations on objects | `user.GetEmail()`, `person.Save()` |
+| **Struct Instantiation** | ✅ Supported | Track struct literal creation | `Person{Name: "Alice"}`, `&User{ID: 1}` |
+| **Variable References** | ⚠️ Partial | Basic identifier references (captures many but may have false positives) | `count + 1`, `status == Active` |
+| **Type References** | ⚠️ Partial | Type references in declarations (captures some but incomplete) | `var user User`, `int64(value)` |
+
 ## Unsupported Definitions (Future Roadmap)
 
 | Definition Type | Description | Example | Complexity | Notes |
 |----------------|-------------|---------|------------|-------|
-| **References** | Function calls, variable usage, type references | `fmt.Println()`, `user.Name` | Medium | TODO in code |
 | **Local Functions** | Function declarations inside other functions | `func outer() { func inner() {} }` | High | Requires scope tracking |
 | **Labels** | Labels for goto statements | `Label: for { ... }` | Low | Rarely used |
 | **Select Cases** | Cases in select statements | `case msg := <-ch:` | Medium | Channel operation tracking |
-| **Type Assertions** | Type assertion expressions | `value.(string)` | Medium | Type inference needed |
+| **Type Assertions** | Type assertion expressions (in references) | `value.(string)` | Medium | Type inference needed |
 | **Type Switches** | Type switch statements | `switch v := x.(type)` | Medium | Type inference needed |
 
 ## FQN (Fully Qualified Name) Format
@@ -129,16 +137,25 @@ The Go parser includes comprehensive test coverage for:
 - ✅ Import classification
 - ✅ Docstring extraction
 - ✅ FQN generation
+- ✅ Reference tracking (function calls, method calls, struct instantiation)
+- ✅ Chained method calls
+- ✅ Nested function calls
+- ✅ Pointer and value receiver method calls
 - ✅ Comprehensive fixture file parsing
 
 ## Known Limitations
 
-1. **No Reference Tracking**: Currently, the parser does not track references (function calls, variable usage, etc.). This is marked as TODO in the implementation.
+1. **Heuristic-Based Classification**: Function calls vs. method calls are distinguished using heuristics (common package names, expression complexity). Without semantic analysis, some edge cases may be misclassified. For example:
+   - `fmt.Println()` correctly identified as function call (package.Function)
+   - `user.GetEmail()` correctly identified as method call (variable.Method)
+   - Custom package names not in the common list may be misclassified
 
-2. **No Local Function Support**: Functions declared inside other functions are not currently extracted as separate definitions.
+2. **Variable and Type References**: Variable and type reference extraction is basic and may include false positives (e.g., identifiers in definition contexts). This is a limitation of syntax-only analysis without semantic information.
 
-3. **No Parameter Type Resolution**: While parameter types are captured as strings, there's no type resolution or inference system in place.
+3. **No Local Function Support**: Functions declared inside other functions are not currently extracted as separate definitions.
 
-4. **No Scope Tracking**: Variable and constant scopes are not tracked (package-level vs. block-level).
+4. **No Parameter Type Resolution**: While parameter types are captured as strings, there's no type resolution or inference system in place.
 
-5. **Limited Method Resolution**: When methods have pointer receivers, the receiver type is stored as-is (e.g., `*User`) but cleaned during FQN generation.
+5. **No Scope Tracking**: Variable and constant scopes are not tracked (package-level vs. block-level).
+
+6. **Limited Method Resolution**: When methods have pointer receivers, the receiver type is stored as-is (e.g., `*User`) but cleaned during FQN generation.

@@ -363,9 +363,226 @@ fn extract_var_spec(
 }
 
 /// Extract references (function calls, method calls, etc.)
-fn extract_references(_node: &Node<StrDoc<SupportLang>>, _references: &mut Vec<GoReferenceInfo>) {
-    // TODO: Implement reference extraction
-    // This would involve finding call_expression, selector_expression, etc.
+fn extract_references(node: &Node<StrDoc<SupportLang>>, references: &mut Vec<GoReferenceInfo>) {
+    // Match on different node types to extract various kinds of references
+    match node.kind().as_ref() {
+        "call_expression" => {
+            // Handle function calls and method calls
+            extract_call_reference(node, references);
+        }
+        "composite_literal" => {
+            // Handle struct instantiations
+            extract_struct_instantiation(node, references);
+        }
+        "identifier" => {
+            // Handle variable and constant references
+            // Note: We need context to determine if this is a reference vs definition
+            extract_identifier_reference(node, references);
+        }
+        "type_identifier" | "qualified_type" => {
+            // Handle type references in type positions
+            extract_type_reference(node, references);
+        }
+        "type_assertion_expression" => {
+            // Handle type assertions like value.(Type)
+            extract_type_assertion_reference(node, references);
+        }
+        _ => {}
+    }
+
+    // Recursively traverse all child nodes
+    for child in node.children() {
+        extract_references(&child, references);
+    }
+}
+
+/// Helper function to classify and extract call expression references
+fn extract_call_reference(node: &Node<StrDoc<SupportLang>>, references: &mut Vec<GoReferenceInfo>) {
+    // Get the function being called
+    if let Some(function_node) = node.field("function") {
+        match function_node.kind().as_ref() {
+            "selector_expression" => {
+                // Could be either package.Function() or object.Method()
+                // Heuristic: distinguish based on operand type and common patterns
+                if let Some(field_node) = function_node.field("field") {
+                    let is_method_call = if let Some(operand) = function_node.field("operand") {
+                        // Check if operand is a complex expression or variable
+                        match operand.kind().as_ref() {
+                            "identifier" => {
+                                // Simple identifier - could be package or variable
+                                // Heuristic: common Go package names vs variable names
+                                let operand_text = operand.text().to_string();
+
+                                // Common standard library package names
+                                let common_packages = [
+                                    "fmt", "http", "io", "os", "strings", "time", "json", "sql",
+                                    "net", "log", "errors", "context", "sync", "bytes", "bufio",
+                                    "strconv", "reflect", "sort", "math", "rand", "crypto",
+                                    "encoding", "database",
+                                ];
+
+                                // If it's a common package name, treat as function call
+                                if common_packages.contains(&operand_text.as_str()) {
+                                    false // Not a method call
+                                } else {
+                                    // Otherwise, assume it's a variable (method call)
+                                    // This handles user-defined variables like "user", "person", etc.
+                                    true
+                                }
+                            }
+                            "call_expression" | "selector_expression" | "composite_literal" => {
+                                // Operand is a complex expression, definitely a method call
+                                true
+                            }
+                            _ => false,
+                        }
+                    } else {
+                        false
+                    };
+
+                    let ref_type = if is_method_call {
+                        crate::go::types::GoReferenceType::MethodCall
+                    } else {
+                        crate::go::types::GoReferenceType::FunctionCall
+                    };
+
+                    references.push(GoReferenceInfo {
+                        name: field_node.text().to_string(),
+                        range: node_to_range(&field_node),
+                        reference_type: ref_type,
+                    });
+                }
+            }
+            "identifier" => {
+                // Simple function call: functionName()
+                references.push(GoReferenceInfo {
+                    name: function_node.text().to_string(),
+                    range: node_to_range(&function_node),
+                    reference_type: crate::go::types::GoReferenceType::FunctionCall,
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Helper function to extract struct instantiation references
+fn extract_struct_instantiation(
+    node: &Node<StrDoc<SupportLang>>,
+    references: &mut Vec<GoReferenceInfo>,
+) {
+    // Get the type being instantiated
+    if let Some(type_node) = node.field("type") {
+        let type_name = match type_node.kind().as_ref() {
+            "type_identifier" => Some(type_node.text().to_string()),
+            "qualified_type" => {
+                // For qualified types like package.Type
+                type_node
+                    .field("name")
+                    .map(|n| n.text().to_string())
+                    .or_else(|| Some(type_node.text().to_string()))
+            }
+            _ => None,
+        };
+
+        if let Some(name) = type_name {
+            references.push(GoReferenceInfo {
+                name,
+                range: node_to_range(&type_node),
+                reference_type: crate::go::types::GoReferenceType::StructInstantiation,
+            });
+        }
+    }
+}
+
+/// Helper function to extract identifier references (variables, constants)
+fn extract_identifier_reference(
+    node: &Node<StrDoc<SupportLang>>,
+    references: &mut Vec<GoReferenceInfo>,
+) {
+    // Skip identifiers in definition contexts
+    if let Some(parent) = node.parent() {
+        match parent.kind().as_ref() {
+            // Skip if this identifier is being defined
+            "function_declaration"
+            | "method_declaration"
+            | "type_declaration"
+            | "type_spec"
+            | "const_spec"
+            | "var_spec"
+            | "parameter_declaration"
+            | "field_declaration" => {
+                return;
+            }
+            // Skip if it's the field name in a selector_expression (e.g., obj.field)
+            "selector_expression" => {
+                if let Some(field) = parent.field("field")
+                    && field.range() == node.range()
+                {
+                    return;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Only capture identifiers in expression contexts
+    if let Some(parent) = node.parent() {
+        match parent.kind().as_ref() {
+            "binary_expression"
+            | "unary_expression"
+            | "assignment_statement"
+            | "return_statement"
+            | "expression_statement"
+            | "call_expression"
+            | "argument_list"
+            | "short_var_declaration" => {
+                references.push(GoReferenceInfo {
+                    name: node.text().to_string(),
+                    range: node_to_range(node),
+                    reference_type: crate::go::types::GoReferenceType::VariableReference,
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Helper function to extract type references
+fn extract_type_reference(node: &Node<StrDoc<SupportLang>>, references: &mut Vec<GoReferenceInfo>) {
+    // Only extract type references in type annotation contexts
+    if let Some(parent) = node.parent() {
+        match parent.kind().as_ref() {
+            "parameter_declaration"
+            | "var_declaration"
+            | "var_spec"
+            | "const_spec"
+            | "type_spec"
+            | "field_declaration" => {
+                references.push(GoReferenceInfo {
+                    name: node.text().to_string(),
+                    range: node_to_range(node),
+                    reference_type: crate::go::types::GoReferenceType::TypeReference,
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Helper function to extract type assertion references
+fn extract_type_assertion_reference(
+    node: &Node<StrDoc<SupportLang>>,
+    references: &mut Vec<GoReferenceInfo>,
+) {
+    // Type assertion: value.(Type)
+    if let Some(type_node) = node.field("type") {
+        references.push(GoReferenceInfo {
+            name: type_node.text().to_string(),
+            range: node_to_range(&type_node),
+            reference_type: crate::go::types::GoReferenceType::TypeReference,
+        });
+    }
 }
 
 /// Extract receiver type from a method receiver
@@ -580,12 +797,16 @@ fn extract_type_parameter_list(tp_node: &Node<StrDoc<SupportLang>>) -> Vec<GoTyp
             }
 
             // If no names were found via children, try using the field API
-            if names.is_empty() && let Some(name_node) = child.field("name") {
+            if names.is_empty()
+                && let Some(name_node) = child.field("name")
+            {
                 names.push(name_node.text().to_string());
             }
 
             // Get constraint from field if we didn't find it in children
-            if constraint == "any" && let Some(type_node) = child.field("type") {
+            if constraint == "any"
+                && let Some(type_node) = child.field("type")
+            {
                 constraint = type_node.text().to_string();
             }
 
@@ -628,7 +849,8 @@ fn extract_struct_fields(struct_node: &Node<StrDoc<SupportLang>>) -> Vec<GoStruc
                                 // This is the struct tag - keep the content inside backticks
                                 let tag_text = field_part.text().to_string();
                                 // Remove surrounding quotes/backticks
-                                let cleaned = if (tag_text.starts_with('`') && tag_text.ends_with('`'))
+                                let cleaned = if (tag_text.starts_with('`')
+                                    && tag_text.ends_with('`'))
                                     || (tag_text.starts_with('"') && tag_text.ends_with('"'))
                                 {
                                     tag_text[1..tag_text.len() - 1].to_string()
@@ -1304,6 +1526,638 @@ func Map[T, U any](slice []T, f func(T) U) []U {
         println!(
             "Successfully parsed {} definitions from comprehensive fixture",
             result.definitions.len()
+        );
+    }
+
+    // Test helper functions for reference validation
+
+    use crate::go::types::GoReferenceType;
+
+    /// Helper to assert a reference exists with the given name and type
+    fn assert_reference_exists(
+        references: &[GoReferenceInfo],
+        name: &str,
+        ref_type: GoReferenceType,
+    ) {
+        let found = references
+            .iter()
+            .any(|r| r.name == name && r.reference_type == ref_type);
+        assert!(
+            found,
+            "Expected reference '{}' of type {:?} not found. Found references: {:?}",
+            name,
+            ref_type,
+            references
+                .iter()
+                .map(|r| format!("{}:{:?}", r.name, r.reference_type))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// Helper to count references by type
+    fn count_references_by_type(
+        references: &[GoReferenceInfo],
+        ref_type: GoReferenceType,
+    ) -> usize {
+        references
+            .iter()
+            .filter(|r| r.reference_type == ref_type)
+            .count()
+    }
+
+    /// Helper to find all references with a specific name
+    fn find_references_by_name<'a>(
+        references: &'a [GoReferenceInfo],
+        name: &'a str,
+    ) -> Vec<&'a GoReferenceInfo> {
+        references.iter().filter(|r| r.name == name).collect()
+    }
+
+    /// Helper to assert reference count matches expected value
+    fn assert_reference_count(
+        references: &[GoReferenceInfo],
+        ref_type: GoReferenceType,
+        expected: usize,
+        context: &str,
+    ) {
+        let count = count_references_by_type(references, ref_type);
+        assert_eq!(
+            count, expected,
+            "{}: Expected {} references of type {:?}, found {}",
+            context, expected, ref_type, count
+        );
+    }
+
+    // ==================== User Story 1: Function Call Tests ====================
+
+    #[test]
+    fn test_simple_function_call() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+
+        let code = r#"
+package main
+
+import "fmt"
+
+func main() {
+    fmt.Println("hello")
+}
+"#;
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(code);
+        let result = parse_ast(&ast);
+
+        // Should capture Println as a FunctionCall
+        assert_reference_exists(
+            &result.references,
+            "Println",
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+
+        // Should have at least 1 function call
+        let function_calls = count_references_by_type(
+            &result.references,
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+        assert!(
+            function_calls >= 1,
+            "Expected at least 1 function call, found {}",
+            function_calls
+        );
+    }
+
+    #[test]
+    fn test_package_qualified_function_call() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+
+        let code = r#"
+package main
+
+import "net/http"
+
+func main() {
+    http.ListenAndServe(":8080", nil)
+}
+"#;
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(code);
+        let result = parse_ast(&ast);
+
+        // Should capture ListenAndServe as a FunctionCall
+        assert_reference_exists(
+            &result.references,
+            "ListenAndServe",
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+    }
+
+    #[test]
+    fn test_nested_function_calls() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+
+        let code = r#"
+package main
+
+import "fmt"
+
+func getData() string {
+    return "data"
+}
+
+func processData(s string) string {
+    return s
+}
+
+func main() {
+    fmt.Println(processData(getData()))
+}
+"#;
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(code);
+        let result = parse_ast(&ast);
+
+        // Should capture all three function calls: Println, processData, getData
+        assert_reference_exists(
+            &result.references,
+            "Println",
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+        assert_reference_exists(
+            &result.references,
+            "processData",
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+        assert_reference_exists(
+            &result.references,
+            "getData",
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+
+        // Should have at least 3 function calls
+        let function_calls = count_references_by_type(
+            &result.references,
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+        assert!(
+            function_calls >= 3,
+            "Expected at least 3 function calls, found {}",
+            function_calls
+        );
+    }
+
+    #[test]
+    fn test_multiple_sequential_function_calls() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+
+        let code = r#"
+package main
+
+import "fmt"
+
+func main() {
+    fmt.Println("Line 1")
+    fmt.Println("Line 2")
+    fmt.Printf("Line %d\n", 3)
+    fmt.Print("Line 4")
+}
+"#;
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(code);
+        let result = parse_ast(&ast);
+
+        // Should capture all function calls
+        let println_refs = find_references_by_name(&result.references, "Println");
+        assert_eq!(
+            println_refs.len(),
+            2,
+            "Expected 2 calls to Println, found {}",
+            println_refs.len()
+        );
+
+        assert_reference_exists(
+            &result.references,
+            "Printf",
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+        assert_reference_exists(
+            &result.references,
+            "Print",
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+
+        // Should have at least 4 function calls
+        let function_calls = count_references_by_type(
+            &result.references,
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+        assert!(
+            function_calls >= 4,
+            "Expected at least 4 function calls, found {}",
+            function_calls
+        );
+    }
+
+    // ==================== User Story 2: Method Call Tests ====================
+
+    #[test]
+    fn test_simple_method_call() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+
+        let code = r#"
+package main
+
+type User struct {
+    Name string
+}
+
+func (u User) GetEmail() string {
+    return u.Name + "@example.com"
+}
+
+func main() {
+    user := User{Name: "test"}
+    email := user.GetEmail()
+    println(email)
+}
+"#;
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(code);
+        let result = parse_ast(&ast);
+
+        // Should capture GetEmail as a MethodCall
+        assert_reference_exists(
+            &result.references,
+            "GetEmail",
+            crate::go::types::GoReferenceType::MethodCall,
+        );
+    }
+
+    #[test]
+    fn test_chained_method_calls() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+
+        let code = r#"
+package main
+
+type Profile struct {
+    Name string
+}
+
+func (p Profile) GetName() string {
+    return p.Name
+}
+
+type User struct {
+    Profile Profile
+}
+
+func (u User) GetProfile() Profile {
+    return u.Profile
+}
+
+func main() {
+    user := User{}
+    name := user.GetProfile().GetName()
+    println(name)
+}
+"#;
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(code);
+        let result = parse_ast(&ast);
+
+        // Should capture both method calls
+        assert_reference_exists(
+            &result.references,
+            "GetProfile",
+            crate::go::types::GoReferenceType::MethodCall,
+        );
+        assert_reference_exists(
+            &result.references,
+            "GetName",
+            crate::go::types::GoReferenceType::MethodCall,
+        );
+
+        // Should have at least 2 method calls
+        let method_calls = count_references_by_type(
+            &result.references,
+            crate::go::types::GoReferenceType::MethodCall,
+        );
+        assert!(
+            method_calls >= 2,
+            "Expected at least 2 method calls, found {}",
+            method_calls
+        );
+    }
+
+    #[test]
+    fn test_pointer_receiver_method_call() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+
+        let code = r#"
+package main
+
+type Person struct {
+    Name string
+}
+
+func (p *Person) Save() error {
+    return nil
+}
+
+func main() {
+    person := &Person{Name: "Alice"}
+    person.Save()
+}
+"#;
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(code);
+        let result = parse_ast(&ast);
+
+        // Should capture Save as a MethodCall
+        assert_reference_exists(
+            &result.references,
+            "Save",
+            crate::go::types::GoReferenceType::MethodCall,
+        );
+    }
+
+    // ==================== User Story 3: Struct Instantiation Tests ====================
+
+    #[test]
+    fn test_basic_struct_instantiation() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+
+        let code = r#"
+package main
+
+type Person struct {
+    Name string
+    Age  int
+}
+
+func main() {
+    person := Person{Name: "Alice", Age: 30}
+    println(person)
+}
+"#;
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(code);
+        let result = parse_ast(&ast);
+
+        // Should capture Person as a StructInstantiation
+        assert_reference_exists(
+            &result.references,
+            "Person",
+            crate::go::types::GoReferenceType::StructInstantiation,
+        );
+    }
+
+    #[test]
+    fn test_empty_struct_initialization() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+
+        let code = r#"
+package main
+
+type Config struct {
+    Host string
+    Port int
+}
+
+func main() {
+    config := Config{}
+    println(config)
+}
+"#;
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(code);
+        let result = parse_ast(&ast);
+
+        // Should capture Config as a StructInstantiation
+        assert_reference_exists(
+            &result.references,
+            "Config",
+            crate::go::types::GoReferenceType::StructInstantiation,
+        );
+    }
+
+    #[test]
+    fn test_nested_struct_instantiation() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+
+        let code = r#"
+package main
+
+type Profile struct {
+    Name string
+    Bio  string
+}
+
+type User struct {
+    ID      int
+    Profile Profile
+}
+
+func main() {
+    user := User{
+        ID: 1,
+        Profile: Profile{Name: "Bob", Bio: "Developer"},
+    }
+    println(user)
+}
+"#;
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(code);
+        let result = parse_ast(&ast);
+
+        // Should capture both User and Profile struct instantiations
+        assert_reference_exists(
+            &result.references,
+            "User",
+            crate::go::types::GoReferenceType::StructInstantiation,
+        );
+        assert_reference_exists(
+            &result.references,
+            "Profile",
+            crate::go::types::GoReferenceType::StructInstantiation,
+        );
+
+        // Should have at least 2 struct instantiations
+        let struct_insts = count_references_by_type(
+            &result.references,
+            crate::go::types::GoReferenceType::StructInstantiation,
+        );
+        assert!(
+            struct_insts >= 2,
+            "Expected at least 2 struct instantiations, found {}",
+            struct_insts
+        );
+    }
+
+    #[test]
+    fn test_pointer_struct_instantiation() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+
+        let code = r#"
+package main
+
+type Person struct {
+    Name string
+    Age  int
+}
+
+func main() {
+    person := &Person{Name: "Carol", Age: 25}
+    println(person)
+}
+"#;
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(code);
+        let result = parse_ast(&ast);
+
+        // Should capture Person as a StructInstantiation (even with &)
+        assert_reference_exists(
+            &result.references,
+            "Person",
+            crate::go::types::GoReferenceType::StructInstantiation,
+        );
+    }
+
+    // ==================== Integration Tests ====================
+
+    #[test]
+    fn test_comprehensive_references_from_sample() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+        use std::fs;
+
+        // Read the comprehensive fixture file (which now has reference examples)
+        let fixture_path = "src/go/fixtures/sample.go";
+        let code = fs::read_to_string(fixture_path).expect("Failed to read fixture file");
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(&code);
+        let result = parse_ast(&ast);
+
+        // Verify we extracted references
+        assert!(
+            !result.references.is_empty(),
+            "Should extract references from fixture"
+        );
+
+        // Count by type
+        let function_calls = count_references_by_type(
+            &result.references,
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+        let method_calls = count_references_by_type(
+            &result.references,
+            crate::go::types::GoReferenceType::MethodCall,
+        );
+        let struct_insts = count_references_by_type(
+            &result.references,
+            crate::go::types::GoReferenceType::StructInstantiation,
+        );
+
+        println!("Reference extraction from sample.go:");
+        println!("  Total references: {}", result.references.len());
+        println!("  Function calls: {}", function_calls);
+        println!("  Method calls: {}", method_calls);
+        println!("  Struct instantiations: {}", struct_insts);
+
+        // Should have some of each major type
+        assert!(
+            function_calls > 0,
+            "Should have extracted function calls from fixture"
+        );
+        assert!(
+            struct_insts > 0,
+            "Should have extracted struct instantiations from fixture"
+        );
+    }
+
+    #[test]
+    fn test_references_fixture() {
+        use crate::parser::SupportedLanguage;
+        use ast_grep_language::LanguageExt;
+        use std::fs;
+
+        // Read the dedicated references fixture file
+        let fixture_path = "src/go/fixtures/references.go";
+        let code =
+            fs::read_to_string(fixture_path).expect("Failed to read references fixture file");
+
+        let ast = SupportedLanguage::Go.to_support_lang().ast_grep(&code);
+        let result = parse_ast(&ast);
+
+        // Verify comprehensive reference extraction
+        assert!(
+            !result.references.is_empty(),
+            "Should extract references from references.go"
+        );
+
+        // Check for specific expected references
+        assert_reference_exists(
+            &result.references,
+            "Println",
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+        assert_reference_exists(
+            &result.references,
+            "GetName",
+            crate::go::types::GoReferenceType::MethodCall,
+        );
+        assert_reference_exists(
+            &result.references,
+            "Person",
+            crate::go::types::GoReferenceType::StructInstantiation,
+        );
+
+        // Count by type
+        let function_calls = count_references_by_type(
+            &result.references,
+            crate::go::types::GoReferenceType::FunctionCall,
+        );
+        let method_calls = count_references_by_type(
+            &result.references,
+            crate::go::types::GoReferenceType::MethodCall,
+        );
+        let struct_insts = count_references_by_type(
+            &result.references,
+            crate::go::types::GoReferenceType::StructInstantiation,
+        );
+
+        println!("Reference extraction from references.go:");
+        println!("  Total references: {}", result.references.len());
+        println!("  Function calls: {}", function_calls);
+        println!("  Method calls: {}", method_calls);
+        println!("  Struct instantiations: {}", struct_insts);
+
+        // Should have a good distribution of reference types
+        assert!(
+            function_calls >= 5,
+            "Should have at least 5 function calls, found {}",
+            function_calls
+        );
+        assert!(
+            method_calls >= 3,
+            "Should have at least 3 method calls, found {}",
+            method_calls
+        );
+        assert!(
+            struct_insts >= 3,
+            "Should have at least 3 struct instantiations, found {}",
+            struct_insts
         );
     }
 }
