@@ -1,9 +1,10 @@
-use crate::{Chunk, ChunkError, File, FileChunker, byte_to_line_number};
+use crate::types::Sizer;
+use crate::{Chunk, ChunkError, File, FileChunker, byte_to_line_number, sizers::ByteSizer};
 
 /// `SizeChunker` divides source code into chunks of approximately equal size while attempting to
 /// break at reasonable boundaries (line breaks) to avoid splitting tokens or strings.
 pub struct SizeChunker {
-    max_chunk_size: usize,
+    sizer: Box<dyn Sizer>,
     chunk_overlap: usize,
 }
 
@@ -15,10 +16,17 @@ impl SizeChunker {
             ));
         }
 
-        Ok(Self {
-            max_chunk_size,
+        Ok(Self::new_sizer(
+            Box::new(ByteSizer::new(max_chunk_size)),
             chunk_overlap,
-        })
+        ))
+    }
+
+    pub fn new_sizer(sizer: Box<dyn Sizer>, chunk_overlap: usize) -> Self {
+        Self {
+            sizer,
+            chunk_overlap,
+        }
     }
 
     /// Find the nearest character boundary at or before the given byte index
@@ -39,29 +47,12 @@ impl FileChunker for SizeChunker {
         let mut start_byte = 0;
         let total_length = file.source_code.len();
 
-        loop {
-            if start_byte >= total_length {
-                break;
-            }
+        while start_byte < total_length {
+            let (mut end_byte, more) = self.sizer.find_end_byte(file.source_code, start_byte)?;
 
-            let remaining_length = total_length - start_byte;
-            if remaining_length <= self.max_chunk_size {
-                target.push(Chunk {
-                    file_path: file.file_path,
-                    start_byte,
-                    end_byte: total_length,
-                    start_line: byte_to_line_number(file.source_code, start_byte),
-                    content: &file.source_code[start_byte..total_length],
-                    language: "",
-                });
-                break;
-            }
-
-            let mut end_byte = start_byte + self.max_chunk_size;
-
-            end_byte = self.find_char_boundary_before(file.source_code, end_byte);
-
-            if let Some(last_newline_post) = &file.source_code[start_byte..end_byte].rfind('\n') {
+            if more
+                && let Some(last_newline_post) = &file.source_code[start_byte..end_byte].rfind('\n')
+            {
                 end_byte = start_byte + last_newline_post + 1;
             }
 
@@ -73,6 +64,10 @@ impl FileChunker for SizeChunker {
                 content: &file.source_code[start_byte..end_byte],
                 language: "",
             });
+
+            if !more {
+                break;
+            }
 
             if self.chunk_overlap > 0 {
                 let chunk_length = end_byte - start_byte;

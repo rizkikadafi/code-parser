@@ -2,6 +2,7 @@
 //!
 //! A crate for intelligently chunking source code into semantic segments.
 pub mod size_chunker;
+pub mod sizers;
 pub mod split_code_chunker;
 pub mod types;
 

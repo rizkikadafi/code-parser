@@ -1,3 +1,4 @@
+use chunker::sizers::PretokenizerSizer;
 use chunker::{Chunk, File, FileChunker, SizeChunker, SplitCodeChunker};
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
@@ -74,6 +75,30 @@ pub unsafe extern "C" fn chunker_new_split_code(max_chunk_size: usize) -> *mut C
     };
 
     let chunker = SplitCodeChunker::new(max_chunk_size).with_fallback(fallback);
+
+    let wrapper = Box::new(ChunkerWrapper {
+        inner: Box::new(chunker),
+    });
+    Box::into_raw(wrapper) as *mut CChunker
+}
+
+/// Creates a new SplitCodeChunker with fallback using BERT pre-tokenization token limits.
+///
+/// # Safety
+/// This function is safe to call from C as long as the returned pointer
+/// is eventually freed with `chunker_free()`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn chunker_new_split_code_with_pre_bert(max_tokens: usize) -> *mut CChunker {
+    if max_tokens == 0 {
+        return ptr::null_mut();
+    }
+
+    let sizer = match PretokenizerSizer::with_bert_pre(max_tokens) {
+        Ok(sizer) => Box::new(sizer),
+        Err(_) => return ptr::null_mut(),
+    };
+    let fallback = Box::new(SizeChunker::new_sizer(sizer.clone(), 0));
+    let chunker = SplitCodeChunker::new_sizer(sizer).with_fallback(fallback);
 
     let wrapper = Box::new(ChunkerWrapper {
         inner: Box::new(chunker),
