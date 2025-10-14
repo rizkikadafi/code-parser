@@ -14,6 +14,7 @@ pub enum ChunkError {
     NoSuitableSplitPoints,
     UnsupportedLanguage(String),
     InvalidOptions(String),
+    TokenizationError(String),
 }
 
 impl std::fmt::Display for ChunkError {
@@ -28,6 +29,7 @@ impl std::fmt::Display for ChunkError {
             }
             ChunkError::UnsupportedLanguage(lang) => write!(f, "Unsupported language: {lang}"),
             ChunkError::InvalidOptions(msg) => write!(f, "Invalid options: {msg}"),
+            ChunkError::TokenizationError(e) => write!(f, "Tokenization error: {e}"),
         }
     }
 }
@@ -102,4 +104,8 @@ pub trait FileChunker {
         target: &mut Vec<Chunk<'a>>,
         file: &File<'a>,
     ) -> Result<(), ChunkError>;
+}
+
+pub trait Sizer {
+    fn find_end_byte(&self, content: &str, start_byte: usize) -> Result<(usize, bool), ChunkError>;
 }

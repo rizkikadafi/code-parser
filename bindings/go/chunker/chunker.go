@@ -68,6 +68,22 @@ func NewChunkerSplitCode(maxChunkSize int) (*Chunker, error) {
 	}, nil
 }
 
+func NewChunkerSplitCodePreBert(maxTokens int) (*Chunker, error) {
+	chunks := C.chunker_create_chunk_array()
+	if chunks == nil {
+		return nil, fmt.Errorf("failed to create chunk array")
+	}
+	chunker := C.chunker_new_split_code_with_pre_bert(C.size_t(maxTokens))
+	if chunker == nil {
+		return nil, fmt.Errorf("failed to create chunker")
+	}
+	return &Chunker{
+		chunks:  chunks,
+		chunker: chunker,
+		files:   []C.CFile{},
+	}, nil
+}
+
 func NewChunkerSplitCodeSimple(maxChunkSize int) (*Chunker, error) {
 	chunks := C.chunker_create_chunk_array()
 	if chunks == nil {

@@ -9,6 +9,7 @@ crate-type = ["staticlib", "cdylib"]
 
 [dependencies]
 chunker = { path = "../chunker" }
+tokenizers =  { workspace = true }
 
 [build-dependencies]
 cbindgen = { workspace = true }

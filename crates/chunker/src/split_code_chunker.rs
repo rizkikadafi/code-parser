@@ -1,4 +1,5 @@
-use crate::{Chunk, ChunkError, File, FileChunker, byte_to_line_number};
+use crate::types::Sizer;
+use crate::{Chunk, ChunkError, File, FileChunker, byte_to_line_number, sizers::ByteSizer};
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::{Language, LanguageExt, SupportLang};
 use std::path::Path;
@@ -13,7 +14,7 @@ struct SplitPoint {
 /// ensures that chunks maintain semantic coherence and don't break in the middle of
 /// logical code units.
 pub struct SplitCodeChunker {
-    max_chunk_size: usize,
+    sizer: Box<dyn Sizer>,
     fallback: Option<Box<dyn FileChunker>>,
 }
 
@@ -81,8 +82,12 @@ const fn support_lang_to_str(lang: SupportLang) -> &'static str {
 
 impl SplitCodeChunker {
     pub fn new(max_chunk_size: usize) -> Self {
+        Self::new_sizer(Box::new(ByteSizer::new(max_chunk_size)))
+    }
+
+    pub fn new_sizer(sizer: Box<dyn Sizer>) -> Self {
         Self {
-            max_chunk_size,
+            sizer,
             fallback: None,
         }
     }
@@ -98,56 +103,18 @@ impl SplitCodeChunker {
         root: &Node<StrDoc<SupportLang>>,
         file: &File<'a>,
     ) -> Result<(), ChunkError> {
+        let total_length = file.source_code.len();
         let split_points = self.find_split_points_ast_grep(root);
 
+        let mut start_split_idx = 0;
         let mut start_split = SplitPoint { position: 0 };
-        let mut last_split = SplitPoint { position: 0 };
 
-        for split in split_points {
-            let chunk_size = split.position - start_split.position;
+        while start_split.position < total_length {
+            let (end_byte, more) = self
+                .sizer
+                .find_end_byte(file.source_code, start_split.position)?;
 
-            if chunk_size > self.max_chunk_size {
-                if start_split.position == last_split.position {
-                    self.chunk_files_fallback(
-                        target,
-                        file,
-                        start_split.position,
-                        split.position,
-                        *root.lang(),
-                    )?;
-
-                    start_split = split.clone();
-                    last_split = split;
-                    continue;
-                }
-
-                let chunk = Chunk {
-                    file_path: file.file_path,
-                    start_byte: start_split.position,
-                    end_byte: last_split.position,
-                    start_line: byte_to_line_number(file.source_code, start_split.position),
-                    content: &file.source_code[start_split.position..last_split.position],
-                    language: support_lang_to_str(*root.lang()),
-                };
-                target.push(chunk);
-
-                start_split = last_split;
-            }
-
-            last_split = split;
-        }
-
-        if start_split.position < file.source_code.len() {
-            let chunk_size = file.source_code.len() - start_split.position;
-            if chunk_size > self.max_chunk_size {
-                self.chunk_files_fallback(
-                    target,
-                    file,
-                    start_split.position,
-                    file.source_code.len(),
-                    *root.lang(),
-                )?;
-            } else {
+            if !more {
                 let last_chunk = Chunk {
                     file_path: file.file_path,
                     start_byte: start_split.position,
@@ -158,7 +125,44 @@ impl SplitCodeChunker {
                 };
 
                 target.push(last_chunk);
+                break;
             }
+
+            let mut end_split_idx = split_points
+                .iter()
+                .rposition(|split_point| split_point.position <= end_byte)
+                .unwrap_or(0);
+            let mut end_split = &split_points[end_split_idx];
+
+            if start_split.position >= end_split.position {
+                end_split_idx = start_split_idx + 1;
+                end_split = &split_points[end_split_idx];
+
+                self.chunk_files_fallback(
+                    target,
+                    file,
+                    start_split.position,
+                    end_split.position,
+                    *root.lang(),
+                )?;
+
+                start_split = end_split.clone();
+                start_split_idx = end_split_idx;
+                continue;
+            }
+
+            let chunk = Chunk {
+                file_path: file.file_path,
+                start_byte: start_split.position,
+                end_byte: end_split.position,
+                start_line: byte_to_line_number(file.source_code, start_split.position),
+                content: &file.source_code[start_split.position..end_split.position],
+                language: support_lang_to_str(*root.lang()),
+            };
+            target.push(chunk);
+
+            start_split = end_split.clone();
+            start_split_idx = end_split_idx;
         }
 
         Ok(())
