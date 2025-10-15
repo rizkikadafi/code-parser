@@ -1,3 +1,9 @@
+## [0.20.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.19.3...v0.20.0) (2025-10-15)
+
+### :sparkles: Features
+
+* **chunker:** add token chunk size limits ([db5d58b](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/db5d58b7aaf2af7a55b19a89ab8c040e54632f39)) by James Fargher
+
 ## [0.19.3](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.19.2...v0.19.3) (2025-10-03)
 
 ### :fast_forward: Performance
