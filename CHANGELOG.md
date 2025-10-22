@@ -1,3 +1,13 @@
+## [0.20.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.20.0...v0.20.1) (2025-10-22)
+
+### :bug: Fixes
+
+* **chunker:** use fallback when we run out of code splits to use ([11475ab](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/11475abd1479b3f40d535980edc5b48001136518)) by James Fargher
+
+### :repeat: Chore
+
+* **deps:** update rust crate zip to v4.6.1 ([c9b00e9](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/c9b00e9dbe6be14121e186d8fc2599b173980bcb)) by GitLab Renovate Bot
+
 ## [0.20.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.19.3...v0.20.0) (2025-10-15)
 
 ### :sparkles: Features
