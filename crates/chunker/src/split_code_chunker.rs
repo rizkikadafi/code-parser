@@ -106,6 +106,10 @@ impl SplitCodeChunker {
         let total_length = file.source_code.len();
         let split_points = self.find_split_points_ast_grep(root);
 
+        if split_points.is_empty() {
+            return self.chunk_files_fallback(target, file, 0, total_length, *root.lang());
+        }
+
         let mut start_split_idx = 0;
         let mut start_split = SplitPoint { position: 0 };
 
@@ -136,6 +140,16 @@ impl SplitCodeChunker {
 
             if start_split.position >= end_split.position {
                 end_split_idx = start_split_idx + 1;
+                if end_split_idx >= split_points.len() {
+                    // There aren't any splits left.
+                    return self.chunk_files_fallback(
+                        target,
+                        file,
+                        start_split.position,
+                        total_length,
+                        *root.lang(),
+                    );
+                }
                 end_split = &split_points[end_split_idx];
 
                 self.chunk_files_fallback(
@@ -413,6 +427,23 @@ mod tests {
     }
 
     #[test]
+    fn test_chunk_file_no_splits() {
+        let chunker = create_code_chunker();
+        let file = File {
+            source_code: &"\n".repeat(100),
+            file_path: "large.rb",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        match result {
+            Ok(..) => panic!("expected an error"),
+            Err(e) => assert!(matches!(e, ChunkError::NoSuitableSplitPoints)),
+        }
+    }
+
+    #[test]
     fn test_chunk_file_too_large_chunk_with_fallback() {
         let fallback = Box::new(SizeChunker::new(TEST_CHUNK_SIZE, 0).unwrap());
         let chunker = create_code_chunker().with_fallback(fallback);
@@ -439,6 +470,25 @@ mod tests {
             source_code: &("fn main() {\n    println!(\"Hello\");\n".to_owned()
                 + &" ".repeat(100)
                 + "}"),
+            file_path: "large.rs",
+        };
+
+        let mut chunks = Vec::new();
+        let result = chunker.chunk_file(&mut chunks, &file);
+
+        match result {
+            Ok(..) => panic!("expected an error"),
+            Err(e) => assert!(matches!(e, ChunkError::NoSuitableSplitPoints)),
+        }
+    }
+
+    #[test]
+    fn test_chunk_file_too_large_after_content() {
+        let chunker = create_code_chunker();
+
+        let file = File {
+            source_code: &("fn main() {\n    println!(\"Hello\");\n}\n".to_owned()
+                + &" ".repeat(100)),
             file_path: "large.rs",
         };
 
