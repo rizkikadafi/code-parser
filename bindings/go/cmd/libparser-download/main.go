@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,13 @@ import (
 
 // version is auto-updated by scripts/semantic-release-prepare.sh
 const Version = "0.20.1"
+
+// Metadata tracks the downloaded library information
+type Metadata struct {
+	Version  string `json:"version"`
+	Platform string `json:"platform"`
+	Date     string `json:"download_date"`
+}
 
 func main() {
 	// Initialize structured logger
@@ -56,13 +64,17 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("open root: %w", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(root, "lib", "libparser_c_bindings.a")); err == nil {
-		slog.Info("File already exists, skipping download")
+	platform := runtime.GOOS + "-" + runtime.GOARCH
+	needsDownload, reason := shouldDownload(root, Version, platform)
+
+	if !needsDownload {
+		slog.Info("Library is up to date, skipping download", "version", Version, "platform", platform)
 		return nil
 	}
 
+	slog.Info("Download required", "reason", reason, "version", Version, "platform", platform)
+
 	projectId := "69095259" // https://gitlab.com/gitlab-org/rust/gitlab-code-parser
-	platform := runtime.GOOS + "-" + runtime.GOARCH
 	url := fmt.Sprintf("https://gitlab.com/api/v4/projects/%s/packages/generic/release/%s/libparser_c_bindings-%s.tar.gz", projectId, Version, platform)
 
 	slog.Info("Starting download",
@@ -74,7 +86,72 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("downloading and extracting library: %w", err)
 	}
 
+	// Write metadata file after successful download
+	if err := writeMetadata(root, Version, platform); err != nil {
+		slog.Warn("Failed to write metadata file", "error", err)
+		// Don't fail the operation just because metadata writing failed
+	}
+
 	slog.Info("Successfully downloaded and extracted library", "path", targetDir)
+	return nil
+}
+
+// shouldDownload determines if we need to download the library and provides a reason
+func shouldDownload(root, expectedVersion, expectedPlatform string) (bool, string) {
+	libraryPath := filepath.Join(root, "lib", "libparser_c_bindings.a")
+	metadataPath := filepath.Join(root, "metadata.json")
+
+	// Check if library file exists
+	if _, err := os.Stat(libraryPath); errors.Is(err, fs.ErrNotExist) {
+		return true, "library file does not exist"
+	}
+
+	// Check if metadata file exists
+	metadataBytes, err := os.ReadFile(metadataPath)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return true, "metadata file does not exist (legacy install)"
+		}
+		return true, fmt.Sprintf("failed to read metadata file: %v", err)
+	}
+
+	// Parse metadata
+	var metadata Metadata
+	if err := json.Unmarshal(metadataBytes, &metadata); err != nil {
+		return true, fmt.Sprintf("failed to parse metadata file: %v", err)
+	}
+
+	// Check version mismatch
+	if metadata.Version != expectedVersion {
+		return true, fmt.Sprintf("version mismatch: have %s, need %s", metadata.Version, expectedVersion)
+	}
+
+	// Check platform mismatch
+	if metadata.Platform != expectedPlatform {
+		return true, fmt.Sprintf("platform mismatch: have %s, need %s", metadata.Platform, expectedPlatform)
+	}
+
+	return false, ""
+}
+
+// writeMetadata creates a metadata file with download information
+func writeMetadata(root, version, platform string) error {
+	metadata := Metadata{
+		Version:  version,
+		Platform: platform,
+		Date:     time.Now().UTC().Format(time.RFC3339),
+	}
+
+	metadataBytes, err := json.MarshalIndent(metadata, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshaling metadata: %w", err)
+	}
+
+	metadataPath := filepath.Join(root, "metadata.json")
+	if err := os.WriteFile(metadataPath, metadataBytes, 0644); err != nil {
+		return fmt.Errorf("writing metadata file: %w", err)
+	}
+
 	return nil
 }
 
