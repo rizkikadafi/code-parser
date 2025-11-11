@@ -202,6 +202,20 @@ mod tests {
         validate_definition_exists(&result, "main", JavaDefinitionType::Method);
     }
 
+    #[test]
+    fn test_very_long_call_chain_fixture_does_not_stack_overflow() {
+        let analyzer = JavaAnalyzer::new();
+        let fixture_path = "src/java/fixtures/VeryLongCallChain.java";
+        let java_code = std::fs::read_to_string(fixture_path)
+            .expect("Should be able to read VeryLongCallChain.java fixture");
+
+        let parser = GenericParser::default_for_language(SupportedLanguage::Java);
+        let parse_result = parser.parse(&java_code, Some(fixture_path)).unwrap();
+
+        let result = analyzer.analyze(&parse_result).unwrap();
+
+        assert!(!result.references.is_empty());
+    }
     fn validate_definition_exists(
         result: &JavaAnalyzerResult,
         name: &str,
