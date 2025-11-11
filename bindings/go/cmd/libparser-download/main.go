@@ -19,7 +19,7 @@ import (
 )
 
 // version is auto-updated by scripts/semantic-release-prepare.sh
-const Version = "0.20.1"
+const Version = "0.20.2"
 
 // Metadata tracks the downloaded library information
 type Metadata struct {

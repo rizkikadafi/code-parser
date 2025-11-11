@@ -1,3 +1,10 @@
+## [0.20.2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.20.1...v0.20.2) (2025-11-11)
+
+### :bug: Fixes
+
+* add version checking to libparser downloader ([e888634](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/e888634cfb89b09e50c7e74df27db3d0df2fc20a)) by Dmitry Gruzd
+* **java:** parse Java expressions iteratively ([924bd05](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/924bd056b74796d698c44248b9d713b2909a921c)) by Jean-Gabriel Doyon
+
 ## [0.20.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.20.0...v0.20.1) (2025-10-22)
 
 ### :bug: Fixes
