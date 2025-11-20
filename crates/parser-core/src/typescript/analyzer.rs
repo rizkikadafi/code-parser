@@ -1,11 +1,12 @@
 use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::parser::ParseResult;
 use crate::typescript::ast::parse_ast;
+use crate::typescript::definitions::find_definitions;
 use crate::typescript::parser::parse_ast as parse_ast_swc;
 use crate::typescript::parser::EcmaDialect;
 use crate::typescript::swc::definitions::extract_swc_definitions;
 use crate::typescript::swc::imports::extract_swc_imports;
-use crate::typescript::swc::expression::extract_swc_expressions;
+use crate::typescript::swc::expressions::extract_swc_expressions;
 use crate::typescript::references::resolve::resolve_references;
 use crate::typescript::references::types::TypeScriptReferenceInfo;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
@@ -22,7 +23,7 @@ pub type TypeScriptAnalysisResult = AnalysisResult<
 
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
-    pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
+    pub fn analyze_swc(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
         let path = parser_result.file_path.as_deref();
         let dialect = EcmaDialect::from_path(path);
         let ast = if let Some(path) = path {
@@ -37,10 +38,22 @@ impl TypeScriptAnalyzer {
         let references = resolve_references(&definitions, &imports, &expressions);
         Ok(TypeScriptAnalysisResult {
             definitions,
-            imports: imports,
-            references: references,
+            imports,
+            references,
         })
     }
+
+    pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
+        let (node_fqn_map, imports, expressions) = parse_ast(&parser_result.ast);
+        let definitions = find_definitions(&node_fqn_map);
+        let references = resolve_references(&definitions, &imports, &expressions);
+        Ok(TypeScriptAnalysisResult {
+            definitions,
+            imports: imports.into_vec(),
+            references,
+        })
+    }
+
 }
 
 #[cfg(test)]
