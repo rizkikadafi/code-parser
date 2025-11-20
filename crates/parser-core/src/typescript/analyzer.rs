@@ -1,7 +1,10 @@
 use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::parser::ParseResult;
 use crate::typescript::ast::parse_ast;
-use crate::typescript::definitions::find_definitions;
+use crate::typescript::parser::parse_ast as parse_ast_swc;
+use crate::typescript::parser::EcmaDialect;
+use crate::typescript::swc::definitions::extract_swc_definitions;
+use crate::typescript::swc::imports::extract_swc_imports;
 use crate::typescript::references::resolve::resolve_references;
 use crate::typescript::references::types::TypeScriptReferenceInfo;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
@@ -19,15 +22,20 @@ pub type TypeScriptAnalysisResult = AnalysisResult<
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
     pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
-        let (ts_node_fqn_map, imports, expressions) = parse_ast(&parser_result.ast);
-        let definitions = find_definitions(&ts_node_fqn_map);
-        let references =
-            resolve_references(&parser_result.ast, &definitions, &imports, &expressions);
-
+        let path = parser_result.file_path.as_deref();
+        let dialect = EcmaDialect::from_path(path);
+        let ast = if let Some(path) = path {
+            let code = std::fs::read_to_string(path)?;
+            parse_ast_swc(dialect, path, &code)
+        } else {
+            return Err(crate::Error::Parse("File path not available".to_string()));
+        }?;
+        let definitions = extract_swc_definitions(&ast);
+        let imports = extract_swc_imports(&ast);
         Ok(TypeScriptAnalysisResult {
             definitions,
-            imports: imports.into_vec(),
-            references,
+            imports: imports,
+            references: vec![],
         })
     }
 }
