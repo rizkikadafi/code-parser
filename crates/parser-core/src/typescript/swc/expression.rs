@@ -5,9 +5,9 @@ use crate::typescript::references::types::{
 };
 use crate::utils::{Position, Range};
 use rustc_hash::{FxHashMap, FxHashSet};
+use swc_common::errors::SourceMapper;
 use swc_common::{SourceMap, Span, Spanned, sync::Lrc};
 use swc_ecma_ast::*;
-// test patch
 use swc_ecma_visit::{Visit, VisitWith};
 
 /// Extract expressions from an SWC Module AST
@@ -97,7 +97,7 @@ impl SwcExpressionExtractor {
         false
     }
 
-    fn push_expression(&mut self, mut expression: TypeScriptExpression) {
+    fn push_expression(&mut self, expression: TypeScriptExpression) {
         if expression.valid() {
             self.expressions.push(expression);
         }
@@ -169,7 +169,7 @@ impl SwcExpressionExtractor {
                         ObjectPatProp::KeyValue(kv) => {
                             let key_name = self.span_to_string(kv.key.span());
                             self.build_assignment_targets_from_pat_with_alias(
-                                &kv.value,
+                                kv.value.as_ref(),
                                 operator,
                                 results,
                                 Some(key_name),
@@ -189,9 +189,7 @@ impl SwcExpressionExtractor {
                             });
                         }
                         ObjectPatProp::Rest(rest) => {
-                            if let Some(arg) = &rest.arg {
-                                self.build_assignment_targets_from_pat(arg, operator, results);
-                            }
+                            self.build_assignment_targets_from_pat(rest.arg.as_ref(), operator, results);
                         }
                     }
                 }
@@ -231,40 +229,51 @@ impl SwcExpressionExtractor {
         }
     }
 
-    fn extract_assignment_targets_from_pat_or_expr(
+    fn extract_assignment_targets_from_assign_target(
         &self,
-        pat_or_expr: &PatOrExpr,
+        target: &AssignTarget,
         operator: &str,
     ) -> Vec<ExpressionSymbolInfo> {
         let mut results = vec![];
-        match pat_or_expr {
-            PatOrExpr::Pat(pat) => {
-                self.build_assignment_targets_from_pat(pat, operator, &mut results);
+
+        match target {
+            AssignTarget::Simple(simple) => {
+                match simple {
+                    SimpleAssignTarget::Ident(binding) => {
+                        let name = binding.id.sym.to_string();
+                        results.push(ExpressionSymbolInfo {
+                            range: self.span_to_range(binding.id.span),
+                            name,
+                            symbol_type: TypeScriptSymbolType::AssignmentTarget,
+                            metadata: Some(TypeScriptReferenceMetadata::Assignment {
+                                operator: operator.to_string(),
+                                is_destructured: false,
+                                aliased_from: None,
+                            }),
+                        });
+                    }
+                    _ => {
+                        let span = simple.span();
+                        results.push(ExpressionSymbolInfo {
+                            range: self.span_to_range(span),
+                            name: self.span_to_string(span),
+                            symbol_type: TypeScriptSymbolType::AssignmentTarget,
+                            metadata: Some(TypeScriptReferenceMetadata::Assignment {
+                                operator: operator.to_string(),
+                                is_destructured: false,
+                                aliased_from: None,
+                            }),
+                        });
+                    }
+                }
             }
-            PatOrExpr::Expr(expr) => {
-                results.push(ExpressionSymbolInfo {
-                    range: self.span_to_range(expr.span()),
-                    name: self.span_to_string(expr.span()),
-                    symbol_type: TypeScriptSymbolType::AssignmentTarget,
-                    metadata: Some(TypeScriptReferenceMetadata::Assignment {
-                        operator: operator.to_string(),
-                        is_destructured: false,
-                        aliased_from: None,
-                    }),
-                });
+            AssignTarget::Pat(pat) => {
+                let pat: Box<Pat> = pat.clone().into();
+                self.build_assignment_targets_from_pat(pat.as_ref(), operator, &mut results);
             }
         }
-        results
-    }
 
-    fn register_assignment_targets(
-        &mut self,
-        left: &PatOrExpr,
-        right: &Expr,
-        operator: &str,
-    ) {
-        let targets = self.extract_assignment_targets_from_pat_or_expr(left, operator);
-        self.record_assignment_targets_for_expr(right, targets);
+        results
     }
 
     fn expr_contains_call_or_new(&self, expr: &Expr) -> bool {
@@ -397,15 +406,13 @@ impl SwcExpressionExtractor {
         results: &mut Vec<ExpressionSymbolInfo>,
         modifiers: ExpressionModifiers,
     ) {
-        if let Some(callee) = &new_expr.callee {
-            self.collect_symbols_from_expr(
-                callee,
-                results,
-                modifiers,
-                true,
-                CallRole::Constructor(new_expr),
-            );
-        }
+        self.collect_symbols_from_expr(
+            new_expr.callee.as_ref(),
+            results,
+            modifiers,
+            true,
+            CallRole::Constructor(new_expr),
+        );
     }
 
     fn collect_symbols_from_expr(
@@ -537,7 +544,7 @@ impl SwcExpressionExtractor {
             MemberProp::PrivateName(private_name) => {
                 results.push(ExpressionSymbolInfo {
                     range: self.span_to_range(private_name.span),
-                    name: format!("#{}", private_name.id.sym),
+                    name: format!("#{}", private_name.name),
                     symbol_type: TypeScriptSymbolType::Property,
                     metadata: None,
                 });
@@ -633,7 +640,7 @@ impl SwcExpressionExtractor {
         for pat in &arrow.params {
             params.push(self.span_to_string(pat.span()));
         }
-        let body = match &arrow.body {
+        let body = match arrow.body.as_ref() {
             BlockStmtOrExpr::BlockStmt(block) => Some(self.span_to_string(block.span)),
             BlockStmtOrExpr::Expr(expr) => Some(self.span_to_string(expr.span())),
         };
@@ -661,9 +668,9 @@ impl SwcExpressionExtractor {
         expression.range = self.span_to_range(assign.span);
         expression.string = self.span_to_string(assign.span);
 
-        let operator = assign.op.as_str();
+        let operator = assign_op_str(&assign.op);
         expression.assigment_target_symbols =
-            self.extract_assignment_targets_from_pat_or_expr(&assign.left, operator);
+            self.extract_assignment_targets_from_assign_target(&assign.left, operator);
         expression.symbols = self.extract_rhs_symbols(&assign.right);
         self.push_expression(expression);
     }
@@ -753,7 +760,7 @@ impl SwcExpressionExtractor {
             MemberProp::PrivateName(private_name) => {
                 results.push(ExpressionSymbolInfo {
                     range: self.span_to_range(private_name.span),
-                    name: format!("#{}", private_name.id.sym),
+                    name: format!("#{}", private_name.name),
                     symbol_type: TypeScriptSymbolType::Property,
                     metadata: None,
                 });
@@ -777,22 +784,14 @@ impl<'a> CalleeRef<'a> {
     fn contains_this(&self) -> bool {
         match self {
             CalleeRef::Call(call) => contains_this_in_expr_callee(&call.callee),
-            CalleeRef::New(new_expr) => new_expr
-                .callee
-                .as_ref()
-                .map(|expr| contains_this(expr.as_ref()))
-                .unwrap_or(false),
+            CalleeRef::New(new_expr) => contains_this(new_expr.callee.as_ref()),
         }
     }
 
     fn contains_super(&self) -> bool {
         match self {
             CalleeRef::Call(call) => contains_super_in_expr_callee(&call.callee),
-            CalleeRef::New(new_expr) => new_expr
-                .callee
-                .as_ref()
-                .map(|expr| contains_super(expr.as_ref()))
-                .unwrap_or(false),
+            CalleeRef::New(new_expr) => contains_super(new_expr.callee.as_ref()),
         }
     }
 }
@@ -824,7 +823,7 @@ fn contains_this(expr: &Expr) -> bool {
 
 fn contains_super(expr: &Expr) -> bool {
     match expr {
-        Expr::SuperProp(_) | Expr::Super(_) => true,
+        Expr::SuperProp(_) => true,
         Expr::Member(member) => contains_super(member.obj.as_ref()),
         Expr::Call(call) => match &call.callee {
             Callee::Expr(expr) => contains_super(expr.as_ref()),
@@ -851,26 +850,24 @@ fn contains_super_in_expr_callee(callee: &Callee) -> bool {
     }
 }
 
-impl AssignOp {
-    fn as_str(&self) -> &'static str {
-        match self {
-            AssignOp::Assign => "=",
-            AssignOp::AddAssign => "+=",
-            AssignOp::SubAssign => "-=",
-            AssignOp::MulAssign => "*=",
-            AssignOp::DivAssign => "/=",
-            AssignOp::ModAssign => "%=",
-            AssignOp::LShiftAssign => "<<=",
-            AssignOp::RShiftAssign => ">>=",
-            AssignOp::ZeroFillRShiftAssign => ">>>=",
-            AssignOp::BitOrAssign => "|=",
-            AssignOp::BitXorAssign => "^=",
-            AssignOp::BitAndAssign => "&=",
-            AssignOp::PowAssign => "**=",
-            AssignOp::AndAssign => "&&=",
-            AssignOp::OrAssign => "||=",
-            AssignOp::NullishAssign => "??=",
-        }
+fn assign_op_str(op: &AssignOp) -> &'static str {
+    match op {
+        AssignOp::Assign => "=",
+        AssignOp::AddAssign => "+=",
+        AssignOp::SubAssign => "-=",
+        AssignOp::MulAssign => "*=",
+        AssignOp::DivAssign => "/=",
+        AssignOp::ModAssign => "%=",
+        AssignOp::LShiftAssign => "<<=",
+        AssignOp::RShiftAssign => ">>=",
+        AssignOp::ZeroFillRShiftAssign => ">>>=",
+        AssignOp::BitOrAssign => "|=",
+        AssignOp::BitXorAssign => "^=",
+        AssignOp::BitAndAssign => "&=",
+        AssignOp::ExpAssign => "**=",
+        AssignOp::AndAssign => "&&=",
+        AssignOp::OrAssign => "||=",
+        AssignOp::NullishAssign => "??=",
     }
 }
 
@@ -904,7 +901,9 @@ impl Visit for SwcExpressionExtractor {
 
     fn visit_assign_expr(&mut self, assign: &AssignExpr) {
         if self.expr_contains_call_or_new(&assign.right) {
-            self.register_assignment_targets(&assign.left, &assign.right, assign.op.as_str());
+            let operator = assign_op_str(&assign.op);
+            let targets = self.extract_assignment_targets_from_assign_target(&assign.left, operator);
+            self.record_assignment_targets_for_expr(&assign.right, targets);
         } else {
             self.collect_assignment_expression(assign);
         }
