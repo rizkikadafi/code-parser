@@ -929,3 +929,128 @@ impl Visit for SwcExpressionExtractor {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::typescript::parser::{parse_ast, EcmaDialect};
+
+    fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
+        let ast = parse_ast(EcmaDialect::TypeScript, "test.ts", code).unwrap();
+        extract_swc_expressions(&ast)
+    }
+
+    fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
+        for expression in expressions {
+            println!("Expression: {:?}", expression.string);
+            println!("Assignments: {:?}", expression.assigment_target_symbols);
+            let assignment_target_names = expression
+                .assigment_target_symbols
+                .iter()
+                .map(|s| s.name.clone())
+                .collect::<Vec<_>>();
+            println!("Expression assigned_to: [{assignment_target_names:?}]");
+            println!("Expression range: {}", expression.range);
+            for symbol in &expression.symbols {
+                println!(
+                    "Symbol type: {:?}, name: {:?}, range[{:?}], metadata: {:?}",
+                    symbol.symbol_type, symbol.name, symbol.range, symbol.metadata
+                );
+            }
+            println!("--------------------------------");
+        }
+    }
+
+    #[test]
+    fn test_expression_modifiers() {
+        let code: &'static str = r#"
+        await this.emailService.sendEmail(to, sanitizedSubject, sanitizedBody).foo(bars).apples(baz);
+        let hi = await this.processor.loc.sendEmail(to, sanitizedSubject, sanitizedBody);
+        await super.superclass.postProcess(notification);
+        foo();
+        foo().bar();
+        mycallsource.baz();
+        mycallsource.source2.bee();
+        let newClass = new MyClass();
+        let newClass2 = new MyClass().cafe(bar);
+          this.processNotification(notification)
+                    .then(() => this.emit('notification:success', notification))
+                    .catch(error => this.emit('notification:failed', notification, error.message));
+
+        let result = myObj[key](arg);
+        let result = myObj[key].foo(arg);
+        "#;
+        let expressions = get_expressions(code);
+        print_expressions(&expressions);
+        assert_eq!(expressions.len(), 14);
+    }
+
+    #[test]
+    fn test_assignment_expressions() {
+        let code: &'static str = r#"
+        // Simple assignments
+        x = 5;
+        y = foo();
+        z = obj.method();
+        
+        // Complex assignments
+        result = this.service.processData(input);
+        config += additionalConfig;
+        
+        // Nested assignments
+        user.profile = await api.fetchProfile(userId);
+        "#;
+        let expressions = get_expressions(code);
+        print_expressions(&expressions);
+        assert_eq!(expressions.len(), 6);
+    }
+
+    #[test]
+    fn test_lexical_declarations() {
+        let code: &'static str = r#"
+        // Variable declarations
+        let x = 5;
+        const result = foo();
+        var config = obj.method();
+        
+        // Complex declarations
+        const data = this.service.fetchData(id);
+        let user = await api.getUser(userId);
+        
+        // Destructured declarations
+        const {name, age} = person;
+        let [first, second] = array;
+        const {id: userId} = user;
+        
+        // Standalone calls (should still be parsed separately)
+        bar();
+        standalone.call();
+        "#;
+        let expressions = get_expressions(code);
+        print_expressions(&expressions);
+        assert_eq!(expressions.len(), 10);
+    }
+
+    #[test]
+    fn test_multiple_assignments() {
+        let code: &'static str = r#"
+        // Variable declarations
+        let x = new DatabaseConnection();
+        y = x.connect();
+        x.disconnect();
+        z = x;
+        z.connect();
+        "#;
+        let expressions = get_expressions(code);
+        print_expressions(&expressions);
+        assert_eq!(expressions.len(), 5);
+    }
+
+    #[test]
+    fn test_complex_expressions_unfolded() {
+        let code = include_str!("../fixtures/typescript/references/complex.ts");
+        let expressions = get_expressions(code);
+        print_expressions(&expressions);
+        assert_eq!(expressions.len(), 121);
+    }
+}
+
