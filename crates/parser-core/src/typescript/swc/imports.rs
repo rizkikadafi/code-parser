@@ -1,8 +1,7 @@
 use super::super::types::TypeScriptSwcAst;
 use crate::imports::ImportIdentifier;
 use crate::typescript::types::{
-    TypeScriptFqn, TypeScriptImportType, TypeScriptImportedSymbolInfo,
-    TypeScriptScopeStack,
+    TypeScriptFqn, TypeScriptImportType, TypeScriptImportedSymbolInfo, TypeScriptScopeStack,
 };
 use crate::utils::{Position, Range};
 use smallvec::smallvec;

@@ -72,11 +72,10 @@ impl SwcExpressionExtractor {
     }
 
     fn should_skip_call(&self, call: &CallExpr) -> bool {
-        if let Some(key) = SpanKey::new(call.span) {
-            if self.nested_call_spans.contains(&key) {
+        if let Some(key) = SpanKey::new(call.span)
+            && self.nested_call_spans.contains(&key) {
                 return true;
             }
-        }
         matches!(call.callee, Callee::Import(_))
             || matches!(
                 &call.callee,
@@ -89,11 +88,10 @@ impl SwcExpressionExtractor {
     }
 
     fn should_skip_new(&self, new_expr: &NewExpr) -> bool {
-        if let Some(key) = SpanKey::new(new_expr.span) {
-            if self.nested_new_spans.contains(&key) {
+        if let Some(key) = SpanKey::new(new_expr.span)
+            && self.nested_new_spans.contains(&key) {
                 return true;
             }
-        }
         false
     }
 
@@ -103,18 +101,21 @@ impl SwcExpressionExtractor {
         }
     }
 
-    fn record_assignment_targets_for_expr(&mut self, expr: &Expr, targets: Vec<ExpressionSymbolInfo>) {
+    fn record_assignment_targets_for_expr(
+        &mut self,
+        expr: &Expr,
+        targets: Vec<ExpressionSymbolInfo>,
+    ) {
         if targets.is_empty() {
             return;
         }
-        if let Some(span) = Self::extract_call_or_new_span(expr) {
-            if let Some(key) = SpanKey::new(span) {
+        if let Some(span) = Self::extract_call_or_new_span(expr)
+            && let Some(key) = SpanKey::new(span) {
                 self.assignment_targets
                     .entry(key)
                     .or_default()
                     .extend(targets);
             }
-        }
     }
 
     fn extract_call_or_new_span(expr: &Expr) -> Option<Span> {
@@ -130,7 +131,9 @@ impl SwcExpressionExtractor {
             Expr::TsInstantiation(inst) => Self::extract_call_or_new_span(&inst.expr),
             Expr::OptChain(opt) => match opt.base.as_ref() {
                 OptChainBase::Call(opt_call) => Some(opt_call.span),
-                OptChainBase::Member(member) => Self::extract_call_or_new_span(&Expr::Member(member.clone())),
+                OptChainBase::Member(member) => {
+                    Self::extract_call_or_new_span(&Expr::Member(member.clone()))
+                }
             },
             _ => None,
         }
@@ -157,10 +160,8 @@ impl SwcExpressionExtractor {
                 });
             }
             Pat::Array(array) => {
-                for elem in &array.elems {
-                    if let Some(pat) = elem {
-                        self.build_assignment_targets_from_pat(pat, operator, results);
-                    }
+                for pat in array.elems.iter().flatten() {
+                    self.build_assignment_targets_from_pat(pat, operator, results);
                 }
             }
             Pat::Object(object) => {
@@ -189,7 +190,11 @@ impl SwcExpressionExtractor {
                             });
                         }
                         ObjectPatProp::Rest(rest) => {
-                            self.build_assignment_targets_from_pat(rest.arg.as_ref(), operator, results);
+                            self.build_assignment_targets_from_pat(
+                                rest.arg.as_ref(),
+                                operator,
+                                results,
+                            );
                         }
                     }
                 }
@@ -237,36 +242,34 @@ impl SwcExpressionExtractor {
         let mut results = vec![];
 
         match target {
-            AssignTarget::Simple(simple) => {
-                match simple {
-                    SimpleAssignTarget::Ident(binding) => {
-                        let name = binding.id.sym.to_string();
-                        results.push(ExpressionSymbolInfo {
-                            range: self.span_to_range(binding.id.span),
-                            name,
-                            symbol_type: TypeScriptSymbolType::AssignmentTarget,
-                            metadata: Some(TypeScriptReferenceMetadata::Assignment {
-                                operator: operator.to_string(),
-                                is_destructured: false,
-                                aliased_from: None,
-                            }),
-                        });
-                    }
-                    _ => {
-                        let span = simple.span();
-                        results.push(ExpressionSymbolInfo {
-                            range: self.span_to_range(span),
-                            name: self.span_to_string(span),
-                            symbol_type: TypeScriptSymbolType::AssignmentTarget,
-                            metadata: Some(TypeScriptReferenceMetadata::Assignment {
-                                operator: operator.to_string(),
-                                is_destructured: false,
-                                aliased_from: None,
-                            }),
-                        });
-                    }
+            AssignTarget::Simple(simple) => match simple {
+                SimpleAssignTarget::Ident(binding) => {
+                    let name = binding.id.sym.to_string();
+                    results.push(ExpressionSymbolInfo {
+                        range: self.span_to_range(binding.id.span),
+                        name,
+                        symbol_type: TypeScriptSymbolType::AssignmentTarget,
+                        metadata: Some(TypeScriptReferenceMetadata::Assignment {
+                            operator: operator.to_string(),
+                            is_destructured: false,
+                            aliased_from: None,
+                        }),
+                    });
                 }
-            }
+                _ => {
+                    let span = simple.span();
+                    results.push(ExpressionSymbolInfo {
+                        range: self.span_to_range(span),
+                        name: self.span_to_string(span),
+                        symbol_type: TypeScriptSymbolType::AssignmentTarget,
+                        metadata: Some(TypeScriptReferenceMetadata::Assignment {
+                            operator: operator.to_string(),
+                            is_destructured: false,
+                            aliased_from: None,
+                        }),
+                    });
+                }
+            },
             AssignTarget::Pat(pat) => {
                 let pat: Box<Pat> = pat.clone().into();
                 self.build_assignment_targets_from_pat(pat.as_ref(), operator, &mut results);
@@ -288,7 +291,9 @@ impl SwcExpressionExtractor {
             Expr::TsInstantiation(inst) => self.expr_contains_call_or_new(&inst.expr),
             Expr::OptChain(opt) => match opt.base.as_ref() {
                 OptChainBase::Call(_) => true,
-                OptChainBase::Member(member) => self.expr_contains_call_or_new(&Expr::Member(member.clone())),
+                OptChainBase::Member(member) => {
+                    self.expr_contains_call_or_new(&Expr::Member(member.clone()))
+                }
             },
             _ => false,
         }
@@ -424,20 +429,12 @@ impl SwcExpressionExtractor {
         role: CallRole<'_>,
     ) {
         match expr {
-            Expr::Member(member) => self.collect_member_call_symbols(
-                member,
-                results,
-                modifiers,
-                is_first_call,
-                role,
-            ),
-            Expr::Ident(ident) => self.push_simple_call_symbol(
-                ident,
-                results,
-                modifiers,
-                is_first_call,
-                role,
-            ),
+            Expr::Member(member) => {
+                self.collect_member_call_symbols(member, results, modifiers, is_first_call, role)
+            }
+            Expr::Ident(ident) => {
+                self.push_simple_call_symbol(ident, results, modifiers, is_first_call, role)
+            }
             Expr::This(this_expr) => {
                 results.push(ExpressionSymbolInfo {
                     range: self.span_to_range(this_expr.span),
@@ -517,9 +514,9 @@ impl SwcExpressionExtractor {
                         is_this: modifiers.is_this,
                         args: self.extract_call_arguments(call),
                     }),
-                    CallRole::Constructor(_) => Some(TypeScriptReferenceMetadata::Constructor {
-                        args: vec![],
-                    }),
+                    CallRole::Constructor(_) => {
+                        Some(TypeScriptReferenceMetadata::Constructor { args: vec![] })
+                    }
                 };
 
                 results.push(ExpressionSymbolInfo {
@@ -567,7 +564,9 @@ impl SwcExpressionExtractor {
                 is_this: modifiers.is_this,
                 args: self.extract_call_arguments(call),
             }),
-            CallRole::Constructor(_) => Some(TypeScriptReferenceMetadata::Constructor { args: vec![] }),
+            CallRole::Constructor(_) => {
+                Some(TypeScriptReferenceMetadata::Constructor { args: vec![] })
+            }
         };
 
         let symbol_type = match role {
@@ -605,7 +604,8 @@ impl SwcExpressionExtractor {
                         ))
                     }
                     Expr::Fn(fn_expr) => {
-                        let (parameters, is_async, body) = self.extract_function_details(&fn_expr.function);
+                        let (parameters, is_async, body) =
+                            self.extract_function_details(&fn_expr.function);
                         let symbol_type = if fn_expr.ident.is_some() {
                             TypeScriptSymbolType::FunctionExpressionCallback
                         } else {
@@ -800,21 +800,22 @@ fn contains_this(expr: &Expr) -> bool {
     match expr {
         Expr::This(_) => true,
         Expr::Member(member) => contains_this(member.obj.as_ref()),
-        Expr::Call(call) => call
-            .args
-            .iter()
-            .any(|arg| contains_this(arg.expr.as_ref()))
-            || match &call.callee {
-                Callee::Expr(expr) => contains_this(expr.as_ref()),
-                _ => false,
-            },
+        Expr::Call(call) => {
+            call.args.iter().any(|arg| contains_this(arg.expr.as_ref()))
+                || match &call.callee {
+                    Callee::Expr(expr) => contains_this(expr.as_ref()),
+                    _ => false,
+                }
+        }
         Expr::Paren(paren) => contains_this(&paren.expr),
         Expr::OptChain(opt) => match opt.base.as_ref() {
-            OptChainBase::Call(opt_call) => opt_call
-                .args
-                .iter()
-                .any(|arg| contains_this(arg.expr.as_ref()))
-                || contains_this(opt_call.callee.as_ref()),
+            OptChainBase::Call(opt_call) => {
+                opt_call
+                    .args
+                    .iter()
+                    .any(|arg| contains_this(arg.expr.as_ref()))
+                    || contains_this(opt_call.callee.as_ref())
+            }
             OptChainBase::Member(member) => contains_this(member.obj.as_ref()),
         },
         _ => false,
@@ -875,17 +876,17 @@ impl Visit for SwcExpressionExtractor {
     fn visit_member_expr(&mut self, member: &MemberExpr) {
         if let Some(key) = match member.obj.as_ref() {
             Expr::Call(call) => SpanKey::new(call.span),
-            Expr::OptChain(opt) => Self::extract_call_or_new_span(&Expr::OptChain(opt.clone()))
-                .and_then(SpanKey::new),
+            Expr::OptChain(opt) => {
+                Self::extract_call_or_new_span(&Expr::OptChain(opt.clone())).and_then(SpanKey::new)
+            }
             _ => None,
         } {
             self.nested_call_spans.insert(key);
         }
-        if let Expr::New(new_expr) = member.obj.as_ref() {
-            if let Some(key) = SpanKey::new(new_expr.span) {
+        if let Expr::New(new_expr) = member.obj.as_ref()
+            && let Some(key) = SpanKey::new(new_expr.span) {
                 self.nested_new_spans.insert(key);
             }
-        }
         member.visit_children_with(self);
     }
 
@@ -902,7 +903,8 @@ impl Visit for SwcExpressionExtractor {
     fn visit_assign_expr(&mut self, assign: &AssignExpr) {
         if self.expr_contains_call_or_new(&assign.right) {
             let operator = assign_op_str(&assign.op);
-            let targets = self.extract_assignment_targets_from_assign_target(&assign.left, operator);
+            let targets =
+                self.extract_assignment_targets_from_assign_target(&assign.left, operator);
             self.record_assignment_targets_for_expr(&assign.right, targets);
         } else {
             self.collect_assignment_expression(assign);
@@ -932,7 +934,7 @@ impl Visit for SwcExpressionExtractor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typescript::parser::{parse_ast, EcmaDialect};
+    use crate::typescript::parser::{EcmaDialect, parse_ast};
 
     fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
         let ast = parse_ast(EcmaDialect::TypeScript, "test.ts", code).unwrap();
@@ -1053,4 +1055,3 @@ mod tests {
         assert_eq!(expressions.len(), 125);
     }
 }
-

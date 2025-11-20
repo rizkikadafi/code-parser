@@ -283,8 +283,7 @@ mod tests {
 
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references =
-            resolve_references(&definitions, &imports, &expressions);
+        let references = resolve_references(&definitions, &imports, &expressions);
         println!("references: {:?}", references.len());
     }
 
@@ -314,8 +313,7 @@ mod tests {
 
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references =
-            resolve_references(&definitions, &imports, &expressions);
+        let references = resolve_references(&definitions, &imports, &expressions);
         println!("references: {:?}", references.len());
     }
 
@@ -327,8 +325,7 @@ mod tests {
 
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references =
-            resolve_references(&definitions, &imports, &expressions);
+        let references = resolve_references(&definitions, &imports, &expressions);
         print_references(&references);
     }
 
@@ -339,8 +336,7 @@ mod tests {
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references =
-            resolve_references(&definitions, &imports, &expressions);
+        let references = resolve_references(&definitions, &imports, &expressions);
         let (unresolved_refs, ambiguous_refs, resolved_refs) = print_references(&references);
         println!("references count: {:?}", references.len());
         println!("unresolved_refs: {unresolved_refs:?}");
@@ -366,8 +362,7 @@ mod tests {
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references =
-            resolve_references(&definitions, &imports, &expressions);
+        let references = resolve_references(&definitions, &imports, &expressions);
         println!("references: {:?}", references.len());
     }
 
