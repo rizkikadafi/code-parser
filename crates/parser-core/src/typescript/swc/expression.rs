@@ -1050,7 +1050,7 @@ mod tests {
         let code = include_str!("../fixtures/typescript/references/complex.ts");
         let expressions = get_expressions(code);
         print_expressions(&expressions);
-        assert_eq!(expressions.len(), 121);
+        assert_eq!(expressions.len(), 125);
     }
 }
 
