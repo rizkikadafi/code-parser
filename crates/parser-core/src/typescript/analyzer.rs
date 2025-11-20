@@ -5,6 +5,7 @@ use crate::typescript::parser::parse_ast as parse_ast_swc;
 use crate::typescript::parser::EcmaDialect;
 use crate::typescript::swc::definitions::extract_swc_definitions;
 use crate::typescript::swc::imports::extract_swc_imports;
+use crate::typescript::swc::expression::extract_swc_expressions;
 use crate::typescript::references::resolve::resolve_references;
 use crate::typescript::references::types::TypeScriptReferenceInfo;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
@@ -32,10 +33,12 @@ impl TypeScriptAnalyzer {
         }?;
         let definitions = extract_swc_definitions(&ast);
         let imports = extract_swc_imports(&ast);
+        let expressions = extract_swc_expressions(&ast);
+        let references = resolve_references(&definitions, &imports, &expressions);
         Ok(TypeScriptAnalysisResult {
             definitions,
             imports: imports,
-            references: vec![],
+            references: references,
         })
     }
 }
