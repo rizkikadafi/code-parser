@@ -279,6 +279,7 @@ impl SwcExpressionExtractor {
         results
     }
 
+    #[allow(clippy::only_used_in_recursion)]
     fn expr_contains_call_or_new(&self, expr: &Expr) -> bool {
         match expr {
             Expr::Call(_) | Expr::New(_) => true,
@@ -366,11 +367,11 @@ impl SwcExpressionExtractor {
     }
 
     fn resolve_modifiers_for_expr(&self, callee: CalleeRef<'_>) -> ExpressionModifiers {
-        let mut modifiers = ExpressionModifiers::default();
-        modifiers.is_await = self.await_depth > 0;
-        modifiers.is_this = callee.contains_this();
-        modifiers.is_super = callee.contains_super();
-        modifiers
+        ExpressionModifiers {
+            is_await: self.await_depth > 0,
+            is_this: callee.contains_this(),
+            is_super: callee.contains_super(),
+        }
     }
 
     fn collect_call_symbols(
@@ -416,7 +417,7 @@ impl SwcExpressionExtractor {
             results,
             modifiers,
             true,
-            CallRole::Constructor(new_expr),
+            CallRole::Constructor(()),
         );
     }
 
@@ -585,13 +586,13 @@ impl SwcExpressionExtractor {
     fn extract_call_arguments(&self, call: &CallExpr) -> Vec<TypeScriptAnnotatedSymbol> {
         call.args
             .iter()
-            .filter_map(|arg| {
+            .map(|arg| {
                 let symbol = self.span_to_string(arg.span());
                 let range = self.span_to_range(arg.span());
                 match arg.expr.as_ref() {
                     Expr::Arrow(arrow) => {
                         let (parameters, is_async, body) = self.extract_arrow_details(arrow);
-                        Some(TypeScriptAnnotatedSymbol::new(
+                        TypeScriptAnnotatedSymbol::new(
                             symbol,
                             range,
                             TypeScriptSymbolType::ArrowFunctionCallback,
@@ -601,7 +602,7 @@ impl SwcExpressionExtractor {
                                 is_async,
                                 body,
                             }),
-                        ))
+                        )
                     }
                     Expr::Fn(fn_expr) => {
                         let (parameters, is_async, body) =
@@ -611,7 +612,7 @@ impl SwcExpressionExtractor {
                         } else {
                             TypeScriptSymbolType::AnonymousFunctionCallback
                         };
-                        Some(TypeScriptAnnotatedSymbol::new(
+                        TypeScriptAnnotatedSymbol::new(
                             symbol,
                             range,
                             symbol_type,
@@ -621,15 +622,15 @@ impl SwcExpressionExtractor {
                                 is_async,
                                 body,
                             }),
-                        ))
+                        )
                     }
-                    _ => Some(TypeScriptAnnotatedSymbol::new(
+                    _ => TypeScriptAnnotatedSymbol::new(
                         symbol,
                         range,
                         TypeScriptSymbolType::Identifier,
                         None,
                         None,
-                    )),
+                    ),
                 }
             })
             .collect()
@@ -772,7 +773,7 @@ impl SwcExpressionExtractor {
 #[derive(Clone, Copy)]
 enum CallRole<'a> {
     FunctionCall(&'a CallExpr),
-    Constructor(&'a NewExpr),
+    Constructor(()),
 }
 
 enum CalleeRef<'a> {
