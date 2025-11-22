@@ -8,9 +8,6 @@ use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportedSymbolInfo,
 };
 use crate::utils::{IntervalTree, Range};
-use ast_grep_core::AstGrep;
-use ast_grep_core::tree_sitter::StrDoc;
-use ast_grep_language::SupportLang;
 use std::collections::HashMap;
 
 pub fn find_containing_fqn(
@@ -109,7 +106,6 @@ pub fn find_references(
 
 /// Main entry point for resolving function call references in a TypeScript/JavaScript file
 pub fn resolve_references<'a>(
-    _ast: &'a AstGrep<StrDoc<SupportLang>>,
     definitions: &'a [TypeScriptDefinitionInfo],
     imports: &'a [TypeScriptImportedSymbolInfo],
     expressions: &'a [TypeScriptExpression],
@@ -287,8 +283,7 @@ mod tests {
 
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references =
-            resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
+        let references = resolve_references(&definitions, &imports, &expressions);
         println!("references: {:?}", references.len());
     }
 
@@ -318,8 +313,7 @@ mod tests {
 
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references =
-            resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
+        let references = resolve_references(&definitions, &imports, &expressions);
         println!("references: {:?}", references.len());
     }
 
@@ -331,8 +325,7 @@ mod tests {
 
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references =
-            resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
+        let references = resolve_references(&definitions, &imports, &expressions);
         print_references(&references);
     }
 
@@ -343,8 +336,7 @@ mod tests {
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references =
-            resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
+        let references = resolve_references(&definitions, &imports, &expressions);
         let (unresolved_refs, ambiguous_refs, resolved_refs) = print_references(&references);
         println!("references count: {:?}", references.len());
         println!("unresolved_refs: {unresolved_refs:?}");
@@ -370,8 +362,7 @@ mod tests {
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
         let definitions = find_definitions(&node_fqn_map);
-        let references =
-            resolve_references(&parse_result.ast, &definitions, &imports, &expressions);
+        let references = resolve_references(&definitions, &imports, &expressions);
         println!("references: {:?}", references.len());
     }
 

@@ -16,7 +16,7 @@ pub enum EcmaDialect {
 }
 
 impl EcmaDialect {
-    fn from_path(path_str: Option<&str>) -> Self {
+    pub fn from_path(path_str: Option<&str>) -> Self {
         let extension = path_str.and_then(|path| Path::new(path).extension());
         match extension {
             Some(ext) => match ext.to_str() {
@@ -33,7 +33,7 @@ impl EcmaDialect {
         }
     }
 
-    fn to_syntax(&self) -> Option<Syntax> {
+    pub fn to_syntax(&self) -> Option<Syntax> {
         match self {
             Self::JavaScript => Some(Syntax::Es(EsSyntax {
                 decorators: true,
