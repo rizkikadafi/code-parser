@@ -4,6 +4,9 @@ use crate::typescript::ast::parse_ast;
 use crate::typescript::definitions::find_definitions;
 use crate::typescript::references::resolve::resolve_references;
 use crate::typescript::references::types::TypeScriptReferenceInfo;
+use crate::typescript::swc::definitions::extract_swc_definitions;
+use crate::typescript::swc::expressions::extract_swc_expressions;
+use crate::typescript::swc::imports::extract_swc_imports;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
 
 /// Type aliases for Typescript-specific analyzer and analysis result
@@ -18,12 +21,25 @@ pub type TypeScriptAnalysisResult = AnalysisResult<
 
 impl TypeScriptAnalyzer {
     /// Analyze Typescript code and extract definitions with FQN computation
-    pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
-        let (ts_node_fqn_map, imports, expressions) = parse_ast(&parser_result.ast);
-        let definitions = find_definitions(&ts_node_fqn_map);
-        let references =
-            resolve_references(&parser_result.ast, &definitions, &imports, &expressions);
+    pub fn analyze_swc(
+        &self,
+        parser_result: &ParseResult<crate::typescript::types::TypeScriptSwcAst>,
+    ) -> crate::Result<TypeScriptAnalysisResult> {
+        let definitions = extract_swc_definitions(&parser_result.ast);
+        let imports = extract_swc_imports(&parser_result.ast);
+        let expressions = extract_swc_expressions(&parser_result.ast);
+        let references = resolve_references(&definitions, &imports, &expressions);
+        Ok(TypeScriptAnalysisResult {
+            definitions,
+            imports,
+            references,
+        })
+    }
 
+    pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
+        let (node_fqn_map, imports, expressions) = parse_ast(&parser_result.ast);
+        let definitions = find_definitions(&node_fqn_map);
+        let references = resolve_references(&definitions, &imports, &expressions);
         Ok(TypeScriptAnalysisResult {
             definitions,
             imports: imports.into_vec(),

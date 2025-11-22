@@ -372,6 +372,15 @@ fn analyze_file(
                         Ok(Stats::default())
                     }
                 }
+            } else if let UnifiedParseResult::TypeScript(typescript_result) = parse_result {
+                let analyzer = parser_core::typescript::analyzer::TypeScriptAnalyzer::new();
+                match analyzer.analyze_swc(typescript_result) {
+                    Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
+                    Err(e) => {
+                        error!("Error analyzing file: {:?}", e);
+                        Ok(Stats::default())
+                    }
+                }
             } else {
                 Ok(Stats::default())
             }

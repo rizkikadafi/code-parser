@@ -1,8 +1,7 @@
 use super::super::types::TypeScriptSwcAst;
 use crate::imports::ImportIdentifier;
 use crate::typescript::types::{
-    TypeScriptFqn, TypeScriptImportType, TypeScriptImportedSymbolInfo,
-    TypeScriptImportedSymbolInfoVec, TypeScriptScopeStack,
+    TypeScriptFqn, TypeScriptImportType, TypeScriptImportedSymbolInfo, TypeScriptScopeStack,
 };
 use crate::utils::{Position, Range};
 use smallvec::smallvec;
@@ -15,7 +14,7 @@ use swc_ecma_ast::{
 use swc_ecma_visit::{Visit, VisitWith};
 
 /// Extracts imports from an SWC Module AST
-pub fn extract_swc_imports(ast: &TypeScriptSwcAst) -> TypeScriptImportedSymbolInfoVec {
+pub fn extract_swc_imports(ast: &TypeScriptSwcAst) -> Vec<TypeScriptImportedSymbolInfo> {
     let mut extractor = SwcImportExtractor::new(ast.source_map.clone());
     ast.module.visit_with(&mut extractor);
     extractor.imports
@@ -23,7 +22,7 @@ pub fn extract_swc_imports(ast: &TypeScriptSwcAst) -> TypeScriptImportedSymbolIn
 
 /// Visitor that extracts imports from SWC AST nodes
 struct SwcImportExtractor {
-    imports: TypeScriptImportedSymbolInfoVec,
+    imports: Vec<TypeScriptImportedSymbolInfo>,
     scope_stack: TypeScriptScopeStack,
     source_map: Lrc<SourceMap>,
 }
@@ -32,7 +31,7 @@ impl SwcImportExtractor {
     fn new(source_map: Lrc<SourceMap>) -> Self {
         Self {
             source_map,
-            imports: smallvec![],
+            imports: vec![],
             scope_stack: smallvec![],
         }
     }
