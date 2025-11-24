@@ -351,8 +351,7 @@ impl ParserType {
     pub fn for_language(language: SupportedLanguage) -> Self {
         match language {
             SupportedLanguage::Ruby => Self::Ruby(create_ruby_parser()),
-            // TODO: Disabled for now, otherwise existing js/ts parsers will be broken
-            // SupportedLanguage::TypeScript => Self::TypeScript(create_typescript_parser()),
+            SupportedLanguage::TypeScript => Self::TypeScript(create_typescript_parser()),
             _ => Self::AstGrep(GenericParser::new(language)),
         }
     }
