@@ -1,10 +1,11 @@
-use crate::types::Sizer;
-use crate::{Chunk, ChunkError, File, FileChunker, byte_to_line_number, sizers::ByteSizer};
+use crate::sizers::ByteSizerFactory;
+use crate::types::SizerFactory;
+use crate::{Chunk, ChunkError, File, FileChunker, byte_to_line_number};
 
 /// `SizeChunker` divides source code into chunks of approximately equal size while attempting to
 /// break at reasonable boundaries (line breaks) to avoid splitting tokens or strings.
 pub struct SizeChunker {
-    sizer: Box<dyn Sizer>,
+    sizer_factory: Box<dyn SizerFactory>,
     chunk_overlap: usize,
 }
 
@@ -17,14 +18,14 @@ impl SizeChunker {
         }
 
         Ok(Self::new_sizer(
-            Box::new(ByteSizer::new(max_chunk_size)),
+            Box::new(ByteSizerFactory::new(max_chunk_size)),
             chunk_overlap,
         ))
     }
 
-    pub fn new_sizer(sizer: Box<dyn Sizer>, chunk_overlap: usize) -> Self {
+    pub fn new_sizer(sizer_factory: Box<dyn SizerFactory>, chunk_overlap: usize) -> Self {
         Self {
-            sizer,
+            sizer_factory,
             chunk_overlap,
         }
     }
@@ -47,8 +48,10 @@ impl FileChunker for SizeChunker {
         let mut start_byte = 0;
         let total_length = file.source_code.len();
 
+        let sizer = self.sizer_factory.build(file.source_code)?;
+
         while start_byte < total_length {
-            let (mut end_byte, more) = self.sizer.find_end_byte(file.source_code, start_byte)?;
+            let (mut end_byte, more) = sizer.find_end_byte(file.source_code, start_byte)?;
 
             if more
                 && let Some(last_newline_post) = &file.source_code[start_byte..end_byte].rfind('\n')
