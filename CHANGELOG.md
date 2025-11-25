@@ -1,3 +1,16 @@
+## [0.21.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.20.2...v0.21.0) (2025-11-25)
+
+### :sparkles: Features
+
+* **swc:** code path for same file reference resolution with swc ([39c7137](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/39c7137a40d989ec4e09788641f2e9d43b00dba9)) by Michael Usachenko
+* **swc:** enable use of swc parser in gkg ([1ad9f13](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/1ad9f1327f29e4f7d9748e199e051e1dba829fbc)) by Michael Usachenko
+
+### :repeat: Chore
+
+* **deps:** update rust crate cbindgen to v0.29.2 ([143e268](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/143e268b37b38de01d23f4a277dab30bf52f7538)) by GitLab Renovate Bot
+* **deps:** update rust crate ignore to v0.4.25 ([98c0235](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/98c0235624cc13498bf89e259b01b0f6867806a3)) by GitLab Renovate Bot
+* **deps:** update rust crate reqwest to v0.12.24 ([213721e](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/213721e890abab7d5a8aa940b469681148bebaf9)) by GitLab Renovate Bot
+
 ## [0.20.2](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.20.1...v0.20.2) (2025-11-11)
 
 ### :bug: Fixes
