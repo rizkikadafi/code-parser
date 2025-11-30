@@ -48,11 +48,7 @@ impl<'a> ByteSizer<'a> {
 }
 
 impl<'a> Sizer<'a> for ByteSizer<'a> {
-    fn find_end_byte(
-        &self,
-        _content: &str,
-        start_byte: usize,
-    ) -> Result<(usize, bool), ChunkError> {
+    fn find_end_byte(&self, start_byte: usize) -> Result<(usize, bool), ChunkError> {
         let remaining_length = self.content.len() - start_byte;
 
         if remaining_length <= self.max_chunk_size {
@@ -108,6 +104,7 @@ impl<N: Normalizer, PT: PreTokenizer> SizerFactory for PretokenizerSizerFactory<
         Ok(Box::new(PretokenizerSizer {
             token_limit: self.token_limit,
             pretokenized,
+            content,
         }))
     }
 }
@@ -115,13 +112,14 @@ impl<N: Normalizer, PT: PreTokenizer> SizerFactory for PretokenizerSizerFactory<
 /// PretokenizerSizer finds the size of a chunk based on tokenization. The tokenizer should be setup with
 /// truncation to the required chunk size limit.
 #[derive(Clone, Debug)]
-pub struct PretokenizerSizer {
+pub struct PretokenizerSizer<'a> {
     token_limit: usize,
     pretokenized: PreTokenizedString,
+    content: &'a str,
 }
 
-impl<'a> Sizer<'a> for PretokenizerSizer {
-    fn find_end_byte(&self, content: &str, start_byte: usize) -> Result<(usize, bool), ChunkError> {
+impl<'a> Sizer<'a> for PretokenizerSizer<'a> {
+    fn find_end_byte(&self, start_byte: usize) -> Result<(usize, bool), ChunkError> {
         let splits = self.pretokenized.get_splits(
             tokenizers::OffsetReferential::Original,
             tokenizers::OffsetType::Byte,
@@ -133,7 +131,7 @@ impl<'a> Sizer<'a> for PretokenizerSizer {
 
         if splits.is_empty() || start_token_idx.is_none() {
             // Failed to find any tokens, probably due to content being empty/whitespace.
-            return Ok((content.len(), false));
+            return Ok((self.content.len(), false));
         }
 
         let limit_idx = (start_token_idx.unwrap() + self.token_limit).min(splits.len()) - 1;
@@ -142,10 +140,10 @@ impl<'a> Sizer<'a> for PretokenizerSizer {
 
         if limit_idx >= splits.len() - 1 {
             // There aren't any tokens after this, so consume the rest of the content.
-            return Ok((content.len(), false));
+            return Ok((self.content.len(), false));
         }
 
-        Ok((token_end, token_end < content.len()))
+        Ok((token_end, token_end < self.content.len()))
     }
 }
 
@@ -160,17 +158,17 @@ mod tests {
         let factory = ByteSizerFactory::new(max_chunk_size);
         let sizer = factory.build(content).unwrap();
 
-        let (end_byte, more) = sizer.find_end_byte(content, 0).unwrap();
+        let (end_byte, more) = sizer.find_end_byte(0).unwrap();
 
         assert_eq!(end_byte, 19);
         assert!(more);
 
-        let (end_byte, more) = sizer.find_end_byte(content, end_byte).unwrap();
+        let (end_byte, more) = sizer.find_end_byte(end_byte).unwrap();
 
         assert_eq!(end_byte, 39);
         assert!(more);
 
-        let (end_byte, more) = sizer.find_end_byte(content, end_byte).unwrap();
+        let (end_byte, more) = sizer.find_end_byte(end_byte).unwrap();
 
         assert_eq!(end_byte, content.len());
         assert!(!more);
@@ -182,12 +180,12 @@ mod tests {
         let factory = PretokenizerSizerFactory::with_bert_pre(2);
         let sizer = factory.build(content).unwrap();
 
-        let (end_byte, more) = sizer.find_end_byte(content, 0).unwrap();
+        let (end_byte, more) = sizer.find_end_byte(0).unwrap();
 
         assert_eq!(end_byte, 12);
         assert!(more);
 
-        let (end_byte, more) = sizer.find_end_byte(content, end_byte).unwrap();
+        let (end_byte, more) = sizer.find_end_byte(end_byte).unwrap();
 
         assert_eq!(end_byte, content.len());
         assert!(!more);

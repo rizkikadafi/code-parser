@@ -117,7 +117,7 @@ impl SplitCodeChunker {
         let mut start_split = SplitPoint { position: 0 };
 
         while start_split.position < total_length {
-            let (end_byte, more) = sizer.find_end_byte(file.source_code, start_split.position)?;
+            let (end_byte, more) = sizer.find_end_byte(start_split.position)?;
 
             if !more {
                 let last_chunk = Chunk {

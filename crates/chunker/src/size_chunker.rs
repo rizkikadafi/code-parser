@@ -51,7 +51,7 @@ impl FileChunker for SizeChunker {
         let sizer = self.sizer_factory.build(file.source_code)?;
 
         while start_byte < total_length {
-            let (mut end_byte, more) = sizer.find_end_byte(file.source_code, start_byte)?;
+            let (mut end_byte, more) = sizer.find_end_byte(start_byte)?;
 
             if more
                 && let Some(last_newline_post) = &file.source_code[start_byte..end_byte].rfind('\n')

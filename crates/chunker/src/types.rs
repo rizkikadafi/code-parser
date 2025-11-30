@@ -111,5 +111,5 @@ pub trait SizerFactory {
 }
 
 pub trait Sizer<'a> {
-    fn find_end_byte(&self, content: &str, start_byte: usize) -> Result<(usize, bool), ChunkError>;
+    fn find_end_byte(&self, start_byte: usize) -> Result<(usize, bool), ChunkError>;
 }
