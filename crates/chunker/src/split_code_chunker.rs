@@ -1,5 +1,6 @@
-use crate::types::Sizer;
-use crate::{Chunk, ChunkError, File, FileChunker, byte_to_line_number, sizers::ByteSizer};
+use crate::sizers::ByteSizerFactory;
+use crate::types::SizerFactory;
+use crate::{Chunk, ChunkError, File, FileChunker, byte_to_line_number};
 use ast_grep_core::{Node, tree_sitter::StrDoc};
 use ast_grep_language::{Language, LanguageExt, SupportLang};
 use std::path::Path;
@@ -14,7 +15,7 @@ struct SplitPoint {
 /// ensures that chunks maintain semantic coherence and don't break in the middle of
 /// logical code units.
 pub struct SplitCodeChunker {
-    sizer: Box<dyn Sizer>,
+    sizer_factory: Box<dyn SizerFactory>,
     fallback: Option<Box<dyn FileChunker>>,
 }
 
@@ -82,12 +83,12 @@ const fn support_lang_to_str(lang: SupportLang) -> &'static str {
 
 impl SplitCodeChunker {
     pub fn new(max_chunk_size: usize) -> Self {
-        Self::new_sizer(Box::new(ByteSizer::new(max_chunk_size)))
+        Self::new_sizer(Box::new(ByteSizerFactory::new(max_chunk_size)))
     }
 
-    pub fn new_sizer(sizer: Box<dyn Sizer>) -> Self {
+    pub fn new_sizer(sizer_factory: Box<dyn SizerFactory>) -> Self {
         Self {
-            sizer,
+            sizer_factory,
             fallback: None,
         }
     }
@@ -110,13 +111,13 @@ impl SplitCodeChunker {
             return self.chunk_files_fallback(target, file, 0, total_length, *root.lang());
         }
 
+        let sizer = self.sizer_factory.build(file.source_code)?;
+
         let mut start_split_idx = 0;
         let mut start_split = SplitPoint { position: 0 };
 
         while start_split.position < total_length {
-            let (end_byte, more) = self
-                .sizer
-                .find_end_byte(file.source_code, start_split.position)?;
+            let (end_byte, more) = sizer.find_end_byte(start_split.position)?;
 
             if !more {
                 let last_chunk = Chunk {

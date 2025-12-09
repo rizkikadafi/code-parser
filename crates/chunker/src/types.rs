@@ -106,6 +106,10 @@ pub trait FileChunker {
     ) -> Result<(), ChunkError>;
 }
 
-pub trait Sizer {
-    fn find_end_byte(&self, content: &str, start_byte: usize) -> Result<(usize, bool), ChunkError>;
+pub trait SizerFactory {
+    fn build<'a>(&self, content: &'a str) -> Result<Box<dyn Sizer<'a> + 'a>, ChunkError>;
+}
+
+pub trait Sizer<'a> {
+    fn find_end_byte(&self, start_byte: usize) -> Result<(usize, bool), ChunkError>;
 }
