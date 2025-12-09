@@ -1,4 +1,4 @@
-use chunker::sizers::PretokenizerSizer;
+use chunker::sizers::PretokenizerSizerFactory;
 use chunker::{Chunk, File, FileChunker, SizeChunker, SplitCodeChunker};
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
@@ -93,12 +93,9 @@ pub unsafe extern "C" fn chunker_new_split_code_with_pre_bert(max_tokens: usize)
         return ptr::null_mut();
     }
 
-    let sizer = match PretokenizerSizer::with_bert_pre(max_tokens) {
-        Ok(sizer) => Box::new(sizer),
-        Err(_) => return ptr::null_mut(),
-    };
-    let fallback = Box::new(SizeChunker::new_sizer(sizer.clone(), 0));
-    let chunker = SplitCodeChunker::new_sizer(sizer).with_fallback(fallback);
+    let sizer_factory = Box::new(PretokenizerSizerFactory::with_bert_pre(max_tokens));
+    let fallback = Box::new(SizeChunker::new_sizer(sizer_factory.clone(), 0));
+    let chunker = SplitCodeChunker::new_sizer(sizer_factory).with_fallback(fallback);
 
     let wrapper = Box::new(ChunkerWrapper {
         inner: Box::new(chunker),
