@@ -20,3 +20,13 @@ custom_output_file = "parser-typescript-stats.json"
 warmup = 1
 min_runs = 3
 max_runs = 3
+
+[[scenarios.hyperfine]]
+id = "parser_go_gitlab_release_4_threads"
+command = "./target/release/parser-cli analyze --directory output/gdk/gitlab --threads 4 --languages go --stats-output=parser-go-stats.json"
+setup = "cargo run --package testing --bin download-repos"
+description = "Parses all Go files in GitLab main repository with 4 threads"
+custom_output_file = "parser-go-stats.json"
+warmup = 1
+min_runs = 3
+max_runs = 3

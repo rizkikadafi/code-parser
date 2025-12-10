@@ -198,7 +198,7 @@ parser-benchmark-linux:
     CARGO_HOME: ${CI_PROJECT_DIR}/.cargo
   parallel:
     matrix:
-      - SCENARIO: [parser_ruby_gitlab_release_4_threads, parser_typescript_gitlab_release_4_threads]
+      - SCENARIO: [parser_ruby_gitlab_release_4_threads, parser_typescript_gitlab_release_4_threads, parser_go_gitlab_release_4_threads]
 
 parser-benchmark-macos:
   extends: .parser-benchmark-template
@@ -213,7 +213,7 @@ parser-benchmark-macos:
     - rustup set auto-self-update disable
   parallel:
     matrix:
-      - SCENARIO: [parser_ruby_gitlab_release_4_threads, parser_typescript_gitlab_release_4_threads]
+      - SCENARIO: [parser_ruby_gitlab_release_4_threads, parser_typescript_gitlab_release_4_threads, parser_go_gitlab_release_4_threads]
 
 # Collect and analyze all parser benchmark results
 parser-benchmark-analyze:

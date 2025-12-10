@@ -7,6 +7,7 @@ pub mod analyzer;
 pub mod csharp;
 pub mod definitions;
 pub mod fqn;
+pub mod go;
 pub mod imports;
 pub mod java;
 pub mod kotlin;
@@ -157,7 +158,10 @@ squared = MathUtils.square(result)
 
     #[test]
     fn test_cross_language_support() -> Result<()> {
-        let languages = [("test.rb", SupportedLanguage::Ruby)];
+        let languages = [
+            ("test.rb", SupportedLanguage::Ruby),
+            ("test.go", SupportedLanguage::Go),
+        ];
 
         for (file_path, expected_lang) in languages {
             let detected = detect_language_from_path(file_path)?;
@@ -167,6 +171,73 @@ squared = MathUtils.square(result)
             let parser = GenericParser::default_for_language(expected_lang);
             assert_eq!(parser.language(), expected_lang);
         }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_go_complete_workflow() -> Result<()> {
+        // Test language detection
+        let language = detect_language_from_path("test.go")?;
+        assert_eq!(language, SupportedLanguage::Go);
+
+        // Test parsing
+        let parser = GenericParser::default_for_language(SupportedLanguage::Go);
+        let go_code = r#"
+package main
+
+import "fmt"
+
+type Person struct {
+    Name string
+    Age  int
+}
+
+func (p *Person) Greet() string {
+    return fmt.Sprintf("Hello, I'm %s", p.Name)
+}
+
+func main() {
+    p := Person{Name: "Alice", Age: 30}
+    fmt.Println(p.Greet())
+}
+"#;
+        let parse_result = parser.parse(go_code, Some("test.go"))?;
+        assert_eq!(parse_result.language, SupportedLanguage::Go);
+        assert_eq!(parse_result.file_path.as_deref(), Some("test.go"));
+
+        // Test analysis
+        use crate::go::GoAnalyzer;
+        let analyzer = GoAnalyzer::new();
+        let result = analyzer.analyze(&parse_result)?;
+
+        // Verify struct was found
+        assert!(
+            !result
+                .definitions_of_type(&crate::go::GoDefinitionType::Struct)
+                .is_empty()
+        );
+
+        // Verify method was found
+        assert!(
+            !result
+                .definitions_of_type(&crate::go::GoDefinitionType::Method)
+                .is_empty()
+        );
+
+        // Verify function was found
+        assert!(
+            !result
+                .definitions_of_type(&crate::go::GoDefinitionType::Function)
+                .is_empty()
+        );
+
+        // Verify import was found
+        assert!(!result.imports.is_empty());
+
+        println!("Go analysis result:");
+        println!("  Definitions: {}", result.total_definitions());
+        println!("  Imports: {}", result.total_imports());
 
         Ok(())
     }
