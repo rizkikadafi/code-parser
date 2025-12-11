@@ -231,30 +231,17 @@ impl RuleManager {
         language: SupportedLanguage,
     ) -> Vec<&'static RuleConfig<SupportLang>> {
         match language {
-            SupportedLanguage::Ruby => {
-                // Ruby definitions are now extracted directly during FQN traversal, no YAML rules needed
-                vec![]
-            }
-            SupportedLanguage::CSharp => {
-                vec![]
-            }
             SupportedLanguage::Python => {
                 // Load Python-specific rules (class definitions, function definitions, etc.)
                 let python_rules = &*crate::python::python_ast::RULES_CONFIG;
                 python_rules.iter().collect()
             }
-            SupportedLanguage::TypeScript => {
-                vec![]
-            }
-            SupportedLanguage::Kotlin => {
-                vec![]
-            }
-            SupportedLanguage::Java => {
-                vec![]
-            }
             SupportedLanguage::Rust => {
                 let rust_rules = &*crate::rust::rust_ast::RULES_CONFIG;
                 rust_rules.iter().collect()
+            }
+            _ => {
+                vec![]
             }
         }
     }

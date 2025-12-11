@@ -1,8 +1,7 @@
 use crate::references;
-use crate::typescript::references::types::TypeScriptExpression;
-use crate::typescript::references::types::{
-    TypeScriptReferenceInfo, TypeScriptReferenceType, TypeScriptSymbol, TypeScriptSymbolType,
-    TypeScriptTargetResolution,
+use crate::typescript::swc::references::types::{
+    TypeScriptExpression, TypeScriptReferenceInfo, TypeScriptReferenceType, TypeScriptSymbol,
+    TypeScriptSymbolType, TypeScriptTargetResolution,
 };
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportedSymbolInfo,
@@ -199,14 +198,34 @@ fn resolve_simple_call(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
+    use crate::parser::create_typescript_parser;
     use crate::references::ReferenceTarget;
-    use crate::typescript::ast::parse_ast;
-    use crate::typescript::definitions::find_definitions;
-    use crate::typescript::references::utils::{
+    use crate::typescript::swc::definitions::extract_swc_definitions;
+    use crate::typescript::swc::expressions::extract_swc_expressions;
+    use crate::typescript::swc::imports::extract_swc_imports;
+    use crate::typescript::swc::references::utils::{
         crawl_scope, expression_index, find_shared_scope_expressions, fold_expressions,
     };
     use crate::utils::IntervalTree;
+
+    struct TypescriptParseResult {
+        definitions: Vec<TypeScriptDefinitionInfo>,
+        imports: Vec<TypeScriptImportedSymbolInfo>,
+        expressions: Vec<TypeScriptExpression>,
+    }
+
+    fn parse_typescript_code(code: &str) -> TypescriptParseResult {
+        let parser = create_typescript_parser();
+        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
+        let definitions = extract_swc_definitions(&parse_result.ast);
+        let imports = extract_swc_imports(&parse_result.ast);
+        let expressions = extract_swc_expressions(&parse_result.ast);
+        TypescriptParseResult {
+            definitions,
+            imports,
+            expressions,
+        }
+    }
 
     fn print_references(references: &Vec<TypeScriptReferenceInfo>) -> (usize, usize, usize) {
         let mut unresolved_refs = vec![];
@@ -278,12 +297,12 @@ mod tests {
         unknownFunction();
         "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&definitions, &imports, &expressions);
+        let parse_result = parse_typescript_code(code);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
         println!("references: {:?}", references.len());
     }
 
@@ -308,35 +327,36 @@ mod tests {
         testShadowing();
         "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&definitions, &imports, &expressions);
+        let parse_result = parse_typescript_code(code);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
         println!("references: {:?}", references.len());
     }
 
     #[test]
     fn test_complex_references() {
-        let code = include_str!("../fixtures/typescript/references/complex.ts");
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&definitions, &imports, &expressions);
+        let code = include_str!("../../fixtures/typescript/references/complex.ts");
+        let parse_result = parse_typescript_code(code);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
         print_references(&references);
     }
 
     #[test]
     fn test_gfm_auto_complete_references() {
-        let code = include_str!("../fixtures/javascript/references/gfm_auto_complete.js");
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&definitions, &imports, &expressions);
+        let code = include_str!("../../fixtures/javascript/references/gfm_auto_complete.js");
+        let parse_result = parse_typescript_code(code);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
         let (unresolved_refs, ambiguous_refs, resolved_refs) = print_references(&references);
         println!("references count: {:?}", references.len());
         println!("unresolved_refs: {unresolved_refs:?}");
@@ -358,11 +378,12 @@ mod tests {
             obj.method();
         "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&definitions, &imports, &expressions);
+        let parse_result = parse_typescript_code(code);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
         println!("references: {:?}", references.len());
     }
 
@@ -384,14 +405,16 @@ mod tests {
         }
         "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
+        let parse_result = parse_typescript_code(code);
+        let _references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
 
         // Debug: print what expressions we found
         println!("Raw expressions found:");
-        for expr in &expressions {
+        for expr in &parse_result.expressions {
             println!("  Expression: {}", expr.string);
             println!(
                 "    Assignment targets: {:?}",
@@ -407,10 +430,10 @@ mod tests {
         }
 
         let mut symbols = vec![];
-        for d in &definitions {
+        for d in &parse_result.definitions {
             symbols.push((d.range, TypeScriptSymbol::Definition(d.clone())));
         }
-        for i in &imports {
+        for i in &parse_result.imports {
             symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
         }
 
@@ -420,7 +443,7 @@ mod tests {
             println!("  Symbol: {:?} at {:?}", symbol.name(), range);
         }
 
-        let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
+        let expressions = fold_expressions::<TypeScriptExpression>(&parse_result.expressions);
         let expression_index = expression_index(&expressions);
         let symbol_index = IntervalTree::new(symbols);
 
@@ -511,14 +534,16 @@ mod tests {
         }
         "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
+        let parse_result = parse_typescript_code(code);
+        let _references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
 
         // Debug: print what expressions we found
         println!("Raw expressions found:");
-        for expr in &expressions {
+        for expr in &parse_result.expressions {
             println!("  Expression: {}", expr.string);
             println!(
                 "    Assignment targets: {:?}",
@@ -534,14 +559,14 @@ mod tests {
         }
 
         let mut symbols = vec![];
-        for d in &definitions {
+        for d in &parse_result.definitions {
             symbols.push((d.range, TypeScriptSymbol::Definition(d.clone())));
         }
-        for i in &imports {
+        for i in &parse_result.imports {
             symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
         }
 
-        let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
+        let expressions = fold_expressions::<TypeScriptExpression>(&parse_result.expressions);
         let expression_index = expression_index(&expressions);
         let symbol_index = IntervalTree::new(symbols);
 
@@ -631,10 +656,6 @@ mod tests {
 
     #[test]
     fn test_crawl_scope_with_this_method_calls() {
-        use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-        use crate::typescript::ast::parse_ast;
-        use crate::typescript::definitions::find_definitions;
-
         let code = r#"
         import { EventEmitter } from 'events';
 
@@ -667,30 +688,27 @@ mod tests {
         }
         "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
+        let parse_result = parse_typescript_code(code);
 
         // Build symbol index
         let mut symbols = vec![];
-        for d in &definitions {
+        for d in &parse_result.definitions {
             symbols.push((d.range, TypeScriptSymbol::Definition(d.clone())));
         }
-        for i in &imports {
+        for i in &parse_result.imports {
             symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
         }
         let symbol_index = IntervalTree::new(symbols);
-        let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
+        let expressions = fold_expressions::<TypeScriptExpression>(&parse_result.expressions);
         println!("Testing enhanced crawl_scope with this.method() patterns:");
 
         // Find expressions that contain "this.processNotification" or similar patterns
         for expression in &expressions {
             if expression.string.contains("this.")
-                && expression.symbols.iter().any(|s| {
-                    s.symbol_type
-                        == crate::typescript::references::types::TypeScriptSymbolType::MethodCall
-                })
+                && expression
+                    .symbols
+                    .iter()
+                    .any(|s| s.symbol_type == TypeScriptSymbolType::MethodCall)
             {
                 println!("\n=== Analyzing expression: {} ===", expression.string);
 
@@ -736,10 +754,14 @@ mod tests {
 
                                 // Check if any method in the expression matches available methods
                                 for expr_symbol in &_expr.symbols {
-                                    if expr_symbol.symbol_type == crate::typescript::references::types::TypeScriptSymbolType::MethodCall
-                                            && method_names.contains(&expr_symbol.name) {
-                                                println!("    ✓ Method '{}' resolved to class '{}'", expr_symbol.name, symbol_name);
-                                            }
+                                    if expr_symbol.symbol_type == TypeScriptSymbolType::MethodCall
+                                        && method_names.contains(&expr_symbol.name)
+                                    {
+                                        println!(
+                                            "    ✓ Method '{}' resolved to class '{}'",
+                                            expr_symbol.name, symbol_name
+                                        );
+                                    }
                                 }
                             }
                         }
@@ -760,16 +782,13 @@ mod tests {
 
     #[test]
     fn test_shared_scope_class_and_property_access_complex() {
-        let code = include_str!("../fixtures/typescript/references/complex.ts");
+        let code = include_str!("../../fixtures/typescript/references/complex.ts");
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
-        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
+        let parse_result = parse_typescript_code(code);
 
         // Debug: print what expressions we found
         println!("Raw expressions found:");
-        for expr in &expressions {
+        for expr in &parse_result.expressions {
             println!("  Expression: {}", expr.string);
             println!(
                 "    Assignment targets: {:?}",
@@ -785,14 +804,14 @@ mod tests {
         }
 
         let mut symbols = vec![];
-        for d in &definitions {
+        for d in &parse_result.definitions {
             symbols.push((d.range, TypeScriptSymbol::Definition(d.clone())));
         }
-        for i in &imports {
+        for i in &parse_result.imports {
             symbols.push((i.range, TypeScriptSymbol::Import(i.clone())));
         }
 
-        let expressions = fold_expressions::<TypeScriptExpression>(&expressions);
+        let expressions = fold_expressions::<TypeScriptExpression>(&parse_result.expressions);
         let expression_index = expression_index(&expressions);
         let symbol_index = IntervalTree::new(symbols);
 
