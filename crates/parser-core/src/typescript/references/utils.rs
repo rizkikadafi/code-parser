@@ -348,8 +348,24 @@ fn extract_expression_symbols(expression: &TypeScriptExpression) -> Vec<TypeScri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typescript::references::tests::{get_expressions, print_expressions};
+    use crate::typescript::swc::definitions::extract_swc_definitions;
+    use crate::typescript::swc::imports::extract_swc_imports;
+    use crate::typescript::swc::expressions::extract_swc_expressions;
     use crate::typescript::references::types::TypeScriptReferenceMetadata;
+    use crate::parser::create_typescript_parser;
+
+    fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
+        let parser = create_typescript_parser();
+        let parse_result= parser.parse(code, Some("test.ts")).unwrap();
+        let expressions = extract_swc_expressions(&parse_result.ast);
+        expressions
+    }
+
+    fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
+        for expression in expressions {
+            println!("Expression: {:?}", expression.string);
+        }
+    }
 
     #[test]
     fn test_fold_expressions() {
@@ -745,9 +761,6 @@ mod tests {
 
     #[test]
     fn test_enhanced_crawl_scope_with_complex_expressions() {
-        use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-        use crate::typescript::ast::parse_ast;
-        use crate::typescript::definitions::find_definitions;
         use std::cell::RefCell;
         use std::rc::Rc;
 
@@ -772,10 +785,11 @@ mod tests {
         processor.processNotification({type: 'email'});
         "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
+        let parser = create_typescript_parser();
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
+        let definitions = extract_swc_definitions(&parse_result.ast);
+        let imports = extract_swc_imports(&parse_result.ast);
+        let expressions = extract_swc_expressions(&parse_result.ast);
 
         // Build symbol index
         let mut symbols = vec![];

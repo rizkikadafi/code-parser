@@ -178,6 +178,10 @@ impl TypeScriptExpression {
             assigment_target_symbols: vec![],
         }
     }
+
+    pub fn valid(&self) -> bool {
+        self.range.byte_offset.0 != 0 && self.range.byte_offset.1 != 0
+    }
 }
 
 impl Default for TypeScriptExpression {

@@ -1,12 +1,10 @@
 use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::parser::ParseResult;
-use crate::typescript::ast::parse_ast;
-use crate::typescript::definitions::find_definitions;
+use crate::typescript::swc::definitions::extract_swc_definitions;
+use crate::typescript::swc::imports::extract_swc_imports;
+use crate::typescript::swc::expressions::extract_swc_expressions;
 use crate::typescript::references::resolve::resolve_references;
 use crate::typescript::references::types::TypeScriptReferenceInfo;
-use crate::typescript::swc::definitions::extract_swc_definitions;
-use crate::typescript::swc::expressions::extract_swc_expressions;
-use crate::typescript::swc::imports::extract_swc_imports;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
 
 /// Type aliases for Typescript-specific analyzer and analysis result
@@ -35,25 +33,13 @@ impl TypeScriptAnalyzer {
             references,
         })
     }
-
-    pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<TypeScriptAnalysisResult> {
-        let (node_fqn_map, imports, expressions) = parse_ast(&parser_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
-        let references = resolve_references(&definitions, &imports, &expressions);
-        Ok(TypeScriptAnalysisResult {
-            definitions,
-            imports: imports.into_vec(),
-            references,
-        })
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::definitions::DefinitionLookup;
-    use crate::parser::SupportedLanguage;
-    use crate::parser::{GenericParser, LanguageParser};
+    use crate::parser::{create_typescript_parser};
     use crate::typescript::ast::typescript_fqn_to_string;
     use crate::typescript::types::{TypeScriptDefinitionInfo, TypeScriptDefinitionType};
     use crate::utils::{Position, Range};
@@ -63,10 +49,10 @@ mod tests {
         analyzer: &TypeScriptAnalyzer,
         test_path: &str,
     ) -> crate::Result<TypeScriptAnalysisResult> {
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
+        let parser = create_typescript_parser();
         let code = fs::read_to_string(test_path).expect("Error in reading JS file");
         let parse_result = parser.parse(&code, Some(test_path))?;
-        analyzer.analyze(&parse_result)
+        analyzer.analyze_swc(&parse_result)
     }
 
     fn print_definitions(result: &Vec<&TypeScriptDefinitionInfo>) {
