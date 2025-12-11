@@ -199,14 +199,14 @@ fn resolve_simple_call(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::references::ReferenceTarget;
     use crate::parser::create_typescript_parser;
-    use crate::typescript::swc::definitions::extract_swc_definitions;
-    use crate::typescript::swc::imports::extract_swc_imports;
-    use crate::typescript::swc::expressions::extract_swc_expressions;
+    use crate::references::ReferenceTarget;
     use crate::typescript::references::utils::{
         crawl_scope, expression_index, find_shared_scope_expressions, fold_expressions,
     };
+    use crate::typescript::swc::definitions::extract_swc_definitions;
+    use crate::typescript::swc::expressions::extract_swc_expressions;
+    use crate::typescript::swc::imports::extract_swc_imports;
     use crate::utils::IntervalTree;
 
     struct TypescriptParseResult {
@@ -299,7 +299,11 @@ mod tests {
         "#;
 
         let parse_result = parse_typescript_code(code);
-        let references = resolve_references(&parse_result.definitions, &parse_result.imports, &parse_result.expressions);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
         println!("references: {:?}", references.len());
     }
 
@@ -325,7 +329,11 @@ mod tests {
         "#;
 
         let parse_result = parse_typescript_code(code);
-        let references = resolve_references(&parse_result.definitions, &parse_result.imports, &parse_result.expressions);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
         println!("references: {:?}", references.len());
     }
 
@@ -333,7 +341,11 @@ mod tests {
     fn test_complex_references() {
         let code = include_str!("../fixtures/typescript/references/complex.ts");
         let parse_result = parse_typescript_code(code);
-        let references = resolve_references(&parse_result.definitions, &parse_result.imports, &parse_result.expressions);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
         print_references(&references);
     }
 
@@ -341,7 +353,11 @@ mod tests {
     fn test_gfm_auto_complete_references() {
         let code = include_str!("../fixtures/javascript/references/gfm_auto_complete.js");
         let parse_result = parse_typescript_code(code);
-        let references = resolve_references(&parse_result.definitions, &parse_result.imports, &parse_result.expressions);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
         let (unresolved_refs, ambiguous_refs, resolved_refs) = print_references(&references);
         println!("references count: {:?}", references.len());
         println!("unresolved_refs: {unresolved_refs:?}");
@@ -364,7 +380,11 @@ mod tests {
         "#;
 
         let parse_result = parse_typescript_code(code);
-        let references = resolve_references(&parse_result.definitions, &parse_result.imports, &parse_result.expressions);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
         println!("references: {:?}", references.len());
     }
 
@@ -387,7 +407,11 @@ mod tests {
         "#;
 
         let parse_result = parse_typescript_code(code);
-        let references = resolve_references(&parse_result.definitions, &parse_result.imports, &parse_result.expressions);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
 
         // Debug: print what expressions we found
         println!("Raw expressions found:");
@@ -512,7 +536,11 @@ mod tests {
         "#;
 
         let parse_result = parse_typescript_code(code);
-        let references = resolve_references(&parse_result.definitions, &parse_result.imports, &parse_result.expressions);
+        let references = resolve_references(
+            &parse_result.definitions,
+            &parse_result.imports,
+            &parse_result.expressions,
+        );
 
         // Debug: print what expressions we found
         println!("Raw expressions found:");

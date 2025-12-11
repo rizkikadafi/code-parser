@@ -348,15 +348,15 @@ fn extract_expression_symbols(expression: &TypeScriptExpression) -> Vec<TypeScri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typescript::swc::definitions::extract_swc_definitions;
-    use crate::typescript::swc::imports::extract_swc_imports;
-    use crate::typescript::swc::expressions::extract_swc_expressions;
-    use crate::typescript::references::types::TypeScriptReferenceMetadata;
     use crate::parser::create_typescript_parser;
+    use crate::typescript::references::types::TypeScriptReferenceMetadata;
+    use crate::typescript::swc::definitions::extract_swc_definitions;
+    use crate::typescript::swc::expressions::extract_swc_expressions;
+    use crate::typescript::swc::imports::extract_swc_imports;
 
     fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
         let parser = create_typescript_parser();
-        let parse_result= parser.parse(code, Some("test.ts")).unwrap();
+        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
         let expressions = extract_swc_expressions(&parse_result.ast);
         expressions
     }
@@ -716,7 +716,10 @@ mod tests {
         let folded_expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         print_expressions(&folded_expressions);
         println!("Total # of Expressions: {:?}", expressions.len());
-        println!("Total # of Folded Expressions: {:?}", folded_expressions.len());
+        println!(
+            "Total # of Folded Expressions: {:?}",
+            folded_expressions.len()
+        );
         assert_eq!(folded_expressions.len(), 95);
     }
 
