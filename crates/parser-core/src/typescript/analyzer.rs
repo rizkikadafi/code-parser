@@ -1,10 +1,10 @@
 use crate::analyzer::{AnalysisResult, Analyzer};
 use crate::parser::ParseResult;
-use crate::typescript::references::resolve::resolve_references;
-use crate::typescript::references::types::TypeScriptReferenceInfo;
 use crate::typescript::swc::definitions::extract_swc_definitions;
 use crate::typescript::swc::expressions::extract_swc_expressions;
 use crate::typescript::swc::imports::extract_swc_imports;
+use crate::typescript::swc::references::resolve::resolve_references;
+use crate::typescript::swc::references::types::TypeScriptReferenceInfo;
 use crate::typescript::types::{TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportType};
 
 /// Type aliases for Typescript-specific analyzer and analysis result

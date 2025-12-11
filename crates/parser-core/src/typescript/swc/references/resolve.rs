@@ -1,8 +1,7 @@
 use crate::references;
-use crate::typescript::references::types::TypeScriptExpression;
-use crate::typescript::references::types::{
+use crate::typescript::swc::references::types::{
     TypeScriptReferenceInfo, TypeScriptReferenceType, TypeScriptSymbol, TypeScriptSymbolType,
-    TypeScriptTargetResolution,
+    TypeScriptTargetResolution, TypeScriptExpression
 };
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportedSymbolInfo,
@@ -201,7 +200,7 @@ mod tests {
     use super::*;
     use crate::parser::create_typescript_parser;
     use crate::references::ReferenceTarget;
-    use crate::typescript::references::utils::{
+    use crate::typescript::swc::references::utils::{
         crawl_scope, expression_index, find_shared_scope_expressions, fold_expressions,
     };
     use crate::typescript::swc::definitions::extract_swc_definitions;
@@ -339,7 +338,7 @@ mod tests {
 
     #[test]
     fn test_complex_references() {
-        let code = include_str!("../fixtures/typescript/references/complex.ts");
+        let code = include_str!("../../fixtures/typescript/references/complex.ts");
         let parse_result = parse_typescript_code(code);
         let references = resolve_references(
             &parse_result.definitions,
@@ -351,7 +350,7 @@ mod tests {
 
     #[test]
     fn test_gfm_auto_complete_references() {
-        let code = include_str!("../fixtures/javascript/references/gfm_auto_complete.js");
+        let code = include_str!("../../fixtures/javascript/references/gfm_auto_complete.js");
         let parse_result = parse_typescript_code(code);
         let references = resolve_references(
             &parse_result.definitions,
@@ -708,7 +707,7 @@ mod tests {
             if expression.string.contains("this.")
                 && expression.symbols.iter().any(|s| {
                     s.symbol_type
-                        == crate::typescript::references::types::TypeScriptSymbolType::MethodCall
+                        == TypeScriptSymbolType::MethodCall
                 })
             {
                 println!("\n=== Analyzing expression: {} ===", expression.string);
@@ -755,7 +754,7 @@ mod tests {
 
                                 // Check if any method in the expression matches available methods
                                 for expr_symbol in &_expr.symbols {
-                                    if expr_symbol.symbol_type == crate::typescript::references::types::TypeScriptSymbolType::MethodCall
+                                    if expr_symbol.symbol_type == TypeScriptSymbolType::MethodCall
                                             && method_names.contains(&expr_symbol.name) {
                                                 println!("    ✓ Method '{}' resolved to class '{}'", expr_symbol.name, symbol_name);
                                             }
@@ -779,7 +778,7 @@ mod tests {
 
     #[test]
     fn test_shared_scope_class_and_property_access_complex() {
-        let code = include_str!("../fixtures/typescript/references/complex.ts");
+        let code = include_str!("../../fixtures/typescript/references/complex.ts");
 
         let parse_result = parse_typescript_code(code);
 
