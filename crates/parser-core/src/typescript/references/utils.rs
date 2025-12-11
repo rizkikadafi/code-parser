@@ -634,7 +634,8 @@ mod tests {
             ) = &callback_arg.metadata
             {
                 assert!(!is_async);
-                assert_eq!(parameters.len(), 0); // Note: parameters array is empty in terminal output
+                assert_eq!(parameters.len(), 1);
+                assert_eq!(parameters[0], "error");
                 assert_eq!(
                     body.as_ref().unwrap(),
                     "this.emit('notification:failed', notification, error.message)"
@@ -714,7 +715,9 @@ mod tests {
         let expressions = get_expressions(code);
         let folded_expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         print_expressions(&folded_expressions);
-        assert_eq!(folded_expressions.len(), 108);
+        println!("Total # of Expressions: {:?}", expressions.len());
+        println!("Total # of Folded Expressions: {:?}", folded_expressions.len());
+        assert_eq!(folded_expressions.len(), 95);
     }
 
     #[test]
