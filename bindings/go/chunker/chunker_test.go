@@ -1,6 +1,8 @@
 package chunker
 
 import (
+	"fmt"
+	"os"
 	"slices"
 	"testing"
 
@@ -185,4 +187,60 @@ class Token(BaseModel):
 
 	result = slices.Collect(chunker.Chunks())
 	require.Len(t, result, 1)
+}
+
+func BenchmarkChunker(b *testing.B) {
+	for _, tc := range []struct {
+		desc    string
+		chunker func(tb testing.TB) *Chunker
+	}{
+		{
+			desc: "Size",
+			chunker: func(tb testing.TB) *Chunker {
+				chunker, err := NewChunkerSize(10, 0)
+				require.NoError(tb, err)
+				return chunker
+			},
+		},
+		{
+			desc: "SplitCode",
+			chunker: func(tb testing.TB) *Chunker {
+				chunker, err := NewChunkerSplitCode(5)
+				require.NoError(tb, err)
+				return chunker
+			},
+		},
+		{
+			desc: "SplitCodePreBert",
+			chunker: func(tb testing.TB) *Chunker {
+				chunker, err := NewChunkerSplitCodePreBert(5)
+				require.NoError(tb, err)
+				return chunker
+			},
+		},
+	} {
+		b.Run(tc.desc, func(b *testing.B) {
+			chunker := tc.chunker(b)
+			b.Cleanup(chunker.Close)
+
+			content, err := os.ReadFile("chunker_test.go")
+			require.NoError(b, err)
+
+			b.ResetTimer()
+
+			for range b.N {
+				for i := range 10 {
+					chunker.AddFile(fmt.Sprintf("chunk_%d.go", i), string(content))
+				}
+
+				err = chunker.ChunkFiles()
+				require.NoError(b, err)
+
+				chunks := slices.Collect(chunker.Chunks())
+				require.GreaterOrEqual(b, len(chunks), 1)
+
+				chunker.Clear()
+			}
+		})
+	}
 }

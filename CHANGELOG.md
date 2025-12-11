@@ -1,3 +1,9 @@
+## [0.21.1](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.21.0...v0.21.1) (2025-12-10)
+
+### :repeat: Chore
+
+* **chunker:** extract sizer factory ([b930c92](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/commit/b930c921f2468c65bbe8978fb1fedffc9996a551)) by James Fargher
+
 ## [0.21.0](https://gitlab.com/gitlab-org/rust/gitlab-code-parser/compare/v0.20.2...v0.21.0) (2025-11-25)
 
 ### :sparkles: Features
