@@ -407,7 +407,7 @@ mod tests {
         "#;
 
         let parse_result = parse_typescript_code(code);
-        let references = resolve_references(
+        let _references = resolve_references(
             &parse_result.definitions,
             &parse_result.imports,
             &parse_result.expressions,
@@ -536,7 +536,7 @@ mod tests {
         "#;
 
         let parse_result = parse_typescript_code(code);
-        let references = resolve_references(
+        let _references = resolve_references(
             &parse_result.definitions,
             &parse_result.imports,
             &parse_result.expressions,

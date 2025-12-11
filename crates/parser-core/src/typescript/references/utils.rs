@@ -357,8 +357,8 @@ mod tests {
     fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
         let parser = create_typescript_parser();
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let expressions = extract_swc_expressions(&parse_result.ast);
-        expressions
+
+        extract_swc_expressions(&parse_result.ast)
     }
 
     fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
