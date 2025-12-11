@@ -349,10 +349,10 @@ fn extract_expression_symbols(expression: &TypeScriptExpression) -> Vec<TypeScri
 mod tests {
     use super::*;
     use crate::parser::create_typescript_parser;
-    use crate::typescript::swc::references::types::TypeScriptReferenceMetadata;
     use crate::typescript::swc::definitions::extract_swc_definitions;
     use crate::typescript::swc::expressions::extract_swc_expressions;
     use crate::typescript::swc::imports::extract_swc_imports;
+    use crate::typescript::swc::references::types::TypeScriptReferenceMetadata;
     use crate::typescript::swc::references::types::*;
 
     fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
@@ -433,7 +433,9 @@ mod tests {
         );
 
         // Verify MethodCallSource symbols
-        let this_symbols: Vec<_> = main_expr.symbols.iter()
+        let this_symbols: Vec<_> = main_expr
+            .symbols
+            .iter()
             .filter(|s| s.name == "this" && s.symbol_type == TypeScriptSymbolType::MethodCallSource)
             .collect();
         assert_eq!(
@@ -446,10 +448,7 @@ mod tests {
         let method_calls: Vec<_> = main_expr
             .symbols
             .iter()
-            .filter(|s| {
-                s.symbol_type
-                    == TypeScriptSymbolType::MethodCall
-            })
+            .filter(|s| s.symbol_type == TypeScriptSymbolType::MethodCall)
             .collect();
         let method_call_names: Vec<&str> = method_calls.iter().map(|s| s.name.as_str()).collect();
         println!("Method call names: {method_call_names:?}");
@@ -499,10 +498,7 @@ mod tests {
         let method_calls: Vec<_> = main_expr
             .symbols
             .iter()
-            .filter(|s| {
-                s.symbol_type
-                    == TypeScriptSymbolType::MethodCall
-            })
+            .filter(|s| s.symbol_type == TypeScriptSymbolType::MethodCall)
             .collect();
         let method_call_names: Vec<&str> = method_calls.iter().map(|s| s.name.as_str()).collect();
         let expected_method_names = vec!["processNotification", "then", "emit", "catch", "emit"];
@@ -512,7 +508,9 @@ mod tests {
         );
 
         // Validate Call metadata structure matches terminal output
-        let call_symbols: Vec<_> = main_expr.symbols.iter()
+        let call_symbols: Vec<_> = main_expr
+            .symbols
+            .iter()
             .filter(|s| matches!(s.metadata, Some(TypeScriptReferenceMetadata::Call { .. })))
             .collect();
 
@@ -544,19 +542,13 @@ mod tests {
             .iter()
             .find(|s| s.name == "processNotification")
             .expect("Should find processNotification call");
-        if let Some(TypeScriptReferenceMetadata::Call {
-            args,
-            is_this,
-            ..
-        }) = &process_call.metadata
+        if let Some(TypeScriptReferenceMetadata::Call { args, is_this, .. }) =
+            &process_call.metadata
         {
             assert!(*is_this);
             assert_eq!(args.len(), 1);
             assert_eq!(args[0].symbol, "notification");
-            assert_eq!(
-                args[0].symbol_type,
-                TypeScriptSymbolType::Identifier
-            );
+            assert_eq!(args[0].symbol_type, TypeScriptSymbolType::Identifier);
         }
 
         // 3. then call with arrow function callback
@@ -564,12 +556,7 @@ mod tests {
             .iter()
             .find(|s| s.name == "then")
             .expect("Should find then call");
-        if let Some(TypeScriptReferenceMetadata::Call {
-            args,
-            is_this,
-            ..
-        }) = &then_call.metadata
-        {
+        if let Some(TypeScriptReferenceMetadata::Call { args, is_this, .. }) = &then_call.metadata {
             assert!(*is_this);
             assert_eq!(args.len(), 1);
             let callback_arg = &args[0];
@@ -583,13 +570,11 @@ mod tests {
             );
 
             // Verify callback metadata
-            if let Some(
-                TypeScriptReferenceMetadata::Callback {
-                    parameters,
-                    body,
-                    is_async,
-                },
-            ) = &callback_arg.metadata
+            if let Some(TypeScriptReferenceMetadata::Callback {
+                parameters,
+                body,
+                is_async,
+            }) = &callback_arg.metadata
             {
                 assert!(!is_async);
                 assert_eq!(parameters.len(), 0);
@@ -607,11 +592,7 @@ mod tests {
             .iter()
             .find(|s| s.name == "catch")
             .expect("Should find catch call");
-        if let Some(TypeScriptReferenceMetadata::Call {
-            args,
-            is_this,
-            ..
-        }) = &catch_call.metadata
+        if let Some(TypeScriptReferenceMetadata::Call { args, is_this, .. }) = &catch_call.metadata
         {
             assert!(*is_this);
             assert_eq!(args.len(), 1);
@@ -626,13 +607,11 @@ mod tests {
             );
 
             // Verify callback metadata
-            if let Some(
-                TypeScriptReferenceMetadata::Callback {
-                    parameters,
-                    body,
-                    is_async,
-                },
-            ) = &callback_arg.metadata
+            if let Some(TypeScriptReferenceMetadata::Callback {
+                parameters,
+                body,
+                is_async,
+            }) = &callback_arg.metadata
             {
                 assert!(!is_async);
                 assert_eq!(parameters.len(), 1);
@@ -649,11 +628,7 @@ mod tests {
         assert_eq!(emit_calls.len(), 2, "Should have 2 emit calls");
 
         let first_emit = emit_calls[0];
-        if let Some(TypeScriptReferenceMetadata::Call {
-            args,
-            is_this,
-            ..
-        }) = &first_emit.metadata
+        if let Some(TypeScriptReferenceMetadata::Call { args, is_this, .. }) = &first_emit.metadata
         {
             assert!(*is_this);
             assert_eq!(args.len(), 2);
@@ -663,11 +638,7 @@ mod tests {
 
         // 6. Second emit call
         let second_emit = emit_calls[1];
-        if let Some(TypeScriptReferenceMetadata::Call {
-            args,
-            is_this,
-            ..
-        }) = &second_emit.metadata
+        if let Some(TypeScriptReferenceMetadata::Call { args, is_this, .. }) = &second_emit.metadata
         {
             assert!(*is_this);
             assert_eq!(args.len(), 3);
@@ -814,10 +785,10 @@ mod tests {
         // Test the enhanced crawl_scope with complex member access expressions
         for expression in &expressions {
             // Look for expressions with method calls (like this.handlerFactory.createHandler)
-            let has_method_call = expression.symbols.iter().any(|s| {
-                s.symbol_type
-                    == TypeScriptSymbolType::MethodCall
-            });
+            let has_method_call = expression
+                .symbols
+                .iter()
+                .any(|s| s.symbol_type == TypeScriptSymbolType::MethodCall);
 
             if has_method_call {
                 println!(

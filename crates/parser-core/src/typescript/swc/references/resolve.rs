@@ -1,7 +1,7 @@
 use crate::references;
 use crate::typescript::swc::references::types::{
-    TypeScriptReferenceInfo, TypeScriptReferenceType, TypeScriptSymbol, TypeScriptSymbolType,
-    TypeScriptTargetResolution, TypeScriptExpression
+    TypeScriptExpression, TypeScriptReferenceInfo, TypeScriptReferenceType, TypeScriptSymbol,
+    TypeScriptSymbolType, TypeScriptTargetResolution,
 };
 use crate::typescript::types::{
     TypeScriptDefinitionInfo, TypeScriptDefinitionType, TypeScriptFqn, TypeScriptImportedSymbolInfo,
@@ -200,12 +200,12 @@ mod tests {
     use super::*;
     use crate::parser::create_typescript_parser;
     use crate::references::ReferenceTarget;
-    use crate::typescript::swc::references::utils::{
-        crawl_scope, expression_index, find_shared_scope_expressions, fold_expressions,
-    };
     use crate::typescript::swc::definitions::extract_swc_definitions;
     use crate::typescript::swc::expressions::extract_swc_expressions;
     use crate::typescript::swc::imports::extract_swc_imports;
+    use crate::typescript::swc::references::utils::{
+        crawl_scope, expression_index, find_shared_scope_expressions, fold_expressions,
+    };
     use crate::utils::IntervalTree;
 
     struct TypescriptParseResult {
@@ -705,10 +705,10 @@ mod tests {
         // Find expressions that contain "this.processNotification" or similar patterns
         for expression in &expressions {
             if expression.string.contains("this.")
-                && expression.symbols.iter().any(|s| {
-                    s.symbol_type
-                        == TypeScriptSymbolType::MethodCall
-                })
+                && expression
+                    .symbols
+                    .iter()
+                    .any(|s| s.symbol_type == TypeScriptSymbolType::MethodCall)
             {
                 println!("\n=== Analyzing expression: {} ===", expression.string);
 
@@ -755,9 +755,13 @@ mod tests {
                                 // Check if any method in the expression matches available methods
                                 for expr_symbol in &_expr.symbols {
                                     if expr_symbol.symbol_type == TypeScriptSymbolType::MethodCall
-                                            && method_names.contains(&expr_symbol.name) {
-                                                println!("    ✓ Method '{}' resolved to class '{}'", expr_symbol.name, symbol_name);
-                                            }
+                                        && method_names.contains(&expr_symbol.name)
+                                    {
+                                        println!(
+                                            "    ✓ Method '{}' resolved to class '{}'",
+                                            expr_symbol.name, symbol_name
+                                        );
+                                    }
                                 }
                             }
                         }
