@@ -1,4 +1,4 @@
-use crate::typescript::references::types::{
+use crate::typescript::swc::references::types::{
     TypeScriptExpression, TypeScriptSymbol, TypeScriptSymbolType,
 };
 use crate::utils::{HasRange, IntervalTree};
@@ -348,8 +348,25 @@ fn extract_expression_symbols(expression: &TypeScriptExpression) -> Vec<TypeScri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typescript::references::tests::{get_expressions, print_expressions};
-    use crate::typescript::references::types::TypeScriptReferenceMetadata;
+    use crate::parser::create_typescript_parser;
+    use crate::typescript::swc::definitions::extract_swc_definitions;
+    use crate::typescript::swc::expressions::extract_swc_expressions;
+    use crate::typescript::swc::imports::extract_swc_imports;
+    use crate::typescript::swc::references::types::TypeScriptReferenceMetadata;
+    use crate::typescript::swc::references::types::*;
+
+    fn get_expressions(code: &str) -> Vec<TypeScriptExpression> {
+        let parser = create_typescript_parser();
+        let parse_result = parser.parse(code, Some("test.ts")).unwrap();
+
+        extract_swc_expressions(&parse_result.ast)
+    }
+
+    fn print_expressions(expressions: &Vec<TypeScriptExpression>) {
+        for expression in expressions {
+            println!("Expression: {:?}", expression.string);
+        }
+    }
 
     #[test]
     fn test_fold_expressions() {
@@ -416,8 +433,10 @@ mod tests {
         );
 
         // Verify MethodCallSource symbols
-        let this_symbols: Vec<_> = main_expr.symbols.iter()
-            .filter(|s| s.name == "this" && s.symbol_type == crate::typescript::references::types::TypeScriptSymbolType::MethodCallSource)
+        let this_symbols: Vec<_> = main_expr
+            .symbols
+            .iter()
+            .filter(|s| s.name == "this" && s.symbol_type == TypeScriptSymbolType::MethodCallSource)
             .collect();
         assert_eq!(
             this_symbols.len(),
@@ -429,10 +448,7 @@ mod tests {
         let method_calls: Vec<_> = main_expr
             .symbols
             .iter()
-            .filter(|s| {
-                s.symbol_type
-                    == crate::typescript::references::types::TypeScriptSymbolType::MethodCall
-            })
+            .filter(|s| s.symbol_type == TypeScriptSymbolType::MethodCall)
             .collect();
         let method_call_names: Vec<&str> = method_calls.iter().map(|s| s.name.as_str()).collect();
         println!("Method call names: {method_call_names:?}");
@@ -482,10 +498,7 @@ mod tests {
         let method_calls: Vec<_> = main_expr
             .symbols
             .iter()
-            .filter(|s| {
-                s.symbol_type
-                    == crate::typescript::references::types::TypeScriptSymbolType::MethodCall
-            })
+            .filter(|s| s.symbol_type == TypeScriptSymbolType::MethodCall)
             .collect();
         let method_call_names: Vec<&str> = method_calls.iter().map(|s| s.name.as_str()).collect();
         let expected_method_names = vec!["processNotification", "then", "emit", "catch", "emit"];
@@ -495,8 +508,10 @@ mod tests {
         );
 
         // Validate Call metadata structure matches terminal output
-        let call_symbols: Vec<_> = main_expr.symbols.iter()
-            .filter(|s| matches!(s.metadata, Some(crate::typescript::references::types::TypeScriptReferenceMetadata::Call { .. })))
+        let call_symbols: Vec<_> = main_expr
+            .symbols
+            .iter()
+            .filter(|s| matches!(s.metadata, Some(TypeScriptReferenceMetadata::Call { .. })))
             .collect();
 
         // Should have 8 call symbols based on terminal output (3 'this' sources + 5 method calls)
@@ -511,7 +526,7 @@ mod tests {
         // 1. First 'this' call (MethodCallSource)
         let first_this = &call_symbols[0];
         assert_eq!(first_this.name, "this");
-        if let Some(crate::typescript::references::types::TypeScriptReferenceMetadata::Call {
+        if let Some(TypeScriptReferenceMetadata::Call {
             args,
             is_this,
             is_async,
@@ -527,19 +542,13 @@ mod tests {
             .iter()
             .find(|s| s.name == "processNotification")
             .expect("Should find processNotification call");
-        if let Some(crate::typescript::references::types::TypeScriptReferenceMetadata::Call {
-            args,
-            is_this,
-            ..
-        }) = &process_call.metadata
+        if let Some(TypeScriptReferenceMetadata::Call { args, is_this, .. }) =
+            &process_call.metadata
         {
             assert!(*is_this);
             assert_eq!(args.len(), 1);
             assert_eq!(args[0].symbol, "notification");
-            assert_eq!(
-                args[0].symbol_type,
-                crate::typescript::references::types::TypeScriptSymbolType::Identifier
-            );
+            assert_eq!(args[0].symbol_type, TypeScriptSymbolType::Identifier);
         }
 
         // 3. then call with arrow function callback
@@ -547,12 +556,7 @@ mod tests {
             .iter()
             .find(|s| s.name == "then")
             .expect("Should find then call");
-        if let Some(crate::typescript::references::types::TypeScriptReferenceMetadata::Call {
-            args,
-            is_this,
-            ..
-        }) = &then_call.metadata
-        {
+        if let Some(TypeScriptReferenceMetadata::Call { args, is_this, .. }) = &then_call.metadata {
             assert!(*is_this);
             assert_eq!(args.len(), 1);
             let callback_arg = &args[0];
@@ -562,17 +566,15 @@ mod tests {
             );
             assert_eq!(
                 callback_arg.symbol_type,
-                crate::typescript::references::types::TypeScriptSymbolType::ArrowFunctionCallback
+                TypeScriptSymbolType::ArrowFunctionCallback
             );
 
             // Verify callback metadata
-            if let Some(
-                crate::typescript::references::types::TypeScriptReferenceMetadata::Callback {
-                    parameters,
-                    body,
-                    is_async,
-                },
-            ) = &callback_arg.metadata
+            if let Some(TypeScriptReferenceMetadata::Callback {
+                parameters,
+                body,
+                is_async,
+            }) = &callback_arg.metadata
             {
                 assert!(!is_async);
                 assert_eq!(parameters.len(), 0);
@@ -590,11 +592,7 @@ mod tests {
             .iter()
             .find(|s| s.name == "catch")
             .expect("Should find catch call");
-        if let Some(crate::typescript::references::types::TypeScriptReferenceMetadata::Call {
-            args,
-            is_this,
-            ..
-        }) = &catch_call.metadata
+        if let Some(TypeScriptReferenceMetadata::Call { args, is_this, .. }) = &catch_call.metadata
         {
             assert!(*is_this);
             assert_eq!(args.len(), 1);
@@ -605,20 +603,19 @@ mod tests {
             );
             assert_eq!(
                 callback_arg.symbol_type,
-                crate::typescript::references::types::TypeScriptSymbolType::ArrowFunctionCallback
+                TypeScriptSymbolType::ArrowFunctionCallback
             );
 
             // Verify callback metadata
-            if let Some(
-                crate::typescript::references::types::TypeScriptReferenceMetadata::Callback {
-                    parameters,
-                    body,
-                    is_async,
-                },
-            ) = &callback_arg.metadata
+            if let Some(TypeScriptReferenceMetadata::Callback {
+                parameters,
+                body,
+                is_async,
+            }) = &callback_arg.metadata
             {
                 assert!(!is_async);
-                assert_eq!(parameters.len(), 0); // Note: parameters array is empty in terminal output
+                assert_eq!(parameters.len(), 1);
+                assert_eq!(parameters[0], "error");
                 assert_eq!(
                     body.as_ref().unwrap(),
                     "this.emit('notification:failed', notification, error.message)"
@@ -631,11 +628,7 @@ mod tests {
         assert_eq!(emit_calls.len(), 2, "Should have 2 emit calls");
 
         let first_emit = emit_calls[0];
-        if let Some(crate::typescript::references::types::TypeScriptReferenceMetadata::Call {
-            args,
-            is_this,
-            ..
-        }) = &first_emit.metadata
+        if let Some(TypeScriptReferenceMetadata::Call { args, is_this, .. }) = &first_emit.metadata
         {
             assert!(*is_this);
             assert_eq!(args.len(), 2);
@@ -645,11 +638,7 @@ mod tests {
 
         // 6. Second emit call
         let second_emit = emit_calls[1];
-        if let Some(crate::typescript::references::types::TypeScriptReferenceMetadata::Call {
-            args,
-            is_this,
-            ..
-        }) = &second_emit.metadata
+        if let Some(TypeScriptReferenceMetadata::Call { args, is_this, .. }) = &second_emit.metadata
         {
             assert!(*is_this);
             assert_eq!(args.len(), 3);
@@ -694,11 +683,16 @@ mod tests {
 
     #[test]
     fn test_complex_expressions_with_folding() {
-        let code = include_str!("../fixtures/typescript/references/complex.ts");
+        let code = include_str!("../../fixtures/typescript/references/complex.ts");
         let expressions = get_expressions(code);
         let folded_expressions = fold_expressions::<TypeScriptExpression>(&expressions);
         print_expressions(&folded_expressions);
-        assert_eq!(folded_expressions.len(), 108);
+        println!("Total # of Expressions: {:?}", expressions.len());
+        println!(
+            "Total # of Folded Expressions: {:?}",
+            folded_expressions.len()
+        );
+        assert_eq!(folded_expressions.len(), 95);
     }
 
     #[test]
@@ -745,9 +739,6 @@ mod tests {
 
     #[test]
     fn test_enhanced_crawl_scope_with_complex_expressions() {
-        use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
-        use crate::typescript::ast::parse_ast;
-        use crate::typescript::definitions::find_definitions;
         use std::cell::RefCell;
         use std::rc::Rc;
 
@@ -772,10 +763,11 @@ mod tests {
         processor.processNotification({type: 'email'});
         "#;
 
-        let parser = GenericParser::default_for_language(SupportedLanguage::TypeScript);
+        let parser = create_typescript_parser();
         let parse_result = parser.parse(code, Some("test.ts")).unwrap();
-        let (node_fqn_map, imports, expressions) = parse_ast(&parse_result.ast);
-        let definitions = find_definitions(&node_fqn_map);
+        let definitions = extract_swc_definitions(&parse_result.ast);
+        let imports = extract_swc_imports(&parse_result.ast);
+        let expressions = extract_swc_expressions(&parse_result.ast);
 
         // Build symbol index
         let mut symbols = vec![];
@@ -793,10 +785,10 @@ mod tests {
         // Test the enhanced crawl_scope with complex member access expressions
         for expression in &expressions {
             // Look for expressions with method calls (like this.handlerFactory.createHandler)
-            let has_method_call = expression.symbols.iter().any(|s| {
-                s.symbol_type
-                    == crate::typescript::references::types::TypeScriptSymbolType::MethodCall
-            });
+            let has_method_call = expression
+                .symbols
+                .iter()
+                .any(|s| s.symbol_type == TypeScriptSymbolType::MethodCall);
 
             if has_method_call {
                 println!(

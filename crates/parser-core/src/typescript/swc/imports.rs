@@ -447,13 +447,10 @@ mod swc_import_tests {
                     )
                 });
 
-            if expected_identifier.is_some() {
+            if let Some(ident) = &expected_identifier {
                 println!(
                     "Found: type={:?}, path={}, name={:?}, alias={:?}",
-                    expected_type,
-                    expected_path,
-                    expected_identifier.as_ref().unwrap().name,
-                    expected_identifier.as_ref().unwrap().alias
+                    expected_type, expected_path, ident.name, ident.alias
                 );
             } else {
                 println!(
