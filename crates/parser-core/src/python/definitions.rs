@@ -7,9 +7,8 @@ pub type PythonDefinitions = Vec<PythonDefinitionInfo>;
 mod definition_tests {
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::python::fqn::build_fqn_index;
-    use crate::python::types::PythonDefinitionType;
     use crate::python::fqn::python_fqn_to_string;
-
+    use crate::python::types::PythonDefinitionType;
 
     fn test_definition_extraction(
         code: &str,
