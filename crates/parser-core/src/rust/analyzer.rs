@@ -1,6 +1,5 @@
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::rules::MatchWithNodes;
 use crate::rust::definitions::extract_definitions_from_map;
 use crate::rust::fqn::{build_fqn_and_node_indices, rust_fqn_to_string};
 use crate::rust::types::{RustDefinitionType, RustFqn, RustImportType};
@@ -10,19 +9,14 @@ pub type RustAnalyzer = Analyzer<RustFqn, RustDefinitionType, RustImportType>;
 pub type RustAnalysisResult = AnalysisResult<RustFqn, RustDefinitionType, RustImportType>;
 
 impl RustAnalyzer {
-    pub fn analyze(
-        &self,
-        _matches: &[MatchWithNodes],
-        parser_result: &ParseResult,
-    ) -> crate::Result<RustAnalysisResult> {
+    /// Analyze Rust code and extract definitions with FQN computation
+    pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<RustAnalysisResult> {
         // Build FQN index using our iterative approach, which also collects definitions and imports
         let (_node_fqn_map, _node_index_map, definitions_map, imports) =
             build_fqn_and_node_indices(&parser_result.ast);
 
         // Extract definitions from the map that was populated during FQN traversal
         let definitions = extract_definitions_from_map(&definitions_map);
-
-        // Imports are now discovered during FQN traversal, no need for rule-based extraction
 
         Ok(RustAnalysisResult::new(definitions, imports, vec![]))
     }
@@ -39,8 +33,6 @@ impl RustAnalysisResult {
 mod tests {
     use super::*;
     use crate::parser::SupportedLanguage;
-    use crate::rules::{RuleManager, run_rules};
-    // RustImportType is already imported at the top of the file
     use crate::{LanguageParser, parser::GenericParser};
 
     #[test]
@@ -70,9 +62,7 @@ pub fn main() {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("test.rs"))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Rust);
-        let matches = run_rules(&parse_result.ast, Some("test.rs"), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Now the analyzer should create definitions from FQN traversal
         assert!(
@@ -102,7 +92,6 @@ pub fn main() {
             definition_names.contains(&&"main".to_string()),
             "Should find 'main' function"
         );
-        // Now Rust supports imports parsing!
 
         Ok(())
     }
@@ -118,9 +107,7 @@ fn simple_function() {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("simple.rs"))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Rust);
-        let matches = run_rules(&parse_result.ast, Some("simple.rs"), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Verify the result structure - should now find definitions
         assert!(
@@ -195,9 +182,7 @@ pub fn main() {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Rust);
         let parse_result = parser.parse(rust_code, Some("comprehensive.rs"))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Rust);
-        let matches = run_rules(&parse_result.ast, Some("comprehensive.rs"), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Verify we found comprehensive definitions
         assert!(
@@ -331,9 +316,6 @@ pub fn main() {
             "Should have utils::Calculator::new FQN"
         );
 
-        // No imports expected
-        // Now Rust supports imports parsing!
-
         Ok(())
     }
 
@@ -352,11 +334,7 @@ fn main() {
 
         let parser = GenericParser::new(SupportedLanguage::Rust);
         let parser_result = parser.parse(rust_code, None)?;
-
-        let rule_manager = RuleManager::new(SupportedLanguage::Rust);
-        let matches = run_rules(&parser_result.ast, Some("test.rs"), &rule_manager);
-
-        let analysis = analyzer.analyze(&matches, &parser_result)?;
+        let analysis = analyzer.analyze(&parser_result)?;
 
         // Should find both definitions and imports
         assert!(!analysis.definitions.is_empty(), "Should find definitions");
