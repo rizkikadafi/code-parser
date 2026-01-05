@@ -287,7 +287,7 @@ fn analyze_file(
         SupportedLanguage::Python => {
             if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
                 let analyzer = parser_core::python::analyzer::PythonAnalyzer::new();
-                match analyzer.analyze(&matches, ast_result) {
+                match analyzer.analyze(&ast_result) {
                     Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
                     Err(e) => {
                         error!("Error analyzing file: {:?}", e);
