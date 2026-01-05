@@ -79,7 +79,9 @@ impl SwcImportExtractor {
 
     fn extract_string_literal(&self, expr: &Expr) -> Option<String> {
         match expr {
-            Expr::Lit(Lit::Str(str_lit)) => Some(self.clean_source_string(&str_lit.value.to_string_lossy())),
+            Expr::Lit(Lit::Str(str_lit)) => {
+                Some(self.clean_source_string(&str_lit.value.to_string_lossy()))
+            }
             _ => None,
         }
     }
@@ -141,7 +143,9 @@ impl SwcImportExtractor {
         let import_name = match &named.imported {
             Some(name) => match name {
                 swc_ecma_ast::ModuleExportName::Ident(ident) => ident.sym.to_string(),
-                swc_ecma_ast::ModuleExportName::Str(str_lit) => str_lit.value.to_string_lossy().to_string(),
+                swc_ecma_ast::ModuleExportName::Str(str_lit) => {
+                    str_lit.value.to_string_lossy().to_string()
+                }
             },
             None => named.local.sym.to_string(),
         };
