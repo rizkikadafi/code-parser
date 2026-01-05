@@ -286,7 +286,7 @@ mod import_tests {
         let rule_manager = RuleManager::new(SupportedLanguage::Python);
         let matches = run_rules(&parse_result.ast, Some("test.py"), &rule_manager);
 
-        let node_fqn_map = build_fqn_index(&parse_result.ast);
+        let (node_fqn_map, _definitions) = build_fqn_index(&parse_result.ast);
         let imported_symbols = find_imports(&matches, &node_fqn_map);
 
         assert_eq!(
