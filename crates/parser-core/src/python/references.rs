@@ -630,7 +630,7 @@ mod tests {
         let parse_result = parser.parse(code, Some("test.py"))?;
         let rule_manager = RuleManager::new(SupportedLanguage::Python);
         let matches = run_rules(&parse_result.ast, Some("test.py"), &rule_manager);
-        analyzer.analyze(&matches, &parse_result)
+        analyzer.analyze(&parse_result)
     }
 
     fn get_reference_by_name<'a>(
