@@ -10,43 +10,44 @@ description = "A single, efficient, and extensible static code‑analysis librar
 repository = "https://gitlab.com/gitlab-org/rust/gitlab-code-parser"
 
 [workspace.dependencies]
-ast-grep-core = "0.39.3"
-ast-grep-config = "0.39.3"
-ast-grep-language = "0.39.3"
-ruby-prism = "1.4.0"
-serde = { version = "1.0.219", features = ["derive"] }
+ast-grep-core = "0.40.4"
+ast-grep-config = "0.40.4"
+ast-grep-language = "0.40.4"
+ruby-prism = "1.7.0"
+serde = { version = "1.0.228", features = ["derive"] }
 once_cell = "1.21.3"
-anyhow = "1.0.98"
-clap = { version = "4.5.43", features = ["derive"] }
-toml = "0.9.5"
-ignore = "0.4.23"
-tracing = "0.1.41"
-tracing-subscriber = "0.3.19"
+anyhow = "1.0.100"
+clap = { version = "4.5.54", features = ["derive"] }
+toml = "0.9.10"
+ignore = "0.4.25"
+tracing = "0.1.44"
+tracing-subscriber = "0.3.22"
 
-thiserror = "2.0.12"
-serde_json = "1.0.142"
-tempfile = "3.20.0"
+thiserror = "2.0.17"
+serde_json = "1.0.148"
+tempfile = "3.24.0"
 paste = "1.0.15"
 rustc-hash = "2.1.1"
 smallvec = "1.15.1"
-internment = "0.7.2"
-reqwest = { version = "0.12.22", features = ["json"] }
-tokio = { version = "1.47.1", features = ["rt-multi-thread", "macros"] }
-zip = "4.3.0"
-cbindgen = "0.29.0"
+internment = "0.8.6"
+reqwest = { version = "0.13.1", features = ["json"] }
+tokio = { version = "1.49.0", features = ["rt-multi-thread", "macros"] }
+zip = "7.0.0"
+cbindgen = "0.29.2"
 rust-lapper = "=1.2.0"
 gitalisk-core = { git = "https://gitlab.com/gitlab-org/rust/gitalisk.git", tag = "v0.5.1" }
 
-swc_common = "14.0.3"
-swc_ecma_parser = "23.0.0"
-swc_ecma_ast = "15.0.0"
-swc_ecma_visit = "15.0.0"
-swc_ecma_transforms_base = "25.0.0"
+swc_common = "18.0.1"
+swc_ecma_parser = "32.0.0"
+swc_ecma_ast = "19.0.0"
+swc_ecma_visit = "19.0.0"
+swc_ecma_transforms_base = "35.0.0"
+swc_atoms = "9.0.0"
 
 num_cpus = "1.17.0"
-mimalloc = "0.1.47"
+mimalloc = "0.1.48"
 
-tokenizers = "0.21.4"
+tokenizers = "0.22.2"
 
 [profile.release]
 lto = "fat"
