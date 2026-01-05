@@ -5,6 +5,7 @@ use crate::typescript::types::{
 };
 use crate::utils::{Position, Range};
 use smallvec::smallvec;
+use swc_atoms::Wtf8Atom;
 use swc_common::Spanned;
 use swc_common::{SourceMap, Span, sync::Lrc};
 use swc_ecma_ast::{
@@ -70,8 +71,9 @@ impl SwcImportExtractor {
         }
     }
 
-    fn clean_source_string(&self, source: &str) -> String {
+    fn clean_source_string(&self, source: &Wtf8Atom) -> String {
         source
+            .to_string_lossy()
             .trim_start_matches(['\'', '"'])
             .trim_end_matches(['\'', '"'])
             .to_string()
@@ -141,7 +143,9 @@ impl SwcImportExtractor {
         let import_name = match &named.imported {
             Some(name) => match name {
                 swc_ecma_ast::ModuleExportName::Ident(ident) => ident.sym.to_string(),
-                swc_ecma_ast::ModuleExportName::Str(str_lit) => str_lit.value.to_string(),
+                swc_ecma_ast::ModuleExportName::Str(str_lit) => {
+                    str_lit.value.to_string_lossy().to_string()
+                }
             },
             None => named.local.sym.to_string(),
         };
