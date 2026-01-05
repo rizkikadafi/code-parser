@@ -231,7 +231,7 @@ impl RuleManager {
     /// Note: Python and Rust now use direct tree-sitter traversal instead of
     /// ast-grep rules for definition and import extraction.
     fn load_rules_for_language(
-        language: SupportedLanguage,
+        _language: SupportedLanguage,
     ) -> Vec<&'static RuleConfig<SupportLang>> {
         vec![]
     }
