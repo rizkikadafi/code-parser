@@ -351,7 +351,7 @@ fn analyze_file(
         SupportedLanguage::Rust => {
             if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
                 let analyzer = parser_core::rust::analyzer::RustAnalyzer::new();
-                match analyzer.analyze(&matches, ast_result) {
+                match analyzer.analyze(ast_result) {
                     Ok(analysis_result) => Ok(Stats::from_analysis_result_simple(&analysis_result)),
                     Err(e) => {
                         error!("Error analyzing file: {:?}", e);
