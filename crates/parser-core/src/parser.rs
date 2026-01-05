@@ -1,7 +1,6 @@
 //! Core parser traits and implementations
 
 use crate::{Error, Result};
-use ast_grep_config::{GlobalRules, RuleConfig, from_yaml_string};
 use ast_grep_core::AstGrep;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::{LanguageExt, SupportLang};
@@ -11,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::fmt;
-use tracing;
 
 macro_rules! define_languages {
     (
@@ -209,24 +207,6 @@ define_languages! {
 impl fmt::Display for SupportedLanguage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.as_str())
-    }
-}
-
-/// Load rules from YAML string for a specific language
-pub fn load_rules_from_yaml(yaml: &str, lang: SupportedLanguage) -> Vec<RuleConfig<SupportLang>> {
-    let globals = GlobalRules::default();
-    match from_yaml_string::<SupportLang>(yaml, &globals) {
-        Ok(rules) => rules
-            .into_iter()
-            .filter(|rule| rule.language == lang.to_support_lang())
-            .collect(),
-        Err(e) => {
-            // Handle case where YAML is empty or only contains metadata without rules
-            tracing::debug!(
-                "Failed to parse YAML rules for {lang:?}: {e}. This may be expected for languages with no rules configured."
-            );
-            Vec::new()
-        }
     }
 }
 
@@ -534,34 +514,6 @@ mod tests {
         assert!(!result.ast.root().text().is_empty());
 
         Ok(())
-    }
-
-    #[test]
-    fn test_load_rules_from_yaml() {
-        // Test that the function exists and can handle basic cases
-        // The actual YAML format is complex, so we just test basic functionality
-        let valid_yaml = r#"
-id: test-rule
-language: Ruby
-rule:
-  pattern: "puts $MSG"
-"#;
-
-        let result = load_rules_from_yaml(valid_yaml, SupportedLanguage::Ruby);
-        assert!(!result.is_empty(), "Valid YAML should return rules");
-
-        // Test with completely invalid YAML - should return empty Vec instead of panicking
-        let invalid_yaml = "not: yaml: content: [unclosed";
-        let result = load_rules_from_yaml(invalid_yaml, SupportedLanguage::Ruby);
-        assert!(result.is_empty(), "Invalid YAML should return empty Vec");
-
-        // Test with incomplete YAML (missing rule field) - should return empty Vec
-        let incomplete_yaml = r#"
-id: test-rule
-language: Ruby
-"#;
-        let result = load_rules_from_yaml(incomplete_yaml, SupportedLanguage::Ruby);
-        assert!(result.is_empty(), "Incomplete YAML should return empty Vec");
     }
 
     #[test]
