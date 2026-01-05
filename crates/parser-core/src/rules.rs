@@ -236,10 +236,6 @@ impl RuleManager {
                 let python_rules = &*crate::python::python_ast::RULES_CONFIG;
                 python_rules.iter().collect()
             }
-            SupportedLanguage::Rust => {
-                let rust_rules = &*crate::rust::rust_ast::RULES_CONFIG;
-                rust_rules.iter().collect()
-            }
             _ => {
                 vec![]
             }
