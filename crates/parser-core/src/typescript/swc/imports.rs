@@ -5,6 +5,7 @@ use crate::typescript::types::{
 };
 use crate::utils::{Position, Range};
 use smallvec::smallvec;
+use swc_atoms::Wtf8Atom;
 use swc_common::Spanned;
 use swc_common::{SourceMap, Span, sync::Lrc};
 use swc_ecma_ast::{
@@ -70,8 +71,9 @@ impl SwcImportExtractor {
         }
     }
 
-    fn clean_source_string(&self, source: &str) -> String {
+    fn clean_source_string(&self, source: &Wtf8Atom) -> String {
         source
+            .to_string_lossy()
             .trim_start_matches(['\'', '"'])
             .trim_end_matches(['\'', '"'])
             .to_string()
@@ -79,9 +81,7 @@ impl SwcImportExtractor {
 
     fn extract_string_literal(&self, expr: &Expr) -> Option<String> {
         match expr {
-            Expr::Lit(Lit::Str(str_lit)) => {
-                Some(self.clean_source_string(&str_lit.value.to_string_lossy()))
-            }
+            Expr::Lit(Lit::Str(str_lit)) => Some(self.clean_source_string(&str_lit.value)),
             _ => None,
         }
     }
@@ -110,7 +110,7 @@ impl SwcImportExtractor {
     }
 
     fn handle_import_decl(&mut self, import: &ImportDecl) {
-        let source_path = self.clean_source_string(&import.src.value.to_string_lossy());
+        let source_path = self.clean_source_string(&import.src.value);
 
         // Handle side effect imports: import 'module'
         if import.specifiers.is_empty() {
@@ -367,7 +367,7 @@ impl Visit for SwcImportExtractor {
     // Handle TypeScript import assignment: import foo = require('module')
     fn visit_ts_import_equals_decl(&mut self, import_eq: &swc_ecma_ast::TsImportEqualsDecl) {
         if let swc_ecma_ast::TsModuleRef::TsExternalModuleRef(ext_ref) = &import_eq.module_ref {
-            let source_path = self.clean_source_string(&ext_ref.expr.value.to_string_lossy());
+            let source_path = self.clean_source_string(&ext_ref.expr.value);
             let identifier = ImportIdentifier {
                 name: import_eq.id.sym.to_string(),
                 alias: None,

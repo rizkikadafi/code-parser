@@ -42,6 +42,7 @@ swc_ecma_parser = "32.0.0"
 swc_ecma_ast = "19.0.0"
 swc_ecma_visit = "19.0.0"
 swc_ecma_transforms_base = "35.0.0"
+swc_atoms = "9.0.0"
 
 num_cpus = "1.17.0"
 mimalloc = "0.1.48"
