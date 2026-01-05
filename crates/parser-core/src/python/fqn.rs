@@ -139,7 +139,6 @@ fn process_node<'a>(
             node_to_range(&node),
             (node.clone(), PythonFqn::new(fqn_parts)),
         );
-        return None;
     }
 
     None
