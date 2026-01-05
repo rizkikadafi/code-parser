@@ -79,7 +79,7 @@ impl SwcImportExtractor {
 
     fn extract_string_literal(&self, expr: &Expr) -> Option<String> {
         match expr {
-            Expr::Lit(Lit::Str(str_lit)) => Some(self.clean_source_string(&str_lit.value)),
+            Expr::Lit(Lit::Str(str_lit)) => Some(self.clean_source_string(&str_lit.value.to_string_lossy())),
             _ => None,
         }
     }
@@ -108,7 +108,7 @@ impl SwcImportExtractor {
     }
 
     fn handle_import_decl(&mut self, import: &ImportDecl) {
-        let source_path = self.clean_source_string(&import.src.value);
+        let source_path = self.clean_source_string(&import.src.value.to_string_lossy());
 
         // Handle side effect imports: import 'module'
         if import.specifiers.is_empty() {
@@ -141,7 +141,7 @@ impl SwcImportExtractor {
         let import_name = match &named.imported {
             Some(name) => match name {
                 swc_ecma_ast::ModuleExportName::Ident(ident) => ident.sym.to_string(),
-                swc_ecma_ast::ModuleExportName::Str(str_lit) => str_lit.value.to_string(),
+                swc_ecma_ast::ModuleExportName::Str(str_lit) => str_lit.value.to_string_lossy().to_string(),
             },
             None => named.local.sym.to_string(),
         };
@@ -363,7 +363,7 @@ impl Visit for SwcImportExtractor {
     // Handle TypeScript import assignment: import foo = require('module')
     fn visit_ts_import_equals_decl(&mut self, import_eq: &swc_ecma_ast::TsImportEqualsDecl) {
         if let swc_ecma_ast::TsModuleRef::TsExternalModuleRef(ext_ref) = &import_eq.module_ref {
-            let source_path = self.clean_source_string(&ext_ref.expr.value);
+            let source_path = self.clean_source_string(&ext_ref.expr.value.to_string_lossy());
             let identifier = ImportIdentifier {
                 name: import_eq.id.sym.to_string(),
                 alias: None,
