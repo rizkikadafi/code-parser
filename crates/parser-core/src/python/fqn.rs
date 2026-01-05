@@ -49,46 +49,13 @@ fn get_function_definition_type<'a>(
     }
 }
 
-/// Result of processing a node - contains the FQN part if a scope is created,
-/// and optionally a definition if this node represents one
-struct ProcessResult {
-    scope_part: Option<PythonFqnPart>,
-    definition: Option<PythonDefinitionInfo>,
-}
-
-impl ProcessResult {
-    fn none() -> Self {
-        Self {
-            scope_part: None,
-            definition: None,
-        }
-    }
-
-    fn with_scope_and_definition(
-        scope_part: PythonFqnPart,
-        definition: PythonDefinitionInfo,
-    ) -> Self {
-        Self {
-            scope_part: Some(scope_part),
-            definition: Some(definition),
-        }
-    }
-
-    fn with_definition(definition: PythonDefinitionInfo) -> Self {
-        Self {
-            scope_part: None,
-            definition: Some(definition),
-        }
-    }
-}
-
 // Process a node and returns the FQN part if the node creates a scope,
 // and a definition if this node represents one
 fn process_node<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, PythonFqn)>,
-) -> ProcessResult {
+) -> Option<(PythonDefinitionInfo, Option<PythonFqnPart>)> {
     let node_kind = node.kind();
     if node_kind == "class_definition" {
         if let Some(name_node) = node.field("name") {
@@ -106,7 +73,7 @@ fn process_node<'a>(
             let def_range = node_to_range(&node);
             let definition = PythonDefinitionInfo::new(definition_type, name, fqn, def_range);
 
-            return ProcessResult::with_scope_and_definition(fqn_part, definition);
+            return Some((definition, Some(fqn_part)));
         }
     } else if node_kind == "function_definition" {
         if let Some(name_node) = node.field("name") {
@@ -130,7 +97,7 @@ fn process_node<'a>(
             };
             let definition = PythonDefinitionInfo::new(definition_type, name, fqn, def_range);
 
-            return ProcessResult::with_scope_and_definition(fqn_part, definition);
+            return Some((definition, Some(fqn_part)));
         }
     } else if node_kind == "assignment" {
         if let (Some(left_node), Some(right_node)) = (node.field("left"), node.field("right")) {
@@ -157,7 +124,7 @@ fn process_node<'a>(
                 let definition = PythonDefinitionInfo::new(definition_type, name, fqn, def_range);
 
                 // Lambdas don't create a scope (we don't descend into them for FQN purposes)
-                return ProcessResult::with_definition(definition);
+                return Some((definition, None));
             }
         }
     } else if [
@@ -172,9 +139,10 @@ fn process_node<'a>(
             node_to_range(&node),
             (node.clone(), PythonFqn::new(fqn_parts)),
         );
+        return None;
     }
 
-    ProcessResult::none()
+    None
 }
 
 /// Traverses AST and builds map of byte ranges to (Node, FQN), also collecting definitions
@@ -196,17 +164,15 @@ pub fn build_fqn_index<'a>(
             let children: Vec<_> = node.children().collect();
             stack.reserve(children.len());
 
-            let result = process_node(node, &mut current_scope, &mut node_fqn_map);
-
-            // Collect definition if one was found
-            if let Some(definition) = result.definition {
-                definitions.push(definition);
-            }
-
-            // Push scope if this node creates one
-            if let Some(scope_part) = result.scope_part {
-                current_scope.push(scope_part);
-                stack.push(None); // Sentinel indicating end of scope
+            if let Some((def, scope_part)) =
+                process_node(node, &mut current_scope, &mut node_fqn_map)
+            {
+                definitions.push(def);
+                if let Some(part) = scope_part {
+                    current_scope.push(part);
+                    // Sentinel indicating end of scope
+                    stack.push(None);
+                }
             }
 
             for child in children.into_iter().rev() {
