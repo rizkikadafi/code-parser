@@ -233,11 +233,7 @@ impl RuleManager {
     fn load_rules_for_language(
         language: SupportedLanguage,
     ) -> Vec<&'static RuleConfig<SupportLang>> {
-        match language {
-            _ => {
-                vec![]
-            }
-        }
+        vec![]
     }
 
     /// Get read-only access to all loaded rules

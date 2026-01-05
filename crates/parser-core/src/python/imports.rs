@@ -1,5 +1,7 @@
 use crate::imports::ImportIdentifier;
-use crate::python::types::{PythonFqn, PythonImportType, PythonImportedSymbolInfo, PythonNodeFqnMap};
+use crate::python::types::{
+    PythonFqn, PythonImportType, PythonImportedSymbolInfo, PythonNodeFqnMap,
+};
 use crate::utils::node_to_range;
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -67,8 +69,7 @@ fn extract_import_statement(
             });
         } else if child_kind == "aliased_import" {
             // Aliased import: import module as alias
-            if let (Some(name_node), Some(alias_node)) =
-                (child.field("name"), child.field("alias"))
+            if let (Some(name_node), Some(alias_node)) = (child.field("name"), child.field("alias"))
             {
                 let import_path = name_node.text().to_string();
                 let alias = alias_node.text().to_string();
@@ -163,8 +164,7 @@ fn extract_import_from_statement(
             }
         } else if child_kind == "aliased_import" {
             // Aliased from import: from module import symbol as alias
-            if let (Some(name_node), Some(alias_node)) =
-                (child.field("name"), child.field("alias"))
+            if let (Some(name_node), Some(alias_node)) = (child.field("name"), child.field("alias"))
             {
                 let symbol_name = name_node.text().to_string();
                 let alias = alias_node.text().to_string();
@@ -215,8 +215,7 @@ fn extract_future_import_statement(
             });
         } else if child_kind == "aliased_import" {
             // Aliased future import: from __future__ import symbol as alias
-            if let (Some(name_node), Some(alias_node)) =
-                (child.field("name"), child.field("alias"))
+            if let (Some(name_node), Some(alias_node)) = (child.field("name"), child.field("alias"))
             {
                 let symbol_name = name_node.text().to_string();
                 let alias = alias_node.text().to_string();
@@ -236,7 +235,10 @@ fn extract_future_import_statement(
 }
 
 /// Get the scope (FQN) for an import node by looking it up in the FQN map
-fn get_scope_for_node(node: &Node<StrDoc<SupportLang>>, node_fqn_map: &PythonNodeFqnMap) -> Option<PythonFqn> {
+fn get_scope_for_node(
+    node: &Node<StrDoc<SupportLang>>,
+    node_fqn_map: &PythonNodeFqnMap,
+) -> Option<PythonFqn> {
     let range = node_to_range(node);
     node_fqn_map.get(&range).map(|(_, fqn)| fqn.clone())
 }
