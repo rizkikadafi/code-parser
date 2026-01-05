@@ -1,6 +1,5 @@
 use crate::ParseResult;
 use crate::analyzer::{AnalysisResult, Analyzer};
-use crate::python::definitions::find_definitions;
 use crate::python::fqn::{build_fqn_index, python_fqn_to_string};
 use crate::python::imports::find_imports;
 use crate::python::references::find_references;
@@ -21,9 +20,9 @@ impl PythonAnalyzer {
         matches: &[MatchWithNodes],
         parser_result: &ParseResult,
     ) -> crate::Result<PythonAnalysisResult> {
-        let node_fqn_map = build_fqn_index(&parser_result.ast);
-        let definitions = find_definitions(matches, &node_fqn_map);
+        let (node_fqn_map, definitions) = build_fqn_index(&parser_result.ast);
         let imports = find_imports(matches, &node_fqn_map);
+
         let symbol_table =
             build_symbol_table(&parser_result.ast, definitions.clone(), imports.clone());
         let references = find_references(&symbol_table);

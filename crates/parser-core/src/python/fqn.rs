@@ -1,4 +1,6 @@
-use crate::python::types::{PythonDefinitionType, PythonFqn, PythonFqnPart, PythonNodeFqnMap};
+use crate::python::types::{
+    PythonDefinitionInfo, PythonDefinitionType, PythonFqn, PythonFqnPart, PythonNodeFqnMap,
+};
 use crate::utils::{Range, node_to_range};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Node};
@@ -6,6 +8,9 @@ use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
 
 type ScopeStack = Vec<PythonFqnPart>;
+
+/// Type alias for the list of definitions extracted during FQN traversal
+pub type PythonDefinitions = Vec<PythonDefinitionInfo>;
 
 /// Returns the FQN with metadata as a string, joined by '.'
 pub fn python_fqn_to_string(fqn: &PythonFqn) -> String {
@@ -44,12 +49,46 @@ fn get_function_definition_type<'a>(
     }
 }
 
-// Process a node and returns the FQN part if the node creates a scope
+/// Result of processing a node - contains the FQN part if a scope is created,
+/// and optionally a definition if this node represents one
+struct ProcessResult {
+    scope_part: Option<PythonFqnPart>,
+    definition: Option<PythonDefinitionInfo>,
+}
+
+impl ProcessResult {
+    fn none() -> Self {
+        Self {
+            scope_part: None,
+            definition: None,
+        }
+    }
+
+    fn with_scope_and_definition(
+        scope_part: PythonFqnPart,
+        definition: PythonDefinitionInfo,
+    ) -> Self {
+        Self {
+            scope_part: Some(scope_part),
+            definition: Some(definition),
+        }
+    }
+
+    fn with_definition(definition: PythonDefinitionInfo) -> Self {
+        Self {
+            scope_part: None,
+            definition: Some(definition),
+        }
+    }
+}
+
+// Process a node and returns the FQN part if the node creates a scope,
+// and a definition if this node represents one
 fn process_node<'a>(
     node: Node<'a, StrDoc<SupportLang>>,
     current_scope: &mut ScopeStack,
     node_fqn_map: &mut FxHashMap<Range, (Node<'a, StrDoc<SupportLang>>, PythonFqn)>,
-) -> Option<PythonFqnPart> {
+) -> ProcessResult {
     let node_kind = node.kind();
     if node_kind == "class_definition" {
         if let Some(name_node) = node.field("name") {
@@ -60,9 +99,14 @@ fn process_node<'a>(
             let mut fqn_parts = current_scope.clone();
             let fqn_part = PythonFqnPart::new(definition_type, name.clone(), range);
             fqn_parts.push(fqn_part.clone());
-            node_fqn_map.insert(range, (name_node.clone(), PythonFqn::new(fqn_parts)));
+            let fqn = PythonFqn::new(fqn_parts);
+            node_fqn_map.insert(range, (name_node.clone(), fqn.clone()));
 
-            return Some(fqn_part);
+            // Get the full range of the class definition for the definition info
+            let def_range = node_to_range(&node);
+            let definition = PythonDefinitionInfo::new(definition_type, name, fqn, def_range);
+
+            return ProcessResult::with_scope_and_definition(fqn_part, definition);
         }
     } else if node_kind == "function_definition" {
         if let Some(name_node) = node.field("name") {
@@ -71,12 +115,22 @@ fn process_node<'a>(
             let definition_type = get_function_definition_type(&node, current_scope);
 
             let mut fqn_parts = current_scope.clone();
-            let fqn_part =
-                PythonFqnPart::new(definition_type, name.clone(), node_to_range(&name_node));
+            let fqn_part = PythonFqnPart::new(definition_type, name.clone(), range);
             fqn_parts.push(fqn_part.clone());
-            node_fqn_map.insert(range, (name_node.clone(), PythonFqn::new(fqn_parts)));
+            let fqn = PythonFqn::new(fqn_parts);
+            node_fqn_map.insert(range, (name_node.clone(), fqn.clone()));
 
-            return Some(fqn_part);
+            // Get the full range - for decorated functions, get the decorated_definition range
+            let def_range = if let Some(parent) = node.parent()
+                && parent.kind() == "decorated_definition"
+            {
+                node_to_range(&parent)
+            } else {
+                node_to_range(&node)
+            };
+            let definition = PythonDefinitionInfo::new(definition_type, name, fqn, def_range);
+
+            return ProcessResult::with_scope_and_definition(fqn_part, definition);
         }
     } else if node_kind == "assignment" {
         if let (Some(left_node), Some(right_node)) = (node.field("left"), node.field("right")) {
@@ -95,9 +149,15 @@ fn process_node<'a>(
                 let mut fqn_parts = current_scope.clone();
                 let fqn_part = PythonFqnPart::new(definition_type, name.clone(), range);
                 fqn_parts.push(fqn_part.clone());
-                node_fqn_map.insert(range, (node, PythonFqn::new(fqn_parts)));
+                let fqn = PythonFqn::new(fqn_parts);
+                node_fqn_map.insert(range, (node.clone(), fqn.clone()));
 
-                return Some(fqn_part);
+                // Lambda definitions use the assignment range
+                let def_range = node_to_range(&node);
+                let definition = PythonDefinitionInfo::new(definition_type, name, fqn, def_range);
+
+                // Lambdas don't create a scope (we don't descend into them for FQN purposes)
+                return ProcessResult::with_definition(definition);
             }
         }
     } else if [
@@ -114,12 +174,17 @@ fn process_node<'a>(
         );
     }
 
-    None
+    ProcessResult::none()
 }
 
-/// Traverses AST and builds map of byte ranges to (Node, FQN)
-pub fn build_fqn_index<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> PythonNodeFqnMap<'a> {
+/// Traverses AST and builds map of byte ranges to (Node, FQN), also collecting definitions
+///
+/// Returns a tuple of (PythonNodeFqnMap, PythonDefinitions)
+pub fn build_fqn_index<'a>(
+    ast: &'a AstGrep<StrDoc<SupportLang>>,
+) -> (PythonNodeFqnMap<'a>, PythonDefinitions) {
     let mut node_fqn_map = FxHashMap::with_capacity_and_hasher(128, Default::default());
+    let mut definitions = Vec::with_capacity(64);
     let mut current_scope: ScopeStack = vec![]; // Stack of FQN parts
 
     // Stack of nodes to process
@@ -131,8 +196,16 @@ pub fn build_fqn_index<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> PythonNodeF
             let children: Vec<_> = node.children().collect();
             stack.reserve(children.len());
 
-            if let Some(new_scope) = process_node(node, &mut current_scope, &mut node_fqn_map) {
-                current_scope.push(new_scope);
+            let result = process_node(node, &mut current_scope, &mut node_fqn_map);
+
+            // Collect definition if one was found
+            if let Some(definition) = result.definition {
+                definitions.push(definition);
+            }
+
+            // Push scope if this node creates one
+            if let Some(scope_part) = result.scope_part {
+                current_scope.push(scope_part);
                 stack.push(None); // Sentinel indicating end of scope
             }
 
@@ -144,7 +217,7 @@ pub fn build_fqn_index<'a>(ast: &'a AstGrep<StrDoc<SupportLang>>) -> PythonNodeF
         }
     }
 
-    node_fqn_map
+    (node_fqn_map, definitions)
 }
 
 /// Find Python FQN with metadata
