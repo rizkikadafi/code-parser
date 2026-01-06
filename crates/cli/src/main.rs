@@ -245,7 +245,6 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
 }
 
 fn analyze_file(
-    _matches: Vec<MatchWithNodes>,
     parse_result: &UnifiedParseResult,
     supported_language: SupportedLanguage,
     file_content: &str,
