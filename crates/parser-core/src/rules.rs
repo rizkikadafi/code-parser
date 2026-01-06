@@ -227,19 +227,13 @@ impl RuleManager {
     ///
     /// Rules are loaded from language-specific modules that define patterns
     /// for common code structures (classes, methods, etc.).
+    ///
+    /// Note: Python and Rust now use direct tree-sitter traversal instead of
+    /// ast-grep rules for definition and import extraction.
     fn load_rules_for_language(
-        language: SupportedLanguage,
+        _language: SupportedLanguage,
     ) -> Vec<&'static RuleConfig<SupportLang>> {
-        match language {
-            SupportedLanguage::Python => {
-                // Load Python-specific rules (class definitions, function definitions, etc.)
-                let python_rules = &*crate::python::python_ast::RULES_CONFIG;
-                python_rules.iter().collect()
-            }
-            _ => {
-                vec![]
-            }
-        }
+        vec![]
     }
 
     /// Get read-only access to all loaded rules

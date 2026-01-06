@@ -264,7 +264,7 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
 }
 
 fn analyze_file(
-    matches: Vec<MatchWithNodes>,
+    _matches: Vec<MatchWithNodes>,
     parse_result: &UnifiedParseResult,
     supported_language: SupportedLanguage,
     file_content: &str,
@@ -287,7 +287,7 @@ fn analyze_file(
         SupportedLanguage::Python => {
             if let UnifiedParseResult::AstGrep(ast_result) = parse_result {
                 let analyzer = parser_core::python::analyzer::PythonAnalyzer::new();
-                match analyzer.analyze(&matches, ast_result) {
+                match analyzer.analyze(ast_result) {
                     Ok(analysis_result) => Ok(Stats::from_analysis_result(&analysis_result)),
                     Err(e) => {
                         error!("Error analyzing file: {:?}", e);

@@ -621,16 +621,13 @@ mod tests {
     use crate::parser::SupportedLanguage;
     use crate::python::analyzer::{PythonAnalysisResult, PythonAnalyzer};
     use crate::references::ReferenceTarget;
-    use crate::rules::{RuleManager, run_rules};
     use crate::{LanguageParser, parser::GenericParser};
 
     fn analyze_python_code(code: &str) -> crate::Result<PythonAnalysisResult> {
         let analyzer = PythonAnalyzer::new();
         let parser = GenericParser::default_for_language(SupportedLanguage::Python);
         let parse_result = parser.parse(code, Some("test.py"))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Python);
-        let matches = run_rules(&parse_result.ast, Some("test.py"), &rule_manager);
-        analyzer.analyze(&matches, &parse_result)
+        analyzer.analyze(&parse_result)
     }
 
     fn get_reference_by_name<'a>(
