@@ -23,7 +23,7 @@ fn main() -> Result<()> {
     println!("\n2. Create Parser:");
     let file_path = "calculator.rb";
     let language = detect_language_from_path(file_path).unwrap();
-    let parser = GenericParser::default_for_language(language);
+    let parser = GenericParser::new(language);
     println!("  Created parser for {}", parser.language());
 
     // 3. Parse Ruby Code
@@ -58,7 +58,7 @@ result = calc.add(10).result
     let languages = [SupportedLanguage::Ruby];
 
     for lang in &languages {
-        let _parser = GenericParser::default_for_language(*lang);
+        let _parser = GenericParser::new(*lang);
         let extensions = lang.file_extensions();
         println!("  {lang} supports: {extensions:?}");
     }

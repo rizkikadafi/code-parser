@@ -68,7 +68,7 @@ mod tests {
     #[test]
     fn test_complete_ruby_parsing_workflow() -> Result<()> {
         // 1. Create parser
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parser = GenericParser::new(SupportedLanguage::Ruby);
 
         // 2. Sample Ruby code
         let ruby_code = r#"
@@ -128,7 +128,7 @@ squared = MathUtils.square(result)
             assert_eq!(detected, expected_lang);
 
             // Test parser creation for each language
-            let parser = GenericParser::default_for_language(expected_lang);
+            let parser = GenericParser::new(expected_lang);
             assert_eq!(parser.language(), expected_lang);
         }
 

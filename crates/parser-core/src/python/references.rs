@@ -625,7 +625,7 @@ mod tests {
 
     fn analyze_python_code(code: &str) -> crate::Result<PythonAnalysisResult> {
         let analyzer = PythonAnalyzer::new();
-        let parser = GenericParser::default_for_language(SupportedLanguage::Python);
+        let parser = GenericParser::new(SupportedLanguage::Python);
         let parse_result = parser.parse(code, Some("test.py"))?;
         analyzer.analyze(&parse_result)
     }

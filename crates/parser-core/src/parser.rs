@@ -11,6 +11,9 @@ use smallvec::SmallVec;
 use std::borrow::Cow;
 use std::fmt;
 
+use crate::ruby::parser::RubyParser;
+use crate::typescript::parser::TypeScriptParser;
+
 macro_rules! define_languages {
     (
         $(
@@ -59,6 +62,12 @@ macro_rules! define_languages {
             pub const fn exclude_extensions(&self) -> &'static [&'static str] {
                 match self {
                     $(SupportedLanguage::$variant => paste::paste! { [<$variant:upper _EXCLUDE_EXTENSIONS>] }),+
+                }
+            }
+
+            pub fn parser(&self) -> GenericParser {
+                match self {
+                    $(SupportedLanguage::$variant => GenericParser::new(SupportedLanguage::$variant)),+
                 }
             }
         }
@@ -244,38 +253,15 @@ pub trait LanguageParser<T = AstGrep<StrDoc<SupportLang>>> {
     fn language(&self) -> SupportedLanguage;
 }
 
-/// Extension trait for parsers that use ast-grep
-pub trait AstGrepParser: LanguageParser<AstGrep<StrDoc<SupportLang>>> {
-    fn parse_ast(&self, code: &str) -> Result<AstGrep<StrDoc<SupportLang>>> {
-        let ast = self.language().to_support_lang().ast_grep(code);
-
-        if ast.root().text().is_empty() && !code.is_empty() {
-            return Err(Error::Parse(
-                "Failed to parse AST - empty result".to_string(),
-            ));
-        }
-
-        Ok(ast)
-    }
-}
-
 /// A generic parser implementation that can be configured for different languages
 #[derive(Debug, Clone)]
 pub struct GenericParser {
-    language: SupportedLanguage,
+    pub language: SupportedLanguage,
 }
 
 impl GenericParser {
-    pub const fn new(language: SupportedLanguage) -> Self {
+    pub fn new(language: SupportedLanguage) -> Self {
         Self { language }
-    }
-
-    pub const fn default_for_language(language: SupportedLanguage) -> Self {
-        Self::new(language)
-    }
-
-    pub const fn language(&self) -> SupportedLanguage {
-        self.language
     }
 }
 
@@ -285,7 +271,7 @@ impl LanguageParser<AstGrep<StrDoc<SupportLang>>> for GenericParser {
         code: &'a str,
         file_path: Option<&'a str>,
     ) -> Result<ParseResult<'a, AstGrep<StrDoc<SupportLang>>>> {
-        let ast = self.parse_ast(code)?;
+        let ast = self.language().to_support_lang().ast_grep(code);
         Ok(ParseResult::new(self.language, file_path, ast))
     }
 
@@ -294,23 +280,21 @@ impl LanguageParser<AstGrep<StrDoc<SupportLang>>> for GenericParser {
     }
 }
 
-impl AstGrepParser for GenericParser {}
-
 /// Create a specialized parser for Ruby that uses ruby_prism instead of ast-grep
-pub fn create_ruby_parser() -> crate::ruby::parser::RubyParser {
-    crate::ruby::parser::RubyParser::new()
+pub fn create_ruby_parser() -> RubyParser {
+    RubyParser::new()
 }
 
 /// Create a specialized parser for TypeScript that uses swc instead of ast-grep
-pub fn create_typescript_parser() -> crate::typescript::parser::TypeScriptParser {
-    crate::typescript::parser::TypeScriptParser::new()
+pub fn create_typescript_parser() -> TypeScriptParser {
+    TypeScriptParser::new()
 }
 
 /// Create a parser based on the language type
 pub enum ParserType {
     AstGrep(GenericParser),
-    Ruby(crate::ruby::parser::RubyParser),
-    TypeScript(crate::typescript::parser::TypeScriptParser),
+    Ruby(RubyParser),
+    TypeScript(TypeScriptParser),
 }
 
 /// Unified parse result that can hold either AST-grep or Ruby prism results
@@ -492,7 +476,7 @@ mod tests {
 
     #[test]
     fn test_parse_simple_ruby() -> Result<()> {
-        let parser = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parser = GenericParser::new(SupportedLanguage::Ruby);
         let code = "class Test\n  def hello\n    puts 'world'\n  end\nend";
         let result = parser.parse(code, Some("test.rb"))?;
 
@@ -505,7 +489,7 @@ mod tests {
 
     #[test]
     fn test_parse_simple_python() -> Result<()> {
-        let parser = GenericParser::default_for_language(SupportedLanguage::Python);
+        let parser = GenericParser::new(SupportedLanguage::Python);
         let code = "class Test:\n  def hello(self):\n    print('world')\n";
         let result = parser.parse(code, Some("test.py"))?;
 
@@ -544,7 +528,7 @@ mod tests {
     #[test]
     fn test_default_for_language() {
         let parser1 = GenericParser::new(SupportedLanguage::Ruby);
-        let parser2 = GenericParser::default_for_language(SupportedLanguage::Ruby);
+        let parser2 = ParserType::for_language(SupportedLanguage::Ruby);
         assert_eq!(parser1.language(), parser2.language());
     }
 
@@ -570,13 +554,12 @@ mod tests {
         let parser = GenericParser::new(SupportedLanguage::Ruby);
 
         // Test with empty code - this should be fine as empty AST is expected for empty input
-        let result = parser.parse_ast("");
-        assert!(result.is_ok());
+        let result = parser.parse("", Some("test.rb")).unwrap();
+        assert!(!result.ast.root().text().is_empty());
 
         // Test normal parsing
-        let valid_result = parser.parse_ast("class Test; end");
-        assert!(valid_result.is_ok());
-        assert!(!valid_result.unwrap().root().text().is_empty());
+        let valid_result = parser.parse("class Test; end", Some("test.rb")).unwrap();
+        assert!(!valid_result.ast.root().text().is_empty());
 
         // The error condition (empty AST with non-empty code) is very hard to trigger
         // with tree-sitter Ruby parser since it's robust
