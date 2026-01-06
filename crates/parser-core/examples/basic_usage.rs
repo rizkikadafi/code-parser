@@ -3,7 +3,6 @@
 use parser_core::{
     Result,
     parser::{GenericParser, LanguageParser, SupportedLanguage, detect_language_from_path},
-    rules::{RuleManager, run_rules},
 };
 
 fn main() -> Result<()> {
@@ -54,24 +53,8 @@ result = calc.add(10).result
     println!("  File: {:?}", parse_result.file_path);
     println!("  AST root: {}", parse_result.ast.root().kind());
 
-    // 5. Rule Loading and Execution
-    println!("\n5. Rule Loading and Execution:");
-    let ruby_rule_manager = RuleManager::new(SupportedLanguage::Ruby);
-
-    let matches = run_rules(&parse_result.ast, Some("calculator.rb"), &ruby_rule_manager);
-
-    println!("  Found {} matches:", matches.len());
-    for (i, m) in matches.iter().take(3).enumerate() {
-        println!(
-            "    {}: {} (rule: {})",
-            i + 1,
-            m.match_info.matched.trim(),
-            m.match_info.rule_id
-        );
-    }
-
-    // 6. Multi-language Support
-    println!("\n6. Multi-language Support:");
+    // 4. Multi-language Support
+    println!("\n4. Multi-language Support:");
     let languages = [SupportedLanguage::Ruby];
 
     for lang in &languages {
