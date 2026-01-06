@@ -10,7 +10,6 @@ use parser_core::parser::{
     ParserType, SupportedLanguage, UnifiedParseResult, detect_language_from_extension,
     supported_language_from_str,
 };
-use parser_core::rules::{MatchWithNodes, RuleManager};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -238,25 +237,7 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
             }
         };
 
-        // Get the AST for rule execution - we need to handle both AST-grep and Ruby results
-        let matches = match &parse_result {
-            UnifiedParseResult::AstGrep(ast_result) => {
-                let rule_manager = RuleManager::new(language);
-                rule_manager
-                    .execute_rules(&ast_result.ast, Some(file_path))
-                    .unwrap()
-            }
-            UnifiedParseResult::Ruby(_) => {
-                // For Ruby, we don't use ast-grep rules, so return empty matches
-                Vec::new()
-            }
-            UnifiedParseResult::TypeScript(_) => {
-                // For TypeScript, we don't use ast-grep rules, so return empty matches
-                Vec::new()
-            }
-        };
-
-        let file_stats = analyze_file(matches, &parse_result, language, &file_content)?;
+        let file_stats = analyze_file(&parse_result, language, &file_content)?;
         chunk_stats += file_stats;
     }
 
@@ -264,7 +245,6 @@ fn analyze_file_chunk(files: Vec<PathBuf>) -> Result<Stats, anyhow::Error> {
 }
 
 fn analyze_file(
-    _matches: Vec<MatchWithNodes>,
     parse_result: &UnifiedParseResult,
     supported_language: SupportedLanguage,
     file_content: &str,
