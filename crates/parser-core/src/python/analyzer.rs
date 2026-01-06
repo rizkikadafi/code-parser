@@ -7,7 +7,6 @@ use crate::python::symbol_table::visitor::build_symbol_table;
 use crate::python::types::{
     PythonDefinitionType, PythonFqn, PythonImportType, PythonReferenceInfo,
 };
-use crate::rules::MatchWithNodes;
 
 /// Type aliases for Python-specific analyzer and analysis result
 pub type PythonAnalyzer = Analyzer<PythonFqn, PythonDefinitionType, PythonImportType>;
@@ -15,13 +14,9 @@ pub type PythonAnalysisResult =
     AnalysisResult<PythonFqn, PythonDefinitionType, PythonImportType, PythonReferenceInfo>;
 
 impl PythonAnalyzer {
-    pub fn analyze(
-        &self,
-        matches: &[MatchWithNodes],
-        parser_result: &ParseResult,
-    ) -> crate::Result<PythonAnalysisResult> {
+    pub fn analyze(&self, parser_result: &ParseResult) -> crate::Result<PythonAnalysisResult> {
         let (node_fqn_map, definitions) = build_fqn_index(&parser_result.ast);
-        let imports = find_imports(matches, &node_fqn_map);
+        let imports = find_imports(&parser_result.ast, &node_fqn_map);
 
         let symbol_table =
             build_symbol_table(&parser_result.ast, definitions.clone(), imports.clone());
@@ -43,7 +38,6 @@ mod tests {
     use super::*;
     use crate::definitions::DefinitionLookup;
     use crate::parser::SupportedLanguage;
-    use crate::rules::{RuleManager, run_rules};
     use crate::{LanguageParser, parser::GenericParser};
 
     #[test]
@@ -55,9 +49,7 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Python);
         let parse_result = parser.parse(&python_code, Some(fixture_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Python);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Verify we found definitions
         assert!(
@@ -241,9 +233,7 @@ mod tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Python);
         let parse_result = parser.parse(&python_code, Some(fixture_path))?;
-        let rule_manager = RuleManager::new(SupportedLanguage::Python);
-        let matches = run_rules(&parse_result.ast, Some(fixture_path), &rule_manager);
-        let result = analyzer.analyze(&matches, &parse_result)?;
+        let result = analyzer.analyze(&parse_result)?;
 
         // Verify we found imports
         assert!(

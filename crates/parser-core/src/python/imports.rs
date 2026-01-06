@@ -1,269 +1,246 @@
 use crate::imports::ImportIdentifier;
-use crate::python::fqn::find_python_fqn_for_node;
-use crate::python::python_ast::PythonMatchKind;
 use crate::python::types::{
     PythonFqn, PythonImportType, PythonImportedSymbolInfo, PythonNodeFqnMap,
 };
-use crate::rules::MatchWithNodes;
-use crate::utils::{Position, Range};
-use rustc_hash::FxHashMap;
+use crate::utils::node_to_range;
+use ast_grep_core::tree_sitter::StrDoc;
+use ast_grep_core::{AstGrep, Node};
+use ast_grep_language::SupportLang;
 
-/// Type-safe constants for capture variable names used in the rule engine
-pub mod meta_vars {
-    pub const IMPORT_STATEMENT: &str = "IMPORT_STATEMENT";
-    pub const IMPORT_PATH: &str = "IMPORT_PATH";
-    pub const ALIASED_IMPORT_PATH: &str = "ALIASED_IMPORT_PATH";
-    pub const FROM_IMPORT_PATH: &str = "FROM_IMPORT_PATH";
-    pub const ALIASED_FROM_IMPORT_PATH: &str = "ALIASED_FROM_IMPORT_PATH";
-    pub const WILDCARD_IMPORT_PATH: &str = "WILDCARD_IMPORT_PATH";
-    pub const RELATIVE_IMPORT_PATH: &str = "RELATIVE_IMPORT_PATH";
-    pub const ALIASED_RELATIVE_IMPORT_PATH: &str = "ALIASED_RELATIVE_IMPORT_PATH";
-    pub const RELATIVE_WILDCARD_IMPORT_PATH: &str = "RELATIVE_WILDCARD_IMPORT_PATH";
-    pub const FUTURE_IMPORT_PATH: &str = "FUTURE_IMPORT_PATH";
-    pub const ALIASED_FUTURE_IMPORT_PATH: &str = "ALIASED_FUTURE_IMPORT_PATH";
-    pub const FROM_IMPORT_SYMBOL: &str = "FROM_IMPORT_SYMBOL";
-    pub const ALIASED_FROM_IMPORT_SYMBOL: &str = "ALIASED_FROM_IMPORT_SYMBOL";
-    pub const RELATIVE_IMPORT_SYMBOL: &str = "RELATIVE_IMPORT_SYMBOL";
-    pub const ALIASED_RELATIVE_IMPORT_SYMBOL: &str = "ALIASED_RELATIVE_IMPORT_SYMBOL";
-    pub const FUTURE_IMPORT_SYMBOL: &str = "FUTURE_IMPORT_SYMBOL";
-    pub const ALIASED_FUTURE_IMPORT_SYMBOL: &str = "ALIASED_FUTURE_IMPORT_SYMBOL";
-    pub const ALIASED_IMPORT_ALIAS: &str = "ALIASED_IMPORT_ALIAS";
-    pub const ALIASED_FROM_IMPORT_ALIAS: &str = "ALIASED_FROM_IMPORT_ALIAS";
-    pub const ALIASED_RELATIVE_IMPORT_ALIAS: &str = "ALIASED_RELATIVE_IMPORT_ALIAS";
-    pub const ALIASED_FUTURE_IMPORT_ALIAS: &str = "ALIASED_FUTURE_IMPORT_ALIAS";
-}
-
-/// Configuration for extracting different types of imports
-#[derive(Debug)]
-struct ImportedSymbolExtractor {
-    import_type: PythonImportType,
-    import_path: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<String>,
-    identifier: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<ImportIdentifier>,
-    node: fn(&FxHashMap<String, crate::rules::MetaVarNode>) -> Option<&crate::rules::MetaVarNode>,
-}
-
-/// Unified entry point for finding imported symbols
+/// Extracts imports from AST using tree-sitter, looking up scopes from the pre-built FQN map
 pub fn find_imports(
-    matches: &[MatchWithNodes],
+    ast: &AstGrep<StrDoc<SupportLang>>,
     node_fqn_map: &PythonNodeFqnMap,
 ) -> Vec<PythonImportedSymbolInfo> {
-    let mut imported_symbols = Vec::new();
+    let mut imports = Vec::with_capacity(32);
 
-    for match_item in matches {
-        // Only process import matches
-        if PythonMatchKind::from_rule_id(&match_item.match_info.rule_id)
-            != PythonMatchKind::ImportedSymbol
-        {
-            continue;
+    // Stack-based traversal
+    let mut stack: Vec<Node<StrDoc<SupportLang>>> = vec![ast.root()];
+
+    while let Some(node) = stack.pop() {
+        let node_kind = node.kind();
+
+        match node_kind.as_ref() {
+            "import_statement" => {
+                extract_import_statement(&node, node_fqn_map, &mut imports);
+            }
+            "import_from_statement" => {
+                extract_import_from_statement(&node, node_fqn_map, &mut imports);
+            }
+            "future_import_statement" => {
+                extract_future_import_statement(&node, node_fqn_map, &mut imports);
+            }
+            _ => {}
         }
 
-        // Extract imported symbol based on the captured variables
-        if let Some(imported_symbol_info) = extract_imported_symbol_info(match_item, node_fqn_map) {
-            imported_symbols.push(imported_symbol_info);
+        // Add children to stack in reverse order for depth-first traversal
+        let children: Vec<_> = node.children().collect();
+        for child in children.into_iter().rev() {
+            stack.push(child);
         }
     }
 
-    imported_symbols
+    imports
 }
 
-/// Create the imported symbol extractors configuration with enhanced env_var tracking
-fn create_imported_symbol_extractors() -> Vec<ImportedSymbolExtractor> {
-    use meta_vars::*;
-
-    vec![
-        ImportedSymbolExtractor {
-            import_type: PythonImportType::Import,
-            import_path: |env| env.get(IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| {
-                env.get(IMPORT_PATH)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier { name, alias: None })
-            },
-            node: |env| env.get(IMPORT_PATH),
-        },
-        ImportedSymbolExtractor {
-            import_type: PythonImportType::AliasedImport,
-            import_path: |env| env.get(ALIASED_IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| {
-                env.get(ALIASED_IMPORT_PATH)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier {
-                        name,
-                        alias: env.get(ALIASED_IMPORT_ALIAS).map(|node| node.text.clone()),
-                    })
-            },
-            node: |env| env.get(ALIASED_IMPORT_PATH),
-        },
-        ImportedSymbolExtractor {
-            import_type: PythonImportType::FromImport,
-            import_path: |env| env.get(FROM_IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| {
-                env.get(FROM_IMPORT_SYMBOL)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier { name, alias: None })
-            },
-            node: |env| env.get(FROM_IMPORT_SYMBOL),
-        },
-        ImportedSymbolExtractor {
-            import_type: PythonImportType::AliasedFromImport,
-            import_path: |env| {
-                env.get(ALIASED_FROM_IMPORT_PATH)
-                    .map(|node| node.text.clone())
-            },
-            identifier: |env| {
-                env.get(ALIASED_FROM_IMPORT_SYMBOL)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier {
-                        name,
-                        alias: env
-                            .get(ALIASED_FROM_IMPORT_ALIAS)
-                            .map(|node| node.text.clone()),
-                    })
-            },
-            node: |env| env.get(ALIASED_FROM_IMPORT_SYMBOL),
-        },
-        ImportedSymbolExtractor {
-            import_type: PythonImportType::WildcardImport,
-            import_path: |env| env.get(WILDCARD_IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| {
-                env.get(WILDCARD_IMPORT_PATH)
-                    .map(|node| node.text.clone())
-                    .map(|_import_path| ImportIdentifier {
-                        name: "*".to_string(),
-                        alias: None,
-                    })
-            },
-            node: |env| env.get(WILDCARD_IMPORT_PATH),
-        },
-        ImportedSymbolExtractor {
-            import_type: PythonImportType::RelativeWildcardImport,
-            import_path: |env| {
-                env.get(RELATIVE_WILDCARD_IMPORT_PATH)
-                    .map(|node| node.text.clone())
-            },
-            identifier: |env| {
-                env.get(RELATIVE_WILDCARD_IMPORT_PATH)
-                    .map(|node| node.text.clone())
-                    .map(|_import_path| ImportIdentifier {
-                        name: "*".to_string(),
-                        alias: None,
-                    })
-            },
-            node: |env| env.get(RELATIVE_WILDCARD_IMPORT_PATH),
-        },
-        ImportedSymbolExtractor {
-            import_type: PythonImportType::RelativeImport,
-            import_path: |env| env.get(RELATIVE_IMPORT_PATH).map(|node| node.text.clone()),
-            identifier: |env| {
-                env.get(RELATIVE_IMPORT_SYMBOL)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier { name, alias: None })
-            },
-            node: |env| env.get(RELATIVE_IMPORT_SYMBOL),
-        },
-        ImportedSymbolExtractor {
-            import_type: PythonImportType::AliasedRelativeImport,
-            import_path: |env| {
-                env.get(ALIASED_RELATIVE_IMPORT_PATH)
-                    .map(|node| node.text.clone())
-            },
-            identifier: |env| {
-                env.get(ALIASED_RELATIVE_IMPORT_SYMBOL)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier {
-                        name,
-                        alias: env
-                            .get(ALIASED_RELATIVE_IMPORT_ALIAS)
-                            .map(|node| node.text.clone()),
-                    })
-            },
-            node: |env| env.get(ALIASED_RELATIVE_IMPORT_SYMBOL),
-        },
-        ImportedSymbolExtractor {
-            import_type: PythonImportType::FutureImport,
-            import_path: |env| {
-                if env.get(FUTURE_IMPORT_SYMBOL).is_some() {
-                    Some("__future__".to_string())
-                } else {
-                    None
-                }
-            },
-            identifier: |env| {
-                env.get(FUTURE_IMPORT_SYMBOL)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier { name, alias: None })
-            },
-            node: |env| env.get(FUTURE_IMPORT_SYMBOL),
-        },
-        ImportedSymbolExtractor {
-            import_type: PythonImportType::AliasedFutureImport,
-            import_path: |env| {
-                if env.get(ALIASED_FUTURE_IMPORT_SYMBOL).is_some() {
-                    Some("__future__".to_string())
-                } else {
-                    None
-                }
-            },
-            identifier: |env| {
-                env.get(ALIASED_FUTURE_IMPORT_SYMBOL)
-                    .map(|node| node.text.clone())
-                    .map(|name| ImportIdentifier {
-                        name,
-                        alias: env
-                            .get(ALIASED_FUTURE_IMPORT_ALIAS)
-                            .map(|node| node.text.clone()),
-                    })
-            },
-            node: |env| env.get(ALIASED_FUTURE_IMPORT_SYMBOL),
-        },
-    ]
-}
-
-fn extract_imported_symbol_info(
-    match_item: &MatchWithNodes,
+/// Extract imports from `import x` or `import x, y` statements
+fn extract_import_statement(
+    node: &Node<StrDoc<SupportLang>>,
     node_fqn_map: &PythonNodeFqnMap,
-) -> Option<PythonImportedSymbolInfo> {
-    let env = &match_item.match_info.meta_var_map;
+    imports: &mut Vec<PythonImportedSymbolInfo>,
+) {
+    let scope = get_scope_for_node(node, node_fqn_map);
 
-    // Try each extractor until we find one that matches
-    for extractor in create_imported_symbol_extractors() {
-        if let Some(import_path) = (extractor.import_path)(env)
-            && let Some(env_node) = (extractor.node)(env)
-        {
-            let range = Range::new(
-                Position::new(env_node.range.0, env_node.range.1),
-                Position::new(env_node.range.2, env_node.range.3),
-                env_node.byte_offset,
-            );
-            let scope = get_import_scope(env, node_fqn_map);
+    for child in node.children() {
+        let child_kind = child.kind();
 
-            return Some(PythonImportedSymbolInfo {
-                import_type: extractor.import_type,
-                import_path,
-                identifier: (extractor.identifier)(env),
-                range,
-                scope,
+        if child_kind == "dotted_name" {
+            // Regular import: import module
+            let import_path = child.text().to_string();
+            imports.push(PythonImportedSymbolInfo {
+                import_type: PythonImportType::Import,
+                import_path: import_path.clone(),
+                identifier: Some(ImportIdentifier {
+                    name: import_path,
+                    alias: None,
+                }),
+                range: node_to_range(&child),
+                scope: scope.clone(),
             });
+        } else if child_kind == "aliased_import" {
+            // Aliased import: import module as alias
+            if let (Some(name_node), Some(alias_node)) = (child.field("name"), child.field("alias"))
+            {
+                let import_path = name_node.text().to_string();
+                let alias = alias_node.text().to_string();
+                imports.push(PythonImportedSymbolInfo {
+                    import_type: PythonImportType::AliasedImport,
+                    import_path: import_path.clone(),
+                    identifier: Some(ImportIdentifier {
+                        name: import_path,
+                        alias: Some(alias),
+                    }),
+                    range: node_to_range(&name_node),
+                    scope: scope.clone(),
+                });
+            }
         }
     }
-
-    None
 }
 
-fn get_import_scope(
-    env: &FxHashMap<String, crate::rules::MetaVarNode>,
+/// Extract imports from `from x import y` statements
+fn extract_import_from_statement(
+    node: &Node<StrDoc<SupportLang>>,
+    node_fqn_map: &PythonNodeFqnMap,
+    imports: &mut Vec<PythonImportedSymbolInfo>,
+) {
+    let scope = get_scope_for_node(node, node_fqn_map);
+
+    // Get the module path (could be dotted_name or relative_import)
+    let module_node = node.field("module_name");
+    let (import_path, is_relative) = if let Some(module) = &module_node {
+        let module_kind = module.kind();
+        if module_kind == "relative_import" {
+            (module.text().to_string(), true)
+        } else {
+            (module.text().to_string(), false)
+        }
+    } else {
+        return; // No module name, skip
+    };
+
+    // Check for wildcard import first
+    let has_wildcard = node.children().any(|c| c.kind() == "wildcard_import");
+    if has_wildcard {
+        let import_type = if is_relative {
+            PythonImportType::RelativeWildcardImport
+        } else {
+            PythonImportType::WildcardImport
+        };
+        imports.push(PythonImportedSymbolInfo {
+            import_type,
+            import_path: import_path.clone(),
+            identifier: Some(ImportIdentifier {
+                name: "*".to_string(),
+                alias: None,
+            }),
+            range: node_to_range(module_node.as_ref().unwrap()),
+            scope: scope.clone(),
+        });
+        return;
+    }
+
+    // Process imported symbols
+    for child in node.children() {
+        let child_kind = child.kind();
+
+        if child_kind == "dotted_name" {
+            // Skip the module_name field - we only want imported symbols
+            if module_node.as_ref().map(|m| m.range()) == Some(child.range()) {
+                continue;
+            }
+
+            // From import: from module import symbol
+            // The dotted_name may contain multiple identifiers
+            for identifier in child.children() {
+                if identifier.kind() == "identifier" {
+                    let symbol_name = identifier.text().to_string();
+                    let import_type = if is_relative {
+                        PythonImportType::RelativeImport
+                    } else {
+                        PythonImportType::FromImport
+                    };
+                    imports.push(PythonImportedSymbolInfo {
+                        import_type,
+                        import_path: import_path.clone(),
+                        identifier: Some(ImportIdentifier {
+                            name: symbol_name,
+                            alias: None,
+                        }),
+                        range: node_to_range(&identifier),
+                        scope: scope.clone(),
+                    });
+                }
+            }
+        } else if child_kind == "aliased_import" {
+            // Aliased from import: from module import symbol as alias
+            if let (Some(name_node), Some(alias_node)) = (child.field("name"), child.field("alias"))
+            {
+                let symbol_name = name_node.text().to_string();
+                let alias = alias_node.text().to_string();
+                let import_type = if is_relative {
+                    PythonImportType::AliasedRelativeImport
+                } else {
+                    PythonImportType::AliasedFromImport
+                };
+                imports.push(PythonImportedSymbolInfo {
+                    import_type,
+                    import_path: import_path.clone(),
+                    identifier: Some(ImportIdentifier {
+                        name: symbol_name,
+                        alias: Some(alias),
+                    }),
+                    range: node_to_range(&name_node),
+                    scope: scope.clone(),
+                });
+            }
+        }
+    }
+}
+
+/// Extract imports from `from __future__ import x` statements
+fn extract_future_import_statement(
+    node: &Node<StrDoc<SupportLang>>,
+    node_fqn_map: &PythonNodeFqnMap,
+    imports: &mut Vec<PythonImportedSymbolInfo>,
+) {
+    let scope = get_scope_for_node(node, node_fqn_map);
+    let import_path = "__future__".to_string();
+
+    for child in node.children() {
+        let child_kind = child.kind();
+
+        if child_kind == "dotted_name" {
+            // Future import: from __future__ import symbol
+            let symbol_name = child.text().to_string();
+            imports.push(PythonImportedSymbolInfo {
+                import_type: PythonImportType::FutureImport,
+                import_path: import_path.clone(),
+                identifier: Some(ImportIdentifier {
+                    name: symbol_name,
+                    alias: None,
+                }),
+                range: node_to_range(&child),
+                scope: scope.clone(),
+            });
+        } else if child_kind == "aliased_import" {
+            // Aliased future import: from __future__ import symbol as alias
+            if let (Some(name_node), Some(alias_node)) = (child.field("name"), child.field("alias"))
+            {
+                let symbol_name = name_node.text().to_string();
+                let alias = alias_node.text().to_string();
+                imports.push(PythonImportedSymbolInfo {
+                    import_type: PythonImportType::AliasedFutureImport,
+                    import_path: import_path.clone(),
+                    identifier: Some(ImportIdentifier {
+                        name: symbol_name,
+                        alias: Some(alias),
+                    }),
+                    range: node_to_range(&name_node),
+                    scope: scope.clone(),
+                });
+            }
+        }
+    }
+}
+
+/// Get the scope (FQN) for an import node by looking it up in the FQN map
+fn get_scope_for_node(
+    node: &Node<StrDoc<SupportLang>>,
     node_fqn_map: &PythonNodeFqnMap,
 ) -> Option<PythonFqn> {
-    if let Some(env_node) = env.get(meta_vars::IMPORT_STATEMENT) {
-        let range = Range::new(
-            Position::new(env_node.range.0, env_node.range.1),
-            Position::new(env_node.range.2, env_node.range.3),
-            env_node.byte_offset,
-        );
-        return find_python_fqn_for_node(range, node_fqn_map);
-    }
-
-    None
+    let range = node_to_range(node);
+    node_fqn_map.get(&range).map(|(_, fqn)| fqn.clone())
 }
 
 #[cfg(test)]
@@ -271,11 +248,10 @@ mod import_tests {
     use super::*;
     use crate::parser::{GenericParser, LanguageParser, SupportedLanguage};
     use crate::python::fqn::build_fqn_index;
-    use crate::rules::{RuleManager, run_rules};
 
     fn test_import_extraction(
         code: &str,
-        expected_imported_symbols: Vec<(PythonImportType, &str, ImportIdentifier)>, // (import_type, import_path, identifier)
+        expected_imported_symbols: Vec<(PythonImportType, &str, ImportIdentifier)>,
         description: &str,
     ) {
         println!("\n=== Testing: {description} ===");
@@ -283,11 +259,8 @@ mod import_tests {
 
         let parser = GenericParser::default_for_language(SupportedLanguage::Python);
         let parse_result = parser.parse(code, Some("test.py")).unwrap();
-        let rule_manager = RuleManager::new(SupportedLanguage::Python);
-        let matches = run_rules(&parse_result.ast, Some("test.py"), &rule_manager);
-
         let (node_fqn_map, _definitions) = build_fqn_index(&parse_result.ast);
-        let imported_symbols = find_imports(&matches, &node_fqn_map);
+        let imported_symbols = find_imports(&parse_result.ast, &node_fqn_map);
 
         assert_eq!(
             imported_symbols.len(),
@@ -329,7 +302,7 @@ mod import_tests {
         let code = r#"
 import this.is.deeply.nested
 import numpy, torch.nn
-`       "#;
+        "#;
         let expected_imported_symbols = vec![
             (
                 PythonImportType::Import,
@@ -364,7 +337,7 @@ import numpy, torch.nn
         let code = r#"
 import xml.etree.ElementTree as ET
 import numpy as np, torch as pytorch
-`       "#;
+        "#;
         let expected_imported_symbols = vec![
             (
                 PythonImportType::AliasedImport,
@@ -399,7 +372,7 @@ import numpy as np, torch as pytorch
         let code = r#"
 from os.path import join
 from numpy import array, matrix
-`       "#;
+        "#;
         let expected_imported_symbols = vec![
             (
                 PythonImportType::FromImport,
@@ -434,7 +407,7 @@ from numpy import array, matrix
         let code = r#"
 from urllib.parse import quote as url_quote
 from typing import List as ListType, Dict as DictType
-`       "#;
+        "#;
         let expected_imported_symbols = vec![
             (
                 PythonImportType::AliasedFromImport,
@@ -468,7 +441,7 @@ from typing import List as ListType, Dict as DictType
     fn test_mixed_from_imports() {
         let code = r#"
 from collections import namedtuple, defaultdict as dd, other_stuff
-`       "#;
+        "#;
         let expected_imported_symbols = vec![
             (
                 PythonImportType::FromImport,
@@ -534,7 +507,7 @@ from this.is.nested import *
         let code = r#"
 from .. import rel_symbol
 from .. import rel_symbol1, rel_symbol2
-`       "#;
+        "#;
         let expected_imported_symbols = vec![
             (
                 PythonImportType::RelativeImport,
@@ -569,7 +542,7 @@ from .. import rel_symbol1, rel_symbol2
         let code = r#"
 from .subpackage import something as sth
 from .subpackage import one_thing as oth, another_thing as ath
-`       "#;
+        "#;
         let expected_imported_symbols = vec![
             (
                 PythonImportType::AliasedRelativeImport,
@@ -603,7 +576,7 @@ from .subpackage import one_thing as oth, another_thing as ath
     fn test_relative_wildcard_imports() {
         let code = r#"
 from ..parent_module import *
-`       "#;
+        "#;
         let expected_imported_symbols = vec![(
             PythonImportType::RelativeWildcardImport,
             "..parent_module",
@@ -620,7 +593,7 @@ from ..parent_module import *
         let code = r#"
 from __future__ import annotations
 from __future__ import print_function, division
-`       "#;
+        "#;
         let expected_imported_symbols = vec![
             (
                 PythonImportType::FutureImport,
@@ -655,7 +628,7 @@ from __future__ import print_function, division
         let code = r#"
 from __future__ import annotations as annot
 from __future__ import print_function as pf, division as div
-`       "#;
+        "#;
         let expected_imported_symbols = vec![
             (
                 PythonImportType::AliasedFutureImport,
