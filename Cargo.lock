@@ -124,9 +124,9 @@ dependencies = [
 
 [[package]]
 name = "ast-grep-config"
-version = "0.40.4"
+version = "0.40.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d6befaa9335fd68e4e60180e0a7aafadb3b7be90e1ceb0a72f39691b9e9483b"
+checksum = "26471fd4ff938559435e373a9d0340fc2c4443cc8054e3bb4e313d365216c40e"
 dependencies = [
  "ast-grep-core",
  "bit-set",
@@ -140,9 +140,9 @@ dependencies = [
 
 [[package]]
 name = "ast-grep-core"
-version = "0.40.4"
+version = "0.40.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb7b6c11079df17f2582342b196a67fc53a1bbf74f4640f259bf622638c12fc7"
+checksum = "cbb9085c34e18b697e61c1c7e00fd040cc6b06a333fc4a0e660a9ea41253b448"
 dependencies = [
  "bit-set",
  "regex",
