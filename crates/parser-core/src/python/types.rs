@@ -38,6 +38,7 @@ pub enum PythonDefinitionType {
     DecoratedFunction,
     DecoratedAsyncFunction,
     Lambda,
+    OdooModel,
 }
 
 impl DefinitionTypeInfo for PythonDefinitionType {
@@ -55,6 +56,7 @@ impl DefinitionTypeInfo for PythonDefinitionType {
             PythonDefinitionType::DecoratedMethod => "DecoratedMethod",
             PythonDefinitionType::DecoratedAsyncMethod => "DecoratedAsyncMethod",
             PythonDefinitionType::Lambda => "Lambda",
+            PythonDefinitionType::OdooModel => "OdooModel",
         }
     }
 }

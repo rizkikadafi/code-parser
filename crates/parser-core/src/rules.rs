@@ -10,9 +10,9 @@
 //! - Supporting advanced pattern matching with metavariables ($A, $$$B, etc.)
 
 use crate::{
-    Result,
-    parser::SupportedLanguage,
+    parser::{supported_language_from_str, SupportedLanguage},
     utils::{Position, Range},
+    Result,
 };
 use ast_grep_config::{CombinedScan, RuleConfig};
 use ast_grep_core::tree_sitter::StrDoc;
@@ -23,6 +23,7 @@ use ast_grep_core::{
 use ast_grep_language::SupportLang;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use tracing::debug;
@@ -221,6 +222,43 @@ impl RuleManager {
             combined_scan,
             rules,
         }
+    }
+
+    pub fn new_with_rules(path: &Path) -> Result<Self> {
+        let yaml = std::fs::read_to_string(path)?;
+
+        let lang_str = yaml
+            .lines()
+            .find(|line| line.trim().starts_with("language:"))
+            .and_then(|line| line.split(':').nth(1))
+            .map(|s| s.trim().trim_matches('\'').trim_matches('"').to_string())
+            .ok_or_else(|| {
+                crate::Error::UnsupportedLanguage(
+                    "language field not found in rule file".to_string(),
+                )
+            })?;
+
+        let language = supported_language_from_str(&lang_str)?;
+
+        let rules_owned = crate::parser::load_rules_from_yaml(&yaml, language);
+
+        let rules: Vec<&'static RuleConfig<SupportLang>> =
+            Box::leak(rules_owned.into_boxed_slice()).iter().collect();
+
+        if rules.is_empty() {
+            debug!(
+                "No rules loaded from {} for language: {language:?}. Rule execution will return empty results.",
+                path.display()
+            );
+        }
+
+        let combined_scan = CombinedScan::new(rules.clone());
+
+        Ok(Self {
+            language,
+            combined_scan,
+            rules,
+        })
     }
 
     /// Load all rules defined for a specific programming language

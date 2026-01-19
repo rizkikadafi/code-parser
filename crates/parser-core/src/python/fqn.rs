@@ -99,6 +99,34 @@ fn process_node<'a>(
 
                 return Some(fqn_part);
             }
+            if left_kind == "identifier" && right_node.kind() == "string" {
+                let left_name = left_node.text().to_string();
+
+                // pastikan identifier mengandung `_name`
+                if left_name != "_name" {
+                    return None;
+                }
+
+                let name = right_node.text().trim_matches(|c| c == '\'' || c == '"').to_string();
+                let mut range = node_to_range(&right_node); // This includes quotes
+
+                // Adjust range to exclude quotes
+                if right_node.text().starts_with('\'') || right_node.text().starts_with('"') {
+                    range.start.column += 1;
+                    range.end.column -= 1;
+                    range.byte_offset.0 += 1;
+                    range.byte_offset.1 -= 1;
+                }
+                let definition_type = PythonDefinitionType::OdooModel;
+
+                let mut fqn_parts = current_scope.clone();
+                let fqn_part = PythonFqnPart::new(definition_type, name.clone(), range);
+                fqn_parts.push(fqn_part.clone());
+
+                node_fqn_map.insert(range, (right_node.clone(), PythonFqn::new(fqn_parts)));
+
+                return Some(fqn_part);
+            }
         }
     } else if [
         "import_statement",

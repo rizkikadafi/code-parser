@@ -22,6 +22,7 @@ mod meta_vars {
     pub const LAMBDA_DEF: &str = "LAMBDA_DEF";
     pub const LAMBDA_VARIABLE_NAME: &str = "LAMBDA_VARIABLE_NAME";
     pub const LAMBDA_ATTRIBUTE_NAME: &str = "LAMBDA_ATTRIBUTE_NAME";
+    pub const ODOO_MODEL_DEF_NAME: &str = "ODOO_MODEL_DEF_NAME";
 }
 
 /// Configuration for extracting different types of definitions
@@ -61,6 +62,10 @@ fn create_definition_extractors() -> Vec<DefinitionExtractor> {
     use meta_vars::*;
 
     vec![
+        DefinitionExtractor {
+            definition_type: PythonDefinitionType::OdooModel,
+            extractor: |env| env.get(ODOO_MODEL_DEF_NAME).map(|node| node.text.clone()),
+        },
         DefinitionExtractor {
             definition_type: PythonDefinitionType::Class,
             extractor: |env| env.get(CLASS_DEF_NAME).map(|node| node.text.clone()),
@@ -148,9 +153,15 @@ fn extract_definition_info(
 
     // Try each extractor until we find one that matches
     for extractor in create_definition_extractors() {
-        if let Some(name) = (extractor.extractor)(env)
-            && let Some(fqn) =
-                find_fqn_for_definition(&extractor.definition_type, env, node_fqn_map)
+        let name_option = (extractor.extractor)(env);
+        let fqn_option = if name_option.is_some() {
+            find_fqn_for_definition(&extractor.definition_type, env, node_fqn_map)
+        } else {
+            None
+        };
+
+        if let Some(name) = name_option
+            && let Some(fqn) = fqn_option
         {
             return Some(PythonDefinitionInfo::new(
                 extractor.definition_type,
@@ -173,6 +184,7 @@ fn find_fqn_for_definition(
 ) -> Option<PythonFqn> {
     // Try to find the capture variable for this definition type
     let meta_var_name = match def_type {
+        PythonDefinitionType::OdooModel => meta_vars::ODOO_MODEL_DEF_NAME,
         PythonDefinitionType::Class => meta_vars::CLASS_DEF_NAME,
         PythonDefinitionType::DecoratedClass => meta_vars::DECORATED_CLASS_DEF_NAME,
         PythonDefinitionType::Function => meta_vars::FUNCTION_DEF_NAME,
